@@ -2441,7 +2441,7 @@ Viggo Brun.
 "La série $1/5 + 1/7 + 1/11 + 1/13 + 1/17 + 1/19 + 1/29 + 1/31 + \dots$, où les dénominateurs sont «nombres premiers jumeaux» est convergente ou finie."
 *Bulletin des Sciences Mathématiques*, 2e série, vol. 43, pp. 100–104 and 124–128, 1919 (bibliography key `Brun1919`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem locators are attributed here.
-Cited in [TwinPrimes.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/TwinPrimes.lean) as background for lower-member twin-prime reciprocal summability (`Cslib.NumberTheory.SelbergSieve.summable_inv_twinPrimes`; `#17942`).
+Cited in [TwinPrimes.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/TwinPrimes.lean) as background / foundational-step context (not a registered endpoint) for lower-member twin-prime reciprocal summability (`Cslib.NumberTheory.SelbergSieve.summable_inv_lowerTwinPrimes`; `#17942`).
 
 <a id="bs23"></a>
 ## bs23
@@ -6193,7 +6193,7 @@ Henryk Iwaniec and Emmanuel Kowalski.
 *Analytic Number Theory*.
 American Mathematical Society Colloquium Publications, vol. 53, AMS, Providence, RI, 2004, ISBN 0-8218-3633-1 (bibliography key `IwaniecKowalski2004`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem locators are attributed here.
-Cited in [UpperBound.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/UpperBound.lean), [DenominatorBounds.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/DenominatorBounds.lean), [BrunTitchmarsh.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/BrunTitchmarsh.lean), and [TwinPrimes.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/TwinPrimes.lean) for Selberg's $\Lambda^2$ upper-bound sieve, denominator lower bounds, explicit-constant and existential-$X_0$ $(2+\varepsilon)$ Brun–Titchmarsh progression bounds, and twin-prime sieve bounds (`#17942`).
+Cited in [UpperBound.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/UpperBound.lean), [DenominatorBounds.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/DenominatorBounds.lean), [BrunTitchmarsh.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/BrunTitchmarsh.lean), and [TwinPrimes.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/TwinPrimes.lean) as background / foundational-step context (not registered endpoints) for Selberg's $\Lambda^2$ upper-bound sieve, denominator lower bounds, explicit level-$y$ and existential-$X_0$ $(2+\varepsilon)$ prime-in-AP bounds, and twin-prime sieve bounds (`#17942`).
 
 <a id="jainklaucksantha2010"></a>
 ## jainklaucksantha2010
@@ -8475,7 +8475,7 @@ Hugh L. Montgomery and Robert C. Vaughan.
 *Multiplicative Number Theory I: Classical Theory*.
 Cambridge Studies in Advanced Mathematics, no. 97, Cambridge University Press, Cambridge, 2007, ISBN 978-0-521-84903-6 (bibliography key `MontgomeryVaughan2007`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem locators are attributed here.
-Cited in [UpperBound.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/UpperBound.lean), [DenominatorBounds.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/DenominatorBounds.lean), [BrunTitchmarsh.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/BrunTitchmarsh.lean), and [TwinPrimes.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/TwinPrimes.lean) for Selberg's $\Lambda^2$ sieve, harmonic/logarithmic denominator bounds, explicit-constant and existential-$X_0$ $(2+\varepsilon)$ Brun–Titchmarsh bounds, and lower-member twin-prime reciprocal summability (`#17942`).
+Cited in [UpperBound.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/UpperBound.lean), [DenominatorBounds.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/DenominatorBounds.lean), [BrunTitchmarsh.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/BrunTitchmarsh.lean), and [TwinPrimes.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/TwinPrimes.lean) as background / foundational-step context (not registered endpoints) for Selberg's $\Lambda^2$ sieve, harmonic/logarithmic denominator bounds, explicit level-$y$ and existential-$X_0$ $(2+\varepsilon)$ prime-in-AP bounds, and lower-member twin-prime reciprocal summability (`#17942`).
 
 <a id="moore05"></a>
 ## moore05
@@ -10806,7 +10806,7 @@ Atle Selberg.
 "On an elementary method in the theory of primes."
 *Forhandlinger utgitt av Kongelige Norske Videnskabers Selskab*, Trondhjem, vol. 19, no. 18, pp. 64–67, 1947 (bibliography key `Selberg1947`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem locators are attributed here.
-Cited in [UpperBound.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/UpperBound.lean), [DenominatorBounds.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/DenominatorBounds.lean), [BrunTitchmarsh.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/BrunTitchmarsh.lean), and [TwinPrimes.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/TwinPrimes.lean) for Selberg's $\Lambda^2$ upper-bound sieve framework and its arithmetic applications.
+Cited in [UpperBound.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/UpperBound.lean), [DenominatorBounds.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/DenominatorBounds.lean), [BrunTitchmarsh.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/BrunTitchmarsh.lean), and [TwinPrimes.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/TwinPrimes.lean) as background / foundational-step context (not registered endpoints) for Selberg's $\Lambda^2$ upper-bound sieve framework and its arithmetic steps (`#17942`).
 
 <a id="sergeev2013additivemultiplicative"></a>
 ## sergeev2013additivemultiplicative

@@ -13,8 +13,9 @@ public import Mathlib.Order.Interval.Finset.Nat
 public import Mathlib.Topology.Algebra.InfiniteSum.Defs
 
 import CslibFrontier.Foundations.NumberTheory.SelbergSieve.DenominatorBounds
-import CslibFrontier.Foundations.NumberTheory.SelbergSieve.ModCount
+import CslibFrontier.Foundations.NumberTheory.ModCount
 import CslibFrontier.Tactic.LinarithCast
+import Mathlib.Algebra.Field.ZMod
 import Mathlib.Analysis.PSeries
 import Mathlib.Data.ZMod.QuotientRing
 import Mathlib.Tactic.FieldSimp
@@ -26,19 +27,20 @@ import Mathlib.Tactic.Ring
 
 This module applies the 2-dimensional Selberg upper-bound sieve to the sequence `n * (n + 2)` for
 `n ∈ Ioc M (M + N)` (foundational step infrastructure after [Brun1919], [Selberg1947],
-[IwaniecKowalski2004], and [MontgomeryVaughan2007]; downstream consumers and `CslibFrontierResults/`
-registration tracked in `#17942`).
+[IwaniecKowalski2004], and [MontgomeryVaughan2007]; not registered endpoints — downstream consumers
+and `CslibFrontierResults/` registration are tracked in `#17942`).
 
 ## Main results
 
-* `Cslib.NumberTheory.SelbergSieve.card_twinPrimes_Ioc_le_of_level`: explicit sieve bound
-  `#{p ∈ (M, M + N] | p.Prime ∧ (p + 2).Prime} ≤ 64 * N / (log y) ^ 2 + y ^ 2 + √y`.
-* `Cslib.NumberTheory.SelbergSieve.card_twinPrimes_Ioc_le_const_div_log_sq`: setting
-  `y = √(√N)` yields the uniform `1056 * N / (log N) ^ 2` bound for all `M : ℕ` and `N ≥ 2`.
-* `Cslib.NumberTheory.SelbergSieve.summable_inv_twinPrimes`: foundational step proving `Summable`
-  for `(p : ℝ)⁻¹` over the lower member `p` of each twin-prime pair `(p, p + 2)` (covering both
-  finite and infinite twin-prime sets, and implying convergence for upper members via
-  `((p + 2 : ℕ) : ℝ)⁻¹ ≤ (p : ℝ)⁻¹`).
+* `Cslib.NumberTheory.SelbergSieve.card_twinPrimes_Ioc_le_of_level`: intermediate level-`y` sieve
+  bound `#{p ∈ (M, M + N] | p.Prime ∧ (p + 2).Prime} ≤ 64 * N / (log y) ^ 2 + y ^ 2 + √y`.
+* `Cslib.NumberTheory.SelbergSieve.card_twinPrimes_Ioc_le_const_div_log_sq`: intermediate step
+  setting `y = √(√N)` to obtain the uniform non-optimal `1056 * N / (log N) ^ 2` bound for all
+  `M : ℕ` and `N ≥ 2`.
+* `Cslib.NumberTheory.SelbergSieve.summable_inv_lowerTwinPrimes`: intermediate lower-member step
+  proving `Summable` for `(p : ℝ)⁻¹` over the lower member `p` of each twin-prime pair `(p, p + 2)`
+  (not the registered `[Brun1919]` endpoint; covering both finite and infinite twin-prime sets, and
+  implying convergence for upper members via `((p + 2 : ℕ) : ℝ)⁻¹ ≤ (p : ℝ)⁻¹`).
 
 ## References
 
@@ -80,40 +82,23 @@ private lemma card_sols_prod_primes {S : Finset ℕ} (hS : ∀ p ∈ S, p.Prime 
       right_inv := fun x => Subtype.ext (ZMod.natCast_zmod_val x.val) }
   let e₂ : {x : ZMod P // x * (x + 2) = 0} ≃
       Π p : ↥S, {y : ZMod p.val // y * (y + 2) = 0} :=
-    { toFun := fun x p => ⟨eP x.val p, by
-        have hx := congrFun (congrArg eP x.property) p
-        simpa [map_mul, map_add, map_ofNat] using hx⟩
-      invFun := fun y => ⟨eP.symm (fun p => (y p).val), eP.injective <| by
-        ext p
-        simpa [map_mul, map_add, map_ofNat] using (y p).property⟩
-      left_inv := fun x => Subtype.ext (eP.symm_apply_apply x.val)
-      right_inv := fun y => funext fun p => Subtype.ext (congrFun (eP.apply_symm_apply _) p) }
+    (Equiv.subtypeEquiv eP.toEquiv fun x => by
+      simp only [RingEquiv.toEquiv_eq_coe, EquivLike.coe_coe]
+      rw [← map_eq_zero_iff eP eP.injective, funext_iff]
+      simp only [map_mul, map_add, map_ofNat, Pi.mul_apply, Pi.add_apply, Pi.zero_apply]
+      rfl).trans
+      (Equiv.subtypePiEquivPi (p := fun (p : ↥S) (y : ZMod p.val) => y * (y + 2) = 0))
   have hcard_p : ∀ p : ↥S, Nat.card {y : ZMod p.val // y * (y + 2) = 0} = 2 := fun p => by
     have hp := (hS p.val p.property).1
     have hp3 := (hS p.val p.property).2
     have : NeZero p.val := ⟨hp.ne_zero⟩
+    have : Fact p.val.Prime := ⟨hp⟩
     have hne : (0 : ZMod p.val) ≠ -2 := fun h => by
       have h2 : ((2 : ℕ) : ZMod p.val) = 0 := by simpa using (neg_eq_iff_add_eq_zero.mp h.symm)
       have hdvd := Nat.le_of_dvd (by norm_num) ((ZMod.natCast_eq_zero_iff 2 p.val).mp h2)
       omega
     have heqv : {y : ZMod p.val // y * (y + 2) = 0} ≃ ({0, -2} : Finset (ZMod p.val)) :=
-      { toFun := fun y => ⟨y.val, by
-          have hy_dvd : p.val ∣ y.val.val * (y.val.val + 2) := (ZMod.natCast_eq_zero_iff _ _).mp
-            (by simpa [Nat.cast_mul, Nat.cast_add, ZMod.natCast_zmod_val] using y.property)
-          rcases hp.dvd_mul.mp hy_dvd with h0 | h2
-          · have hy0 : y.val = 0 := by
-              simpa [ZMod.natCast_zmod_val] using (ZMod.natCast_eq_zero_iff _ _).mpr h0
-            simp [hy0]
-          · have hy2 : y.val + 2 = 0 := by
-              simpa [Nat.cast_add, ZMod.natCast_zmod_val] using
-                (ZMod.natCast_eq_zero_iff _ _).mpr h2
-            simp [eq_neg_of_add_eq_zero_left hy2]⟩
-        invFun := fun y => ⟨y.val, by
-          rcases mem_insert.mp y.property with h0 | h2
-          · simp [h0]
-          · simp [mem_singleton.mp h2]⟩
-        left_inv := fun y => Subtype.ext rfl
-        right_inv := fun y => Subtype.ext rfl }
+      Equiv.subtypeEquivRight fun y => by simp [mul_eq_zero, add_eq_zero_iff_eq_neg]
     rw [Nat.card_congr heqv, Nat.card_eq_fintype_card, Fintype.card_coe, card_pair hne]
   rw [← Fintype.card_coe, ← Nat.card_eq_fintype_card, Nat.card_congr (e₁.trans e₂), Nat.card_pi]
   simp [hcard_p]
@@ -138,10 +123,12 @@ private noncomputable def twinSieve (M N : ℕ) {y : ℝ} (hy : 1 < y) : Selberg
     rw [ArithmeticFunction.prodPrimeFactors_apply hp.ne_zero, hp.primeFactors, prod_singleton]
     exact div_pos (by positivity) (by exact_mod_cast hp.pos)
   nu_lt_one_of_prime := fun p hp hpP => by
-    obtain ⟨r, hr, hpr⟩ := (hp.prime.dvd_finsetProd_iff _).mp hpP
-    have hreq : r = p := ((Nat.prime_dvd_prime_iff_eq hp (mem_filter.mp hr).2).mp hpr).symm
-    have hp3 : 3 ≤ p := hreq ▸ (mem_Icc.mp (mem_filter.mp hr).1).1
-    have hp3r : (3 : ℝ) ≤ p := by exact_mod_cast hp3
+    have hP0 : (∏ q ∈ (Icc 3 ⌊√y⌋₊).filter Nat.Prime, q) ≠ 0 :=
+      prod_ne_zero_iff.mpr fun q hq => (mem_filter.mp hq).2.ne_zero
+    have hpf : p ∈ (Icc 3 ⌊√y⌋₊).filter Nat.Prime := by
+      rw [← Nat.primeFactors_prod (fun q hq => (mem_filter.mp hq).2)]
+      exact Nat.primeFactors_mono hpP hP0 hp.mem_primeFactors_self
+    have hp3r : (3 : ℝ) ≤ p := by exact_mod_cast (mem_Icc.mp (mem_filter.mp hpf).1).1
     rw [ArithmeticFunction.prodPrimeFactors_apply hp.ne_zero, hp.primeFactors, prod_singleton,
       div_lt_one (by linarith)]
     linarith
@@ -173,12 +160,11 @@ private lemma twinSieve_rem_le (M N : ℕ) {y : ℝ} (hy : 1 < y) {d : ℕ}
   have hd_pos : 0 < d := Nat.pos_of_ne_zero hd0
   have hd_sq : Squarefree d := s.squarefree_of_dvd_prodPrimes hd
   have hodd_d : ∀ p ∈ d.primeFactors, p.Prime ∧ 3 ≤ p := fun p hp => by
-    have hp_prime := Nat.prime_of_mem_primeFactors hp
-    have hpP := (Nat.dvd_of_mem_primeFactors hp).trans hd
-    dsimp only [s, twinSieve] at hpP
-    obtain ⟨r, hr, hpr⟩ := (hp_prime.prime.dvd_finsetProd_iff _).mp hpP
-    have hreq := (Nat.prime_dvd_prime_iff_eq hp_prime (mem_filter.mp hr).2).mp hpr
-    exact ⟨hp_prime, hreq ▸ (mem_Icc.mp (mem_filter.mp hr).1).1⟩
+    have hpf : d.primeFactors ⊆ (Icc 3 ⌊√y⌋₊).filter Nat.Prime := by
+      have hm := Nat.primeFactors_mono hd s.prodPrimes_ne_zero
+      dsimp only [s, twinSieve] at hm
+      rwa [Nat.primeFactors_prod fun q hq => (mem_filter.mp hq).2] at hm
+    exact ⟨Nat.prime_of_mem_primeFactors hp, (mem_Icc.mp (mem_filter.mp (hpf hp)).1).1⟩
   have hprod_d : ∏ p ∈ d.primeFactors, p = d := Nat.prod_primeFactors_of_squarefree hd_sq
   let sols := (range d).filter (fun r => d ∣ r * (r + 2))
   have hsols_card : sols.card = 2 ^ d.primeFactors.card := by
@@ -265,8 +251,10 @@ private lemma card_twinPrimes_Ioc_split (M N : ℕ) {y : ℝ} (hy : 1 < y) :
     (card_le_card hsub).trans (card_union_le _ _)
   cast_linarith [hcard_nat, hsmall_le, hbig_le]
 
-/-- Explicit non-asymptotic twin-prime sieve bound: for all `M N : ℕ` and `y > 1`,
-`#{p ∈ (M, M + N] | p.Prime ∧ (p + 2).Prime} ≤ 64 * N / (log y) ^ 2 + y ^ 2 + √y`. -/
+/-- Intermediate step (not a registered cited-result endpoint; tracked in `#17942`), after
+[Brun1919] and [Selberg1947]: explicit level-`y` twin-prime sieve bound, giving
+`#{p ∈ (M, M + N] | p.Prime ∧ (p + 2).Prime} ≤ 64 * N / (log y) ^ 2 + y ^ 2 + √y`
+for all `M N : ℕ` and `y > 1`. -/
 theorem card_twinPrimes_Ioc_le_of_level (M N : ℕ) {y : ℝ} (hy : 1 < y) :
     (((Ioc M (M + N)).filter (fun p => p.Prime ∧ (p + 2).Prime)).card : ℝ) ≤
       (64 : ℝ) * N / (Real.log y) ^ 2 + y ^ 2 + √y := by
@@ -292,8 +280,9 @@ theorem card_twinPrimes_Ioc_le_of_level (M N : ℕ) {y : ℝ} (hy : 1 < y) :
   have hprod_y : y * y = y ^ 2 := (sq y).symm
   linarith
 
-/-- Uniform `O(N / (log N)^2)` twin-prime upper bound in intervals `(M, M + N]` for `N ≥ 2`:
-`#{p ∈ (M, M + N] | p.Prime ∧ (p + 2).Prime} ≤ 1056 * N / (log N) ^ 2`. -/
+/-- Intermediate step (not a registered cited-result endpoint; tracked in `#17942`), after
+[Brun1919] and [IwaniecKowalski2004]: uniform non-optimal `1056 * N / (log N) ^ 2` twin-prime
+upper bound in intervals `(M, M + N]` for `N ≥ 2`. -/
 theorem card_twinPrimes_Ioc_le_const_div_log_sq (M : ℕ) {N : ℕ} (hN : 2 ≤ N) :
     (((Ioc M (M + N)).filter (fun p => p.Prime ∧ (p + 2).Prime)).card : ℝ) ≤
       (1056 : ℝ) * N / (Real.log N) ^ 2 := by
@@ -367,12 +356,12 @@ private lemma dyadic_twinPrimes_shell_sum_le {k : ℕ} (hk : 1 ≤ k) :
     _ = ((1056 : ℝ) / (Real.log 2) ^ 2) * (1 / (k : ℝ) ^ 2) := by
         rw [hlog_eq]; field_simp
 
-/-- Reciprocals of lower members of twin-prime pairs `(p, p + 2)` are `Summable` (foundational
-step after [Brun1919]; tracked in `#17942`). Indexes `p` with `p.Prime ∧ (p + 2).Prime` (covering
-`3` and excluding upper-only members `7, 13, 19, …`; `Summable` covers both finite and infinite
-twin-prime sets, and implies convergence for upper members since `((p + 2 : ℕ) : ℝ)⁻¹ ≤ (p : ℝ)⁻¹`).
--/
-theorem summable_inv_twinPrimes :
+/-- Intermediate lower-member step (not the registered `[Brun1919]` endpoint; tracked in `#17942`),
+a step of [Brun1919]: reciprocals of lower members of twin-prime pairs `(p, p + 2)` are `Summable`.
+Indexes `p` with `p.Prime ∧ (p + 2).Prime` (covering `3` and excluding upper-only members
+`7, 13, 19, …`; `Summable` covers both finite and infinite twin-prime sets, and implies convergence
+for upper members since `((p + 2 : ℕ) : ℝ)⁻¹ ≤ (p : ℝ)⁻¹`). -/
+theorem summable_inv_lowerTwinPrimes :
     Summable (fun p : {p : ℕ // p.Prime ∧ (p + 2).Prime} => (p.val : ℝ)⁻¹) := by
   let f : ℕ → ℝ := fun n => if n.Prime ∧ (n + 2).Prime then (n : ℝ)⁻¹ else 0
   have hf_nonneg : ∀ n, 0 ≤ f n := fun n => by dsimp only [f]; split_ifs <;> positivity
@@ -389,14 +378,11 @@ theorem summable_inv_twinPrimes :
         Nat.log_lt_of_lt_pow (by omega)
           (hnm.trans (lt_of_lt_of_le Nat.lt_two_pow_self
             (Nat.pow_le_pow_right (by norm_num) (by omega))))⟩
-    have hrange_eq : ∑ n ∈ range m, f n = ∑ n ∈ S, f n := by
-      have hzero : ∑ n ∈ (range m).filter (fun n => ¬ 2 ≤ n), f n = 0 :=
-        sum_eq_zero fun n hn => by
-          have hn2 : n < 2 := not_le.mp (mem_filter.mp hn).2
-          have hnp : ¬ n.Prime := by
-            rcases (by omega : n = 0 ∨ n = 1) with rfl | rfl <;> decide
-          simp [f, hnp]
-      rw [← sum_filter_add_sum_filter_not (range m) (2 ≤ ·) f, hzero, add_zero]
+    have hrange_eq : ∑ n ∈ range m, f n = ∑ n ∈ S, f n :=
+      (sum_subset (filter_subset _ _) fun n hn hnS => by
+        simp only [mem_filter, hn, true_and, not_le] at hnS
+        have hnp : ¬ n.Prime := by rcases (by omega : n = 0 ∨ n = 1) with rfl | rfl <;> decide
+        simp [f, hnp]).symm
     rw [hrange_eq, ← sum_fiberwise_of_maps_to hmaps f]
     calc ∑ k ∈ Ico 1 (m + 1), ∑ n ∈ S with Nat.log 2 n = k, f n
         ≤ ∑ k ∈ Ico 1 (m + 1), ∑ n ∈ Ico (2 ^ k : ℕ) (2 ^ (k + 1)), f n :=

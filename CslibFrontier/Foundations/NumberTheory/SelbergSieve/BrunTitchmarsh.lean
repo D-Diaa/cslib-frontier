@@ -13,34 +13,34 @@ public import Mathlib.Data.Nat.Totient
 public import Mathlib.Order.Interval.Finset.Nat
 
 import CslibFrontier.Foundations.NumberTheory.SelbergSieve.DenominatorBounds
-import CslibFrontier.Foundations.NumberTheory.SelbergSieve.ModCount
+import CslibFrontier.Foundations.NumberTheory.ModCount
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Explicit and Asymptotic `(2 + ε)` Brun–Titchmarsh Bounds via Selberg's Sieve
+# Intermediate Level-`y` and `(2 + ε)` Asymptotic Prime-in-AP Bounds
 
-This module derives foundational step infrastructure for explicit non-asymptotic and `(2 + ε)`
-asymptotic Brun–Titchmarsh upper bounds for primes in arithmetic progressions and short intervals
-from Selberg's $\Lambda^2$ sieve ([Selberg1947]; [IwaniecKowalski2004]; [MontgomeryVaughan2007];
-downstream consumers and `CslibFrontierResults/` registration tracked in `#17942`).
+This module derives foundational step infrastructure (not the registered Brun–Titchmarsh
+endpoint; downstream consumers and `CslibFrontierResults/` registration are tracked in `#17942`)
+for explicit level-`y` and `(2 + ε)` asymptotic upper bounds on primes in arithmetic progressions,
+after [Selberg1947], [IwaniecKowalski2004], and [MontgomeryVaughan2007].
 
-Here `card_primes_Ioc_mod_le_brunTitchmarsh` proves the asymptotic `(2 + ε)` bound with existential
-threshold `X₀(ε) ≥ 2` for `N / q ≥ X₀` (weaker in constant and threshold than the sharp `ε = 0`
-bound for all `N > q`, while holding unconditionally without requiring `Nat.Coprime a q`).
+Here `card_primes_Ioc_mod_le_two_add_eps` proves an intermediate `(2 + ε)` asymptotic step with
+existential threshold `X₀(ε) ≥ 2` for `N / q ≥ X₀` (weaker in constant and threshold than the
+sharp `ε = 0` bound for all `N > q`, while holding unconditionally without requiring
+`Nat.Coprime a q`).
 
 ## Main results
 
-* `Cslib.NumberTheory.SelbergSieve.card_primes_Ioc_mod_le_of_level`: for any modulus `q ≥ 1`,
-  `a M N : ℕ`, and sieve level `y > 1`,
+* `Cslib.NumberTheory.SelbergSieve.card_primes_Ioc_mod_le_of_level`: intermediate level-`y` step
+  for any modulus `q ≥ 1`, `a M N : ℕ`, and `y > 1`, giving
   `#{p ∈ (M, M + N] | p.Prime ∧ p % q = a % q} ≤ 2 * N / (φ(q) * log y) + y + √y`.
-* `Cslib.NumberTheory.SelbergSieve.card_primes_Ioc_mod_le_brunTitchmarsh`: for any `ε > 0`,
-  there exists `X₀ ≥ 2` such that for all `q ≥ 1`, `a M N : ℕ`, and `N / q ≥ X₀`,
+* `Cslib.NumberTheory.SelbergSieve.card_primes_Ioc_mod_le_two_add_eps`: intermediate `(2 + ε)`
+  asymptotic step proving that for any `ε > 0`, there exists `X₀ ≥ 2` such that for all `q ≥ 1`,
+  `a M N : ℕ`, and `N / q ≥ X₀`,
   `#{p ∈ (M, M + N] | p.Prime ∧ p % q = a % q} ≤ (2 + ε) * N / (φ(q) * log (N / q))`.
-* `Cslib.NumberTheory.SelbergSieve.card_primes_Ioc_le_brunTitchmarsh`: short-interval (`q = 1`)
-  `(2 + ε)` asymptotic specialization.
 
 ## References
 
@@ -158,9 +158,11 @@ private lemma card_primes_Ioc_mod_split (q a M N : ℕ) {y : ℝ} (hy : 1 < y) :
   rw [hsift_eq]
   cast_linarith [hcard_nat, hsmall_le]
 
-/-- Explicit non-asymptotic Brun–Titchmarsh upper bound for primes in an arithmetic progression:
-for any `q ≥ 1`, `a M N : ℕ`, and `y > 1`,
-`#{p ∈ (M, M + N] | p.Prime ∧ p % q = a % q} ≤ 2 * N / (φ(q) * log y) + y + √y`. -/
+/-- Intermediate step (not a registered cited-result endpoint; tracked in `#17942`), after
+[Selberg1947] and [IwaniecKowalski2004]: explicit level-`y` upper bound for primes in an
+arithmetic progression, giving
+`#{p ∈ (M, M + N] | p.Prime ∧ p % q = a % q} ≤ 2 * N / (φ(q) * log y) + y + √y`
+for any `q ≥ 1`, `a M N : ℕ`, and `y > 1`. -/
 theorem card_primes_Ioc_mod_le_of_level {q : ℕ} (hq : 1 ≤ q) (a M N : ℕ) {y : ℝ} (hy : 1 < y) :
     (((Ioc M (M + N)).filter (fun p => p.Prime ∧ p % q = a % q)).card : ℝ) ≤
       (2 : ℝ) * N / (q.totient * Real.log y) + y + √y := by
@@ -194,11 +196,12 @@ theorem card_primes_Ioc_mod_le_of_level {q : ℕ} (hq : 1 ≤ q) (a M N : ℕ) {
     linarith [hs_le, hmain_le]
   linarith [hsplit, hs_le']
 
-/-- Asymptotic `(2 + ε)` Brun–Titchmarsh upper bound for primes in arithmetic progressions:
-for every `ε > 0`, there exists `X₀ ≥ 2` such that for all `q ≥ 1`, `a M N : ℕ`, and `N / q ≥ X₀`
-(without requiring `Nat.Coprime a q`),
+/-- Intermediate `(2 + ε)` asymptotic step (not the registered sharp `ε = 0` Brun–Titchmarsh
+endpoint of [MontgomeryVaughan2007]; tracked in `#17942`), after [Selberg1947] and
+[IwaniecKowalski2004]: for every `ε > 0`, there exists `X₀ ≥ 2` such that for all `q ≥ 1`,
+`a M N : ℕ`, and `N / q ≥ X₀` (without requiring `Nat.Coprime a q`),
 `#{p ∈ (M, M + N] | p.Prime ∧ p % q = a % q} ≤ (2 + ε) * N / (φ(q) * log (N / q))`. -/
-theorem card_primes_Ioc_mod_le_brunTitchmarsh {ε : ℝ} (hε : 0 < ε) :
+theorem card_primes_Ioc_mod_le_two_add_eps {ε : ℝ} (hε : 0 < ε) :
     ∃ X₀ : ℝ, 2 ≤ X₀ ∧ ∀ {q : ℕ}, 1 ≤ q → ∀ (a M N : ℕ), X₀ ≤ (N : ℝ) / q →
       (((Ioc M (M + N)).filter (fun p => p.Prime ∧ p % q = a % q)).card : ℝ) ≤
         (2 + ε) * N / (q.totient * Real.log ((N : ℝ) / q)) := by
@@ -273,16 +276,5 @@ theorem card_primes_Ioc_mod_le_brunTitchmarsh {ε : ℝ} (hε : 0 < ε) :
     _ ≤ (2 + ε / 2) * (N / (q.totient * w)) + (ε / 2) * (N / (q.totient * w)) :=
         add_le_add hmain_term herr_term
     _ = (2 + ε) * N / (q.totient * Real.log ((N : ℝ) / q)) := by dsimp only [X, w]; ring
-
-/-- Short-interval (`q = 1`) `(2 + ε)` asymptotic Brun–Titchmarsh specialization: for every
-`ε > 0`, there exists `N₀ ≥ 2` such that for all `M N : ℕ` with `N ≥ N₀`,
-`#{p ∈ (M, M + N] | p.Prime} ≤ (2 + ε) * N / log N`. -/
-theorem card_primes_Ioc_le_brunTitchmarsh {ε : ℝ} (hε : 0 < ε) :
-    ∃ N₀ : ℝ, 2 ≤ N₀ ∧ ∀ (M N : ℕ), N₀ ≤ (N : ℝ) →
-      (((Ioc M (M + N)).filter Nat.Prime).card : ℝ) ≤ (2 + ε) * N / Real.log N := by
-  obtain ⟨X₀, hX0, hbt⟩ := card_primes_Ioc_mod_le_brunTitchmarsh hε
-  refine ⟨X₀, hX0, fun M N hN => ?_⟩
-  have h := hbt (q := 1) le_rfl 0 M N (by simpa using hN)
-  simpa [Nat.mod_one] using h
 
 end Cslib.NumberTheory.SelbergSieve

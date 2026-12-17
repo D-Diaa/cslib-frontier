@@ -3388,6 +3388,7 @@ public import CslibFrontier.Computability.WordRAM.Randomized.Rename
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.InductiveRecursive
 public import CslibFrontier.Computability.Complexity.Problems.DominatingSet
 public import CslibFrontier.Computability.Circuit.Arithmetic.Noncommutative.Palindrome
+public import CslibFrontier.Foundations.NumberTheory.ModCount
 public import CslibFrontier.Logics.FirstOrder.ZeroOneLaw.ExtensionProbability
 public import CslibFrontier.Crypto.Computational.Encryption.EncForge
 public import CslibFrontier.DataStructure.ListUpdate.Bit
@@ -13228,7 +13229,6 @@ public import CslibFrontier.Tactic.ENNRealToReal.Init
 public import CslibFrontier.Probability.SmallBias.Pointwise
 public import CslibFrontier.Languages.Probabilistic.Notation
 public import CslibFrontier.Computability.Circuit.Boolean.MassProduction.Adaptive
-public import CslibFrontier.Foundations.NumberTheory.SelbergSieve.ModCount
 public import CslibFrontier.Foundations.Combinatorics.BrownMatrix
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.General
 public import CslibFrontier.Computability.WordRAM.Realization.Backend

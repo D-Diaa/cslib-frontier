@@ -19,9 +19,10 @@ import Mathlib.Tactic.Ring
 # Selberg's $\Lambda^2$ Upper-Bound Sieve Step Infrastructure
 
 This module develops foundational step infrastructure for Selberg's $\Lambda^2$ upper-bound sieve
-([Selberg1947]; [IwaniecKowalski2004]; [MontgomeryVaughan2007]; downstream consumers and
-`CslibFrontierResults/` registration tracked in `#17942`) on top of Mathlib's `BoundingSieve` and
-`SelbergSieve` structures in `Mathlib.NumberTheory.SelbergSieve`.
+(after [Selberg1947], [IwaniecKowalski2004], and [MontgomeryVaughan2007]; not registered
+endpoints — downstream consumers and `CslibFrontierResults/` registration are tracked in `#17942`)
+on top of Mathlib's `BoundingSieve` and `SelbergSieve` structures in
+`Mathlib.NumberTheory.SelbergSieve`.
 
 Mathlib defines `BoundingSieve.lambdaSquared`, `BoundingSieve.selbergTerms`, and the diagonalized
 main-term quadratic form `BoundingSieve.mainSum_lambdaSquared_eq_sum_mul_sum_sq`. Here we define the
@@ -50,7 +51,8 @@ remainder bound.
 * `Cslib.NumberTheory.SelbergSieve.siftedSum_le_selberg`,
   `Cslib.NumberTheory.SelbergSieve.siftedSum_le_totalMass_div_selbergSum_add_err`,
   `Cslib.NumberTheory.SelbergSieve.siftedSum_le_totalMass_div_selbergSum_add_mul_level`:
-  Selberg's `Λ²` upper-bound sieve inequalities (foundational steps; `#17942`).
+  intermediate foundational steps for Selberg's `Λ²` upper-bound sieve inequalities
+  (after [Selberg1947]; not registered endpoints, tracked in `#17942`).
 
 ## References
 
@@ -555,7 +557,8 @@ theorem errSum_lambdaSquared_selbergWeights_le_divisor_sum (s : SelbergSieve) :
     ⟨hlcm ▸ Nat.dvd_lcm_left x.1 x.2, hd_sq.ne_zero⟩,
     Nat.mem_divisors.mpr ⟨hlcm ▸ Nat.dvd_lcm_right x.1 x.2, hd_sq.ne_zero⟩⟩, hlcm⟩
 
-/-- Divisor-weighted upper-bound sieve inequality for Selberg's `Λ²` weights:
+/-- Intermediate foundational step (not a registered cited-result endpoint; tracked in `#17942`),
+after [Selberg1947]: divisor-weighted upper-bound sieve inequality for Selberg's `Λ²` weights,
 `s.siftedSum ≤ s.totalMass / selbergSum s + ∑_{d ∣ P, d ≤ y} 3 ^ ω(d) * |s.rem d|`. -/
 theorem siftedSum_le_selberg (s : SelbergSieve) :
     s.siftedSum ≤ s.totalMass / selbergSum s +
@@ -566,7 +569,8 @@ theorem siftedSum_le_selberg (s : SelbergSieve) :
   rw [mainSum_lambdaSquared_selbergWeights, ← div_eq_mul_inv] at hbase
   exact hbase.trans (add_le_add_right (errSum_lambdaSquared_selbergWeights_le_divisor_sum s) _)
 
-/-- Quadratic-remainder upper-bound sieve inequality for Selberg's `Λ²` weights:
+/-- Intermediate foundational step (not a registered cited-result endpoint; tracked in `#17942`),
+after [Selberg1947]: quadratic-remainder upper-bound sieve inequality for Selberg's `Λ²` weights,
 `s.siftedSum ≤ s.totalMass / selbergSum s + ∑_{d₁, d₂ ∣ P, ≤ √y} |s.rem (d₁.lcm d₂)|`. -/
 theorem siftedSum_le_totalMass_div_selbergSum_add_err (s : SelbergSieve) :
     s.siftedSum ≤ s.totalMass / selbergSum s +
@@ -578,8 +582,10 @@ theorem siftedSum_le_totalMass_div_selbergSum_add_err (s : SelbergSieve) :
   rw [mainSum_lambdaSquared_selbergWeights, ← div_eq_mul_inv] at hbase
   exact hbase.trans (add_le_add_right (errSum_lambdaSquared_selbergWeights_le s) _)
 
-/-- Uniform-remainder specialization of Selberg's `Λ²` sieve: if `|s.rem d| ≤ R` for all `d ∣ P`
-with `d ≤ s.level`, then `s.siftedSum ≤ s.totalMass / selbergSum s + R * s.level`. -/
+/-- Intermediate foundational step (not a registered cited-result endpoint; tracked in `#17942`),
+after [Selberg1947]: uniform-remainder specialization of Selberg's `Λ²` sieve, giving
+`s.siftedSum ≤ s.totalMass / selbergSum s + R * s.level` when `|s.rem d| ≤ R` for all `d ∣ P`
+with `d ≤ s.level`. -/
 theorem siftedSum_le_totalMass_div_selbergSum_add_mul_level (s : SelbergSieve) {R : ℝ}
     (hR : ∀ d, d ∣ s.prodPrimes → (d : ℝ) ≤ s.level → |s.rem d| ≤ R) :
     s.siftedSum ≤ s.totalMass / selbergSum s + R * s.level := by
