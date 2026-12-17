@@ -9,9 +9,6 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.Exp
-public import Mathlib.Analysis.SpecialFunctions.Pow.Real
-public import Mathlib.MeasureTheory.Integral.Bochner.Basic
-public import Mathlib.MeasureTheory.Measure.Haar.OfBasis
 public import Mathlib.NumberTheory.ArithmeticFunction.VonMangoldt
 public import Mathlib.NumberTheory.Harmonic.EulerMascheroni
 public import Mathlib.NumberTheory.PrimeCounting
@@ -22,6 +19,7 @@ import CslibFrontier.Foundations.Algebra.BigOperators.Intervals
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpLogQuadratic
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.StirlingUpper
 import CslibFrontier.Foundations.NumberTheory.PrimeCounting
+import Mathlib.Algebra.Order.Field.GeomSum
 import Mathlib.Analysis.Normed.Group.Tannery
 import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Analysis.SpecialFunctions.Stirling
@@ -34,21 +32,58 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Mertens' First, Second, and Third Theorems
+# Supporting Estimates for Mertens' Prime-Number Theorems
 
-Explicit quantitative and asymptotic forms of Mertens' three prime-number estimates
-[Mertens1874] (see also [HardyWright2008] and [MontgomeryVaughan2007]):
+Unregistered intermediate/supporting step infrastructure toward Mertens' three prime-number
+estimates (after [Mertens1874]; see also [HardyWright2008] and [MontgomeryVaughan2007] as
+topic-level background; not yet the registered cited endpoints — downstream consumers including
+`CslibFrontier/Computability/Automata/SeparatingWords/HornerUpperBound.lean`'s
+`totient_ge_large`, firsthand primary-source verification, and `CslibFrontierResults/`
+registration are tracked in `#18008`).
 
-* **Mertens' first theorem** (`sum_vonMangoldt_mul_div_eq_log_factorial`,
-  `abs_sum_vonMangoldt_div_sub_log_le`, `mertens_first`):
-  `|∑ n ∈ Icc 1 N, Λ n / n - log N| ≤ 1` (`1 ≤ N`) and
-  `|∑ p ∈ Nat.primesLE ⌊x⌋₊, log p / p - log x| ≤ 2` (`1 ≤ x`).
-* **Mertens' second theorem** (`meisselMertensConstant`, `mertens_second`,
-  `tendsto_sum_primesLE_inv_sub_log_log`):
-  `|∑ p ∈ Nat.primesLE ⌊x⌋₊, p⁻¹ - log (log x) - meisselMertensConstant| ≤ 4 / log x` (`2 ≤ x`).
-* **Mertens' third theorem** (`mertens_third_log`, `mertens_third_bounds`,
-  `tendsto_log_mul_prod_primesLE_one_sub_inv`): explicit logarithmic, product, and asymptotic bounds
-  with limit `Real.exp (-Real.eulerMascheroniConstant)`.
+The explicit quantitative bounds below establish concrete constants (`1`, `2`, `4`, `5`,
+`Real.exp (-9)`, `3`) and `ℕ`-indexed asymptotic forms; `mertens_third_bounds` is a coarse
+explicit `Θ(1 / Real.log x)` product corollary rather than a tight `Real.exp (-γ)` estimate.
+
+## Main definitions
+
+* `Cslib.ForMathlib.NumberTheory.Mertens.meisselMertensConstant`: the Meissel–Mertens constant
+  `Real.eulerMascheroniConstant + ∑' p : Nat.Primes, (Real.log (1 - (p : ℝ)⁻¹) + (p : ℝ)⁻¹)`
+  (with convergence certificate
+  `Cslib.ForMathlib.NumberTheory.Mertens.summable_log_one_sub_inv_add_inv`).
+
+## Main results
+
+* `Cslib.ForMathlib.NumberTheory.Mertens.sum_vonMangoldt_mul_div_eq_log_factorial`: supporting
+  Legendre–Chebyshev factorial identity `∑ n ∈ Icc 1 N, Λ n * ⌊N / n⌋ = Real.log (N!)`.
+* `Cslib.ForMathlib.NumberTheory.Mertens.abs_sum_vonMangoldt_div_sub_log_le`: supporting explicit
+  von Mangoldt reciprocal estimate `|∑ n ∈ Icc 1 N, Λ n / n - Real.log N| ≤ 1` (`1 ≤ N`).
+* `Cslib.ForMathlib.NumberTheory.Mertens.mertens_first`: supporting explicit step toward Mertens'
+  first theorem, `|∑ p ∈ Nat.primesLE ⌊x⌋₊, Real.log p / p - Real.log x| ≤ 2` (`1 ≤ x`).
+* `Cslib.ForMathlib.NumberTheory.Mertens.mertens_second`: supporting explicit step toward Mertens'
+  second theorem,
+  `|∑ p ∈ Nat.primesLE ⌊x⌋₊, p⁻¹ - Real.log (Real.log x) - meisselMertensConstant| ≤ 4 / Real.log x`
+  (`2 ≤ x`).
+* `Cslib.ForMathlib.NumberTheory.Mertens.tendsto_sum_primesLE_inv_sub_log_log`: `ℕ`-indexed
+  asymptotic limit `∑ p ∈ Nat.primesLE N, p⁻¹ - Real.log (Real.log N) → meisselMertensConstant`.
+* `Cslib.ForMathlib.NumberTheory.Mertens.mertens_third_log`: supporting explicit logarithmic
+  estimate toward Mertens' third theorem,
+  `|Real.log (∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - p⁻¹)) + Real.log (Real.log x) + γ| ≤ 5 / Real.log x`
+  (`2 ≤ x`).
+* `Cslib.ForMathlib.NumberTheory.Mertens.mertens_third_bounds`: coarse explicit product corollary
+  `Real.exp (-9) / Real.log x ≤ ∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - p⁻¹) ≤ 3 / Real.log x` (`2 ≤ x`).
+* `Cslib.ForMathlib.NumberTheory.Mertens.tendsto_log_mul_prod_primesLE_one_sub_inv`: `ℕ`-indexed
+  asymptotic prime-product limit
+  `Real.log N * ∏ p ∈ Nat.primesLE N, (1 - p⁻¹) → Real.exp (-Real.eulerMascheroniConstant)`.
+
+## References
+
+* F. Mertens, *Ein Beitrag zur analytischen Zahlentheorie* [Mertens1874] (topic-level supporting
+  reference; primary text not inspected, tracked in `#18008`).
+* G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers* [HardyWright2008]
+  (topic-level background; primary text not inspected, tracked in `#18008`).
+* H. L. Montgomery and R. C. Vaughan, *Multiplicative Number Theory I: Classical Theory*
+  [MontgomeryVaughan2007] (topic-level background; primary text not inspected, tracked in `#18008`).
 -/
 
 public section
@@ -60,7 +95,9 @@ open scoped ArithmeticFunction BigOperators Nat Topology
 
 /-! ### Legendre's factorial identity and Mertens' first theorem -/
 
-/-- Legendre–Chebyshev factorial identity: `∑ n ∈ Icc 1 N, Λ n * ⌊N / n⌋ = log (N!)`. -/
+/-- Unregistered supporting step toward `#18008` (not yet a registered cited endpoint), after
+`[Mertens1874]` and `[HardyWright2008]`: Legendre–Chebyshev factorial identity
+`∑ n ∈ Icc 1 N, Λ n * ⌊N / n⌋ = log (N!)`. -/
 theorem sum_vonMangoldt_mul_div_eq_log_factorial (N : ℕ) :
     ∑ n ∈ Icc 1 N, Λ n * ((N / n : ℕ) : ℝ) = log (N ! : ℝ) := by
   induction N with
@@ -107,7 +144,7 @@ private lemma sum_vonMangoldt_mul_div_sub_bounds (N : ℕ) :
       (N : ℝ) * (∑ n ∈ Icc 1 N, Λ n / (n : ℝ)) - log (N ! : ℝ) ≤ Chebyshev.psi (N : ℝ) := by
   rw [← sum_vonMangoldt_mul_div_eq_log_factorial, mul_sum, ← sum_sub_distrib,
     Chebyshev.psi_eq_sum_Icc, Nat.floor_natCast, ← add_sum_Ioc_eq_sum_Icc (Nat.zero_le N),
-    show Λ 0 = 0 by simp, zero_add, show Ioc 0 N = Icc 1 N by ext; simp; omega]
+    show Λ 0 = 0 by simp, zero_add, ← Icc_add_one_left_eq_Ioc 0 N]
   have hterm : ∀ n ∈ Icc 1 N, 0 ≤ (N : ℝ) * (Λ n / (n : ℝ)) - Λ n * ((N / n : ℕ) : ℝ) ∧
       (N : ℝ) * (Λ n / (n : ℝ)) - Λ n * ((N / n : ℕ) : ℝ) ≤ Λ n := fun n hn => by
     have hn_pos : 0 < n := (mem_Icc.mp hn).1
@@ -125,7 +162,8 @@ private lemma sum_vonMangoldt_mul_div_sub_bounds (N : ℕ) :
       mul_le_of_le_one_right ArithmeticFunction.vonMangoldt_nonneg h1⟩
   exact ⟨sum_nonneg fun n hn => (hterm n hn).1, sum_le_sum fun n hn => (hterm n hn).2⟩
 
-/-- Mertens' first estimate for the von Mangoldt function:
+/-- Unregistered supporting step toward `#18008` (not yet the registered cited endpoint), after
+`[Mertens1874]` and `[HardyWright2008]`: explicit von Mangoldt reciprocal estimate
 `|∑ n ∈ Icc 1 N, Λ n / n - log N| ≤ 1` for all `N ≥ 1`. -/
 theorem abs_sum_vonMangoldt_div_sub_log_le {N : ℕ} (hN : 1 ≤ N) :
     |∑ n ∈ Icc 1 N, Λ n / (n : ℝ) - log N| ≤ 1 := by
@@ -147,33 +185,30 @@ theorem abs_sum_vonMangoldt_div_sub_log_le {N : ℕ} (hN : 1 ≤ N) :
   exact ⟨by linarith [le_of_mul_le_mul_left hmul_low hN0],
     by linarith [le_of_mul_le_mul_left hmul_upp hN0]⟩
 
-private lemma theta_succ (k : ℕ) :
-    Chebyshev.theta ((k + 1 : ℕ) : ℝ) =
-      Chebyshev.theta (k : ℝ) + if (k + 1).Prime then log ((k + 1 : ℕ) : ℝ) else 0 := by
-  rw [Chebyshev.theta_eq_sum_primesLE_log, Chebyshev.theta_eq_sum_primesLE_log, Nat.primesLE_succ]
-  split_ifs with hp
-  · rw [sum_insert (Nat.notMem_primesLE _)]
-    ring
-  · ring
-
 private lemma abel_theta_sum {a N : ℕ} (ha : 1 ≤ a) (hN : a ≤ N) (w : ℕ → ℝ) :
     ∑ p ∈ (Nat.primesLE N).filter (fun p => a ≤ p), log p * w p =
       Chebyshev.theta (N : ℝ) * w N - Chebyshev.theta ((a - 1 : ℕ) : ℝ) * w a +
         ∑ n ∈ Ico a N, Chebyshev.theta (n : ℝ) * (w n - w (n + 1)) := by
-  let g : ℕ → ℝ := fun n => Chebyshev.theta ((n - 1 : ℕ) : ℝ) * w n
+  let g : ℕ → ℝ := fun n => if n.Prime then log (n : ℝ) else 0
+  have htheta : ∀ k : ℕ, ∑ i ∈ range (k + 1), g i = Chebyshev.theta (k : ℝ) := fun k => by
+    rw [Chebyshev.theta_eq_sum_primesLE_log, Nat.primesLE_eq_filter_range, sum_filter]
   have hfilt : (Nat.primesLE N).filter (fun p => a ≤ p) = (Ico a (N + 1)).filter Nat.Prime :=
     Finset.ext fun p => by
       simp only [mem_filter, Nat.mem_primesLE, mem_Ico]
       exact ⟨fun ⟨⟨_, hp⟩, h2⟩ => ⟨⟨h2, by omega⟩, hp⟩, fun ⟨⟨h2, _⟩, hp⟩ => ⟨⟨by omega, hp⟩, h2⟩⟩
-  have hterm : ∑ n ∈ Ico a (N + 1), (if n.Prime then log (n : ℝ) * w n else 0) =
-      ∑ n ∈ Ico a (N + 1), (g (n + 1) - g n + Chebyshev.theta (n : ℝ) * (w n - w (n + 1))) :=
-    sum_congr rfl fun n hn => by
-      have hth := Nat.sub_add_cancel (ha.trans (mem_Ico.mp hn).1) ▸ theta_succ (n - 1)
-      simp only [g, Nat.add_sub_cancel, hth]
-      split_ifs <;> ring
-  rw [hfilt, sum_filter, hterm, sum_add_distrib, sum_Ico_sub g (by omega : a ≤ N + 1),
-    sum_Ico_succ_top hN]
-  simp only [g, Nat.add_sub_cancel]; ring
+  rw [hfilt, sum_filter]
+  have hparts := sum_Ico_by_parts w g (by omega : a < N + 1)
+  simp only [smul_eq_mul, Nat.add_sub_cancel] at hparts
+  rw [show ∑ p ∈ Ico a (N + 1), (if p.Prime then log p * w p else 0) =
+      ∑ i ∈ Ico a (N + 1), w i * g i from sum_congr rfl fun p _ => by
+    simp only [g]; split_ifs <;> ring, hparts, htheta N,
+    ← Nat.sub_add_cancel ha, htheta (a - 1), Nat.sub_add_cancel ha,
+    show ∑ x ∈ Ico a N, (w (x + 1) - w x) * ∑ i ∈ range (x + 1), g i =
+      ∑ x ∈ Ico a N, (w (x + 1) - w x) * Chebyshev.theta (x : ℝ) from
+    sum_congr rfl fun x _ => by rw [htheta x], sub_eq_add_neg, ← sum_neg_distrib]
+  simp only [mul_comm, ← sum_congr rfl fun n (_ : n ∈ Ico a N) =>
+    show -((w (n + 1) - w n) * Chebyshev.theta (n : ℝ)) =
+      Chebyshev.theta (n : ℝ) * (w n - w (n + 1)) by ring]
 
 private lemma theta_inv_diff_sum_le {N : ℕ} (hN : 7 ≤ N) :
     ∑ n ∈ Ico 7 N, Chebyshev.theta (n : ℝ) *
@@ -205,16 +240,9 @@ private lemma sum_primesLE_seven_log_div_pred_le (N : ℕ) :
     linarith [log_pos (by norm_num : (1 : ℝ) < 4)]
   have hN7 : 7 ≤ N := Nat.le_of_not_lt hN
   have htheta6 : log 30 ≤ Chebyshev.theta 6 := by
-    have hle := (sum_le_sum_of_subset_of_nonneg (s := {2, 3, 5}) fun p hp => by
-        simp only [mem_insert, mem_singleton] at hp
-        rcases hp with rfl | rfl | rfl <;> decide
-      fun p _ _ => log_natCast_nonneg p).trans_eq
-      ((show (6 : ℝ) = ((6 : ℕ) : ℝ) by norm_num) ▸ (Chebyshev.theta_eq_sum_primesLE_log 6).symm)
-    rw [sum_insert (by decide), sum_insert (by decide), sum_singleton] at hle
-    norm_num at hle
-    rw [show (30 : ℝ) = 2 * 3 * 5 by norm_num, log_mul (by norm_num) (by norm_num),
-      log_mul (by norm_num) (by norm_num)]
-    linarith
+    rw [Chebyshev.theta_eq_log_primorial, show ⌊(6 : ℝ)⌋₊ = 6 from Nat.floor_natCast 6,
+      show primorial 6 = 30 by decide]
+    norm_num
   have hNr : (7 : ℝ) ≤ N := by exact_mod_cast hN7
   have hhead : Chebyshev.theta (N : ℝ) / ((N : ℝ) * (N - 1)) ≤ log 4 / ((N : ℝ) - 1) :=
     (div_le_div_of_nonneg_right (Chebyshev.theta_le_log4_mul_x (by positivity))
@@ -231,19 +259,9 @@ private lemma sum_primesLE_seven_log_div_pred_le (N : ℕ) :
 private lemma sum_Ico_two_prime_inv_pow_le {p m : ℕ} (hp : 2 ≤ p) :
     ∑ k ∈ Ico 2 m, ((p : ℝ)⁻¹) ^ k ≤ 1 / ((p : ℝ) * (p - 1)) := by
   have hpr : (2 : ℝ) ≤ p := by exact_mod_cast hp
-  have hden : 0 < (p : ℝ) * (p - 1) := by nlinarith
-  rcases le_or_gt m 2 with hm | hm
-  · exact (Ico_eq_empty_of_le hm ▸ sum_empty).trans_le (div_nonneg zero_le_one hden.le)
-  have htel : (1 - (p : ℝ)⁻¹) * ∑ k ∈ Ico 2 m, ((p : ℝ)⁻¹) ^ k =
-      ((p : ℝ)⁻¹) ^ 2 - ((p : ℝ)⁻¹) ^ m := by
-    rw [mul_sum, show ((p : ℝ)⁻¹) ^ 2 - ((p : ℝ)⁻¹) ^ m =
-        -((p : ℝ)⁻¹) ^ m - -((p : ℝ)⁻¹) ^ 2 by ring,
-      ← sum_Ico_sub (fun k => -((p : ℝ)⁻¹) ^ k) hm.le]
-    exact sum_congr rfl fun k _ => (pow_succ ((p : ℝ)⁻¹) k).symm ▸ by ring
-  rw [le_div_iff₀ hden, mul_comm, show (p : ℝ) * (p - 1) = (p : ℝ) ^ 2 * (1 - (p : ℝ)⁻¹) by
-    field_simp [show (p : ℝ) ≠ 0 by linarith], mul_assoc, htel]
-  nlinarith [show (p : ℝ) ^ 2 * ((p : ℝ)⁻¹) ^ 2 = 1 by field_simp [show (p : ℝ) ≠ 0 by linarith],
-    sq_nonneg (p : ℝ), pow_nonneg (inv_nonneg.mpr (by positivity : (0 : ℝ) ≤ p)) m]
+  refine (geom_sum_Ico_le_of_lt_one (by positivity)
+    (inv_lt_one_of_one_lt₀ (by linarith))).trans_eq ?_
+  field_simp [show (p : ℝ) ≠ 0 by linarith, show (p : ℝ) - 1 ≠ 0 by linarith]
 
 private lemma sum_vonMangoldt_div_eq_sum_primePow {N : ℕ} (hN : 2 ≤ N) :
     ∑ n ∈ Icc 1 N, Λ n / (n : ℝ) - ∑ p ∈ Nat.primesLE N, log p / (p : ℝ) =
@@ -254,17 +272,14 @@ private lemma sum_vonMangoldt_div_eq_sum_primePow {N : ℕ} (hN : 2 ≤ N) :
       simpa using log_le_log zero_lt_two (by exact_mod_cast hN)
   have hi : ∑ n ∈ Icc 1 N, Λ n / (n : ℝ) =
       ∑ n ∈ (Ioc 0 ⌊(N : ℝ)⌋₊).filter IsPrimePow, Λ n / (n : ℝ) := by
-    rw [Nat.floor_natCast, sum_filter, show Ioc 0 N = Icc 1 N by ext; simp; omega]
+    rw [Nat.floor_natCast, sum_filter, ← Icc_add_one_left_eq_Ioc 0 N]
     exact sum_congr rfl fun n _ => by
       split_ifs with hpp <;> [rfl; simp [ArithmeticFunction.vonMangoldt_eq_zero_iff.mpr hpp]]
   rw [hi, Chebyshev.sum_PrimePow_eq_sum_sum _ (Nat.cast_nonneg N), ← add_sum_Ioc_eq_sum_Icc hM1,
-    show Ioc 1 ⌊log (N : ℝ) / log 2⌋₊ = Icc 2 ⌊log (N : ℝ) / log 2⌋₊ by ext; simp; omega]
+    ← Icc_add_one_left_eq_Ioc 1 _, show (1 + 1 : ℕ) = 2 from rfl]
   have hk1 : ∑ p ∈ (Ioc 0 ⌊(N : ℝ) ^ ((1 : ℝ) / ((1 : ℕ) : ℝ))⌋₊).filter Nat.Prime,
       Λ (p ^ 1) / ((p ^ 1 : ℕ) : ℝ) = ∑ p ∈ Nat.primesLE N, log p / (p : ℝ) := by
-    rw [Nat.cast_one, div_one, rpow_one, Nat.floor_natCast,
-      show (Ioc 0 N).filter Nat.Prime = Nat.primesLE N from Finset.ext fun p => by
-        simp only [mem_filter, mem_Ioc, Nat.mem_primesLE]
-        exact ⟨fun h => ⟨h.1.2, h.2⟩, fun h => ⟨⟨h.2.pos, h.1⟩, h.2⟩⟩]
+    rw [Nat.cast_one, div_one, rpow_one, Nat.floor_natCast, ← Nat.primesLE_eq_filter_Ioc_zero N]
     exact sum_congr rfl fun p hp => by
       rw [pow_one, ArithmeticFunction.vonMangoldt_apply_prime (Nat.prime_of_mem_primesLE hp)]
   rw [hk1, show ∑ k ∈ Icc 2 ⌊log (N : ℝ) / log 2⌋₊,
@@ -276,21 +291,12 @@ private lemma sum_vonMangoldt_div_eq_sum_primePow {N : ℕ} (hN : 2 ≤ N) :
         ArithmeticFunction.vonMangoldt_apply_prime (mem_filter.mp hp).2, Nat.cast_pow],
     add_sub_cancel_left]
 
-/-- Higher prime powers account for at most `∑ p ≤ N, log p / (p * (p - 1))` in `∑ Λ n / n`. -/
-theorem sum_vonMangoldt_sub_prime_tail_bounds (N : ℕ) :
+private theorem sum_vonMangoldt_sub_prime_tail_bounds (N : ℕ) :
     0 ≤ ∑ n ∈ Icc 1 N, Λ n / (n : ℝ) - ∑ p ∈ Nat.primesLE N, log p / (p : ℝ) ∧
       ∑ n ∈ Icc 1 N, Λ n / (n : ℝ) - ∑ p ∈ Nat.primesLE N, log p / (p : ℝ) ≤
         ∑ p ∈ Nat.primesLE N, log p / ((p : ℝ) * (p - 1)) := by
   by_cases hN2 : N < 2
-  · have h1 : ∑ n ∈ Icc 1 N, Λ n / (n : ℝ) = 0 :=
-      sum_eq_zero fun n hn => by simp [show n = 1 by have := mem_Icc.mp hn; omega]
-    have h2 : Nat.primesLE N = ∅ := Finset.ext fun p => by
-      simp only [Nat.mem_primesLE, notMem_empty, iff_false]
-      intro ⟨_, hp⟩
-      have := hp.two_le
-      omega
-    rw [h1, h2, sum_empty, sum_empty, sub_zero]
-    exact ⟨le_rfl, le_rfl⟩
+  · interval_cases N <;> simp [Nat.primesLE_zero, Nat.primesLE_one]
   have hN : 2 ≤ N := Nat.le_of_not_lt hN2
   set M := ⌊log (N : ℝ) / log 2⌋₊
   rw [sum_vonMangoldt_div_eq_sum_primePow hN]
@@ -308,7 +314,7 @@ theorem sum_vonMangoldt_sub_prime_tail_bounds (N : ℕ) :
                 (Nat.cast_nonneg k))), (mem_filter.mp hp).2⟩)
           fun p _ _ => div_nonneg (log_natCast_nonneg p) (by positivity)
     _ = ∑ p ∈ Nat.primesLE N, log p * ∑ k ∈ Ico 2 (M + 1), ((p : ℝ)⁻¹) ^ k := by
-        rw [sum_comm, show Icc 2 M = Ico 2 (M + 1) by ext; simp]
+        rw [sum_comm, ← Ico_add_one_right_eq_Icc 2 M]
         exact sum_congr rfl fun p _ => by
           rw [mul_sum]
           exact sum_congr rfl fun k _ => by rw [div_eq_mul_inv, inv_pow]
@@ -316,9 +322,7 @@ theorem sum_vonMangoldt_sub_prime_tail_bounds (N : ℕ) :
         sum_le_sum fun p hp => (mul_one_div (log (p : ℝ)) _).symm ▸ mul_le_mul_of_nonneg_left
           (sum_Ico_two_prime_inv_pow_le (Nat.two_le_of_mem_primesLE hp)) (log_natCast_nonneg p)
 
-/-- Comparison between von Mangoldt and prime-reciprocal sums:
-`0 ≤ ∑ n ∈ Icc 1 N, Λ n / n - ∑ p ∈ Nat.primesLE N, log p / p ≤ 1`. -/
-theorem sum_vonMangoldt_sub_prime_log_div_le (N : ℕ) :
+private theorem sum_vonMangoldt_sub_prime_log_div_le (N : ℕ) :
     0 ≤ ∑ n ∈ Icc 1 N, Λ n / (n : ℝ) - ∑ p ∈ Nat.primesLE N, log p / (p : ℝ) ∧
       ∑ n ∈ Icc 1 N, Λ n / (n : ℝ) - ∑ p ∈ Nat.primesLE N, log p / (p : ℝ) ≤ 1 := by
   obtain ⟨hnn, htail⟩ := sum_vonMangoldt_sub_prime_tail_bounds N
@@ -346,8 +350,9 @@ theorem sum_vonMangoldt_sub_prime_log_div_le (N : ℕ) :
   norm_num at h3 h5 h30 h4
   linarith [sum_primesLE_seven_log_div_pred_le N, log_two_lt_d9]
 
-/-- **Mertens' first theorem**: for every real `x ≥ 1`,
-`|∑ p ∈ Nat.primesLE ⌊x⌋₊, Real.log p / p - Real.log x| ≤ 2`. -/
+/-- Unregistered supporting step toward `#18008` (not yet the registered cited endpoint), after
+`[Mertens1874]` and `[HardyWright2008]`: explicit bound
+`|∑ p ∈ Nat.primesLE ⌊x⌋₊, Real.log p / p - Real.log x| ≤ 2` for every real `x ≥ 1`. -/
 theorem mertens_first {x : ℝ} (hx : 1 ≤ x) :
     |∑ p ∈ Nat.primesLE ⌊x⌋₊, log p / (p : ℝ) - log x| ≤ 2 := by
   set N := ⌊x⌋₊
@@ -384,9 +389,7 @@ theorem mertens_first {x : ℝ} (hx : 1 ≤ x) :
 
 private lemma primesLE_sum_monotone {g : ℕ → ℝ} (hg : ∀ n, 0 ≤ g n) :
     Monotone (fun t : ℝ => ∑ p ∈ Nat.primesLE ⌊t⌋₊, g p) := fun _ _ hxy =>
-  sum_le_sum_of_subset_of_nonneg (fun _ hp => Nat.mem_primesLE.mpr
-    ⟨(Nat.mem_primesLE.mp hp).1.trans (Nat.floor_mono hxy), (Nat.mem_primesLE.mp hp).2⟩)
-    fun _ _ _ => hg _
+  sum_le_sum_of_subset_of_nonneg (Nat.primesLE_mono (Nat.floor_mono hxy)) fun _ _ _ => hg _
 
 private lemma hasDerivAt_inv_log {t : ℝ} (ht : 2 ≤ t) :
     HasDerivAt (fun u => (log u)⁻¹) (-(t * log t ^ 2)⁻¹) t := by
@@ -413,8 +416,7 @@ private lemma integral_Ioc_log_div_mul_log_sq {x : ℝ} (hx : 2 ≤ x) :
       (by fun_prop (disch := simp [(hne t ht).1, (hne t ht).2]) :
         ContinuousAt _ t).continuousWithinAt)
 
-/-- Abel summation identity relating `∑ p ≤ x, p⁻¹` to `∑ p ≤ t, log p / p`. -/
-theorem sum_primesLE_inv_eq_abel (x : ℝ) :
+private theorem sum_primesLE_inv_eq_abel {x : ℝ} (_hx : 2 ≤ x) :
     ∑ p ∈ Nat.primesLE ⌊x⌋₊, (p : ℝ)⁻¹ =
       (∑ p ∈ Nat.primesLE ⌊x⌋₊, log p / (p : ℝ)) / log x +
         ∫ t in Set.Ioc 2 x, (∑ p ∈ Nat.primesLE ⌊t⌋₊, log p / (p : ℝ)) / (t * log t ^ 2) := by
@@ -461,6 +463,13 @@ private lemma integral_Ioi_two_div_mul_log_sq {a : ℝ} (ha : 2 ≤ a) :
     (integral_Ioi_of_hasDerivAt_of_nonneg' hderiv hpos htend).trans ?_⟩
   ring
 
+private lemma norm_mertensFirstErr_div_le {t : ℝ} (ht : 2 < t) :
+    ‖((∑ p ∈ Nat.primesLE ⌊t⌋₊, log p / (p : ℝ)) - log t) / (t * log t ^ 2)‖ ≤
+      2 * (t * log t ^ 2)⁻¹ := by
+  have hden : 0 < t * log t ^ 2 := mul_pos (by linarith) (sq_pos_of_pos (log_pos (by linarith)))
+  rw [Real.norm_eq_abs, abs_div, abs_of_pos hden, div_eq_mul_inv]
+  exact mul_le_mul_of_nonneg_right (mertens_first (by linarith)) (inv_nonneg.mpr hden.le)
+
 private lemma integrableOn_mertensFirstErr_div_Ioi {a : ℝ} (ha : 2 ≤ a) :
     IntegrableOn (fun t =>
       ((∑ p ∈ Nat.primesLE ⌊t⌋₊, log p / (p : ℝ)) - log t) / (t * log t ^ 2)) (Set.Ioi a) := by
@@ -469,12 +478,7 @@ private lemma integrableOn_mertensFirstErr_div_Ioi {a : ℝ} (ha : 2 ≤ a) :
       (Nat.cast_nonneg p)).measurable.sub measurable_log).div
       (measurable_id.mul (measurable_log.pow_const 2))).aestronglyMeasurable
   · filter_upwards [ae_restrict_mem measurableSet_Ioi] with t ht
-    have hden : 0 < t * log t ^ 2 :=
-      mul_pos (by linarith [Set.mem_Ioi.mp ht])
-        (sq_pos_of_pos (log_pos (by linarith [Set.mem_Ioi.mp ht])))
-    rw [Real.norm_eq_abs, abs_div, abs_of_pos hden, div_eq_mul_inv]
-    exact mul_le_mul_of_nonneg_right (mertens_first (by linarith [Set.mem_Ioi.mp ht]))
-      (inv_nonneg.mpr hden.le)
+    exact norm_mertensFirstErr_div_le (ha.trans_lt (Set.mem_Ioi.mp ht))
 
 private noncomputable def meisselMertensIntegral : ℝ :=
   1 - log (log 2) + ∫ t in Set.Ioi (2 : ℝ),
@@ -486,7 +490,7 @@ private lemma abs_sum_primesLE_inv_sub_log_log_sub_integral_le {x : ℝ} (hx : 2
   let f : ℝ → ℝ := fun t => (S t - log t) / (t * log t ^ 2)
   have hlogx : 0 < log x := log_pos (by linarith)
   have hint_full : IntegrableOn f (Set.Ioi 2) := integrableOn_mertensFirstErr_div_Ioi le_rfl
-  have hint_tail : IntegrableOn f (Set.Ioi x) := integrableOn_mertensFirstErr_div_Ioi hx
+  have hint_tail : IntegrableOn f (Set.Ioi x) := hint_full.mono_set (Set.Ioi_subset_Ioi hx)
   have hsplit := intervalIntegral.integral_interval_add_Ioi hint_full hint_tail
   rw [intervalIntegral.integral_of_le hx] at hsplit
   have hIoc_split : ∫ t in Set.Ioc 2 x, S t / (t * log t ^ 2) =
@@ -501,7 +505,7 @@ private lemma abs_sum_primesLE_inv_sub_log_log_sub_integral_le {x : ℝ} (hx : 2
   have heq : ∑ p ∈ Nat.primesLE ⌊x⌋₊, (p : ℝ)⁻¹ - log (log x) - meisselMertensIntegral =
       (S x - log x) / log x - ∫ t in Set.Ioi x, f t := by
     dsimp only [meisselMertensIntegral]
-    rw [sum_primesLE_inv_eq_abel x, hIoc_split, ← hsplit]
+    rw [sum_primesLE_inv_eq_abel hx, hIoc_split, ← hsplit]
     have hdiv : S x / log x - 1 = (S x - log x) / log x := by field_simp [hlogx.ne']
     linarith
   have hhead : |(S x - log x) / log x| ≤ 2 / log x := by
@@ -510,22 +514,12 @@ private lemma abs_sum_primesLE_inv_sub_log_log_sub_integral_le {x : ℝ} (hx : 2
   obtain ⟨hint_g, hval⟩ := integral_Ioi_two_div_mul_log_sq hx
   have htail_bd : |∫ t in Set.Ioi x, f t| ≤ 2 / log x :=
     (Real.norm_eq_abs _ ▸ norm_integral_le_integral_norm f).trans
-      ((setIntegral_mono_on hint_tail.norm hint_g measurableSet_Ioi fun t ht => by
-        have hden : 0 < t * log t ^ 2 :=
-          mul_pos (by linarith [Set.mem_Ioi.mp ht])
-            (sq_pos_of_pos (log_pos (by linarith [Set.mem_Ioi.mp ht])))
-        rw [Real.norm_eq_abs]
-        simp only [f]
-        rw [abs_div, abs_of_pos hden, div_eq_mul_inv]
-        exact mul_le_mul_of_nonneg_right (mertens_first (by linarith [Set.mem_Ioi.mp ht]))
-          (inv_nonneg.mpr hden.le)).trans hval.le)
+      ((setIntegral_mono_on hint_tail.norm hint_g measurableSet_Ioi fun t ht =>
+        norm_mertensFirstErr_div_le (hx.trans_lt (Set.mem_Ioi.mp ht))).trans hval.le)
   rw [heq]
   exact (abs_sub _ _).trans ((add_le_add hhead htail_bd).trans_eq (by ring))
 
 /-! ### Relating the Meissel–Mertens constant to `γ` via `ζ(s)` -/
-
-private lemma coe_primes_injective : Function.Injective (fun p : Nat.Primes => (p : ℕ)) :=
-  fun _ _ h => Subtype.ext h
 
 private lemma abs_log_one_sub_add_le_sq {y : ℝ} (hy1 : y ≤ 1 / 2) :
     |-log (1 - y) - y| ≤ y ^ 2 := by
@@ -542,14 +536,13 @@ private lemma abs_log_one_sub_prime_inv_le {p : ℕ} (hp : p.Prime) :
     show -(-log (1 - (p : ℝ)⁻¹) - (p : ℝ)⁻¹) = log (1 - (p : ℝ)⁻¹) + (p : ℝ)⁻¹ by ring] using
     abs_log_one_sub_add_le_sq hinv_half
 
-/-- The series `∑' p : Nat.Primes, (log (1 - p⁻¹) + p⁻¹)` converges absolutely. -/
+/-- Convergence certificate for `meisselMertensConstant`: the series
+`∑' p : Nat.Primes, (Real.log (1 - (p : ℝ)⁻¹) + (p : ℝ)⁻¹)` converges absolutely. -/
 theorem summable_log_one_sub_inv_add_inv :
     Summable (fun p : Nat.Primes => log (1 - (p : ℝ)⁻¹) + (p : ℝ)⁻¹) := by
-  have hsq : Summable (fun p : Nat.Primes => ((p : ℝ)⁻¹) ^ 2) := by
-    refine ((Real.summable_nat_rpow_inv.mpr one_lt_two).comp_injective
-      coe_primes_injective).congr fun p => ?_
-    change ((p : ℝ) ^ (2 : ℝ))⁻¹ = _
-    rw [rpow_two, inv_pow]
+  have hsq : Summable (fun p : Nat.Primes => ((p : ℝ)⁻¹) ^ 2) :=
+    ((Real.summable_one_div_nat_pow.mpr one_lt_two).comp_injective
+      Nat.Primes.coe_nat_injective).congr fun p => by simp
   exact Summable.of_norm_bounded hsq fun p =>
     Real.norm_eq_abs _ ▸ abs_log_one_sub_prime_inv_le p.prop
 
@@ -557,13 +550,6 @@ theorem summable_log_one_sub_inv_add_inv :
 `M = γ + ∑' p : Nat.Primes, (Real.log (1 - (p : ℝ)⁻¹) + (p : ℝ)⁻¹)`. -/
 @[expose] noncomputable def meisselMertensConstant : ℝ :=
   Real.eulerMascheroniConstant + ∑' p : Nat.Primes, (log (1 - (p : ℝ)⁻¹) + (p : ℝ)⁻¹)
-
-private lemma summable_prime_rpow_neg {s : ℝ} (hs : 1 < s) :
-    Summable (fun p : Nat.Primes => (p : ℝ) ^ (-s)) := by
-  refine ((Real.summable_nat_rpow_inv.mpr hs).comp_injective
-    coe_primes_injective).congr fun p => ?_
-  change ((p : ℝ) ^ s)⁻¹ = _
-  rw [rpow_neg (Nat.cast_nonneg _)]
 
 private lemma norm_neg_log_one_sub_rpow_sub_le {s : ℝ} (hs : 1 < s) (p : Nat.Primes) :
     ‖-log (1 - (p : ℝ) ^ (-s)) - (p : ℝ) ^ (-s)‖ ≤ (p : ℝ) ^ (-2 : ℝ) := by
@@ -646,13 +632,11 @@ private lemma integral_Ioc_one_two_primeRecip_zero {s : ℝ} :
   rw [intervalIntegral.integral_of_le one_le_two, MeasureTheory.integral_Ioc_eq_integral_Ioo]
   refine setIntegral_eq_zero_of_forall_eq_zero fun t ht => ?_
   have hfl : ⌊t⌋₊ ≤ 1 := Nat.lt_succ_iff.mp ((Nat.floor_lt (by linarith [ht.1])).mpr ht.2)
-  have hemp : Nat.primesLE ⌊t⌋₊ = ∅ := eq_empty_of_forall_notMem fun p hp => by
-    have := (Nat.mem_primesLE.mp hp).2.two_le; have := (Nat.mem_primesLE.mp hp).1; omega
-  rw [show ∑ k ∈ Icc 0 ⌊t⌋₊, (if k.Prime then (k : ℝ)⁻¹ else 0) = ∑ p ∈ Nat.primesLE ⌊t⌋₊,
-    (p : ℝ)⁻¹ by rw [Nat.primesLE_eq_filter_Icc_zero, sum_filter], hemp, sum_empty, mul_zero]
+  have hemp : Nat.primesLE ⌊t⌋₊ = ∅ := by
+    interval_cases ⌊t⌋₊ <;> simp [Nat.primesLE_zero, Nat.primesLE_one]
+  rw [← sum_filter, ← Nat.primesLE_eq_filter_Icc_zero, hemp, sum_empty, mul_zero]
 
-/-- Integral Abel summation representation of `∑' p : Nat.Primes, p ^ (-s)` for `1 < s`. -/
-theorem tsum_prime_rpow_neg_eq_abel {s : ℝ} (hs : 1 < s) :
+private theorem tsum_prime_rpow_neg_eq_abel {s : ℝ} (hs : 1 < s) :
     ∑' p : Nat.Primes, (p : ℝ) ^ (-s) =
       (s - 1) * ∫ t in Set.Ioi (2 : ℝ),
         (∑ p ∈ Nat.primesLE ⌊t⌋₊, (p : ℝ)⁻¹) * t ^ (-s) := by
@@ -676,19 +660,18 @@ theorem tsum_prime_rpow_neg_eq_abel {s : ℝ} (hs : 1 < s) :
   have habel := tendsto_sum_mul_atTop_nhds_one_sub_integral₀ c (by simp [c])
     (fun t ht => differentiableAt_fun_id.rpow_const (Or.inl (by linarith [Set.mem_Ici.mp ht])))
     hf_int (tendsto_primeRecip_rpow_zero hs) hg_dom hg_int
+  have hfun : (fun k : ℕ => if k.Prime then (k : ℝ) ^ (-s) else 0) =
+      fun k : ℕ => (k : ℝ) ^ (-(s - 1)) * c k := funext fun k => by
+    by_cases hk : k.Prime
+    · simp only [c, hk, ↓reduceIte]
+      rw [← rpow_neg_one, ← rpow_add (by exact_mod_cast hk.pos), show -(s - 1) + -1 = -s by ring]
+    · simp [c, hk]
   have hsum : HasSum (fun k : ℕ => (k : ℝ) ^ (-(s - 1)) * c k)
       (∑' p : Nat.Primes, (p : ℝ) ^ (-s)) :=
-    (coe_primes_injective.hasSum_iff fun k hk => by
-      simp only [c, show ¬ k.Prime from fun h => hk ⟨⟨k, h⟩, rfl⟩, ↓reduceIte, mul_zero]).mp <|
-      (show (fun p : Nat.Primes => (p : ℝ) ^ (-s)) =
-          (fun k : ℕ => (k : ℝ) ^ (-(s - 1)) * c k) ∘ (fun p : Nat.Primes => (p : ℕ)) from
-        funext fun p => by
-          simp only [Function.comp_apply, c, p.prop, ↓reduceIte]
-          rw [← rpow_neg_one, ← rpow_add (by exact_mod_cast p.prop.pos),
-            show -(s - 1) + -1 = -s by ring]) ▸ (summable_prime_rpow_neg hs).hasSum
+    hfun ▸ (Nat.Primes.hasSum_iff_hasSum_ite (fun k : ℕ => (k : ℝ) ^ (-s))).mp
+      (Nat.Primes.summable_rpow.mpr (by linarith : -s < -1)).hasSum
   have hlhs := (hsum.tendsto_sum_nat.comp (tendsto_add_atTop_nat 1)).congr'
-    (Eventually.of_forall fun n => by
-      rw [Function.comp_apply, show range (n + 1) = Icc 0 n from Finset.ext fun _ => by simp])
+    (Eventually.of_forall fun n => by rw [Function.comp_apply, Nat.range_succ_eq_Icc_zero])
   have hloc := (integrableOn_Ici_iff_integrableOn_Ioi).mp <|
     (locallyIntegrableOn_mul_sum_Icc c zero_le_one hf_int).integrableOn_of_isBigO_atTop
       hg_dom hg_int
@@ -717,49 +700,32 @@ private lemma tendsto_zeta_real_eulerProduct_log :
       (∑' p : Nat.Primes, (p : ℝ) ^ (-s) + log (s - 1)) +
         ∑' p : Nat.Primes, (-log (1 - (p : ℝ) ^ (-s)) - (p : ℝ) ^ (-s)))
       (𝓝[>] (1 : ℝ)) (𝓝 0) := by
-  have heq : ∀ᶠ s in 𝓝[>] (1 : ℝ),
-      (∑' p : Nat.Primes, (p : ℝ) ^ (-s) + log (s - 1)) +
-        ∑' p : Nat.Primes, (-log (1 - (p : ℝ) ^ (-s)) - (p : ℝ) ^ (-s)) =
-      log ((s - 1) * (riemannZeta (s : ℂ)).re) := by
-    filter_upwards [self_mem_nhdsWithin] with s (hs : 1 < s)
-    have heul := riemannZeta_eulerProduct_exp_log (s := (s : ℂ)) (by simpa using hs)
-    have hterm_c (p : Nat.Primes) : -Complex.log (1 - (p : ℂ) ^ (-(s : ℂ))) =
-        ((-log (1 - (p : ℝ) ^ (-s)) : ℝ) : ℂ) := by
-      have hpos : 0 < 1 - (p : ℝ) ^ (-s) := sub_pos.mpr (rpow_lt_one_of_one_lt_of_neg
-        (by exact_mod_cast p.prop.one_lt : (1 : ℝ) < p) (by linarith))
-      rw [← Complex.ofReal_natCast, ← Complex.ofReal_neg,
-        ← Complex.ofReal_cpow (Nat.cast_nonneg _), ← Complex.ofReal_one, ← Complex.ofReal_sub,
-        ← Complex.ofReal_log hpos.le, Complex.ofReal_neg]
-    simp_rw [hterm_c, ← Complex.ofReal_tsum, ← Complex.ofReal_exp] at heul
-    have hzeta_re : (riemannZeta (s : ℂ)).re = exp (∑' p : Nat.Primes, -log (1 - (p : ℝ) ^ (-s))) :=
-      by rw [← heul, Complex.ofReal_re]
-    rw [log_mul (sub_pos.mpr hs).ne' (hzeta_re ▸ exp_pos _).ne', hzeta_re, log_exp,
-      add_right_comm, ← (summable_prime_rpow_neg hs).tsum_add (Summable.of_norm_bounded
-        (summable_prime_rpow_neg one_lt_two) (norm_neg_log_one_sub_rpow_sub_le hs)),
-      add_comm _ (log (s - 1))]
-    exact congrArg (log (s - 1) + ·) (tsum_congr fun _ => by ring).symm
-  have htend_c : Tendsto (fun z : ℂ => (z - 1) * riemannZeta z) (𝓝[≠] (1 : ℂ)) (𝓝 1) := by
-    have hsub1 : Tendsto (fun z : ℂ => z - 1) (𝓝[≠] (1 : ℂ)) (𝓝 0) := by
-      simpa using ((continuous_sub_right (1 : ℂ)).continuousAt.tendsto
-        (x := (1 : ℂ))).mono_left (nhdsWithin_le_nhds (s := ({1} : Set ℂ)ᶜ))
-    simpa using ((hsub1.mul tendsto_riemannZeta_sub_one_div).add_const 1).congr'
-      (Filter.Eventually.mono (self_mem_nhdsWithin (s := ({1} : Set ℂ)ᶜ)) fun z hz => by
-        field_simp [sub_ne_zero.mpr (Set.mem_compl_singleton_iff.mp hz)]; ring)
-  have htend_r : Tendsto (fun s : ℝ => (s - 1) * (riemannZeta (s : ℂ)).re) (𝓝[>] (1 : ℝ)) (𝓝 1) :=
-    (Complex.continuous_re.continuousAt.tendsto.comp (htend_c.comp
-      (tendsto_nhdsWithin_of_tendsto_nhds_of_eventually_within _
-        ((Complex.continuous_ofReal.tendsto 1).mono_left nhdsWithin_le_nhds)
-        (Filter.Eventually.mono self_mem_nhdsWithin fun s hs => by
-          simpa [Complex.ofReal_inj] using (hs : 1 < s).ne')))).congr'
-      (Filter.Eventually.mono self_mem_nhdsWithin fun s _ => by
-        simp [Complex.sub_re, Complex.mul_re])
-  simpa [Function.comp_def, log_one] using
-    ((continuousAt_log one_ne_zero).tendsto.comp htend_r).congr' (heq.mono fun _ h => h.symm)
+  refine ((Asymptotics.isLittleO_one_iff ℝ).mp
+    log_riemannZeta_add_log_sub_isLittleO_ofReal).congr' ?_
+  filter_upwards [self_mem_nhdsWithin] with s (hs : 1 < s)
+  have heul := riemannZeta_eulerProduct_exp_log (s := (s : ℂ)) (by simpa using hs)
+  have hterm_c (p : Nat.Primes) : -Complex.log (1 - (p : ℂ) ^ (-(s : ℂ))) =
+      ((-log (1 - (p : ℝ) ^ (-s)) : ℝ) : ℂ) := by
+    have hpos : 0 < 1 - (p : ℝ) ^ (-s) := sub_pos.mpr (rpow_lt_one_of_one_lt_of_neg
+      (by exact_mod_cast p.prop.one_lt : (1 : ℝ) < p) (by linarith))
+    rw [← Complex.ofReal_natCast, ← Complex.ofReal_neg,
+      ← Complex.ofReal_cpow (Nat.cast_nonneg _), ← Complex.ofReal_one, ← Complex.ofReal_sub,
+      ← Complex.ofReal_log hpos.le, Complex.ofReal_neg]
+  simp_rw [hterm_c, ← Complex.ofReal_tsum, ← Complex.ofReal_exp] at heul
+  have hzeta_re : (riemannZeta (s : ℂ)).re = exp (∑' p : Nat.Primes, -log (1 - (p : ℝ) ^ (-s))) :=
+    by rw [← heul, Complex.ofReal_re]
+  rw [hzeta_re, log_exp]
+  symm
+  rw [add_right_comm, ← (Nat.Primes.summable_rpow.mpr (by linarith :
+      -s < -1)).tsum_add (Summable.of_norm_bounded (Nat.Primes.summable_rpow.mpr
+      (by norm_num : (-2 : ℝ) < -1)) (norm_neg_log_one_sub_rpow_sub_le hs))]
+  exact congrArg (· + log (s - 1)) (tsum_congr fun _ => by ring)
 
 private lemma tendsto_tsum_log_one_sub_inv_sub_inv :
     Tendsto (fun s : ℝ => ∑' p : Nat.Primes, (-log (1 - (p : ℝ) ^ (-s)) - (p : ℝ) ^ (-s)))
       (𝓝[>] (1 : ℝ)) (𝓝 (∑' p : Nat.Primes, (-log (1 - (p : ℝ)⁻¹) - (p : ℝ)⁻¹))) := by
-  refine tendsto_tsum_of_dominated_convergence (summable_prime_rpow_neg one_lt_two) (fun p => ?_)
+  refine tendsto_tsum_of_dominated_convergence
+    (Nat.Primes.summable_rpow.mpr (by norm_num : (-2 : ℝ) < -1)) (fun p => ?_)
     (Filter.Eventually.mono self_mem_nhdsWithin fun s hs p => norm_neg_log_one_sub_rpow_sub_le hs p)
   have hp2 : (2 : ℝ) ≤ p := by exact_mod_cast p.prop.two_le
   have h1 : 0 < 1 - (p : ℝ) ^ (-1 : ℝ) := by
@@ -771,9 +737,7 @@ private lemma tendsto_tsum_log_one_sub_inv_sub_inv :
     exact ((continuousAt_const.sub hr).log h1.ne').neg.sub hr
   simpa [rpow_neg_one] using hc.tendsto.mono_left nhdsWithin_le_nhds
 
-/-- Euler-product asymptotic as `s → 1⁺`:
-`∑' p : Nat.Primes, p ^ (-s) + Real.log (s - 1) → meisselMertensConstant - γ`. -/
-theorem tendsto_tsum_prime_rpow_add_log :
+private theorem tendsto_tsum_prime_rpow_add_log :
     Tendsto (fun s : ℝ => ∑' p : Nat.Primes, (p : ℝ) ^ (-s) + log (s - 1))
       (𝓝[>] (1 : ℝ)) (𝓝 (meisselMertensConstant - Real.eulerMascheroniConstant)) := by
   have hneg : -(∑' p : Nat.Primes, (-log (1 - (p : ℝ)⁻¹) - (p : ℝ)⁻¹)) =
@@ -795,9 +759,12 @@ private lemma exists_large_inv_log_lt {c ε : ℝ} (hc : 0 < c) (hε : 0 < ε) :
     (((div_lt_iff₀ hε).mp hc_lt).trans_eq (mul_comm _ _))
 
 private lemma integrableOn_mul_rpow_of_bound_div_log {f : ℝ → ℝ} {C s : ℝ}
-    (hf_meas : Measurable f) (hC : 0 ≤ C) (hs : 1 < s)
+    (hf_meas : Measurable f) (hs : 1 < s)
     (hbound : ∀ ⦃t : ℝ⦄, 2 ≤ t → |f t| ≤ C / log t) :
     IntegrableOn (fun t : ℝ => f t * t ^ (-s)) (Set.Ioi (2 : ℝ)) := by
+  have hC : 0 ≤ C := by
+    have h := (le_div_iff₀ (log_pos one_lt_two)).mp ((abs_nonneg (f 2)).trans (hbound le_rfl))
+    linarith
   refine ((integrableOn_Ioi_rpow_of_lt (a := -s) (by linarith) zero_lt_two).const_mul
     (C / log 2)).mono' (hf_meas.aestronglyMeasurable.restrict.mul
       ((continuousOn_id.rpow_const fun t ht => Or.inl
@@ -809,14 +776,15 @@ private lemma integrableOn_mul_rpow_of_bound_div_log {f : ℝ → ℝ} {C s : �
     (div_le_div_of_nonneg_left hC (log_pos one_lt_two) (log_le_log zero_lt_two ht2)))
     (rpow_nonneg (by linarith) _)
 
-/-- Abelian vanishing lemma: if `f` is `Measurable` with `|f t| ≤ C / log t` for `t ≥ 2`,
-then `(s - 1) * ∫ t in Set.Ioi 2, f t * t ^ (-s) → 0` as `s → 1⁺`. -/
-theorem tendsto_sub_one_mul_integral_Ioi_zero_of_bound_div_log {f : ℝ → ℝ} {C : ℝ}
-    (hf_meas : Measurable f) (hC : 0 ≤ C) (hbound : ∀ ⦃t : ℝ⦄, 2 ≤ t → |f t| ≤ C / log t) :
+private theorem tendsto_sub_one_mul_integral_Ioi_zero_of_bound_div_log {f : ℝ → ℝ} {C : ℝ}
+    (hf_meas : Measurable f) (hbound : ∀ ⦃t : ℝ⦄, 2 ≤ t → |f t| ≤ C / log t) :
     Tendsto (fun s : ℝ => (s - 1) * ∫ t in Set.Ioi (2 : ℝ), f t * t ^ (-s))
       (𝓝[>] (1 : ℝ)) (𝓝 0) := by
   rw [Metric.tendsto_nhds]
   intro ε hε
+  have hC : 0 ≤ C := by
+    have h := (le_div_iff₀ (log_pos one_lt_two)).mp ((abs_nonneg (f 2)).trans (hbound le_rfl))
+    linarith
   let M := C + 1
   have hM_pos : 0 < M := by linarith
   have hboundM : ∀ ⦃t : ℝ⦄, 2 ≤ t → |f t| ≤ M / log t := fun t ht =>
@@ -827,7 +795,7 @@ theorem tendsto_sub_one_mul_integral_Ioi_zero_of_bound_div_log {f : ℝ → ℝ}
       nhdsWithin_le_nhds).mul_const ((T - 2) * (M / log 2))
   filter_upwards [self_mem_nhdsWithin,
     hdelta_lim.eventually (gt_mem_nhds (by positivity : 0 < ε / 2))] with s (hs : 1 < s) hsmall
-  have hint_full := integrableOn_mul_rpow_of_bound_div_log hf_meas hM_pos.le hs hboundM
+  have hint_full := integrableOn_mul_rpow_of_bound_div_log hf_meas hs hboundM
   have hsplit := intervalIntegral.integral_interval_add_Ioi hint_full
     (hint_full.mono_set (Set.Ioi_subset_Ioi hT2))
   rw [intervalIntegral.integral_of_le hT2] at hsplit
@@ -851,8 +819,7 @@ theorem tendsto_sub_one_mul_integral_Ioi_zero_of_bound_div_log {f : ℝ → ℝ}
         (rpow_nonneg (by linarith [ht.1]) _)).trans (mul_le_of_le_one_right (by positivity)
         (rpow_le_one_of_one_le_of_nonpos (by linarith [ht.1]) (by linarith)))
     · rw [setIntegral_const, smul_eq_mul, Real.volume_real_Ioc_of_le hT2]
-      simpa only [Real.norm_eq_abs, abs_of_pos (by linarith : 0 < s - 1),
-        abs_of_nonneg (mul_nonneg (by linarith : 0 ≤ T - 2) (by positivity))] using hsmall
+      exact hsmall
   have hnorm2 : |(s - 1) * ∫ t in Set.Ioi T, f t * t ^ (-s)| ≤ ε / 2 := by
     refine (hle _ _ measurableSet_Ioi (fun t ht => by linarith [Set.mem_Ioi.mp ht])
       (hint_full.mono_set (Set.Ioi_subset_Ioi hT2))
@@ -898,7 +865,7 @@ private lemma meisselMertensIntegral_eq_meisselMertensConstant :
   have htail_zero := tendsto_sub_one_mul_integral_Ioi_zero_of_bound_div_log
     (((primesLE_sum_monotone fun _ => by positivity).measurable.sub
       (measurable_log.comp measurable_log)).sub measurable_const)
-    (by norm_num) fun _ ht => abs_sum_primesLE_inv_sub_log_log_sub_integral_le ht
+    fun _ ht => abs_sum_primesLE_inv_sub_log_log_sub_integral_le ht
   have heq : ∀ᶠ s in 𝓝[>] (1 : ℝ),
       ∑' p : Nat.Primes, (p : ℝ) ^ (-s) + log (s - 1) - (M - Real.eulerMascheroniConstant) =
         (s - 1) * (∫ t in Set.Ioi (2 : ℝ), err t * t ^ (-s)) + M * ((2 : ℝ) ^ (1 - s) - 1) -
@@ -930,14 +897,17 @@ private lemma meisselMertensIntegral_eq_meisselMertensConstant :
       (heq.mono fun _ h => h.symm)).add_const (M - Real.eulerMascheroniConstant)
   linarith [tendsto_nhds_unique hlim_int tendsto_tsum_prime_rpow_add_log]
 
-/-- **Mertens' second theorem**: for every real `x ≥ 2`,
-`|∑ p ∈ Nat.primesLE ⌊x⌋₊, p⁻¹ - log (log x) - meisselMertensConstant| ≤ 4 / log x`. -/
+/-- Unregistered supporting step toward `#18008` (not yet the registered cited endpoint), after
+`[Mertens1874]` and `[MontgomeryVaughan2007]`: explicit bound
+`|∑ p ∈ Nat.primesLE ⌊x⌋₊, p⁻¹ - log (log x) - meisselMertensConstant| ≤ 4 / log x`
+for every real `x ≥ 2`. -/
 theorem mertens_second {x : ℝ} (hx : 2 ≤ x) :
     |∑ p ∈ Nat.primesLE ⌊x⌋₊, (p : ℝ)⁻¹ - log (log x) - meisselMertensConstant| ≤ 4 / log x := by
   rw [← meisselMertensIntegral_eq_meisselMertensConstant]
   exact abs_sum_primesLE_inv_sub_log_log_sub_integral_le hx
 
-/-- Asymptotic form of Mertens' second theorem:
+/-- Unregistered supporting step toward `#18008` (not yet the registered cited endpoint), after
+`[Mertens1874]` and `[MontgomeryVaughan2007]`: `ℕ`-indexed asymptotic limit
 `∑ p ∈ Nat.primesLE N, p⁻¹ - Real.log (Real.log N) → meisselMertensConstant` as `N → ∞`. -/
 theorem tendsto_sum_primesLE_inv_sub_log_log :
     Tendsto (fun N : ℕ => ∑ p ∈ Nat.primesLE N, (p : ℝ)⁻¹ - log (log N))
@@ -957,15 +927,11 @@ private lemma abs_tsum_primes_gt_log_one_sub_inv_add_inv_le {N : ℕ} (hN : 2 �
     |∑' p : Nat.Primes, (log (1 - (p : ℝ)⁻¹) + (p : ℝ)⁻¹) -
         ∑ p ∈ Nat.primesLE N, (log (1 - (p : ℝ)⁻¹) + (p : ℝ)⁻¹)| ≤ 1 / (N : ℝ) := by
   let g : ℕ → ℝ := fun k => if k.Prime then log (1 - (k : ℝ)⁻¹) + (k : ℝ)⁻¹ else 0
-  have hg_off : ∀ k ∉ Set.range (fun p : Nat.Primes => (p : ℕ)), g k = 0 := fun k hk => by
-    simp [g, show ¬ k.Prime from fun h => hk ⟨⟨k, h⟩, rfl⟩]
-  have hg_eq : (fun p : Nat.Primes => log (1 - (p : ℝ)⁻¹) + (p : ℝ)⁻¹) =
-      g ∘ (fun p : Nat.Primes => (p : ℕ)) := funext fun p => by simp [g, p.prop]
   have hg_sum : Summable g :=
-    (coe_primes_injective.summable_iff hg_off).mp (hg_eq ▸ summable_log_one_sub_inv_add_inv)
+    (Nat.Primes.summable_iff_summable_ite
+      (fun k : ℕ => log (1 - (k : ℝ)⁻¹) + (k : ℝ)⁻¹)).mp summable_log_one_sub_inv_add_inv
   have hinv_sum : Summable (fun k : ℕ => 1 / (((k + (N + 1) : ℕ) : ℝ) ^ 2)) :=
-    ((summable_nat_add_iff (N + 1)).mpr (Real.summable_nat_rpow_inv.mpr one_lt_two)).congr
-      fun k => by rw [one_div, rpow_two]
+    (summable_nat_add_iff (N + 1)).mpr (Real.summable_one_div_nat_pow.mpr one_lt_two)
   have htsum_le : ∑' k : ℕ, 1 / (((k + (N + 1) : ℕ) : ℝ) ^ 2) ≤ 1 / (N : ℝ) :=
     hinv_sum.tsum_le_of_sum_le fun s => by
       have hsub : s.image (· + (N + 1)) ⊆ Ico (N + 1) (s.sup id + (N + 2)) := fun m hm => by
@@ -976,8 +942,7 @@ private lemma abs_tsum_primes_gt_log_one_sub_inv_add_inv_le {N : ℕ} (hN : 2 �
         (sum_le_sum_of_subset_of_nonneg hsub (f := fun m : ℕ => 1 / ((m : ℝ) ^ 2))
           fun _ _ _ => by positivity)).trans <|
         (Finset.sum_Ico_inv_sq_le (by omega)).trans_eq (by push_cast; ring)
-  rw [(congrArg tsum hg_eq).trans (coe_primes_injective.tsum_eq fun k hk =>
-      not_not.mp (mt (hg_off k) (Function.mem_support.mp hk))),
+  rw [Nat.Primes.tsum_eq_tsum_ite (fun k : ℕ => log (1 - (k : ℝ)⁻¹) + (k : ℝ)⁻¹),
     show ∑ p ∈ Nat.primesLE N, (log (1 - (p : ℝ)⁻¹) + (p : ℝ)⁻¹) =
       ∑ k ∈ range (N + 1), g k by rw [Nat.primesLE_eq_filter_range, sum_filter],
     show ∑' k : ℕ, g k - ∑ k ∈ range (N + 1), g k = ∑' k : ℕ, g (k + (N + 1)) by
@@ -993,8 +958,10 @@ private lemma prod_primesLE_one_sub_inv_pos (N : ℕ) : 0 < ∏ p ∈ Nat.primes
   prod_pos fun p hp =>
     sub_pos.mpr (inv_lt_one_of_one_lt₀ (by exact_mod_cast Nat.one_lt_of_mem_primesLE hp))
 
-/-- **Mertens' third theorem (logarithmic error form)**: for every real `x ≥ 2`,
-`|Real.log (∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - p⁻¹)) + Real.log (Real.log x) + γ| ≤ 5 / Real.log x`. -/
+/-- Unregistered supporting step toward `#18008` (not yet the registered cited endpoint), after
+`[Mertens1874]` and `[HardyWright2008]`: explicit logarithmic prime-product bound
+`|Real.log (∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - p⁻¹)) + Real.log (Real.log x) + γ| ≤ 5 / Real.log x`
+for every real `x ≥ 2`. -/
 theorem mertens_third_log {x : ℝ} (hx : 2 ≤ x) :
     |log (∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - (p : ℝ)⁻¹)) + log (log x) +
       Real.eulerMascheroniConstant| ≤ 5 / log x := by
@@ -1023,8 +990,10 @@ theorem mertens_third_log {x : ℝ} (hx : 2 ≤ x) :
     abs_tsum_primes_gt_log_one_sub_inv_add_inv_le (Nat.le_floor (by exact_mod_cast hx)),
     show (4 : ℝ) / log x + 1 / log x = 5 / log x by ring]
 
-/-- **Mertens' third theorem (explicit product bounds)**: for every real `x ≥ 2`,
-`exp (-9) / log x ≤ ∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - p⁻¹) ≤ 3 / log x`. -/
+/-- Unregistered supporting step toward `#18008` (not yet the registered cited endpoint), after
+`[Mertens1874]` and `[HardyWright2008]`: coarse explicit product corollary
+`Real.exp (-9) / Real.log x ≤ ∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - p⁻¹) ≤ 3 / Real.log x` for every
+real `x ≥ 2`. -/
 theorem mertens_third_bounds {x : ℝ} (hx : 2 ≤ x) :
     exp (-9) / log x ≤ ∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - (p : ℝ)⁻¹) ∧
       ∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - (p : ℝ)⁻¹) ≤ 3 / log x := by
@@ -1042,16 +1011,14 @@ theorem mertens_third_bounds {x : ℝ} (hx : 2 ≤ x) :
   · by_cases hx5 : log x ≤ 5
     · have h2mem : 2 ∈ Nat.primesLE ⌊x⌋₊ :=
         Nat.mem_primesLE.mpr ⟨Nat.le_floor (by exact_mod_cast hx), Nat.prime_two⟩
-      have htail_bnd := prod_induction (s := (Nat.primesLE ⌊x⌋₊).erase 2)
-        (fun p : ℕ => 1 - (p : ℝ)⁻¹) (fun y : ℝ => 0 ≤ y ∧ y ≤ 1)
-        (fun _ _ ha hb => ⟨mul_nonneg ha.1 hb.1, (mul_le_of_le_one_left hb.1 ha.2).trans hb.2⟩)
-        ⟨zero_le_one, le_rfl⟩ fun p hp => ⟨sub_nonneg.mpr (inv_le_one_of_one_le₀
-          (by exact_mod_cast (Nat.one_lt_of_mem_primesLE (mem_of_mem_erase hp)).le : (1 : ℝ) ≤ p)),
-          sub_le_self _ (by positivity)⟩
+      have htail_le : ∏ p ∈ (Nat.primesLE ⌊x⌋₊).erase 2, (1 - (p : ℝ)⁻¹) ≤ 1 :=
+        Finset.prod_le_one₀ (fun p hp => sub_nonneg.mpr (inv_le_one_of_one_le₀
+          (by exact_mod_cast (Nat.one_lt_of_mem_primesLE (mem_of_mem_erase hp)).le : (1 : ℝ) ≤ p)))
+          fun _ _ => sub_le_self _ (by positivity)
       have hprod_half : ∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - (p : ℝ)⁻¹) ≤ 1 / 2 := by
         rw [← mul_prod_erase (Nat.primesLE ⌊x⌋₊) _ h2mem,
           show 1 - ((2 : ℕ) : ℝ)⁻¹ = 1 / 2 by norm_num]
-        nlinarith [htail_bnd.1, htail_bnd.2]
+        exact mul_le_of_le_one_right (by norm_num) htail_le
       rw [le_div_iff₀ hlogx]; nlinarith
     · calc ∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - (p : ℝ)⁻¹)
           = exp (log (∏ p ∈ Nat.primesLE ⌊x⌋₊, (1 - (p : ℝ)⁻¹))) := (exp_log hprod_pos).symm
@@ -1061,7 +1028,8 @@ theorem mertens_third_bounds {x : ℝ} (hx : 2 ≤ x) :
         _ ≤ 3 / log x := div_le_div_of_nonneg_right
             ((exp_le_exp.mpr (by norm_num : (1 / 2 : ℝ) ≤ 1)).trans exp_one_lt_three.le) hlogx.le
 
-/-- **Mertens' third theorem (asymptotic form)**:
+/-- Unregistered supporting step toward `#18008` (not yet the registered cited endpoint), after
+`[Mertens1874]` and `[HardyWright2008]`: `ℕ`-indexed asymptotic prime-product limit
 `Real.log N * ∏ p ∈ Nat.primesLE N, (1 - p⁻¹) → Real.exp (-γ)` as `N → ∞`. -/
 theorem tendsto_log_mul_prod_primesLE_one_sub_inv :
     Tendsto (fun N : ℕ => log N * ∏ p ∈ Nat.primesLE N, (1 - (p : ℝ)⁻¹))
@@ -1085,12 +1053,12 @@ theorem tendsto_log_mul_prod_primesLE_one_sub_inv :
 /-! ### Non-vacuity checks -/
 
 private example :
-    |∑ p ∈ Nat.primesLE ⌊(5 : ℝ)⌋₊, log p / (p : ℝ) - log 5| ≤ 2 :=
+    |∑ p ∈ Nat.primesLE ⌊(100 : ℝ)⌋₊, log p / (p : ℝ) - log 100| ≤ 2 :=
   mertens_first (by norm_num)
 
 private example :
-    exp (-9) / log 5 ≤ ∏ p ∈ Nat.primesLE ⌊(5 : ℝ)⌋₊, (1 - (p : ℝ)⁻¹) ∧
-      ∏ p ∈ Nat.primesLE ⌊(5 : ℝ)⌋₊, (1 - (p : ℝ)⁻¹) ≤ 3 / log 5 :=
+    exp (-9) / log 100 ≤ ∏ p ∈ Nat.primesLE ⌊(100 : ℝ)⌋₊, (1 - (p : ℝ)⁻¹) ∧
+      ∏ p ∈ Nat.primesLE ⌊(100 : ℝ)⌋₊, (1 - (p : ℝ)⁻¹) ≤ 3 / log 100 :=
   mertens_third_bounds (by norm_num)
 
 end Cslib.ForMathlib.NumberTheory.Mertens

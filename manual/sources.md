@@ -5496,7 +5496,7 @@ Godfrey Harold Hardy and Edward Maitland Wright.
 *An Introduction to the Theory of Numbers*, 6th edition, Oxford University Press, Oxford, 2008 (bibliography key `HardyWright2008`).
 Bibliographic metadata only (`references.bib`).
 The full text was not inspected locally in this pass, so no internal theorem, section, or page locators are claimed.
-Cited at topic level in [Mertens.lean](../CslibFrontier/Foundations/NumberTheory/Mertens.lean) as a standard textbook exposition of Mertens' first, second, and third prime-number theorems.
+Cited at topic level in [Mertens.lean](../CslibFrontier/Foundations/NumberTheory/Mertens.lean) as supporting background (unregistered supporting steps toward `#18008`, not yet registered cited endpoints; including explicit constants `1, 2, 4, 5, exp (-9), 3`, coarse product corollary `mertens_third_bounds`, and `ℕ`-indexed asymptotic forms).
 
 <a id="harpeledindykmotwani12"></a>
 ## harpeledindykmotwani12
@@ -8344,7 +8344,7 @@ Franz Mertens.
 DOI: [10.1515/crll.1874.78.46](https://doi.org/10.1515/crll.1874.78.46).
 Bibliographic metadata only (`references.bib`).
 The 1874 journal text was not inspected locally in this pass, so no internal equation, section, or page locators are claimed.
-Cited at topic level in [Mertens.lean](../CslibFrontier/Foundations/NumberTheory/Mertens.lean) for Mertens' first, second, and third theorems (`mertens_first`, `mertens_second`, `mertens_third_log`, `mertens_third_bounds`, `tendsto_log_mul_prod_primesLE_one_sub_inv`).
+Cited at topic level in [Mertens.lean](../CslibFrontier/Foundations/NumberTheory/Mertens.lean) as supporting background for unregistered intermediate steps toward `#18008` (not yet the registered cited endpoints: `sum_vonMangoldt_mul_div_eq_log_factorial`, `abs_sum_vonMangoldt_div_sub_log_le`, `mertens_first`, `mertens_second`, `tendsto_sum_primesLE_inv_sub_log_log`, `mertens_third_log`, coarse explicit product corollary `mertens_third_bounds`, and `tendsto_log_mul_prod_primesLE_one_sub_inv`).
 
 <a id="metcalfburton2011"></a>
 ## metcalfburton2011
@@ -8604,7 +8604,7 @@ Hugh L. Montgomery and Robert C. Vaughan.
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal chapter, section, or page locators are asserted.
 Cited by [PolyaVinogradov.lean](../CslibFrontier/Foundations/NumberTheory/PolyaVinogradov.lean) as supporting topic-level background on Dirichlet character-sum bounds (tracked under `#17957`).
 Cited in [UpperBound.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/UpperBound.lean) as background / foundational-step context (not registered endpoints) for Selberg's $\Lambda^2$ upper-bound sieve (`#17942`).
-Cited at topic level in [Mertens.lean](../CslibFrontier/Foundations/NumberTheory/Mertens.lean) for the analytic `ζ(s)` and Abel-summation treatment of Mertens' estimates and the Meissel–Mertens constant.
+Cited at topic level in [Mertens.lean](../CslibFrontier/Foundations/NumberTheory/Mertens.lean) as supporting background on the analytic `ζ(s)` and Abel-summation treatment of Mertens' estimates and `meisselMertensConstant` (unregistered supporting steps toward `#18008`, not yet registered cited endpoints).
 
 <a id="moore05"></a>
 ## moore05
