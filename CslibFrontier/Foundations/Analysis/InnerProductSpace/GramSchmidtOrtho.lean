@@ -362,21 +362,22 @@ end InnerProductSpace
 
 section GramLinearCombination
 
-open scoped Matrix RealInnerProductSpace
+open scoped Matrix
 
 namespace Cslib.ForMathlib.Matrix
 
 /-- Gram matrix of linear combinations:
-`Matrix.gram ℝ (fun j => ∑ i, M i j • u i) = Mᵀ * Matrix.gram ℝ u * M`. -/
-theorem gram_linearCombination {E' : Type*} [NormedAddCommGroup E']
-    [InnerProductSpace ℝ E'] {ι κ : Type*} [Fintype ι]
-    (u : ι → E') (M : Matrix ι κ ℝ) :
-    Matrix.gram ℝ (fun j => ∑ i, M i j • u i) = Mᵀ * Matrix.gram ℝ u * M := by
+`Matrix.gram 𝕜 (fun j => ∑ i, M i j • u i) = Mᴴ * Matrix.gram 𝕜 u * M`. -/
+theorem gram_linearCombination {𝕜 : Type*} [RCLike 𝕜] {E' : Type*} [NormedAddCommGroup E']
+    [InnerProductSpace 𝕜 E'] {ι κ : Type*} [Fintype ι]
+    (u : ι → E') (M : Matrix ι κ 𝕜) :
+    Matrix.gram 𝕜 (fun j => ∑ i, M i j • u i) = Mᴴ * Matrix.gram 𝕜 u * M := by
   ext j₁ j₂
   rw [Matrix.gram_apply, sum_inner]
-  simp_rw [inner_sum, real_inner_smul_left, real_inner_smul_right]
+  simp_rw [inner_sum, inner_smul_left, inner_smul_right]
   rw [Matrix.mul_apply]
-  simp_rw [Matrix.mul_apply, Matrix.transpose_apply, Matrix.gram_apply, Finset.sum_mul]
+  simp_rw [Matrix.mul_apply, Matrix.conjTranspose_apply, Matrix.gram_apply, Finset.sum_mul,
+    RCLike.star_def]
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
 
