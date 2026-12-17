@@ -61,7 +61,10 @@ families:
   `ordCauchyMatrix` packages the additive `(x i + y j)⁻¹` convention on `Fin m × Fin n` with its
   explicit double-alternant formulas `det_ordCauchyMatrix_div` and `det_ordCauchyMatrix`.
 * Internally, the submodules reuse `Matrix.det_mul_eq_sum_powersetCard` from `CauchyBinet.lean`,
-  `Matrix.border` / `Matrix.det_mul_det_fromBlocks_fin2` from `Bareiss.lean`, and
+  `Cslib.ForMathlib.Matrix.desnanot_jacobi_succAbove`,
+  `Cslib.ForMathlib.Matrix.dodgson_condensation`, and
+  `Cslib.ForMathlib.Matrix.det_submatrix_orderEmbOfFin_inv_fin` from `JacobiMinors.lean`,
+  `Matrix.border` from `Bareiss.lean`, and
   `Matrix.exists_submatrix_det_ne_zero` / `Matrix.rank_eq_zero_iff` from `Rank.lean` via private
   imports. Symmetric `pascalMatrix` (`C(i + j, i)`, strictly TP with unit initial minors)
   complements the binomial determinant nonnegativity in `JacobiTrudiAndMacMahon.lean` (under
