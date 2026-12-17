@@ -6192,7 +6192,7 @@ Henryk Iwaniec and Emmanuel Kowalski.
 *Analytic Number Theory*.
 Colloquium Publications 53, American Mathematical Society, 2004, ISBN 0-8218-3633-1 (bibliography key `IwaniecKowalski2004`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
-Cited in [HilbertInequality.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/HilbertInequality.lean), [Additive.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Additive.lean), [Multiplicative.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Multiplicative.lean), [Arithmetic.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Arithmetic.lean), and [LargeSieve.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve.lean) for the additive, multiplicative, and arithmetic large sieve inequalities and Linnik's bound.
+Cited in [HilbertInequality.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/HilbertInequality.lean), [Additive.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Additive.lean), [Multiplicative.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Multiplicative.lean), [Arithmetic.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Arithmetic.lean), and [LargeSieve.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve.lean) for Hilbert's inequalities, the additive, multiplicative, and arithmetic large sieve inequalities, and the prime-level large-sieve inequality `|S| * (1 + |P| / 2) ≤ N + Q ^ 2`.
 
 <a id="jainklaucksantha2010"></a>
 ## jainklaucksantha2010
@@ -7679,7 +7679,7 @@ V. Linnik.
 "The large sieve."
 *Comptes Rendus (Doklady) de l'Académie des Sciences de l'URSS* 30, 292–294, 1941 (bibliography key `Linnik1941`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
-Cited in [Arithmetic.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Arithmetic.lean) and [LargeSieve.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve.lean) for the large sieve method and Linnik's quadratic non-residue prime bound.
+Cited in [Arithmetic.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Arithmetic.lean) and [LargeSieve.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve.lean) for the large sieve method and the prime-level large-sieve inequality `|S| * (1 + |P| / 2) ≤ N + Q ^ 2` for sets without quadratic non-residues modulo primes in `P`.
 
 <a id="liptonyoung1994"></a>
 ## liptonyoung1994
@@ -8495,16 +8495,7 @@ H. L. Montgomery and R. C. Vaughan.
 *Journal of the London Mathematical Society* s2-8(1), 73–82, 1974 (bibliography key `MontgomeryVaughan1974`).
 DOI: [10.1112/jlms/s2-8.1.73](https://doi.org/10.1112/jlms/s2-8.1.73).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
-Cited in [HilbertInequality.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/HilbertInequality.lean), [Additive.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Additive.lean), [Multiplicative.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Multiplicative.lean), and [LargeSieve.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve.lean) for Hilbert's inequality, the periodic Hilbert inequality, the `N + δ⁻¹` additive large sieve, and the Dirichlet polynomial mean-value theorem.
-
-<a id="montgomeryvaughan2007"></a>
-## montgomeryvaughan2007
-
-Hugh L. Montgomery and Robert C. Vaughan.
-*Multiplicative Number Theory I: Classical Theory*.
-Cambridge Studies in Advanced Mathematics 97, Cambridge University Press, 2007, ISBN 978-0-521-84903-6 (bibliography key `MontgomeryVaughan2007`).
-Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
-Cited in [HilbertInequality.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/HilbertInequality.lean), [Additive.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Additive.lean), [Multiplicative.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Multiplicative.lean), [Arithmetic.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Arithmetic.lean), and [LargeSieve.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve.lean) for Hilbert's inequalities, the additive, multiplicative, and arithmetic large sieve bounds, Dirichlet polynomial mean-value bounds, and Linnik's theorem.
+Cited in [HilbertInequality.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/HilbertInequality.lean), [Additive.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Additive.lean), [Multiplicative.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Multiplicative.lean), and [LargeSieve.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve.lean) for Hilbert's inequality, the periodic Hilbert inequality, the `N + δ⁻¹` additive large sieve, and the Dirichlet polynomial uniform-spacing mean-value bound.
 
 <a id="moore05"></a>
 ## moore05

@@ -25,8 +25,7 @@ import Mathlib.Tactic.Ring
 
 This module provides foundational step infrastructure (toward downstream consumers and
 `CslibFrontierResults/` registration tracked in `#17923`) formalizing Montgomery and Vaughan's
-finite-set Hilbert inequalities (after [MontgomeryVaughan1974]; [MontgomeryVaughan2007];
-[IwaniecKowalski2004]):
+finite-set Hilbert inequalities (after [MontgomeryVaughan1974]; [IwaniecKowalski2004]):
 
 * For `δ`-separated real points `λ : ι → ℝ` (`|λ r - λ t| ≥ δ > 0` for `r ≠ t`),
   `‖∑ r ∈ s, ∑ t ∈ s.erase r, u r * star (u t) / (λ r - λ t : ℂ)‖`
@@ -46,6 +45,8 @@ partial-fraction bound (via `Matrix.IsHermitian.re_star_dotProduct_cfc_mulVec`) 
   `δ ≤ dist (x : UnitAddCircle) (y : UnitAddCircle)`.
 * `Cslib.NumberTheory.LargeSieve.sin_pi_mul_sub_ne_zero`: nonvanishing of `sin (π * (x - y))` for
   points separated on `UnitAddCircle`.
+* `Cslib.NumberTheory.LargeSieve.complex_norm_sq_sum`: diagonal plus off-diagonal expansion of
+  `((‖∑ i ∈ s, f i‖ ^ 2 : ℝ) : ℂ)`.
 * `Cslib.NumberTheory.LargeSieve.hilbert_inequality`: foundational step toward `#17923` for the
   non-periodic Hilbert inequality with constant `π * δ⁻¹`.
 * `Cslib.NumberTheory.LargeSieve.periodic_hilbert_inequality`: foundational step toward `#17923`
@@ -55,7 +56,6 @@ partial-fraction bound (via `Matrix.IsHermitian.re_star_dotProduct_cfc_mulVec`) 
 
 * [H. Iwaniec and E. Kowalski, *Analytic Number Theory*][IwaniecKowalski2004]
 * [H. L. Montgomery and R. C. Vaughan, *Hilbert's Inequality*][MontgomeryVaughan1974]
-* [H. L. Montgomery and R. C. Vaughan, *Multiplicative Number Theory I*][MontgomeryVaughan2007]
 -/
 
 public section
@@ -92,19 +92,15 @@ theorem sin_pi_mul_sub_ne_zero {x y δ : ℝ} (hδ : 0 < δ)
   rw [hxy_eq, sub_self, abs_zero] at hk_abs
   linarith
 
-/-- Expresses `((‖z‖ ^ 2 : ℝ) : ℂ)` as `z * star z`. -/
-theorem complex_norm_sq_eq_mul_star (z : ℂ) : ((‖z‖ ^ 2 : ℝ) : ℂ) = z * star z := by
-  rw [Complex.star_def, Complex.mul_conj, Complex.normSq_eq_norm_sq, Complex.ofReal_pow]
-
 /-- Diagonal plus off-diagonal expansion of `((‖∑ i ∈ s, f i‖ ^ 2 : ℝ) : ℂ)`. -/
 theorem complex_norm_sq_sum {ι : Type*} [DecidableEq ι] (s : Finset ι) (f : ι → ℂ) :
     ((‖∑ i ∈ s, f i‖ ^ 2 : ℝ) : ℂ) =
       ∑ i ∈ s, ((‖f i‖ ^ 2 : ℝ) : ℂ) + ∑ i ∈ s, ∑ j ∈ s.erase i, f i * star (f j) := by
-  rw [complex_norm_sq_eq_mul_star, Finset.sum_mul]
+  rw [Complex.ofReal_pow, ← Complex.mul_conj', ← Complex.star_def, Finset.sum_mul]
   simp_rw [star_sum, Finset.mul_sum]
   rw [← Finset.sum_add_distrib]
   refine Finset.sum_congr rfl fun i hi => ?_
-  rw [← Finset.add_sum_erase s _ hi, ← complex_norm_sq_eq_mul_star]
+  rw [← Finset.add_sum_erase s _ hi, Complex.star_def, Complex.mul_conj', ← Complex.ofReal_pow]
 
 /-! ### Trigonometric and separation summation bounds -/
 
@@ -309,77 +305,33 @@ private lemma sum_trig_kernel_le_of_circleSeparated {ι : Type*} [DecidableEq ι
     ∑ r ∈ s.erase t, (1 + 2 * |Real.cos (Real.pi * (α r - α t))|) /
         Real.sin (Real.pi * (α r - α t)) ^ 2 ≤
       δ⁻¹ ^ 2 := by
-  let u : ι → ℝ := fun r => (α r - α t) - round (α r - α t)
-  have hhalf : ∀ (A : Finset ι) (σ : ℝ),
-      (∀ r ∈ A, r ∈ s.erase t) →
-      (∀ r ∈ A, σ * u r = dist (α r : UnitAddCircle) (α t : UnitAddCircle)) →
-      (∀ r₁ r₂, ∃ k : ℤ, σ * u r₁ - σ * u r₂ = (α r₁ - α r₂) - k ∨
-        σ * u r₁ - σ * u r₂ = (α r₂ - α r₁) - k) →
-      ∑ r ∈ A, (1 + 2 * |Real.cos (Real.pi * (α r - α t))|) /
-          Real.sin (Real.pi * (α r - α t)) ^ 2 ≤ (2 * δ ^ 2)⁻¹ := by
-    intro A σ hA hg hdiff
-    have h1 : ∑ r ∈ A, (1 + 2 * |Real.cos (Real.pi * (α r - α t))|) /
-          Real.sin (Real.pi * (α r - α t)) ^ 2 ≤
-        (3 / Real.pi ^ 2) * ∑ r ∈ A, ((σ * u r) ^ 2)⁻¹ := by
-      rw [Finset.mul_sum]
-      refine Finset.sum_le_sum fun r hr => ?_
-      have hr' := Finset.mem_erase.mp (hA r hr)
-      rw [hg r hr, show 3 / Real.pi ^ 2 * (dist (α r : UnitAddCircle) (α t : UnitAddCircle) ^ 2)⁻¹ =
-        3 / (Real.pi ^ 2 * dist (α r : UnitAddCircle) (α t : UnitAddCircle) ^ 2) by ring]
-      exact trig_kernel_le_inv_dist_sq hδ (hsep r hr'.2 t ht hr'.1)
-    have h2 := sum_inv_sq_le_pi_sq_div_six_of_separated A (fun r => σ * u r) hδ
-      (fun r hr => hg r hr ▸
-        hsep r (Finset.mem_erase.mp (hA r hr)).2 t ht (Finset.mem_erase.mp (hA r hr)).1)
-      (fun r₁ hr₁ r₂ hr₂ hne => by
-        obtain ⟨k, hk | hk⟩ := hdiff r₁ r₂ <;> rw [hk]
-        · exact (le_dist_unitAddCircle_iff (α r₁) (α r₂) δ).mp (hsep r₁
-            (Finset.mem_erase.mp (hA r₁ hr₁)).2 r₂ (Finset.mem_erase.mp (hA r₂ hr₂)).2 hne) k
-        · exact (le_dist_unitAddCircle_iff (α r₂) (α r₁) δ).mp (hsep r₂
-            (Finset.mem_erase.mp (hA r₂ hr₂)).2 r₁ (Finset.mem_erase.mp (hA r₁ hr₁)).2
-              hne.symm) k)
-    calc _ ≤ (3 / Real.pi ^ 2) * ∑ r ∈ A, ((σ * u r) ^ 2)⁻¹ := h1
-      _ ≤ (3 / Real.pi ^ 2) * (Real.pi ^ 2 / (6 * δ ^ 2)) :=
-          mul_le_mul_of_nonneg_left h2 (by positivity)
-      _ = (2 * δ ^ 2)⁻¹ := by
-          field_simp [Real.pi_ne_zero, hδ.ne']
-          ring
-  have hs1 := hhalf ((s.erase t).filter (fun r => 0 ≤ u r)) 1
-    (fun r hr => (Finset.mem_filter.mp hr).1)
-    (fun r hr => by
-      rw [one_mul, ← abs_of_nonneg (Finset.mem_filter.mp hr).2,
-        ← UnitAddCircle.norm_eq, AddCircle.coe_sub, ← dist_eq_norm])
-    (fun r₁ r₂ => ⟨round (α r₁ - α t) - round (α r₂ - α t), Or.inl (by
-      simp only [u, one_mul, Int.cast_sub]
-      ring)⟩)
-  have hs2 := hhalf ((s.erase t).filter (fun r => ¬0 ≤ u r)) (-1)
-    (fun r hr => (Finset.mem_filter.mp hr).1)
-    (fun r hr => by
-      rw [neg_one_mul, ← abs_of_neg (not_le.mp (Finset.mem_filter.mp hr).2),
-        ← UnitAddCircle.norm_eq, AddCircle.coe_sub, ← dist_eq_norm])
-    (fun r₁ r₂ => ⟨round (α r₂ - α t) - round (α r₁ - α t), Or.inr (by
-      simp only [u, neg_one_mul, Int.cast_sub]
-      ring)⟩)
-  rw [← Finset.sum_filter_add_sum_filter_not (s.erase t) (fun r => 0 ≤ u r)]
-  calc _ ≤ (2 * δ ^ 2)⁻¹ + (2 * δ ^ 2)⁻¹ := add_le_add hs1 hs2
+  let lam : ι → ℝ := fun r => (α r - α t) - round (α r - α t)
+  have hlam_t : lam t = 0 := by simp [lam, round_zero]
+  have hlam_sep : ∀ r₁ ∈ s, ∀ r₂ ∈ s, r₁ ≠ r₂ → δ ≤ |lam r₁ - lam r₂| := by
+    intro r₁ hr₁ r₂ hr₂ hne
+    rw [show lam r₁ - lam r₂ =
+      (α r₁ - α r₂) - ((round (α r₁ - α t) - round (α r₂ - α t) : ℤ) : ℝ) by
+      simp only [lam, Int.cast_sub]; ring]
+    exact (le_dist_unitAddCircle_iff (α r₁) (α r₂) δ).mp (hsep r₁ hr₁ r₂ hr₂ hne) _
+  have hinv := sum_inv_sq_le_of_separated s lam hδ hlam_sep ht
+  calc ∑ r ∈ s.erase t, (1 + 2 * |Real.cos (Real.pi * (α r - α t))|) /
+          Real.sin (Real.pi * (α r - α t)) ^ 2
+      ≤ (3 / Real.pi ^ 2) * ∑ r ∈ s.erase t, ((lam r - lam t) ^ 2)⁻¹ := by
+        rw [Finset.mul_sum]
+        refine Finset.sum_le_sum fun r hr => ?_
+        have hr' := Finset.mem_erase.mp hr
+        have hdist : |lam r - lam t| = dist (α r : UnitAddCircle) (α t : UnitAddCircle) := by
+          rw [hlam_t, sub_zero, dist_eq_norm, ← AddCircle.coe_sub, UnitAddCircle.norm_eq]
+        rw [← sq_abs (lam r - lam t), hdist,
+          show 3 / Real.pi ^ 2 * (dist (α r : UnitAddCircle) (α t : UnitAddCircle) ^ 2)⁻¹ =
+            3 / (Real.pi ^ 2 * dist (α r : UnitAddCircle) (α t : UnitAddCircle) ^ 2) by ring]
+        exact trig_kernel_le_inv_dist_sq hδ (hsep r hr'.2 t ht hr'.1)
+    _ ≤ (3 / Real.pi ^ 2) * (Real.pi ^ 2 / (3 * δ ^ 2)) :=
+        mul_le_mul_of_nonneg_left hinv (by positivity)
     _ = δ⁻¹ ^ 2 := by
-        field_simp [hδ.ne']
-        ring
+        field_simp [Real.pi_ne_zero, hδ.ne']
 
 /-! ### Shared Hermitian spectral bound via partial fractions -/
-
-private lemma sum_erase_sum_comm {n α : Type*} [DecidableEq n] [AddCommGroup α]
-    (S : Finset n) (g : n → n → α) :
-    ∑ x ∈ S, ∑ y ∈ S.erase x, g x y = ∑ y ∈ S, ∑ x ∈ S.erase y, g x y := by
-  have h1 : ∀ x ∈ S, ∑ y ∈ S.erase x, g x y = ∑ y ∈ S, g x y - g x x :=
-    fun x hx => Finset.sum_erase_eq_sub hx
-  have h2 : ∀ y ∈ S, ∑ x ∈ S.erase y, g x y = ∑ x ∈ S, g x y - g y y :=
-    fun y hy => Finset.sum_erase_eq_sub hy
-  calc ∑ x ∈ S, ∑ y ∈ S.erase x, g x y
-      = (∑ x ∈ S, ∑ y ∈ S, g x y) - ∑ x ∈ S, g x x := by
-        rw [Finset.sum_congr rfl h1, Finset.sum_sub_distrib]
-    _ = (∑ y ∈ S, ∑ x ∈ S, g x y) - ∑ y ∈ S, g y y := by rw [Finset.sum_comm]
-    _ = ∑ y ∈ S, ∑ x ∈ S.erase y, g x y := by
-        rw [Finset.sum_congr rfl h2, Finset.sum_sub_distrib]
 
 private lemma hermitian_quadForm_le_of_eig_sq {n : Type*} [Fintype n] [DecidableEq n]
     {A : Matrix n n ℂ} (hA : A.IsHermitian) {B : ℝ} (hB : 0 ≤ B)
@@ -436,8 +388,14 @@ private lemma triple_sum_partialFraction_re {n : Type*} [Fintype n] [DecidableEq
     ring
   have hQ_star : Q = -star P := by
     simp only [Q, P]
-    rw [Finset.sum_congr rfl (fun r _ => sum_erase_sum_comm (Finset.univ.erase r)
-      (fun x y => (w x * star (w y)) * ((C r y : ℂ) / (K r y : ℂ)) / (K x y : ℂ)))]
+    rw [Finset.sum_congr rfl (fun r _ => Finset.sum_comm' (s := Finset.univ.erase r)
+      (t := (Finset.univ.erase r).erase) (t' := Finset.univ.erase r)
+      (s' := (Finset.univ.erase r).erase)
+      (fun _ _ => by
+        simp only [Finset.mem_erase]
+        exact ⟨fun ⟨hx, hne, hy⟩ => ⟨⟨hne.symm, hx⟩, hy⟩,
+          fun ⟨⟨hne, hx⟩, hy⟩ => ⟨hx, hne.symm, hy⟩⟩)
+      (f := fun x y => (w x * star (w y)) * ((C r y : ℂ) / (K r y : ℂ)) / (K x y : ℂ)))]
     simp only [star_sum, ← Finset.sum_neg_distrib]
     refine Finset.sum_congr rfl fun r _ => Finset.sum_congr rfl fun t₂ _ =>
       Finset.sum_congr rfl fun t₁ _ => ?_
@@ -478,7 +436,7 @@ private lemma triple_sum_partialFraction_re {n : Type*} [Fintype n] [DecidableEq
             = (w t₁ * star (w t₁)) * (-(C r t₁ : ℂ) / (K r t₁ : ℂ) * (μ : ℂ)) * Complex.I := by
               ring
           _ = _ := by
-              rw [← complex_norm_sq_eq_mul_star]
+              rw [Complex.star_def, Complex.mul_conj']
               push_cast
               ring
       rw [hre, Complex.mul_I_re, Complex.ofReal_im, neg_zero]
@@ -530,7 +488,13 @@ private lemma eig_sq_le_of_partialFraction {n : Type*} [Fintype n] [DecidableEq 
   have hswap : ∀ F : n → n → ℝ, (∀ r t, F r t = F t r) →
       ∑ r : n, ∑ t ∈ Finset.univ.erase r, ‖w t‖ ^ 2 * F r t / (K r t) ^ 2 =
       ∑ r : n, ∑ t ∈ Finset.univ.erase r, ‖w r‖ ^ 2 * F r t / (K r t) ^ 2 := fun F hF => by
-    rw [sum_erase_sum_comm Finset.univ (fun r t => ‖w t‖ ^ 2 * F r t / (K r t) ^ 2)]
+    rw [Finset.sum_comm' (s := Finset.univ) (t := Finset.univ.erase) (t' := Finset.univ)
+      (s' := Finset.univ.erase)
+      (fun _ _ => by
+        simp only [Finset.mem_erase]
+        exact ⟨fun ⟨hx, hne, hy⟩ => ⟨⟨hne.symm, hx⟩, hy⟩,
+          fun ⟨⟨hne, hx⟩, hy⟩ => ⟨hx, hne.symm, hy⟩⟩)
+      (f := fun r t => ‖w t‖ ^ 2 * F r t / (K r t) ^ 2)]
     refine Finset.sum_congr rfl fun r _ => Finset.sum_congr rfl fun t _ => ?_
     rw [hK_skew t r, neg_sq, hF t r]
   have hcross_le := calc
@@ -582,8 +546,7 @@ private lemma hermitian_quadForm_le_of_partialFraction {n : Type*} [Fintype n] [
     by_cases hrt : t = r
     · subst hrt
       simp
-    · rw [ite_eq_right_iff.mpr (fun h => absurd h hrt),
-        ite_eq_right_iff.mpr (fun h => absurd h.symm hrt)]
+    · rw [ite_eq_right (Ne.symm hrt), ite_eq_right hrt]
       have hskew : (K t r : ℂ) = -(K r t : ℂ) := by exact_mod_cast hK_skew t r
       simp only [star_inv₀, star_mul, RCLike.star_def, Complex.conj_I, hskew, map_neg,
         Complex.conj_ofReal]
@@ -604,13 +567,13 @@ private lemma hermitian_quadForm_le_of_partialFraction {n : Type*} [Fintype n] [
       simp only [Matrix.mulVec, dotProduct, Pi.smul_apply, Complex.real_smul, A,
         Matrix.of_apply] at hmul
       rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ r),
-        ite_eq_left_iff.mpr (by simp), zero_mul, zero_add] at hmul
+        ite_eq_left rfl, zero_mul, zero_add] at hmul
       have hsum : ∑ t ∈ Finset.univ.erase r,
           (if r = t then 0 else (Complex.I * (K r t : ℂ))⁻¹) * w t =
           (Complex.I)⁻¹ * ∑ t ∈ Finset.univ.erase r, w t / (K r t : ℂ) := by
         rw [Finset.mul_sum]
         refine Finset.sum_congr rfl fun t ht => ?_
-        rw [ite_eq_right_iff.mpr fun h => absurd h.symm (Finset.mem_erase.mp ht).1]
+        rw [ite_eq_right (Finset.mem_erase.mp ht).1.symm]
         ring
       rw [hsum] at hmul
       calc (μ : ℂ) * Complex.I * w r = Complex.I * ((μ : ℂ) * w r) := by ring
@@ -626,9 +589,9 @@ private lemma hermitian_quadForm_le_of_partialFraction {n : Type*} [Fintype n] [
       Finset.mul_sum]
     refine Finset.sum_congr rfl fun r _ => ?_
     rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ r),
-      ite_eq_left_iff.mpr (by simp), zero_mul, mul_zero, zero_add]
+      ite_eq_left rfl, zero_mul, mul_zero, zero_add]
     refine Finset.sum_congr rfl fun t ht => ?_
-    rw [ite_eq_right_iff.mpr fun h => absurd h.symm (Finset.mem_erase.mp ht).1]
+    rw [ite_eq_right (Finset.mem_erase.mp ht).1.symm]
     ring
   rw [show ‖∑ r : n, ∑ t ∈ Finset.univ.erase r, u r * star (u t) / (K r t : ℂ)‖ =
       ‖star (fun r => star (u r)) ⬝ᵥ (A *ᵥ (fun r => star (u r)))‖ by
@@ -638,15 +601,9 @@ private lemma hermitian_quadForm_le_of_partialFraction {n : Type*} [Fintype n] [
 private lemma sum_univ_erase_coe {ι α : Type*} [DecidableEq ι] [AddCommMonoid α]
     (s : Finset ι) (r : s) (f : ι → α) :
     ∑ t ∈ Finset.univ.erase r, f t.val = ∑ t ∈ s.erase r.val, f t := by
-  have h1 : Finset.univ.erase r = Finset.univ.filter (fun t : s => t ≠ r) := by
-    ext t
-    simp [Finset.mem_erase, Finset.mem_filter]
-  have h2 : s.erase r.val = s.filter (fun t : ι => t ≠ r.val) := by
-    ext t
-    simp [Finset.mem_erase, Finset.mem_filter, and_comm]
-  rw [h1, h2, Finset.sum_filter, Finset.sum_filter, ← Finset.sum_coe_sort s]
-  refine Finset.sum_congr rfl fun t _ => ?_
-  simp only [ne_eq, Subtype.coe_inj]
+  rw [← Finset.filter_ne', ← Finset.filter_ne', Finset.sum_filter, Finset.sum_filter,
+    ← Finset.sum_coe_sort s]
+  exact Finset.sum_congr rfl fun t _ => by simp only [ne_eq, Subtype.coe_inj]
 
 private lemma hermitian_quadForm_finset_le_of_partialFraction {ι : Type*} [DecidableEq ι]
     (s : Finset ι) (K C : ι → ι → ℝ) (hK_skew : ∀ r t, K r t = -K t r)
@@ -676,10 +633,10 @@ private lemma hermitian_quadForm_finset_le_of_partialFraction {ι : Type*} [Deci
 
 /-! ### Main theorems -/
 
-/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [MontgomeryVaughan2007];
-[IwaniecKowalski2004]; primary-source check and `CslibFrontierResults/` registration tracked in
-`#17923`): non-periodic Hilbert inequality for `δ`-separated real points `λ r`
-(`|λ r - λ t| ≥ δ > 0` for `r ≠ t`), giving constant `π * δ⁻¹`. -/
+/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [IwaniecKowalski2004];
+primary-source check and `CslibFrontierResults/` registration tracked in `#17923`): non-periodic
+Hilbert inequality for `δ`-separated real points `λ r` (`|λ r - λ t| ≥ δ > 0` for `r ≠ t`),
+giving constant `π * δ⁻¹`. -/
 theorem hilbert_inequality {ι : Type*} [DecidableEq ι] (s : Finset ι) (lam : ι → ℝ)
     (u : ι → ℂ) {δ : ℝ} (hδ : 0 < δ)
     (hsep : ∀ r ∈ s, ∀ t ∈ s, r ≠ t → δ ≤ |lam r - lam t|) :
@@ -723,10 +680,10 @@ theorem hilbert_inequality {ι : Type*} [DecidableEq ι] (s : Finset ι) (lam : 
   exact hermitian_quadForm_finset_le_of_partialFraction s K C
     (fun r t => by simp [K]) (fun _ _ => rfl) hpf (by positivity) hrow u
 
-/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [MontgomeryVaughan2007];
-[IwaniecKowalski2004]; primary-source check and `CslibFrontierResults/` registration tracked in
-`#17923`): periodic Hilbert inequality for points `α r` separated by `δ > 0` on
-`UnitAddCircle = ℝ ⧸ ℤ`, giving constant `δ⁻¹`. -/
+/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [IwaniecKowalski2004];
+primary-source check and `CslibFrontierResults/` registration tracked in `#17923`): periodic
+Hilbert inequality for points `α r` separated by `δ > 0` on `UnitAddCircle = ℝ ⧸ ℤ`, giving
+constant `δ⁻¹`. -/
 theorem periodic_hilbert_inequality {ι : Type*} [DecidableEq ι] (s : Finset ι) (α : ι → ℝ)
     (u : ι → ℂ) {δ : ℝ} (hδ : 0 < δ)
     (hsep : ∀ r ∈ s, ∀ t ∈ s, r ≠ t → δ ≤ dist (α r : UnitAddCircle) (α t : UnitAddCircle)) :
@@ -799,11 +756,5 @@ private example : (2 : ℝ) ≤ Real.pi * 2 := by
     simp [s, u]
     norm_num
   rwa [hsum, hnorm, inv_one, mul_one] at hh
-
-private example (α : ℕ → ℝ) (u : ℕ → ℂ) :
-    ‖∑ r ∈ (∅ : Finset ℕ), ∑ t ∈ (∅ : Finset ℕ).erase r,
-      u r * star (u t) / (Real.sin (Real.pi * (α r - α t)) : ℂ)‖ ≤
-      (1 : ℝ)⁻¹ * ∑ r ∈ (∅ : Finset ℕ), ‖u r‖ ^ 2 :=
-  periodic_hilbert_inequality ∅ α u one_pos (by simp)
 
 end Cslib.NumberTheory.LargeSieve

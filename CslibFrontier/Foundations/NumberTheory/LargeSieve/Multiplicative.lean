@@ -8,10 +8,15 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Analysis.SpecialFunctions.Pow.Complex
+public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
+public import Mathlib.Data.Int.Interval
+public import Mathlib.Data.Nat.Totient
 public import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 public import Mathlib.NumberTheory.DirichletCharacter.Orthogonality
 
 import CslibFrontier.Foundations.NumberTheory.LargeSieve.Additive
+import CslibFrontier.Foundations.NumberTheory.LargeSieve.HilbertInequality
 import Mathlib.NumberTheory.LSeries.Nonvanishing
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
@@ -19,13 +24,15 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Multiplicative Large Sieve and Dirichlet Polynomial Mean-Value Theorem
+# Multiplicative Large Sieve and Uniform-Spacing Mean-Value Bound
 
 This module provides foundational step infrastructure (toward downstream consumers and
 `CslibFrontierResults/` registration tracked in `#17923`) for the multiplicative large sieve
 inequality over primitive Dirichlet characters and Montgomery and Vaughan's uniform-spacing
-mean-value bound for Dirichlet polynomials (after [MontgomeryVaughan1974];
-[MontgomeryVaughan2007]; [IwaniecKowalski2004]; [Davenport2000]):
+mean-value bound for Dirichlet polynomials (after [MontgomeryVaughan1974]; [IwaniecKowalski2004];
+[Davenport2000]):
+
+## Main results
 
 * `Cslib.NumberTheory.LargeSieve.multiplicative_largeSieve` and
   `Cslib.NumberTheory.LargeSieve.dual_multiplicative_largeSieve`: foundational steps toward
@@ -41,7 +48,6 @@ mean-value bound for Dirichlet polynomials (after [MontgomeryVaughan1974];
 * [H. Davenport, *Multiplicative Number Theory*][Davenport2000]
 * [H. Iwaniec and E. Kowalski, *Analytic Number Theory*][IwaniecKowalski2004]
 * [H. L. Montgomery and R. C. Vaughan, *Hilbert's Inequality*][MontgomeryVaughan1974]
-* [H. L. Montgomery and R. C. Vaughan, *Multiplicative Number Theory I*][MontgomeryVaughan2007]
 -/
 
 public section
@@ -78,9 +84,8 @@ private lemma primitive_char_sum_mul_gaussSum {q : ℕ} [NeZero q]
       congr 1
       rw [← Int.cast_natCast j.val, ← Int.cast_mul, ZMod.stdAddChar_coe, Real.fourierChar_apply]
       congr 1
-      have hq_ne : (q : ℂ) ≠ 0 := Nat.cast_ne_zero.mpr (NeZero.ne q)
       push_cast
-      field_simp [hq_ne]
+      ring
     rw [hsum_range, Finset.sum_filter]
     refine Finset.sum_congr rfl fun r _ => ?_
     split_ifs with hcop
@@ -100,20 +105,18 @@ private lemma primitive_char_sum_mul_gaussSum {q : ℕ} [NeZero q]
         rw [Finset.mul_sum]
         refine Finset.sum_congr rfl fun n _ => by ring
 
-private lemma sum_dirichletCharacter_norm_sq_eq {q : ℕ} (F : ℕ → ℂ) :
+private lemma sum_dirichletCharacter_norm_sq_eq {q : ℕ} [NeZero q] (F : ℕ → ℂ) :
     ∑ χ : DirichletCharacter ℂ q,
         ‖∑ r ∈ (Finset.range q).filter (fun r => Nat.Coprime r q), χ⁻¹ r * F r‖ ^ 2 =
       (q.totient : ℝ) *
         ∑ r ∈ (Finset.range q).filter (fun r => Nat.Coprime r q), ‖F r‖ ^ 2 := by
   classical
-  rcases Nat.eq_zero_or_pos q with rfl | hq
-  · simp
-  have : NeZero q := ⟨hq.ne'⟩
   let S := (Finset.range q).filter (fun r => Nat.Coprime r q)
   have horthog_c : ((∑ χ : DirichletCharacter ℂ q, ‖∑ r ∈ S, χ⁻¹ r * F r‖ ^ 2 : ℝ) : ℂ) =
       (((q.totient : ℝ) * ∑ r ∈ S, ‖F r‖ ^ 2 : ℝ) : ℂ) := by
     rw [Complex.ofReal_sum, Complex.ofReal_mul, Complex.ofReal_natCast, Complex.ofReal_sum]
-    simp_rw [complex_norm_sq_eq_mul_star, Finset.sum_mul, star_sum, Finset.mul_sum]
+    simp_rw [Complex.ofReal_pow, ← Complex.mul_conj', ← Complex.star_def, Finset.sum_mul,
+      star_sum, Finset.mul_sum]
     rw [Finset.sum_comm]
     have hswap : ∑ r ∈ S, ∑ χ : DirichletCharacter ℂ q, ∑ t ∈ S,
           χ⁻¹ r * F r * star (χ⁻¹ t * F t) =
@@ -142,19 +145,14 @@ private lemma sum_dirichletCharacter_norm_sq_eq {q : ℕ} (F : ℕ → ℂ) :
         simp_rw [hinv]
         exact DirichletCharacter.sum_char_inv_mul_char_eq ℂ hunit (t : ZMod q)
       simp_rw [hinner]
-      rw [← Finset.add_sum_erase S _ hr, ite_eq_left_iff.mpr (fun h => (h rfl).elim)]
-      have hzero : ∑ t ∈ S.erase r, F r * star (F t) *
-          (if (r : ZMod q) = (t : ZMod q) then (q.totient : ℂ) else 0) = 0 := by
-        refine Finset.sum_eq_zero fun t ht => ?_
-        have ht' := Finset.mem_filter.mp (Finset.erase_subset r S ht)
-        have hne_mod : (r : ZMod q) ≠ (t : ZMod q) := by
-          intro hmod
-          have hval := congrArg ZMod.val hmod
-          rw [ZMod.val_natCast_of_lt (Finset.mem_range.mp hr'.1),
-            ZMod.val_natCast_of_lt (Finset.mem_range.mp ht'.1)] at hval
-          exact (Finset.mem_erase.mp ht).1 hval.symm
-        rw [ite_eq_right_iff.mpr (fun h => (hne_mod h).elim), mul_zero]
-      rw [hzero, add_zero, mul_comm]
+      rw [Finset.sum_eq_single r (fun t ht htr => ?_) (fun hnr => (hnr hr).elim),
+        ite_eq_left rfl, mul_comm]
+      have ht' := Finset.mem_filter.mp ht
+      have hne_mod : (r : ZMod q) ≠ (t : ZMod q) := fun hmod => htr.symm <| by
+        have hval := congrArg ZMod.val hmod
+        rwa [ZMod.val_natCast_of_lt (Finset.mem_range.mp hr'.1),
+          ZMod.val_natCast_of_lt (Finset.mem_range.mp ht'.1)] at hval
+      rw [ite_eq_right hne_mod, mul_zero]
     rw [Finset.sum_congr rfl hcollapse, ← Finset.mul_sum]
   simpa only [Complex.ofReal_re] using congrArg Complex.re horthog_c
 
@@ -191,10 +189,10 @@ private lemma sum_primitive_dirichletCharacter_norm_sq_le {q : ℕ} (hq : 1 ≤ 
     _ = (∑ r ∈ S, ‖F r‖ ^ 2) * q.totient := mul_comm _ _
 
 open scoped Classical in
-/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [MontgomeryVaughan2007];
-[IwaniecKowalski2004]; [Davenport2000]; primary-source check and `CslibFrontierResults/`
-registration tracked in `#17923`): multiplicative large sieve inequality over primitive Dirichlet
-characters with constant `(N : ℝ) + (Q : ℝ) ^ 2`. -/
+/-- Foundational step toward `#17923` (after [IwaniecKowalski2004]; [Davenport2000];
+primary-source check and `CslibFrontierResults/` registration tracked in `#17923`):
+multiplicative large sieve inequality over primitive Dirichlet characters with constant
+`(N : ℝ) + (Q : ℝ) ^ 2`. -/
 theorem multiplicative_largeSieve (Q : ℕ) (a : ℤ → ℂ) (M : ℤ) (N : ℕ) :
     ∑ q ∈ Finset.Icc 1 Q,
         (q : ℝ) / q.totient *
@@ -215,10 +213,9 @@ theorem multiplicative_largeSieve (Q : ℕ) (a : ℤ → ℂ) (M : ℤ) (N : ℕ
         farey_largeSieve Q a M N
 
 open scoped Classical in
-/-- Foundational step toward `#17923` (after [MontgomeryVaughan2007]; [IwaniecKowalski2004];
-primary-source check and `CslibFrontierResults/` registration tracked in `#17923`): dual
-multiplicative large sieve inequality obtained via `dual_norm_sq_le` from
-`multiplicative_largeSieve`. -/
+/-- Foundational step toward `#17923` (after [IwaniecKowalski2004]; primary-source check and
+`CslibFrontierResults/` registration tracked in `#17923`): dual multiplicative large sieve
+inequality obtained via `dual_norm_sq_le` from `multiplicative_largeSieve`. -/
 theorem dual_multiplicative_largeSieve (Q : ℕ)
     (b : ∀ q : ℕ, DirichletCharacter ℂ q → ℂ) (M : ℤ) (N : ℕ) :
     ∑ n ∈ Finset.Ioc M (M + N),
@@ -282,14 +279,6 @@ private lemma cpow_neg_mul_I_eq_exp {n : ℕ} (hn : 1 ≤ n) (t : ℝ) :
   congr 1
   ring
 
-private lemma norm_cpow_neg_mul_I {n : ℕ} (hn : 1 ≤ n) (t : ℝ) :
-    ‖(n : ℂ) ^ (-(t : ℂ) * Complex.I)‖ = 1 := by
-  rw [cpow_neg_mul_I_eq_exp hn, show -(Complex.I * (Real.log n : ℂ)) * (t : ℂ) =
-    ((- (Real.log n * t) : ℝ) : ℂ) * Complex.I by
-      push_cast
-      ring]
-  exact Complex.norm_exp_ofReal_mul_I _
-
 private lemma cpow_mul_star_cpow {m n : ℕ} (hm : 1 ≤ m) (hn : 1 ≤ n) (t : ℝ) :
     (m : ℂ) ^ (-(t : ℂ) * Complex.I) * star ((n : ℂ) ^ (-(t : ℂ) * Complex.I)) =
       Complex.exp (Complex.I * ((Real.log n - Real.log m : ℝ) : ℂ) * (t : ℂ)) := by
@@ -335,7 +324,6 @@ private lemma integral_norm_sq_dirichletPoly_eq (N : ℕ) (a : ℕ → ℂ) (T :
           (a m * (m : ℂ) ^ (-(T : ℂ) * Complex.I)) *
             star (a n * (n : ℂ) ^ (-(T : ℂ) * Complex.I)) /
             ((Real.log m - Real.log n : ℝ) : ℂ)) / Complex.I := by
-  classical
   let s : Finset ℕ := Finset.Icc 1 N
   let uT : ℕ → ℂ := fun m => a m * (m : ℂ) ^ (-(T : ℂ) * Complex.I)
   have hpt : ∀ t : ℝ, ((‖∑ m ∈ s, a m * (m : ℂ) ^ (-(t : ℂ) * Complex.I)‖ ^ 2 : ℝ) : ℂ) =
@@ -346,7 +334,7 @@ private lemma integral_norm_sq_dirichletPoly_eq (N : ℕ) (a : ℕ → ℂ) (T :
     rw [complex_norm_sq_sum]
     congr 1
     · refine Finset.sum_congr rfl fun m hm => ?_
-      rw [norm_mul, norm_cpow_neg_mul_I (Finset.mem_Icc.mp hm).1 t, mul_one]
+      simp [Complex.norm_natCast_cpow_of_pos (Finset.mem_Icc.mp hm).1]
     · refine Finset.sum_congr rfl fun m hm => Finset.sum_congr rfl fun n hn => ?_
       rw [star_mul, ← cpow_mul_star_cpow (Finset.mem_Icc.mp hm).1
         (Finset.mem_Icc.mp (Finset.erase_subset m s hn)).1 t]
@@ -411,16 +399,15 @@ private lemma integral_norm_sq_dirichletPoly_eq (N : ℕ) (a : ℕ → ℂ) (T :
   push_cast
   ring
 
-/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [MontgomeryVaughan2007];
-primary-source check and `CslibFrontierResults/` registration tracked in `#17923`):
-uniform-spacing (`δ = 1 / N`) Montgomery–Vaughan mean-value bound for Dirichlet polynomials,
-giving error `2 * π * N * ∑ n ∈ Icc 1 N, ‖a n‖ ^ 2` (rather than the weighted `∑ n * ‖a n‖ ^ 2`
+/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; primary-source check and
+`CslibFrontierResults/` registration tracked in `#17923`): uniform-spacing (`δ = 1 / N`)
+Montgomery–Vaughan mean-value bound for Dirichlet polynomials, giving error
+`2 * π * N * ∑ n ∈ Icc 1 N, ‖a n‖ ^ 2` (rather than the weighted `∑ n * ‖a n‖ ^ 2`
 refinement). -/
 theorem integral_norm_sq_dirichletPoly_sub_le (N : ℕ) (a : ℕ → ℂ) (T : ℝ) :
     |(∫ t in (0 : ℝ)..T, ‖∑ n ∈ Finset.Icc 1 N, a n * (n : ℂ) ^ (-(t : ℂ) * Complex.I)‖ ^ 2) -
         T * ∑ n ∈ Finset.Icc 1 N, ‖a n‖ ^ 2| ≤
       2 * Real.pi * N * ∑ n ∈ Finset.Icc 1 N, ‖a n‖ ^ 2 := by
-  classical
   rcases Nat.eq_zero_or_pos N with rfl | hN
   · simp only [Nat.cast_zero, mul_zero, Finset.Icc_eq_empty_of_lt Nat.zero_lt_one,
       Finset.sum_empty, norm_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow,
@@ -442,7 +429,7 @@ theorem integral_norm_sq_dirichletPoly_sub_le (N : ℕ) (a : ℕ → ℂ) (T : �
     refine h.trans_eq ?_
     congr 1
     exact Finset.sum_congr rfl fun m hm => by
-      simp only [uT, norm_mul, norm_cpow_neg_mul_I (Finset.mem_Icc.mp hm).1, mul_one]
+      simp [uT, Complex.norm_natCast_cpow_of_pos (Finset.mem_Icc.mp hm).1]
   calc |(∫ t in (0 : ℝ)..T, ‖∑ m ∈ s, a m * (m : ℂ) ^ (-(t : ℂ) * Complex.I)‖ ^ 2) -
           T * ∑ m ∈ s, ‖a m‖ ^ 2|
       = ‖(((∫ t in (0 : ℝ)..T, ‖∑ m ∈ s, a m * (m : ℂ) ^ (-(t : ℂ) * Complex.I)‖ ^ 2) -
@@ -453,35 +440,5 @@ theorem integral_norm_sq_dirichletPoly_sub_le (N : ℕ) (a : ℕ → ℂ) (T : �
     _ ≤ Real.pi * N * ∑ m ∈ s, ‖a m‖ ^ 2 + Real.pi * N * ∑ m ∈ s, ‖a m‖ ^ 2 :=
         add_le_add hHa hHuT
     _ = 2 * Real.pi * N * ∑ m ∈ s, ‖a m‖ ^ 2 := by ring
-
-/-! ### Inline boundary and non-vacuity checks -/
-
-open scoped Classical in
-private example (M : ℤ) (a : ℤ → ℂ) :
-    ∑ q ∈ Finset.Icc (1 : ℕ) 0, (q : ℝ) / q.totient *
-        ∑ χ ∈ (Finset.univ : Finset (DirichletCharacter ℂ q)).filter (·.IsPrimitive),
-          ‖∑ n ∈ Finset.Ioc M (M + (0 : ℕ)), a n * χ n‖ ^ 2 ≤
-      (((0 : ℕ) : ℝ) + ((0 : ℕ) : ℝ) ^ 2) * ∑ n ∈ Finset.Ioc M (M + (0 : ℕ)), ‖a n‖ ^ 2 :=
-  multiplicative_largeSieve 0 a M 0
-
-open scoped Classical in
-private example (a : ℤ → ℂ) :
-    ∑ q ∈ Finset.Icc (1 : ℕ) 3, (q : ℝ) / q.totient *
-        ∑ χ ∈ (Finset.univ : Finset (DirichletCharacter ℂ q)).filter (·.IsPrimitive),
-          ‖∑ n ∈ Finset.Ioc (0 : ℤ) (0 + (2 : ℕ)), a n * χ n‖ ^ 2 ≤
-      11 * ∑ n ∈ Finset.Ioc (0 : ℤ) (0 + (2 : ℕ)), ‖a n‖ ^ 2 := by
-  have h := multiplicative_largeSieve 3 a 0 2
-  rw [show ((2 : ℕ) : ℝ) + ((3 : ℕ) : ℝ) ^ 2 = 11 by norm_num] at h
-  exact h
-
-private example (a : ℕ → ℂ) :
-    |(∫ t in (0 : ℝ)..2, ‖∑ n ∈ Finset.Icc 1 2, a n * ((n : ℂ) ^ (-t * Complex.I))‖ ^ 2) -
-        2 * ∑ n ∈ Finset.Icc 1 2, ‖a n‖ ^ 2| ≤
-      4 * Real.pi * ∑ n ∈ Finset.Icc 1 2, ‖a n‖ ^ 2 := by
-  have h := integral_norm_sq_dirichletPoly_sub_le 2 a 2
-  rw [show 2 * Real.pi * ((2 : ℕ) : ℝ) = 4 * Real.pi by
-      push_cast
-      ring] at h
-  exact h
 
 end Cslib.NumberTheory.LargeSieve

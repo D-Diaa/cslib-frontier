@@ -31,7 +31,8 @@ multiplicative, and Dirichlet polynomial large sieve inequalities:
   Montgomery–Vaughan mean-value bound for Dirichlet polynomials.
 * `CslibFrontier.Foundations.NumberTheory.LargeSieve.Arithmetic`: Montgomery's squarefree local
   avoidance lower bound, the arithmetic large sieve, the harmonic vs. squarefree inverse-totient
-  comparison, large-sieve interval prime bounds, and Linnik's quadratic non-residue prime bound.
+  comparison, large-sieve interval prime bounds, and the prime-level large-sieve inequality
+  `|S| * (1 + |P| / 2) ≤ N + Q ^ 2` for sets without quadratic non-residues modulo primes in `P`.
 
 ## References
 
@@ -40,5 +41,4 @@ multiplicative, and Dirichlet polynomial large sieve inequalities:
 * [Linnik1941]
 * [Montgomery1968]
 * [MontgomeryVaughan1974]
-* [MontgomeryVaughan2007]
 -/

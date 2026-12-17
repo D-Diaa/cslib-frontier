@@ -10,10 +10,12 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Analysis.Complex.Circle
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
+public import Mathlib.Data.Int.Interval
 public import Mathlib.Data.Nat.Squarefree
+public import Mathlib.Data.Nat.Totient
 public import Mathlib.Data.ZMod.Basic
-public import Mathlib.NumberTheory.LegendreSymbol.Basic
 
+import CslibFrontier.Foundations.Data.ZMod.CRTUnits
 import CslibFrontier.Foundations.NumberTheory.LargeSieve.Additive
 import Mathlib.Analysis.SpecialFunctions.Complex.CircleAddChar
 import Mathlib.NumberTheory.Harmonic.Bounds
@@ -27,12 +29,15 @@ import Mathlib.Tactic.Ring
 
 This module provides foundational step infrastructure (toward downstream consumers and
 `CslibFrontierResults/` registration tracked in `#17923`) for Montgomery's arithmetic large sieve
-over squarefree moduli together with classical sieve applications ([Montgomery1968];
-[MontgomeryVaughan2007]; [IwaniecKowalski2004]; [Linnik1941]):
+over squarefree moduli together with classical sieve applications (after [Montgomery1968];
+[IwaniecKowalski2004]; [Linnik1941]):
+
+## Main results
 
 * `Cslib.NumberTheory.LargeSieve.sum_coprime_fourierChar_sq_ge_of_squarefree`: foundational step
   toward `#17923` for Montgomery's multiplicative lower bound
-  `(∏ p ∣ q, ω(p) / (p - ω(p))) * ‖∑ a_n‖^2 ≤ ∑_{r coprime q} |S(r/q)|^2` for squarefree `q`.
+  `(∏ p ∣ q, (Ω p).card / (p - (Ω p).card)) * ‖∑ a_n‖^2 ≤ ∑_{r coprime q} |S(r/q)|^2` for
+  squarefree `q`.
 * `Cslib.NumberTheory.LargeSieve.arithmetic_largeSieve` and
   `Cslib.NumberTheory.LargeSieve.arithmetic_largeSieve_div`: foundational steps toward `#17923`
   for Montgomery's arithmetic large sieve bound for sets avoiding `Ω p` modulo primes `p ≤ Q`.
@@ -40,18 +45,16 @@ over squarefree moduli together with classical sieve applications ([Montgomery19
   `Cslib.NumberTheory.LargeSieve.card_primes_Ioc_le_largeSieve`: foundational steps toward
   `#17923` for the comparison `∑_{m ≤ Q} 1 / m ≤ ∑_{q ≤ Q} μ²(q) / φ(q)` and the large-sieve
   upper bound for primes in short intervals.
-* `Cslib.NumberTheory.LargeSieve.linnik_quadResidue_primes_card_le` and
-  `Cslib.NumberTheory.LargeSieve.linnik_legendreSym_primes_card_le`: foundational steps toward
-  `#17923` for Linnik's large-sieve bound on primes `p ∈ P` (`2 < p ≤ Q`) for which every element
-  of a finite subset of `Ioc M (M + N)` is a square modulo `p` (permitting `p ∣ n`, i.e., no
-  quadratic non-residues modulo `p`).
+* `Cslib.NumberTheory.LargeSieve.linnik_quadResidue_primes_card_le`: foundational step toward
+  `#17923` for the prime-level large-sieve inequality `|S| * (1 + |P| / 2) ≤ N + Q ^ 2` on sets
+  `S ⊆ Ioc M (M + N)` whose elements are squares modulo every prime `p ∈ P` (`2 < p ≤ Q`,
+  permitting `p ∣ n`).
 
 ## References
 
 * [H. Iwaniec and E. Kowalski, *Analytic Number Theory*][IwaniecKowalski2004]
 * [Yu. V. Linnik, *The large sieve*][Linnik1941]
 * [H. L. Montgomery, *A note on the large sieve*][Montgomery1968]
-* [H. L. Montgomery and R. C. Vaughan, *Multiplicative Number Theory I*][MontgomeryVaughan2007]
 -/
 
 public section
@@ -70,9 +73,8 @@ private lemma fourierChar_div_mul_eq_stdAddChar {q : ℕ} [NeZero q] (r : ZMod q
   rw [ZMod.natCast_zmod_val] at hcoe
   rw [hcoe, Real.fourierChar_apply]
   congr 1
-  have hq_ne : (q : ℂ) ≠ 0 := Nat.cast_ne_zero.mpr (NeZero.ne q)
   push_cast
-  field_simp [hq_ne]
+  ring
 
 private lemma sum_range_fourierChar_norm_sq_eq {q : ℕ} [NeZero q] (a : ℤ → ℂ) (M : ℤ) (N : ℕ) :
     ∑ r ∈ Finset.range q,
@@ -106,7 +108,8 @@ private lemma sum_range_fourierChar_norm_sq_eq {q : ℕ} [NeZero q] (a : ℤ →
           a n * (Real.fourierChar ((r : ℝ) / q * n) : ℂ)‖ ^ 2 : ℝ) : ℂ) =
       (((q : ℝ) * ∑ c : ZMod q, ‖B c‖ ^ 2 : ℝ) : ℂ) := by
     rw [hbij, Complex.ofReal_sum, Complex.ofReal_mul, Complex.ofReal_sum]
-    simp_rw [complex_norm_sq_eq_mul_star, Finset.sum_mul, star_sum, Finset.mul_sum]
+    simp_rw [Complex.ofReal_pow, ← Complex.mul_conj', ← Complex.star_def, Finset.sum_mul,
+      star_sum, Finset.mul_sum]
     rw [Finset.sum_comm]
     have hswap : ∑ c₁ : ZMod q, ∑ r : ZMod q, ∑ c₂ : ZMod q,
           B c₁ * ZMod.stdAddChar (r * c₁) * star (B c₂ * ZMod.stdAddChar (r * c₂)) =
@@ -116,22 +119,17 @@ private lemma sum_range_fourierChar_norm_sq_eq {q : ℕ} [NeZero q] (a : ℤ →
         (Finset.sum_congr rfl fun c₂ _ => ?_)
       rw [Finset.mul_sum]
       refine Finset.sum_congr rfl fun r _ => ?_
-      have hstar : star (ZMod.stdAddChar (r * c₂)) = ZMod.stdAddChar (-(r * c₂)) := by
-        rw [ZMod.stdAddChar_apply, Complex.star_def, ← Complex.inv_eq_conj (Circle.norm_coe _)]
-        exact inv_eq_of_mul_eq_one_right (by
-          rw [ZMod.stdAddChar_apply, ← Circle.coe_mul, ← AddChar.map_add_eq_mul,
-            add_neg_cancel, AddChar.map_zero_eq_one, Circle.coe_one])
-      rw [star_mul, hstar,
+      rw [star_mul, Complex.star_def, ← AddChar.map_neg_eq_conj, ← Complex.star_def,
         show B c₁ * ZMod.stdAddChar (r * c₁) * (ZMod.stdAddChar (-(r * c₂)) * star (B c₂)) =
           B c₁ * star (B c₂) * (ZMod.stdAddChar (r * c₁) * ZMod.stdAddChar (-(r * c₂))) by ring,
         ← AddChar.map_add_eq_mul, show r * c₁ + -(r * c₂) = (c₁ - c₂) * r by ring]
     rw [hswap]
     have horth : ∀ c₁ c₂ : ZMod q,
-        ∑ r : ZMod q, ZMod.stdAddChar ((c₁ - c₂) * r) = if c₁ = c₂ then (q : ℂ) else 0 := by
-      intro c₁ c₂
-      split_ifs with h
-      · simp [h, ZMod.card]
-      · exact AddChar.sum_eq_zero_of_ne_one (ZMod.isPrimitive_stdAddChar q (sub_ne_zero.mpr h))
+        ∑ r : ZMod q, ZMod.stdAddChar ((c₁ - c₂) * r) = if c₁ = c₂ then (q : ℂ) else 0 :=
+      fun c₁ c₂ => by
+        rw [Finset.sum_congr rfl fun r _ => congrArg ZMod.stdAddChar (mul_comm (c₁ - c₂) r),
+          AddChar.sum_mulShift _ (ZMod.isPrimitive_stdAddChar q)]
+        simp [sub_eq_zero, ZMod.card]
     simp_rw [horth, mul_ite, mul_zero, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
     exact Finset.sum_congr rfl fun c _ => mul_comm _ _
   simpa only [Complex.ofReal_re] using congrArg Complex.re hparseval_c
@@ -199,15 +197,6 @@ private lemma sum_coprime_fourierChar_sq_ge_of_avoiding {p : ℕ} (hp : p.Prime)
           rw [← mul_assoc, mul_comm (p : ℝ), mul_assoc, ← hparseval, hU_card]
   linarith
 
-private lemma nat_mod_mul_cancel {m b x y : ℕ} (hx : x < m) (hy : y < m)
-    (hm : Nat.Coprime m b) (hmod : (x * b) % m = (y * b) % m) : x = y := by
-  have hz : (x : ZMod m) * (b : ZMod m) = (y : ZMod m) * (b : ZMod m) := by
-    have h := congrArg (Nat.cast (R := ZMod m)) hmod
-    simpa [ZMod.natCast_mod] using h
-  have hunit : IsUnit (b : ZMod m) := (ZMod.isUnit_iff_coprime b m).mpr hm.symm
-  have hxy := hunit.mul_right_cancel hz
-  simpa [ZMod.val_natCast_of_lt hx, ZMod.val_natCast_of_lt hy] using congrArg ZMod.val hxy
-
 private lemma sum_coprime_mul_eq_sum_coprime_sum {p q : ℕ} (hp : 1 ≤ p) (hq : 1 ≤ q)
     (hcop : Nat.Coprime p q) (g : ℝ → ℝ) (hg : ∀ x : ℝ, g (x + 1) = g x) :
     ∑ r ∈ (Finset.range (p * q)).filter (fun r => Nat.Coprime r (p * q)), g ((r : ℝ) / (p * q)) =
@@ -219,8 +208,6 @@ private lemma sum_coprime_mul_eq_sum_coprime_sum {p q : ℕ} (hp : 1 ≤ p) (hq 
   let S := (Finset.range (p * q)).filter (fun r => Nat.Coprime r (p * q))
   let f : ℕ × ℕ → ℕ := fun x => (x.1 * q + x.2 * p) % (p * q)
   have hpq_pos : 0 < p * q := Nat.mul_pos hp hq
-  have hcop_mod : ∀ a m : ℕ, Nat.Coprime (a % m) m ↔ Nat.Coprime a m := fun a m => by
-    rw [Nat.Coprime, Nat.Coprime, ← Nat.gcd_rec, Nat.gcd_comm]
   have hrem : ∀ x y : ℕ, f (x, y) % p = (x * q) % p ∧ f (x, y) % q = (y * p) % q := fun x y =>
     ⟨by simp only [f, Nat.mod_mod_of_dvd _ (dvd_mul_right p q), Nat.add_mod, Nat.mul_mod_left,
         add_zero, Nat.mod_mod],
@@ -229,20 +216,24 @@ private lemma sum_coprime_mul_eq_sum_coprime_sum {p q : ℕ} (hp : 1 ≤ p) (hq 
   have him_sub : Finset.image f (S₁ ×ˢ S₂) ⊆ S := Finset.image_subset_iff.mpr fun ⟨r₁, r₂⟩ hx => by
     have ⟨hr₁, hr₂⟩ := Finset.mem_product.mp hx
     refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (Nat.mod_lt _ hpq_pos), .mul_right ?_ ?_⟩
-    · rw [← hcop_mod, (hrem r₁ r₂).1, hcop_mod]
+    · rw [← ZMod.coprime_mod_iff_coprime, (hrem r₁ r₂).1, ZMod.coprime_mod_iff_coprime]
       exact (Finset.mem_filter.mp hr₁).2.mul_left hcop.symm
-    · rw [← hcop_mod, (hrem r₁ r₂).2, hcop_mod]
+    · rw [← ZMod.coprime_mod_iff_coprime, (hrem r₁ r₂).2, ZMod.coprime_mod_iff_coprime]
       exact (Finset.mem_filter.mp hr₂).2.mul_left hcop
   have hinj : Set.InjOn f ↑(S₁ ×ˢ S₂) := fun ⟨r₁, r₂⟩ h₁ ⟨s₁, s₂⟩ h₂ heq => by
     have h₁' := Finset.mem_product.mp (Finset.mem_coe.mp h₁)
     have h₂' := Finset.mem_product.mp (Finset.mem_coe.mp h₂)
     exact Prod.ext
-      (nat_mod_mul_cancel (Finset.mem_range.mp (Finset.mem_filter.mp h₁'.1).1)
-        (Finset.mem_range.mp (Finset.mem_filter.mp h₂'.1).1) hcop
-        ((hrem r₁ r₂).1.symm.trans ((congrArg (· % p) heq).trans (hrem s₁ s₂).1)))
-      (nat_mod_mul_cancel (Finset.mem_range.mp (Finset.mem_filter.mp h₁'.2).1)
-        (Finset.mem_range.mp (Finset.mem_filter.mp h₂'.2).1) hcop.symm
-        ((hrem r₁ r₂).2.symm.trans ((congrArg (· % q) heq).trans (hrem s₁ s₂).2)))
+      (Nat.ModEq.eq_of_lt_of_lt
+        (Nat.ModEq.cancel_right_of_coprime hcop
+          ((hrem r₁ r₂).1.symm.trans ((congrArg (· % p) heq).trans (hrem s₁ s₂).1)))
+        (Finset.mem_range.mp (Finset.mem_filter.mp h₁'.1).1)
+        (Finset.mem_range.mp (Finset.mem_filter.mp h₂'.1).1))
+      (Nat.ModEq.eq_of_lt_of_lt
+        (Nat.ModEq.cancel_right_of_coprime hcop.symm
+          ((hrem r₁ r₂).2.symm.trans ((congrArg (· % q) heq).trans (hrem s₁ s₂).2)))
+        (Finset.mem_range.mp (Finset.mem_filter.mp h₁'.2).1)
+        (Finset.mem_range.mp (Finset.mem_filter.mp h₂'.2).1))
   have hcard : S.card ≤ (Finset.image f (S₁ ×ˢ S₂)).card := by
     have htot : ∀ n : ℕ, ((Finset.range n).filter (fun r => Nat.Coprime r n)).card = n.totient :=
       fun n => by
@@ -252,15 +243,6 @@ private lemma sum_coprime_mul_eq_sum_coprime_sum {p q : ℕ} (hp : 1 ≤ p) (hq 
         simp [Nat.coprime_comm]
     rw [Finset.card_image_of_injOn hinj, Finset.card_product, htot, htot, htot,
       Nat.totient_mul hcop]
-  have hg_nat : ∀ k : ℕ, ∀ x : ℝ, g (x + k) = g x := fun k => by
-    induction k with
-    | zero =>
-      intro x
-      simp
-    | succ k ih =>
-      intro x
-      push_cast
-      rw [← add_assoc, hg, ih]
   have him_eq : Finset.image f (S₁ ×ˢ S₂) = S := Finset.eq_of_subset_of_card_le him_sub hcard
   dsimp only [S] at him_eq
   rw [← him_eq, Finset.sum_image hinj, Finset.sum_product]
@@ -272,13 +254,15 @@ private lemma sum_coprime_mul_eq_sum_coprime_sum {p q : ℕ} (hp : 1 ≤ p) (hq 
       ((f (r₁, r₂) : ℝ) / (p * q)) + (((r₁ * q + r₂ * p) / (p * q) : ℕ) : ℝ) by
     push_cast at heq_r ⊢
     field_simp [show (p : ℝ) ≠ 0 by positivity, show (q : ℝ) ≠ 0 by positivity]
-    linarith, hg_nat]
+    linarith]
+  simpa using (Function.Periodic.nat_mul hg ((r₁ * q + r₂ * p) / (p * q))
+    ((f (r₁, r₂) : ℝ) / (p * q))).symm
 
 /-! ### Squarefree Montgomery induction and arithmetic large sieve -/
 
-/-- Foundational step toward `#17923` (after [Montgomery1968]; [MontgomeryVaughan2007];
-[IwaniecKowalski2004]; primary-source check and `CslibFrontierResults/` registration tracked in
-`#17923`): multiplicative large sieve lower bound
+/-- Foundational step toward `#17923` (after [Montgomery1968]; [IwaniecKowalski2004];
+primary-source check and `CslibFrontierResults/` registration tracked in `#17923`):
+multiplicative large sieve lower bound
 `(∏ p ∈ q.primeFactors, (Ω p).card / (p - (Ω p).card)) * ‖∑ a n‖^2 ≤
   ∑ r coprime q, |S(r/q)|^2`
 for any squarefree modulus `q` and sequence `a` vanishing on `Ω p` inside `Ioc M (M + N)` for
@@ -336,14 +320,8 @@ theorem sum_coprime_fourierChar_sq_ge_of_squarefree {q : ℕ} (hsq : Squarefree 
         congr 2
         refine Finset.sum_congr rfl fun n _ => ?_
         congr 2
-        have hexp_int : Real.fourierChar (n : ℝ) = 1 := by
-          apply Subtype.ext
-          rw [Real.fourierChar_apply, Circle.coe_one,
-            show (↑(2 * Real.pi * ↑n) * Complex.I : ℂ) = (n : ℂ) * (2 * Real.pi * Complex.I) by
-              push_cast
-              ring,
-            Complex.exp_intCast_mul, Complex.exp_two_pi_mul_I, _root_.one_zpow]
-        rw [add_mul, one_mul, Real.fourierChar.map_add_eq_mul, hexp_int, mul_one])
+        rw [add_mul, one_mul, Real.fourierChar.map_add_eq_mul, Real.fourierChar_apply' (n : ℝ),
+          Circle.exp_two_pi_mul_int, mul_one])
     have hprod_pos : 0 ≤ ((Ω p).card : ℝ) / ((p : ℝ) - (Ω p).card) :=
       div_nonneg (Nat.cast_nonneg _) (sub_nonneg.mpr (by exact_mod_cast (hΩ p hp_mem).le))
     rw [hpf_eq, Finset.prod_insert hnot_mem, mul_assoc]
@@ -364,10 +342,9 @@ theorem sum_coprime_fourierChar_sq_ge_of_squarefree {q : ℕ} (hsq : Squarefree 
           rw [Finset.sum_comm]
           simpa only [← hq_eq, Nat.cast_mul] using hcrt.symm
 
-/-- Foundational step toward `#17923` (after [Montgomery1968]; [MontgomeryVaughan2007];
-[IwaniecKowalski2004]; primary-source check and `CslibFrontierResults/` registration tracked in
-`#17923`): Montgomery's arithmetic large sieve inequality (product form) for sets avoiding `Ω p`
-modulo primes `p ≤ Q`. -/
+/-- Foundational step toward `#17923` (after [Montgomery1968]; [IwaniecKowalski2004];
+primary-source check and `CslibFrontierResults/` registration tracked in `#17923`): Montgomery's
+arithmetic large sieve inequality (product form) for sets avoiding `Ω p` modulo primes `p ≤ Q`. -/
 theorem arithmetic_largeSieve (Q : ℕ) (Ω : (p : ℕ) → Finset (ZMod p))
     (hΩ : ∀ p, p.Prime → p ≤ Q → (Ω p).card < p)
     (M : ℤ) (N : ℕ) (S : Finset ℤ) (hS : S ⊆ Finset.Ioc M (M + N))
@@ -444,9 +421,9 @@ private lemma prod_avoid_ratio_nonneg {Q : ℕ} (Ω : (p : ℕ) → Finset (ZMod
     (Nat.dvd_of_mem_primeFactors hp)).trans (Finset.mem_Icc.mp hq'.1).2
   exact sub_nonneg.mpr (by exact_mod_cast (hΩ p hp_pr hp_le).le)
 
-/-- Foundational step toward `#17923` (after [Montgomery1968]; [MontgomeryVaughan2007];
-[IwaniecKowalski2004]; primary-source check and `CslibFrontierResults/` registration tracked in
-`#17923`): division form of Montgomery's arithmetic large sieve inequality for `1 ≤ Q`. -/
+/-- Foundational step toward `#17923` (after [Montgomery1968]; [IwaniecKowalski2004];
+primary-source check and `CslibFrontierResults/` registration tracked in `#17923`): division form
+of Montgomery's arithmetic large sieve inequality for `1 ≤ Q`. -/
 theorem arithmetic_largeSieve_div (Q : ℕ) (hQ : 1 ≤ Q) (Ω : (p : ℕ) → Finset (ZMod p))
     (hΩ : ∀ p, p.Prime → p ≤ Q → (Ω p).card < p)
     (M : ℤ) (N : ℕ) (S : Finset ℤ) (hS : S ⊆ Finset.Ioc M (M + N))
@@ -464,7 +441,7 @@ theorem arithmetic_largeSieve_div (Q : ℕ) (hQ : 1 ≤ Q) (Ω : (p : ℕ) → F
     linarith
   exact (le_div_iff₀ hL_pos).mpr (arithmetic_largeSieve Q Ω hΩ M N S hS havoid)
 
-/-! ### Harmonic comparison, prime upper bound, and Linnik's theorem -/
+/-! ### Harmonic comparison and interval prime upper bound -/
 
 private lemma totient_eq_prod_sub_one_of_squarefree {q : ℕ} (hsq : Squarefree q) :
     q.totient = ∏ p ∈ q.primeFactors, (p - 1) := by
@@ -486,11 +463,8 @@ private lemma sum_inv_radical_eq_le_inv_totient (Q q : ℕ) (hsq : Squarefree q)
       (Nat.dvd_of_mem_primeFactors (hpf m hm ▸ hp))
   have hmem : ∀ m ∈ S, φ m ∈ T := fun m hm => Finset.mem_pi.mpr fun p hp => by
     have hm' := Finset.mem_Icc.mp (Finset.mem_filter.mp hm).1
-    have hpow_le : 2 ^ m.factorization p ≤ Q :=
-      (Nat.pow_le_pow_left (Nat.prime_of_mem_primeFactors (hpf m hm ▸ hp)).two_le _).trans
-        ((Nat.le_of_dvd hm'.1 (Nat.ordProj_dvd m p)).trans hm'.2)
+    have hlt : m.factorization p < m := Nat.factorization_lt p (by omega)
     have h1 := hfac_pos m hm p hp
-    have h2 := Nat.lt_two_pow_self (n := m.factorization p)
     exact Finset.mem_range.mpr (by dsimp only [φ]; omega)
   have hinj : Set.InjOn φ ↑S := fun m₁ hm₁ m₂ hm₂ heq => by
     have hm₁' := Finset.mem_coe.mp hm₁
@@ -542,9 +516,9 @@ private lemma sum_inv_radical_eq_le_inv_totient (Q q : ℕ) (hsq : Squarefree q)
     _ = (q.totient : ℝ)⁻¹ := by
         rw [Finset.prod_inv_distrib, ← Nat.cast_prod, totient_eq_prod_sub_one_of_squarefree hsq]
 
-/-- Foundational step toward `#17923` (after [Montgomery1968]; [MontgomeryVaughan2007];
-primary-source check and `CslibFrontierResults/` registration tracked in `#17923`): comparison
-between the harmonic sum `∑ m ∈ Icc 1 Q, 1 / m` and the squarefree inverse-totient sum
+/-- Foundational step toward `#17923` (after [Montgomery1968]; primary-source check and
+`CslibFrontierResults/` registration tracked in `#17923`): comparison between the harmonic sum
+`∑ m ∈ Icc 1 Q, 1 / m` and the squarefree inverse-totient sum
 `∑ q ∈ (Icc 1 Q).filter Squarefree, 1 / q.totient`. -/
 theorem harmonic_le_sum_squarefree_inv_totient (Q : ℕ) :
     ∑ m ∈ Finset.Icc 1 Q, (m : ℝ)⁻¹ ≤
@@ -566,9 +540,9 @@ theorem harmonic_le_sum_squarefree_inv_totient (Q : ℕ) :
   refine Finset.sum_le_sum fun q hq => ?_
   exact sum_inv_radical_eq_le_inv_totient Q q (Finset.mem_filter.mp hq).2
 
-/-- Foundational step toward `#17923` (after [Montgomery1968]; [MontgomeryVaughan2007];
-primary-source check and `CslibFrontierResults/` registration tracked in `#17923`): large-sieve
-upper bound `(N + Q ^ 2) / Real.log (Q + 1)` for the number of primes `p > Q` in `Ioc M (M + N)`
+/-- Foundational step toward `#17923` (after [Montgomery1968]; primary-source check and
+`CslibFrontierResults/` registration tracked in `#17923`): large-sieve upper bound
+`(N + Q ^ 2) / Real.log (Q + 1)` for the number of primes `p > Q` in `Ioc M (M + N)`
 (`1 ≤ Q`). -/
 theorem card_primes_Ioc_le_largeSieve (Q : ℕ) (hQ : 1 ≤ Q) (M : ℤ) (N : ℕ) :
     (((Finset.Ioc M (M + N)).filter (fun n => n.natAbs.Prime ∧ (Q : ℤ) < n)).card : ℝ) ≤
@@ -617,55 +591,11 @@ theorem card_primes_Ioc_le_largeSieve (Q : ℕ) (hQ : 1 ≤ Q) (M : ℤ) (N : �
 
 /-! ### Linnik's large sieve bound for quadratic non-residues -/
 
-open scoped Classical in
-private lemma card_not_isSquare_zmod_eq {p : ℕ} [Fact p.Prime] (hp2 : p ≠ 2) :
-    ((Finset.univ : Finset (ZMod p)).filter (fun x => ¬IsSquare x)).card * 2 = p - 1 := by
-  have hrc : ringChar (ZMod p) ≠ 2 := by simpa [ZMod.ringChar_zmod_n] using hp2
-  have hsum : ∑ a : ZMod p, (quadraticChar (ZMod p) a : ℤ) = 0 := quadraticChar_sum_zero hrc
-  let S₁ := (Finset.univ : Finset (ZMod p)).filter (fun a => a ≠ 0 ∧ IsSquare a)
-  let S₂ := (Finset.univ : Finset (ZMod p)).filter (fun a => ¬IsSquare a)
-  have hpart : (Finset.univ.erase (0 : ZMod p)) = S₁ ∪ S₂ := by
-    ext a
-    simp only [S₁, S₂, Finset.mem_erase, Finset.mem_univ, and_true, Finset.mem_union,
-      Finset.mem_filter, true_and]
-    constructor
-    · intro ha0
-      by_cases hs : IsSquare a
-      · exact Or.inl ⟨ha0, hs⟩
-      · exact Or.inr hs
-    · rintro (⟨ha0, _⟩ | hns)
-      · exact ha0
-      · intro h0'
-        subst h0'
-        exact hns ⟨0, by ring⟩
-  have hdisj : Disjoint S₁ S₂ := Finset.disjoint_left.mpr fun a h1 h2 =>
-    (Finset.mem_filter.mp h2).2 (Finset.mem_filter.mp h1).2.2
-  have hsplit : ∑ a : ZMod p, (quadraticChar (ZMod p) a : ℤ) = (S₁.card : ℤ) - (S₂.card : ℤ) := by
-    rw [← Finset.add_sum_erase _ _ (Finset.mem_univ (0 : ZMod p)), quadraticChar_zero, zero_add,
-      hpart, Finset.sum_union hdisj]
-    have h1 : ∑ a ∈ S₁, (quadraticChar (ZMod p) a : ℤ) = (S₁.card : ℤ) := by
-      have hval : ∀ a ∈ S₁, (quadraticChar (ZMod p) a : ℤ) = 1 := fun a ha => by
-        exact_mod_cast (quadraticChar_one_iff_isSquare (Finset.mem_filter.mp ha).2.1).mpr
-          (Finset.mem_filter.mp ha).2.2
-      rw [Finset.sum_congr rfl hval, Finset.sum_const, nsmul_eq_mul, mul_one]
-    have h2 : ∑ a ∈ S₂, (quadraticChar (ZMod p) a : ℤ) = -(S₂.card : ℤ) := by
-      have hval : ∀ a ∈ S₂, (quadraticChar (ZMod p) a : ℤ) = -1 := fun a ha => by
-        exact_mod_cast quadraticChar_neg_one_iff_not_isSquare.mpr (Finset.mem_filter.mp ha).2
-      rw [Finset.sum_congr rfl hval, Finset.sum_const, nsmul_eq_mul, mul_neg_one]
-    rw [h1, h2, sub_eq_add_neg]
-  have htotal : S₁.card + S₂.card = p - 1 := by
-    rw [← Finset.card_union_of_disjoint hdisj, ← hpart,
-      Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ, ZMod.card]
-  rw [hsum] at hsplit
-  have h12 : S₁.card = S₂.card := Int.ofNat.inj (sub_eq_zero.mp hsplit.symm)
-  rw [h12, ← mul_two] at htotal
-  exact htotal
-
-/-- Foundational step toward `#17923` (after [Linnik1941]; [IwaniecKowalski2004];
-[MontgomeryVaughan2007]; primary-source check and `CslibFrontierResults/` registration tracked in
-`#17923`): if every element of `S ⊆ Ioc M (M + N)` is a square modulo every prime `p ∈ P`
-(`2 < p ≤ Q`, permitting `p ∣ n`, i.e., no quadratic non-residues modulo `p`), then
-`S.card * (1 + P.card / 2) ≤ N + Q ^ 2`. -/
+/-- Foundational step toward `#17923` (after [Linnik1941]; [IwaniecKowalski2004]; primary-source
+check and `CslibFrontierResults/` registration tracked in `#17923`): prime-level large-sieve
+inequality `S.card * (1 + P.card / 2) ≤ N + Q ^ 2` whenever every element of `S ⊆ Ioc M (M + N)`
+is a square modulo every prime `p ∈ P` (`2 < p ≤ Q`, permitting `p ∣ n`, i.e., no quadratic
+non-residues modulo `p`). -/
 theorem linnik_quadResidue_primes_card_le (Q : ℕ) (M : ℤ) (N : ℕ) (S : Finset ℤ)
     (hS : S ⊆ Finset.Ioc M (M + N)) (P : Finset ℕ)
     (hP : ∀ p ∈ P, p.Prime ∧ 2 < p ∧ p ≤ Q)
@@ -689,22 +619,37 @@ theorem linnik_quadResidue_primes_card_le (Q : ℕ) (M : ℤ) (N : ℕ) (S : Fin
   have hΩ_card : ∀ p ∈ P, (Ω p).card * 2 = p - 1 := fun p hp => by
     have hp_meta := hP p hp
     have : Fact p.Prime := ⟨hp_meta.1⟩
+    have hp3 : 2 < p := hp_meta.2.1
     dsimp only [Ω]
-    split_ifs
-    exact card_not_isSquare_zmod_eq (p := p) (by omega)
+    rw [dite_eq_left hp]
+    have hbij : ((Finset.univ : Finset (ZMod p)).filter fun x => ¬IsSquare x).card =
+        ((Finset.univ : Finset (ZMod p)ˣ).filter fun u => ¬IsSquare u).card := by
+      refine Finset.card_bij (fun x hx => Units.mk0 x (fun h0 => by
+        rw [h0] at hx; exact (Finset.mem_filter.mp hx).2 ⟨0, by ring⟩)) ?_ ?_ ?_
+      · intro x hx
+        simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hx ⊢
+        rwa [← Units.isSquare_coe_iff, Units.val_mk0]
+      · intro x₁ _ x₂ _ h
+        simpa using congrArg Units.val h
+      · intro u hu
+        refine ⟨(u : ZMod p), ?_, Units.mk0_val u _⟩
+        simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hu ⊢
+        rwa [Units.isSquare_coe_iff]
+    rw [hbij, ZMod.card_nonsquares_units p hp3, mul_comm, ZMod.two_mul_card_squares_units p hp3,
+      ZMod.card_units_eq_totient, Nat.totient_prime hp_meta.1]
   have hΩ : ∀ p, p.Prime → p ≤ Q → (Ω p).card < p := fun p hp _ => by
     by_cases hpP : p ∈ P
     · have hc := hΩ_card p hpP
       have hpos := hp.pos
       omega
     · dsimp only [Ω]
-      split_ifs
+      rw [dite_eq_right hpP]
       exact hp.pos
   have havoid : ∀ p, p.Prime → p ≤ Q → ∀ n ∈ S, (n : ZMod p) ∉ Ω p := fun p _ _ n hn => by
-    dsimp only [Ω]
-    split_ifs with hpP
-    · simp [hqr p hpP n hn]
-    · simp
+    by_cases hpP : p ∈ P
+    · simp only [Ω, dite_eq_left hpP, Finset.mem_filter, Finset.mem_univ, true_and, not_not]
+      exact hqr p hpP n hn
+    · simp [Ω, hpP]
   have h1notP : 1 ∉ P := fun h => by
     have hgt := (hP 1 h).2.1
     omega
@@ -738,57 +683,5 @@ theorem linnik_quadResidue_primes_card_le (Q : ℕ) (M : ℤ) (N : ℕ) (S : Fin
               ⟨Finset.mem_Icc.mpr ⟨(hP q hqP).1.one_le, (hP q hqP).2.2⟩, (hP q hqP).1.squarefree⟩
   exact (mul_le_mul_of_nonneg_left hsum_ge (Nat.cast_nonneg _)).trans
     (arithmetic_largeSieve Q Ω hΩ M N S hS havoid)
-
-/-- Foundational step toward `#17923` (after [Linnik1941]; [IwaniecKowalski2004];
-[MontgomeryVaughan2007]; primary-source check and `CslibFrontierResults/` registration tracked in
-`#17923`): Legendre symbol formulation of Linnik's large-sieve bound for primes `p ∈ P`
-(`2 < p ≤ Q`) at which no element of `S ⊆ Ioc M (M + N)` has Legendre symbol `-1` (squares modulo
-`p`, permitting `p ∣ n`). -/
-theorem linnik_legendreSym_primes_card_le (Q : ℕ) (M : ℤ) (N : ℕ) (S : Finset ℤ)
-    (hS : S ⊆ Finset.Ioc M (M + N)) (P : Finset ℕ)
-    (hP : ∀ p ∈ P, p.Prime ∧ 2 < p ∧ p ≤ Q)
-    (hleg : ∀ (p : ℕ) (hp : p ∈ P), ∀ n ∈ S, @legendreSym p ⟨(hP p hp).1⟩ n ≠ -1) :
-    (S.card : ℝ) * (1 + (P.card : ℝ) / 2) ≤ (N : ℝ) + (Q : ℝ) ^ 2 :=
-  linnik_quadResidue_primes_card_le Q M N S hS P hP fun p hp n hn => by
-    have : Fact p.Prime := ⟨(hP p hp).1⟩
-    exact not_not.mp ((legendreSym.eq_neg_one_iff p).not.mp (hleg p hp n hn))
-
-private example :
-    ((({1} : Finset ℤ)).card : ℝ) ≤ ((3 : ℝ) + (2 : ℝ) ^ 2) /
-      ∑ q ∈ (Finset.Icc 1 2).filter Squarefree,
-        ∏ p ∈ q.primeFactors, (((({0} : Finset (ZMod p))).card : ℝ) /
-          ((p : ℝ) - (({0} : Finset (ZMod p))).card)) :=
-  arithmetic_largeSieve_div 2 (by omega) (fun _ => {0})
-    (fun p hp _ => by simpa using hp.one_lt) 0 3 {1} (by simp) fun p hp _ n hn => by
-    have hn1 : n = 1 := Finset.mem_singleton.mp hn
-    subst hn1
-    intro h0
-    have hz : ((1 : ℕ) : ZMod p) = 0 := by simpa using Finset.mem_singleton.mp h0
-    exact hp.not_dvd_one ((ZMod.natCast_eq_zero_iff 1 p).mp hz)
-
-private example :
-    (((Finset.Ioc (0 : ℤ) (0 + (10 : ℕ))).filter
-      (fun n => n.natAbs.Prime ∧ (2 : ℤ) < n)).card : ℝ) ≤
-      ((10 : ℝ) + (2 : ℝ) ^ 2) / Real.log ((2 : ℝ) + 1) :=
-  card_primes_Ioc_le_largeSieve 2 (by omega) 0 10
-
-private example :
-    (({1} : Finset ℤ).card : ℝ) * (1 + (({3} : Finset ℕ).card : ℝ) / 2) ≤
-      (4 : ℝ) + (3 : ℝ) ^ 2 :=
-  linnik_legendreSym_primes_card_le 3 0 4 {1} (by simp) {3}
-    (fun p hp => by
-      have hp3 : p = 3 := Finset.mem_singleton.mp hp
-      subst hp3
-      exact ⟨Nat.prime_three, by norm_num, by norm_num⟩)
-    (fun p hp n hn => by
-      have hp_pr : p.Prime := by
-        have hp3 : p = 3 := Finset.mem_singleton.mp hp
-        subst hp3
-        exact Nat.prime_three
-      have hn1 : n = 1 := Finset.mem_singleton.mp hn
-      subst hn1
-      have : Fact p.Prime := ⟨hp_pr⟩
-      rw [legendreSym.at_one]
-      norm_num)
 
 end Cslib.NumberTheory.LargeSieve

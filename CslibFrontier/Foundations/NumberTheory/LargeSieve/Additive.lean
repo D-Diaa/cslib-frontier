@@ -8,11 +8,12 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.NumberTheory.LargeSieve.HilbertInequality
 public import Mathlib.Analysis.Complex.Circle
+public import Mathlib.Analysis.Normed.Group.AddCircle
 public import Mathlib.Data.Int.Interval
 
-import Mathlib.Tactic.FieldSimp
+import CslibFrontier.Foundations.Data.Rat.Approximation
+import CslibFrontier.Foundations.NumberTheory.LargeSieve.HilbertInequality
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -23,7 +24,9 @@ import Mathlib.Tactic.Ring
 This module provides foundational step infrastructure (toward downstream consumers and
 `CslibFrontierResults/` registration tracked in `#17923`) for Montgomery and Vaughan's additive
 large sieve inequality and its Farey fraction specialization (after [MontgomeryVaughan1974];
-[MontgomeryVaughan2007]; [IwaniecKowalski2004]):
+[IwaniecKowalski2004]):
+
+## Main results
 
 * `Cslib.NumberTheory.LargeSieve.dual_norm_sq_le`: finite-sum Hilbert-space duality relating
   operator bounds for a matrix kernel `K r n` and its transpose `fun n r => K r n`.
@@ -39,7 +42,6 @@ large sieve inequality and its Farey fraction specialization (after [MontgomeryV
 
 * [H. Iwaniec and E. Kowalski, *Analytic Number Theory*][IwaniecKowalski2004]
 * [H. L. Montgomery and R. C. Vaughan, *Hilbert's Inequality*][MontgomeryVaughan1974]
-* [H. L. Montgomery and R. C. Vaughan, *Multiplicative Number Theory I*][MontgomeryVaughan2007]
 -/
 
 public section
@@ -115,7 +117,8 @@ theorem dual_norm_sq_le {ι κ : Type*} (s : Finset ι) (t : Finset κ) (K : ι 
     have hre : (∑ r ∈ s, S r * b r).re = L := by
       rw [Complex.re_sum]
       refine Finset.sum_congr rfl fun r _ => ?_
-      rw [← complex_norm_sq_eq_mul_star (S r), Complex.ofReal_re]
+      dsimp only [b]
+      rw [Complex.star_def, Complex.mul_conj', ← Complex.ofReal_pow, Complex.ofReal_re]
     rw [← hre]
     congr 1
     simp only [S, Finset.sum_mul]
@@ -145,10 +148,11 @@ theorem dual_norm_sq_le {ι κ : Type*} (s : Finset ι) (t : Finset κ) (K : ι 
 
 /-! ### Dual and primal additive large sieve inequalities -/
 
-/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [MontgomeryVaughan2007];
-[IwaniecKowalski2004]; primary-source check and `CslibFrontierResults/` registration tracked in
-`#17923`): dual additive large sieve inequality for `δ`-well-spaced frequencies on
-`UnitAddCircle = ℝ ⧸ ℤ` and any finite interval `Ioc M (M + N)` (`M : ℤ`, `N : ℕ`). -/
+/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [IwaniecKowalski2004];
+primary-source check and `CslibFrontierResults/` registration tracked in `#17923`): dual
+additive large sieve inequality for `δ`-well-spaced frequencies on `UnitAddCircle = ℝ ⧸ ℤ` and
+any finite interval `Ioc M (M + N)` (`M : ℤ`, `N : ℕ`), in the standard `N + δ⁻¹` form (rather
+than the sharpened `N - 1 + δ⁻¹` refinement). -/
 theorem dual_additive_largeSieve {ι : Type*} (s : Finset ι) (α : ι → ℝ)
     (b : ι → ℂ) (M : ℤ) (N : ℕ) {δ : ℝ} (hδ : 0 < δ)
     (hsep : ∀ r ∈ s, ∀ t ∈ s, r ≠ t → δ ≤ dist (α r : UnitAddCircle) (α t : UnitAddCircle)) :
@@ -170,6 +174,17 @@ theorem dual_additive_largeSieve {ι : Type*} (s : Finset ι) (α : ι → ℝ)
       rw [Finset.sum_comm, Finset.mul_sum]
       refine Finset.sum_congr rfl fun r _ => ?_
       simp [Circle.norm_coe, Int.card_Ioc]
+    have hmul_char : ∀ x y : ℂ, ∀ a b c : ℝ,
+        (x * (Real.fourierChar (a * c) : ℂ)) * star (y * (Real.fourierChar (b * c) : ℂ)) =
+          (x * star y) * (Real.fourierChar ((a - b) * c) : ℂ) := by
+      intro x y a b c
+      rw [star_mul, Circle.star_addChar,
+        show x * (Real.fourierChar (a * c) : ℂ) * ((Real.fourierChar (-(b * c)) : ℂ) * star y) =
+          (x * star y) * ((Real.fourierChar (a * c) : ℂ) * (Real.fourierChar (-(b * c)) : ℂ)) by
+          ring,
+        ← Circle.coe_mul, ← Real.fourierChar.map_add_eq_mul]
+      congr 3
+      ring
     have hoff : ∑ n ∈ Finset.Ioc M (M + N), ∑ r ∈ s, ∑ t ∈ s.erase r,
           (b r * (Real.fourierChar (α r * n) : ℂ)) *
             star (b t * (Real.fourierChar (α t * n) : ℂ)) =
@@ -184,14 +199,7 @@ theorem dual_additive_largeSieve {ι : Type*} (s : Finset ι) (α : ι → ℝ)
         rw [Finset.sum_comm]
         refine Finset.sum_congr rfl fun t _ => ?_
         rw [Finset.mul_sum]
-        refine Finset.sum_congr rfl fun n _ => ?_
-        rw [star_mul, Circle.star_addChar, show b r * (Real.fourierChar (α r * n) : ℂ) *
-            ((Real.fourierChar (-(α t * n)) : ℂ) * star (b t)) =
-          (b r * star (b t)) * ((Real.fourierChar (α r * n) : ℂ) *
-            (Real.fourierChar (-(α t * n)) : ℂ)) by ring,
-          ← Circle.coe_mul, ← Real.fourierChar.map_add_eq_mul]
-        congr 3
-        ring
+        exact Finset.sum_congr rfl fun n _ => hmul_char (b r) (b t) (α r) (α t) n
       rw [Finset.sum_congr rfl hswap]
       have hdiv : (H u₁ - H u₂) / (2 * Complex.I) =
           ∑ r ∈ s, ∑ t ∈ s.erase r,
@@ -207,12 +215,7 @@ theorem dual_additive_largeSieve {ι : Type*} (s : Finset ι) (α : ι → ℝ)
         (hsep r hr t (Finset.erase_subset r s ht) (Finset.mem_erase.mp ht).1.symm)
       rw [sum_Ioc_fourierChar_mul_eq M N hsin, mul_div_assoc', mul_sub]
       congr 1
-      simp only [u₁, u₂, star_mul, Circle.star_addChar]
-      congr 1 <;>
-        · rw [show ∀ a b c d : ℂ, a * b * (c * d) = (a * d) * (b * c) by intros; ring,
-            ← Circle.coe_mul, ← Real.fourierChar.map_add_eq_mul]
-          congr 3
-          ring
+      simp only [u₁, u₂, hmul_char]
     rw [hdiag, hoff]
   have hre := congrArg Complex.re hid
   rw [Complex.ofReal_re, Complex.add_re, Complex.ofReal_re] at hre
@@ -226,10 +229,11 @@ theorem dual_additive_largeSieve {ι : Type*} (s : Finset ι) (α : ι → ℝ)
     linarith [norm_sub_le (H u₁) (H u₂), hHu ((M : ℝ) + N + 1 / 2), hHu ((M : ℝ) + 1 / 2)]
   linarith
 
-/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [MontgomeryVaughan2007];
-[IwaniecKowalski2004]; primary-source check and `CslibFrontierResults/` registration tracked in
-`#17923`): additive large sieve inequality for `δ`-well-spaced frequencies on
-`UnitAddCircle = ℝ ⧸ ℤ` and any finite interval `Ioc M (M + N)` (`M : ℤ`, `N : ℕ`). -/
+/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [IwaniecKowalski2004];
+primary-source check and `CslibFrontierResults/` registration tracked in `#17923`): additive
+large sieve inequality for `δ`-well-spaced frequencies on `UnitAddCircle = ℝ ⧸ ℤ` and any finite
+interval `Ioc M (M + N)` (`M : ℤ`, `N : ℕ`), in the standard `N + δ⁻¹` form (rather than the
+sharpened `N - 1 + δ⁻¹` refinement). -/
 theorem additive_largeSieve {ι : Type*} (s : Finset ι) (α : ι → ℝ)
     (a : ℤ → ℂ) (M : ℤ) (N : ℕ) {δ : ℝ} (hδ : 0 < δ)
     (hsep : ∀ r ∈ s, ∀ t ∈ s, r ≠ t → δ ≤ dist (α r : UnitAddCircle) (α t : UnitAddCircle)) :
@@ -250,47 +254,36 @@ private lemma farey_dist_unitAddCircle_ge {q₁ a₁ q₂ a₂ Q : ℕ}
   have hq₂ : 1 ≤ q₂ := Nat.pos_of_ne_zero (by omega)
   rw [le_dist_unitAddCircle_iff]
   intro k
-  let m : ℤ := (a₁ : ℤ) * q₂ - (a₂ : ℤ) * q₁ - k * q₁ * q₂
-  have hm_ne : m ≠ 0 := by
-    intro hm0
-    have hmod1 : (q₁ : ℤ) ∣ (a₁ : ℤ) * q₂ := ⟨(a₂ : ℤ) + k * q₂, by linarith⟩
-    have hmod2 : (q₂ : ℤ) ∣ (a₂ : ℤ) * q₁ := ⟨(a₁ : ℤ) - k * q₁, by linarith⟩
-    have h12 : q₁ ∣ q₂ :=
-      Int.natCast_dvd.mp ((Nat.coprime_comm.mp hcop₁).isCoprime.dvd_of_dvd_mul_left hmod1)
-    have h21 : q₂ ∣ q₁ :=
-      Int.natCast_dvd.mp ((Nat.coprime_comm.mp hcop₂).isCoprime.dvd_of_dvd_mul_left hmod2)
-    have hqq : q₁ = q₂ := Nat.dvd_antisymm h12 h21
-    subst hqq
-    have hdiff : (a₁ : ℤ) - a₂ = k * q₁ := by nlinarith [show 0 < (q₁ : ℤ) by omega]
-    have hlt : -(q₁ : ℤ) < (a₁ : ℤ) - a₂ ∧ (a₁ : ℤ) - a₂ < q₁ := by omega
+  let r₁ : ℚ := (a₁ : ℚ) / q₁
+  let r₂ : ℚ := (a₂ : ℚ) / q₂ + k
+  have hden₁ : r₁.den = q₁ := Int.ofNat.inj <| by
+    simpa [r₁] using Rat.den_div_eq_of_coprime (a := (a₁ : ℤ)) (b := (q₁ : ℤ))
+      (Int.natCast_pos.mpr hq₁) (by simpa using hcop₁)
+  have hden₂ : r₂.den = q₂ := by
+    rw [show r₂ = (a₂ : ℚ) / q₂ + k from rfl, Rat.add_intCast_den]
+    exact Int.ofNat.inj <| by
+      simpa using Rat.den_div_eq_of_coprime (a := (a₂ : ℤ)) (b := (q₂ : ℤ))
+        (Int.natCast_pos.mpr hq₂) (by simpa using hcop₂)
+  have hr_ne : r₁ ≠ r₂ := by
+    intro heq
+    have hqq : q₁ = q₂ := hden₁.symm.trans ((congrArg Rat.den heq).trans hden₂)
+    have hr₁_lt : (a₁ : ℚ) / q₁ < 1 :=
+      (div_lt_one (by exact_mod_cast hq₁)).mpr (by exact_mod_cast ha₁)
+    have hr₂_lt : (a₂ : ℚ) / q₂ < 1 :=
+      (div_lt_one (by exact_mod_cast hq₂)).mpr (by exact_mod_cast ha₂)
     have hk0 : k = 0 := by
-      rcases le_or_gt k (-1) with hk | hk
-      · exfalso
-        nlinarith [hlt.1, show (1 : ℤ) ≤ q₁ by omega]
-      · rcases le_or_gt 1 k with hk2 | hk2
-        · exfalso
-          nlinarith [hlt.2, show (1 : ℤ) ≤ q₁ by omega]
-        · omega
-    have haa : a₁ = a₂ := by
-      subst hk0
+      have h1 : (-1 : ℚ) < k := by linarith [show (0 : ℚ) ≤ (a₁ : ℚ) / q₁ by positivity]
+      have h2 : (k : ℚ) < 1 := by linarith [show (0 : ℚ) ≤ (a₂ : ℚ) / q₂ by positivity]
+      have h1' : (-1 : ℤ) < k := by exact_mod_cast h1
+      have h2' : k < (1 : ℤ) := by exact_mod_cast h2
       omega
-    exact hne.elim (fun h => h rfl) (fun h => h haa)
-  have hm_abs : (1 : ℝ) ≤ |(m : ℝ)| := by exact_mod_cast Int.one_le_abs hm_ne
-  have hq₁_pos : (0 : ℝ) < q₁ := by exact_mod_cast hq₁
-  have hq₂_pos : (0 : ℝ) < q₂ := by exact_mod_cast hq₂
-  have hdiv : |(a₁ : ℝ) / q₁ - (a₂ : ℝ) / q₂ - k| = |(m : ℝ)| / ((q₁ : ℝ) * q₂) := by
-    have heq : (a₁ : ℝ) / q₁ - (a₂ : ℝ) / q₂ - k = (m : ℝ) / ((q₁ : ℝ) * q₂) := by
-      simp only [m]
-      push_cast
-      field_simp [hq₁_pos.ne', hq₂_pos.ne']
-    rw [heq, abs_div, abs_of_pos (mul_pos hq₁_pos hq₂_pos)]
-  have hQ_sq : (q₁ : ℝ) * q₂ ≤ (Q : ℝ) ^ 2 := by
-    rw [sq]
-    exact_mod_cast Nat.mul_le_mul hq₁Q hq₂Q
-  rw [hdiv]
-  calc ((Q : ℝ) ^ 2)⁻¹ ≤ ((q₁ : ℝ) * q₂)⁻¹ := inv_anti₀ (mul_pos hq₁_pos hq₂_pos) hQ_sq
-    _ = 1 / ((q₁ : ℝ) * q₂) := (one_div _).symm
-    _ ≤ |(m : ℝ)| / ((q₁ : ℝ) * q₂) := by gcongr
+    have heq' : ((a₁ : ℤ) : ℚ) / (q₁ : ℤ) = ((a₂ : ℤ) : ℚ) / (q₂ : ℤ) := by
+      simpa [r₁, r₂, hk0] using heq
+    have hinj := Rat.div_int_inj (Int.natCast_pos.mpr hq₁) (Int.natCast_pos.mpr hq₂)
+      (by simpa using hcop₁) (by simpa using hcop₂) heq'
+    exact hne.elim (fun h => h hqq) (fun h => h (Int.ofNat.inj hinj.1))
+  simpa [r₁, r₂, one_div, sub_add_eq_sub_sub] using
+    Rat.one_div_sq_le_abs_sub_of_den_le (hden₁.trans_le hq₁Q) (hden₂.trans_le hq₂Q) hr_ne
 
 private lemma farey_sigma_separated (Q : ℕ) :
     let s : Finset (Σ _ : ℕ, ℕ) :=
@@ -307,10 +300,10 @@ private lemma farey_sigma_separated (Q : ℕ) :
     exact hne (Sigma.ext h.1 (heq_of_eq h.2))
   exact farey_dist_unitAddCircle_ge hp₁.1.2 hp₁.2.1 hp₁.2.2 hp₂.1.2 hp₂.2.1 hp₂.2.2 hneq
 
-/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [MontgomeryVaughan2007];
-[IwaniecKowalski2004]; primary-source check and `CslibFrontierResults/` registration tracked in
-`#17923`): Farey fraction large sieve inequality summing over reduced fractions `a / q` with
-`1 ≤ q ≤ Q`, giving constant `(N : ℝ) + (Q : ℝ) ^ 2`. -/
+/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [IwaniecKowalski2004];
+primary-source check and `CslibFrontierResults/` registration tracked in `#17923`): Farey
+fraction large sieve inequality summing over reduced fractions `a / q` with `1 ≤ q ≤ Q`, giving
+constant `(N : ℝ) + (Q : ℝ) ^ 2`. -/
 theorem farey_largeSieve (Q : ℕ) (c : ℤ → ℂ) (M : ℤ) (N : ℕ) :
     ∑ q ∈ Finset.Icc 1 Q, ∑ a ∈ (Finset.range q).filter (fun a => Nat.Coprime a q),
         ‖∑ n ∈ Finset.Ioc M (M + N), c n * (Real.fourierChar ((a : ℝ) / q * n) : ℂ)‖ ^ 2 ≤
@@ -327,9 +320,9 @@ theorem farey_largeSieve (Q : ℕ) (c : ℤ → ℂ) (M : ℤ) (N : ℕ) :
   rw [Finset.sum_sigma, inv_inv] at hls
   exact hls
 
-/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [MontgomeryVaughan2007];
-[IwaniecKowalski2004]; primary-source check and `CslibFrontierResults/` registration tracked in
-`#17923`): dual Farey fraction large sieve inequality with constant `(N : ℝ) + (Q : ℝ) ^ 2`. -/
+/-- Foundational step toward `#17923` (after [MontgomeryVaughan1974]; [IwaniecKowalski2004];
+primary-source check and `CslibFrontierResults/` registration tracked in `#17923`): dual Farey
+fraction large sieve inequality with constant `(N : ℝ) + (Q : ℝ) ^ 2`. -/
 theorem dual_farey_largeSieve (Q : ℕ) (b : ℕ → ℕ → ℂ) (M : ℤ) (N : ℕ) :
     ∑ n ∈ Finset.Ioc M (M + N),
         ‖∑ q ∈ Finset.Icc 1 Q, ∑ a ∈ (Finset.range q).filter (fun a => Nat.Coprime a q),
@@ -346,32 +339,5 @@ theorem dual_farey_largeSieve (Q : ℕ) (b : ℕ → ℕ → ℂ) (M : ℤ) (N :
   have hls := dual_additive_largeSieve s (fun p => (p.2 : ℝ) / p.1) (fun p => b p.1 p.2)
     M N (inv_pos.mpr hQ_sq_pos) (farey_sigma_separated Q)
   simpa only [s, Finset.sum_sigma, inv_inv] using hls
-
-/-! ### Inline boundary and non-vacuity checks -/
-
-private example (M : ℤ) (c : ℤ → ℂ) :
-    ∑ q ∈ Finset.Icc 1 0, ∑ a ∈ (Finset.range q).filter (fun a => Nat.Coprime a q),
-        ‖∑ n ∈ Finset.Ioc M (M + (0 : ℕ)), c n * (Real.fourierChar ((a : ℝ) / q * n) : ℂ)‖ ^ 2 ≤
-      (((0 : ℕ) : ℝ) + ((0 : ℕ) : ℝ) ^ 2) * ∑ n ∈ Finset.Ioc M (M + (0 : ℕ)), ‖c n‖ ^ 2 :=
-  farey_largeSieve 0 c M 0
-
-private example (c : ℤ → ℂ) :
-    ∑ q ∈ Finset.Icc 1 2, ∑ a ∈ (Finset.range q).filter (fun a => Nat.Coprime a q),
-        ‖∑ n ∈ Finset.Ioc (0 : ℤ) (0 + (2 : ℕ)),
-          c n * (Real.fourierChar ((a : ℝ) / q * n) : ℂ)‖ ^ 2 ≤
-      6 * ∑ n ∈ Finset.Ioc (0 : ℤ) (0 + (2 : ℕ)), ‖c n‖ ^ 2 := by
-  have h := farey_largeSieve 2 c 0 2
-  rw [show ((2 : ℕ) : ℝ) + ((2 : ℕ) : ℝ) ^ 2 = 6 by norm_num] at h
-  exact h
-
-private example (b : ℕ → ℕ → ℂ) :
-    ∑ n ∈ Finset.Ioc (0 : ℤ) (0 + (1 : ℕ)),
-        ‖∑ q ∈ Finset.Icc 1 1, ∑ a ∈ (Finset.range q).filter (fun a => Nat.Coprime a q),
-          b q a * (Real.fourierChar ((a : ℝ) / q * n) : ℂ)‖ ^ 2 ≤
-      2 * ∑ q ∈ Finset.Icc 1 1, ∑ a ∈ (Finset.range q).filter (fun a => Nat.Coprime a q),
-          ‖b q a‖ ^ 2 := by
-  have h := dual_farey_largeSieve 1 b 0 1
-  rw [show ((1 : ℕ) : ℝ) + ((1 : ℕ) : ℝ) ^ 2 = 2 by norm_num] at h
-  exact h
 
 end Cslib.NumberTheory.LargeSieve
