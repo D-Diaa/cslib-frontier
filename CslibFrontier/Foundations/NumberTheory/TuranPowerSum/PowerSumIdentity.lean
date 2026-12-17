@@ -15,10 +15,9 @@ public import Mathlib.Analysis.Normed.Ring.Basic
 public import Mathlib.Analysis.SpecialFunctions.Exp
 public import Mathlib.RingTheory.MvPolynomial.Symmetric.Defs
 
+import CslibFrontier.Foundations.Data.Nat.Choose.Real
 import CslibFrontier.Tactic.NatDegree
 import Mathlib.Data.Sym.Card
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
@@ -26,12 +25,16 @@ import Mathlib.Tactic.Ring
 # Symmetric Polynomial Identities, Power-Sum Recurrences, and Coefficient Bounds
 
 Algebraic and combinatorial foundations for Turán's power-sum method
-([Turan1984]; [Montgomery1994]):
+([Turan1984]; [Montgomery1994]).
 
 ## Main definitions
 
 * `Cslib.NumberTheory.TuranPowerSum.truncInvProd`: the truncated power-series inverse of
   `∏ j ∈ range k, (1 - w j * X)` up to degree `m`, built from Mathlib's `MvPolynomial.hsymm`.
+* `Cslib.NumberTheory.TuranPowerSum.truncInvProd_def`,
+  `Cslib.NumberTheory.TuranPowerSum.coeff_truncInvProd`,
+  `Cslib.NumberTheory.TuranPowerSum.truncInvProd_zero`: defining equation, coefficient
+  specification, and `k = 0` specialization for `truncInvProd`.
 
 ## Main results
 
@@ -39,10 +42,6 @@ Algebraic and combinatorial foundations for Turán's power-sum method
   `ℓ¹` bound for `‖∑ j, b j * p.eval (z j)‖` when `p` is supported on `[m + 1, m + n]`.
 * `Cslib.NumberTheory.TuranPowerSum.norm_aeval_hsymm_fin_le`: binomial bound for evaluated
   complete homogeneous symmetric polynomials on bounded inputs.
-* `Cslib.NumberTheory.TuranPowerSum.truncInvProd_def`,
-  `Cslib.NumberTheory.TuranPowerSum.coeff_truncInvProd`,
-  `Cslib.NumberTheory.TuranPowerSum.truncInvProd_zero`: defining equation, coefficient
-  specification, and `k = 0` specialization for `truncInvProd`.
 * `Cslib.NumberTheory.TuranPowerSum.prod_one_sub_mul_truncInvProd`: Turán's exact telescoping
   remainder identity for `(∏ j ∈ range n, (1 - C (w j) * X)) * truncInvProd w n m`.
 * `Cslib.NumberTheory.TuranPowerSum.prod_X_sub_annihilates_powerSum`: Cayley–Hamilton
@@ -139,26 +138,14 @@ private lemma aeval_hsymm_fin_succ {R : Type*} [CommRing R] (w : ℕ → R) (k r
   congr 1
   exact Fintype.sum_equiv (Sym.equivCongr finSuccEquivLast.symm) _ _ fun _ => rfl
 
-private lemma aeval_hsymm_fin_zero_succ {R : Type*} [CommRing R] (w : ℕ → R) (r : ℕ) :
-    MvPolynomial.aeval (fun i : Fin 0 => w i) (MvPolynomial.hsymm (Fin 0) R (r + 1)) = 0 := by
-  simp only [MvPolynomial.hsymm, map_sum]
-  refine Finset.sum_eq_zero fun s _ => ?_
-  exfalso
-  obtain ⟨a, _⟩ := Multiset.card_pos_iff_exists_mem.mp (by rw [s.prop]; omega)
-  exact Fin.elim0 a
-
 private lemma norm_multiset_prod_le_one {R : Type*} [SeminormedCommRing R] [NormOneClass R]
     (m : Multiset R) (hm : ∀ x ∈ m, ‖x‖ ≤ 1) :
     ‖m.prod‖ ≤ 1 := by
-  induction m using Multiset.induction with
-  | empty => simp
-  | cons a m ih =>
-      rw [Multiset.prod_cons]
-      have ha : ‖a‖ ≤ 1 := hm a (Multiset.mem_cons_self a m)
-      have hm' : ‖m.prod‖ ≤ 1 := ih fun x hx => hm x (Multiset.mem_cons_of_mem hx)
-      calc ‖a * m.prod‖ ≤ ‖a‖ * ‖m.prod‖ := norm_mul_le a m.prod
-        _ ≤ 1 * 1 := mul_le_mul ha hm' (norm_nonneg _) zero_le_one
-        _ = 1 := one_mul 1
+  induction m using Quotient.inductionOn with | _ l =>
+  exact_mod_cast (List.nnNorm_prod_le l).trans
+    ((List.prod_le_pow_length (l.map nnNorm) 1 fun y hy => by
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+      exact hm x hx).trans_eq (one_pow _))
 
 /-- Upper bound `‖h_r(w_0, …, w_{k-1})‖ ≤ (k + r - 1).choose r` whenever `‖w_i‖ ≤ 1`. -/
 theorem norm_aeval_hsymm_fin_le {R : Type*} [SeminormedCommRing R] [NormOneClass R]
@@ -203,8 +190,8 @@ theorem coeff_truncInvProd {R : Type*} [CommRing R] (w : ℕ → R) (k m r : ℕ
 theorem truncInvProd_zero {R : Type*} [CommRing R] (w : ℕ → R) (m : ℕ) :
     truncInvProd w 0 m = 1 := by
   unfold truncInvProd
-  rw [Finset.sum_range_succ']
-  simp [aeval_hsymm_fin_zero_succ]
+  rw [Finset.sum_range_succ', Finset.sum_eq_zero fun r _ => by simp [MvPolynomial.hsymm]]
+  simp
 
 private lemma one_sub_C_mul_X_mul_truncInvProd {R : Type*} [CommRing R] (w : ℕ → R) (k m : ℕ) :
     (1 - C (w k) * X) * truncInvProd w (k + 1) m =
@@ -286,68 +273,32 @@ theorem prod_X_sub_annihilates_powerSum {R : Type*} [CommRing R] (n : ℕ)
 
 /-! ### Elementary combinatorial and analytic constant bounds -/
 
-private lemma sum_choose_mul_two_pow_le (m n : ℕ) (hn : 1 ≤ n) :
-    (∑ j ∈ range n, ((m + j).choose j : ℝ) * (2 : ℝ) ^ j) ≤
-      (2 : ℝ) ^ (n - 1) * ((m + n).choose (n - 1) : ℝ) := by
-  refine (Finset.sum_le_sum fun j hj => mul_le_mul_of_nonneg_left (pow_le_pow_right₀
-    (by norm_num) (Nat.le_sub_one_of_lt (Finset.mem_range.mp hj))) (by positivity)).trans ?_
-  rw [← Finset.sum_mul, mul_comm _ ((2 : ℝ) ^ (n - 1))]
-  have hsum := Nat.sum_range_add_choose (n - 1) m
-  have hn1 : n - 1 + 1 = n := Nat.sub_add_cancel hn
-  rw [hn1, Nat.add_comm (n - 1) m, add_assoc, hn1,
-    Nat.choose_symm_of_eq_add (by omega : m + n = (m + 1) + (n - 1))] at hsum
-  have hcongr : ∑ j ∈ range n, (m + j).choose j = ∑ i ∈ range n, (i + m).choose m :=
-    Finset.sum_congr rfl fun j _ => by rw [Nat.add_comm m j, Nat.choose_symm_add]
-  exact mul_le_mul_of_nonneg_left (by exact_mod_cast (hcongr.trans hsum).le) (by positivity)
-
 /-- Turán's First Main Theorem constant bound:
 `∑ j ∈ range n, (m + j).choose j * 2 ^ j ≤ (2 * Real.exp 1 * (m + n) / n) ^ n`. -/
 theorem turan_firstMain_const_le (m n : ℕ) (hn : 1 ≤ n) :
     (∑ j ∈ range n, ((m + j).choose j : ℝ) * (2 : ℝ) ^ j) ≤
       (2 * Real.exp 1 * (m + n : ℝ) / n) ^ n := by
-  refine (sum_choose_mul_two_pow_le m n hn).trans ?_
-  have hn_pos : (0 : ℝ) < n := Nat.cast_pos.mpr hn
-  have hmn_pos : (0 : ℝ) < m + n := by positivity
-  have hchoose_le : ((m + n).choose (n - 1) : ℝ) ≤
-      (m + n : ℝ) ^ (n - 1) / ((n - 1).factorial : ℝ) := by
-    rw [le_div_iff₀ (Nat.cast_pos.mpr (Nat.factorial_pos _))]
-    exact_mod_cast (by
-      rw [mul_comm, ← Nat.descFactorial_eq_factorial_mul_choose (m + n) (n - 1)]
-      exact Nat.descFactorial_le_pow (m + n) (n - 1))
-  have hexp : (n : ℝ) ^ n / (n.factorial : ℝ) ≤ (Real.exp 1) ^ n := by
-    simpa [← Real.exp_natCast_mul] using
-      Real.pow_div_factorial_le_exp (x := (n : ℝ)) (by positivity) n
-  have hn_fac : (n.factorial : ℝ) = n * ((n - 1).factorial : ℝ) := by
-    have hn1 : n - 1 + 1 = n := Nat.sub_add_cancel hn
-    conv_lhs => rw [← hn1, Nat.factorial_succ]
-    push_cast
-    rw [show ((n - 1 : ℕ) : ℝ) + 1 = n by exact_mod_cast hn1]
-  have hinv_fact : (1 : ℝ) / ((n - 1).factorial : ℝ) ≤
-      (n : ℝ) * ((Real.exp 1) ^ n / (n : ℝ) ^ n) := by
-    rw [div_le_iff₀ (Nat.cast_pos.mpr (Nat.factorial_pos (n - 1)))]
-    rw [div_le_iff₀ (Nat.cast_pos.mpr (Nat.factorial_pos n)), hn_fac] at hexp
-    have : ((n : ℝ) ^ n / (n : ℝ) ^ n) = 1 := div_self (pow_ne_zero n hn_pos.ne')
-    calc (1 : ℝ) = ((n : ℝ) ^ n) / (n : ℝ) ^ n := this.symm
-      _ ≤ (Real.exp 1) ^ n * (n * ((n - 1).factorial : ℝ)) / (n : ℝ) ^ n :=
-          div_le_div_of_nonneg_right hexp (by positivity)
-      _ = (n : ℝ) * ((Real.exp 1) ^ n / (n : ℝ) ^ n) * ((n - 1).factorial : ℝ) := by ring
-  have hkey : (2 : ℝ) ^ (n - 1) * ((m + n).choose (n - 1) : ℝ) ≤
-      (2 * Real.exp 1 * (m + n : ℝ) / n) ^ n * ((n : ℝ) / (m + n : ℝ)) := by
-    have h1 : (2 : ℝ) ^ (n - 1) * ((m + n).choose (n - 1) : ℝ) ≤
-        (2 : ℝ) ^ n * ((m + n : ℝ) ^ (n - 1) * ((n : ℝ) * ((Real.exp 1) ^ n / (n : ℝ) ^ n))) := by
-      refine mul_le_mul (pow_le_pow_right₀ (by norm_num) (Nat.sub_le n 1))
-        (hchoose_le.trans (by simpa [div_eq_mul_inv] using
-          mul_le_mul_of_nonneg_left hinv_fact (by positivity))) (by positivity) (by positivity)
-    refine h1.trans_eq ?_
-    have hmn0 : (m + n : ℝ) ≠ 0 := hmn_pos.ne'
-    have hn0 : (n : ℝ) ≠ 0 := hn_pos.ne'
-    have hpow_mn : (m + n : ℝ) ^ n = (m + n : ℝ) ^ (n - 1) * (m + n : ℝ) := by
-      rw [← pow_succ, Nat.sub_add_cancel hn]
-    rw [div_pow, mul_pow, mul_pow, hpow_mn]
-    field_simp
-  refine hkey.trans ((mul_le_mul_of_nonneg_left ((div_le_one hmn_pos).mpr ?_)
-    (by positivity)).trans_eq (mul_one _))
-  linarith [(Nat.cast_nonneg m : (0 : ℝ) ≤ m)]
+  have _ := hn
+  calc (∑ j ∈ range n, ((m + j).choose j : ℝ) * (2 : ℝ) ^ j)
+      ≤ ∑ j ∈ range n, ((m + n).choose j : ℝ) * (2 : ℝ) ^ n := by
+        refine Finset.sum_le_sum fun j hj => ?_
+        have hjn : j ≤ n := (Finset.mem_range.mp hj).le
+        exact mul_le_mul (by exact_mod_cast Nat.choose_le_choose j (by omega))
+          (pow_le_pow_right₀ (by norm_num) hjn) (by positivity) (by positivity)
+    _ = (∑ j ∈ range n, ((m + n).choose j : ℝ)) * (2 : ℝ) ^ n := (Finset.sum_mul _ _ _).symm
+    _ ≤ (∑ j ∈ range (n + 1), ((m + n).choose j : ℝ)) * (2 : ℝ) ^ n :=
+        mul_le_mul_of_nonneg_right
+          (Finset.sum_le_sum_of_subset_of_nonneg (Finset.range_mono (Nat.le_succ n))
+            fun _ _ _ => Nat.cast_nonneg _)
+          (by positivity)
+    _ ≤ (Real.exp 1 * ↑(m + n) / n) ^ n * (2 : ℝ) ^ n :=
+        mul_le_mul_of_nonneg_right
+          (Cslib.sum_choose_le_exp_one_mul_div_pow (by omega : n ≤ m + n)) (by positivity)
+    _ = (2 * Real.exp 1 * (m + n : ℝ) / n) ^ n := by
+        rw [← mul_pow]
+        congr 1
+        push_cast
+        ring
 
 /-- Any nonzero coefficient of `X ^ (m + 1) * Q` with `Q.natDegree ≤ n - 1` (`1 ≤ n`) lies in
 `Finset.Icc (m + 1) (m + n)`. -/

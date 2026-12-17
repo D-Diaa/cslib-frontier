@@ -7898,15 +7898,6 @@ Kurt Mahler.
 *Michigan Mathematical Journal* 11(3), 257–262, 1964. https://doi.org/10.1307/mmj/1028999140 . Bibliographic metadata from `references.bib`; the Project Euclid full text was gated behind an automated challenge and was not directly inspected, so internal lemma and theorem numbers reported in secondary mathematical records (Lemma 1 for Hadamard's determinant inequality and Theorem 2 for the root-separation lower bound `|α - β| > √3 · m^{-(m+2)/2} · |D(f)|^{1/2} · M(f)^{-(m-1)}` for degree `m ≥ 2` in terms of discriminant `D(f)` and Mahler measure `M(f)`) remain unverified against the primary article.
 In [`RootBound.lean`](../CslibFrontier/Foundations/Algebra/Polynomial/RealRoot/RootBound.lean), `Polynomial.mignotte_sep_mahler_complex` proves the squared non-strict complex form `3 · ‖D(f)‖ ≤ ‖α - β‖² · d^{d+2} · M(f)^{2(d-1)}`, and `Polynomial.mignotte_sep_sqNorm_real` / `Polynomial.mignotte_sep_sqNorm_rat` combine it with `|D(f)| ≥ 1` for separable integer polynomials and Landau's coefficient `ℓ²` bound `M(f) ≤ ‖f‖₂`.
 
-<a id="makai1964"></a>
-## makai1964
-
-E. Makai.
-"On a minimum problem.
-II."
-*Acta Mathematica Academiae Scientiarum Hungaricae* 15(1–2), 63–66, 1964 (bibliography key `Makai1964`). https://doi.org/10.1007/BF01897022 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean) and [FirstMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/FirstMainTheorem.lean).
-
 <a id="malkhireiter1998"></a>
 ## malkhireiter1998
 
@@ -8466,7 +8457,7 @@ Hugh L. Montgomery.
 *Ten Lectures on the Interface Between Analytic Number Theory and Harmonic Analysis*.
 CBMS Regional Conference Series in Mathematics, Vol. 84, American Mathematical Society, 1994 (ISBN 978-0-8218-0737-8; bibliography key `Montgomery1994`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean), [PowerSumIdentity.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/PowerSumIdentity.lean), [FirstMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/FirstMainTheorem.lean), [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean), and [Applications.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/Applications.lean).
+Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean), [PowerSumIdentity.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/PowerSumIdentity.lean), and [FirstMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/FirstMainTheorem.lean).
 
 <a id="moore05"></a>
 ## moore05
@@ -11230,14 +11221,6 @@ Perspectives in Mathematical Logic, Springer, 1987. https://doi.org/10.1007/978-
 It is cited as a standard reference for oracle computations, the use principle and finite extension constructions.
 No chapter or theorem locator is claimed.
 
-<a id="sosturan1955"></a>
-## sosturan1955
-
-V. T. Sós and P. Turán.
-"On some new theorems in the theory of Diophantine approximations."
-*Acta Mathematica Academiae Scientiarum Hungaricae* 6(3–4), 241–255, 1955 (bibliography key `SosTuran1955`). https://doi.org/10.1007/BF02024389 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean) and [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean).
-
 <a id="spalek2008"></a>
 ## spalek2008
 
@@ -11721,7 +11704,7 @@ Pál Turán.
 *On a New Method of Analysis and Its Applications*.
 Pure and Applied Mathematics, John Wiley & Sons, 1984 (ISBN 978-0-471-89255-7; bibliography key `Turan1984`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean), [PowerSumIdentity.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/PowerSumIdentity.lean), [FirstMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/FirstMainTheorem.lean), [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean), and [Applications.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/Applications.lean).
+Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean), [PowerSumIdentity.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/PowerSumIdentity.lean), and [FirstMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/FirstMainTheorem.lean).
 
 <a id="turpincoan1984"></a>
 ## turpincoan1984
@@ -11756,14 +11739,6 @@ Helge Tverberg.
 "A generalization of Radon's theorem II."
 *Bulletin of the Australian Mathematical Society* 24(3), 321–325, 1981 (bibliography key `Tverberg1981`). https://doi.org/10.1017/S0004972700004858 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
 Cited in [OrderedFieldTverbergAndZonotopeEhrhart.lean](../CslibFrontier/Foundations/Combinatorics/Convexity/OrderedFieldTverbergAndZonotopeEhrhart.lean).
-
-<a id="uchiyama1958"></a>
-## uchiyama1958
-
-Saburô Uchiyama.
-"Sur un problème posé par M. Paul Turán."
-*Acta Arithmetica* 4(3), 240–246, 1958 (bibliography key `Uchiyama1958`). https://doi.org/10.4064/AA-4-3-240-246 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean) and [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean).
 
 <a id="uov26"></a>
 ## uov26

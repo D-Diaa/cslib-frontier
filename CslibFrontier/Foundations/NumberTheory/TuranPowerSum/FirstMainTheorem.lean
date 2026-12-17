@@ -22,8 +22,8 @@ import Mathlib.Tactic.Ring
 /-!
 # Turán's First Main Power-Sum Bounds
 
-Foundational power-sum lower bounds after Turán, Makai, and Montgomery ([Turan1984];
-[Montgomery1994]; [Makai1964]); downstream analytic number theory consumers and
+Foundational power-sum lower bounds after Turán and Montgomery ([Turan1984];
+[Montgomery1994]); downstream analytic number theory consumers and
 `CslibFrontierResults/` registration (pending primary-source verification) are tracked in #17938.
 
 ## Main results
@@ -40,7 +40,6 @@ Foundational power-sum lower bounds after Turán, Makai, and Montgomery ([Turan1
 
 ## References
 
-* [E. Makai, *On a minimum problem. II*][Makai1964]
 * [H. L. Montgomery, *Ten Lectures on the Interface Between Analytic Number Theory and Harmonic
   Analysis*][Montgomery1994]
 * [P. Turán, *On a New Method of Analysis and Its Applications*][Turan1984]
@@ -114,7 +113,7 @@ private lemma sum_norm_firstMainWitnessPoly_le {w : ℕ → ℂ} {n m : ℕ}
   exact mul_le_mul hhsymm hprod (Finset.sum_nonneg fun _ _ => norm_nonneg _) (by positivity)
 
 /-- Foundational combinatorial step toward Turán's first main power-sum inequality (after
-[Makai1964] and [Turan1984]; not a registered cited-endpoint entry, tracked in #17938):
+[Turan1984] and [Montgomery1994]; not a registered cited-endpoint entry, tracked in #17938):
 if `1 ≤ n` and `1 ≤ ‖z j‖` for all `j : Fin n`, then for every `m : ℕ` and `b : Fin n → ℂ`,
 `‖∑ j, b j‖` is at most `(∑ k ∈ range n, (m + k).choose k * 2 ^ k)` times
 `max_{ν ∈ [m+1, m+n]} ‖∑ j, b j * z j ^ ν‖`. The literature cites this combinatorial factor as
