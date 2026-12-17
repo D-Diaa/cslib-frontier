@@ -96,7 +96,7 @@ private theorem det_gram_eq_sq_of_orthonormalBasis {ι : Type*} [Fintype ι] [De
     exact (Matrix.gram_apply ..).trans <|
       (orthonormal_iff_ite.mp e.orthonormal i j).trans (Matrix.one_apply ..).symm
   have hgram : Matrix.gram ℝ v = Mᵀ * M := by
-    simpa only [funext hv, hId, Matrix.mul_one] using
+    simpa only [funext hv, hId, Matrix.mul_one, Matrix.conjTranspose_eq_transpose_of_trivial] using
       Cslib.ForMathlib.Matrix.gram_linearCombination (fun i => (e i : E)) M
   rw [hgram, Matrix.det_mul, Matrix.det_transpose, sq]
 
@@ -1260,7 +1260,7 @@ private theorem bost_tensor_two_three_corank_le_two
   have hrkT : finrank ℤ (tensorLattice L₁ L₂) = 6 := by rw [finrank_tensorLattice, hL₁, hL₂]
   have hL₁0 : L₁ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₁; omega
   have hL₂0 : L₂ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₂; omega
-  refine normalizedDet_ge_of_corank (tensorLattice L₁ L₂) hU hU0 (by omega) fun W hW hWrk => ?_
+  refine le_normalizedDet_of_corank (tensorLattice L₁ L₂) hU hU0 (by omega) fun W hW hWrk => ?_
   rw [dualSubmodule_tensorLattice L₁ L₂] at hW
   have : Nontrivial E₁ := Module.nontrivial_of_finrank_pos
     (by rw [finrank_real_eq_finrank_of_isZLattice L₁, hL₁]; omega)

@@ -28,10 +28,13 @@ normalized determinant bounds for arbitrary-rank discrete `ℤ`-sublattices:
    `Cslib.ForMathlib.ZLattice.le_minNormalizedDet_of_isSaturated_quotient`), dual quotient bounds
    (`Cslib.ForMathlib.ZLattice.latticeDet_inf_orthogonal_mul_quotient_le_one`), and quotient
    sublattice lifting (`Cslib.ForMathlib.ZLattice.exists_lift_of_le_quotient`).
-2. **Two-dimensional Gauss–Lagrange reduction:** existence of a reduced `ℤ`-basis
-   (`Cslib.ForMathlib.ZLattice.exists_reduced_basis_of_finrank_eq_two`) and the quadratic
-   Hermite–Gauss bound `(3 / 4) * λ₁(U)^4 ≤ (det U)^2`
-   (`Cslib.ForMathlib.ZLattice.gauss_two_dim_minimum_sq_le`).
+2. **Supporting rank-2 reduced-basis lemmas (for `#16720`):** foundational existence of a
+   reduced `ℤ`-basis with `‖b 0‖ = λ₁(U) ≤ ‖b 1‖` and `2 * |⟪b 0, b 1⟫| ≤ ‖b 0‖ ^ 2` (without
+   claiming a reduction algorithm or `‖b 1‖ = λ₂(U)`,
+   `Cslib.ForMathlib.ZLattice.exists_reduced_basis_of_finrank_eq_two`) and the supporting
+   quadratic bound `(3 / 4) * λ₁(U)^4 ≤ (det U)^2`
+   (`Cslib.ForMathlib.ZLattice.gauss_two_dim_minimum_sq_le`); these are supporting foundational
+   steps tracked under `#16720` rather than standalone registered classical-result headlines.
 
 ## Main results
 
@@ -39,19 +42,21 @@ normalized determinant bounds for arbitrary-rank discrete `ℤ`-sublattices:
   quotients.
 * `Cslib.ForMathlib.ZLattice.latticeDet_map_le_of_norm_le`: determinant non-increase under
   norm-nonincreasing injective maps.
-* `Cslib.ForMathlib.ZLattice.latticeDet_eq_mul_of_isSaturated`, `latticeDet_filtration_le`, and
-  `le_minNormalizedDet_of_isSaturated_quotient`: saturated filtration determinant and
-  `minNormalizedDet` transfer inequalities.
+* `Cslib.ForMathlib.ZLattice.latticeDet_eq_mul_of_isSaturated`,
+  `Cslib.ForMathlib.ZLattice.latticeDet_filtration_le`, and
+  `Cslib.ForMathlib.ZLattice.le_minNormalizedDet_of_isSaturated_quotient`: saturated filtration
+  determinant and `minNormalizedDet` transfer inequalities.
 * `Cslib.ForMathlib.ZLattice.latticeDet_inf_orthogonal_mul_quotient_le_one`,
-  `exists_lift_of_le_quotient`, and `inf_span_singleton_eq_of_minimum`: dual orthogonal-section
-  quotient bound, quotient lifting, and saturated line intersection at `λ₁`.
+  `Cslib.ForMathlib.ZLattice.exists_lift_of_le_quotient`, and
+  `Cslib.ForMathlib.ZLattice.inf_span_singleton_eq_of_minimum`: dual orthogonal-section quotient
+  bound, quotient lifting, and saturated line intersection at `λ₁`.
 * `Cslib.ForMathlib.ZLattice.exists_reduced_basis_of_finrank_eq_two` and
-  `gauss_two_dim_minimum_sq_le`: two-dimensional Gauss–Lagrange reduction.
+  `Cslib.ForMathlib.ZLattice.gauss_two_dim_minimum_sq_le`: supporting rank-2 reduced-basis
+  existence and quadratic determinant bound (foundational steps for `#16720`, not standalone
+  cited-result headlines).
 -/
 
 public section
-
-noncomputable section
 
 open Module InnerProductSpace
 open scoped Matrix RealInnerProductSpace
@@ -100,25 +105,38 @@ theorem latticeDet_eq_mul_of_isSaturated {K M : Submodule ℤ E} [DiscreteTopolo
     (span_int_eq_of_basis bK) (linearIndependent_coe_of_discrete bQ)
     (span_int_eq_of_basis bQ)
 
+private noncomputable def equivMapOfInj {E' F' : Type*} [AddCommGroup E'] [AddCommGroup F']
+    (U : Submodule ℤ E') (P : E' →ₗ[ℤ] F') (hinj : ∀ x ∈ U, P x = 0 → x = 0) :
+    U ≃ₗ[ℤ] U.map P :=
+  LinearEquiv.ofBijective (P.submoduleMap U)
+    ⟨LinearMap.submoduleMap_injective_of_injOn fun x hx y hy h =>
+      eq_of_sub_eq_zero (hinj _ (U.sub_mem hx hy) (by rw [map_sub, sub_eq_zero]; exact h)),
+     LinearMap.submoduleMap_surjective _ _⟩
+
+omit [FiniteDimensional ℝ E] in
 /-- A linear map `P` that is norm-nonincreasing on `span ℝ U` and injective on `U` cannot
 increase the lattice determinant of `U`. -/
-theorem latticeDet_map_le_of_norm_le (U : Submodule ℤ E) [DiscreteTopology U] (P : E →ₗ[ℝ] F)
+theorem latticeDet_map_le_of_norm_le (U : Submodule ℤ E) (P : E →ₗ[ℝ] F)
     (hP : ∀ x ∈ Submodule.span ℝ (U : Set E), ‖P x‖ ≤ ‖x‖)
     (hinj : ∀ x ∈ U, P x = 0 → x = 0) :
     latticeDet (U.map (P.restrictScalars ℤ)) ≤ latticeDet U := by
-  let bU := Module.finBasis ℤ U
-  have hinj_on : Set.InjOn (P.restrictScalars ℤ) U := fun x hx y hy h =>
-    eq_of_sub_eq_zero (hinj _ (U.sub_mem hx hy) (by rw [map_sub, sub_eq_zero]; exact h))
-  let eMap : U ≃ₗ[ℤ] U.map (P.restrictScalars ℤ) :=
-    LinearEquiv.ofBijective ((P.restrictScalars ℤ).submoduleMap U)
-      ⟨LinearMap.submoduleMap_injective_of_injOn hinj_on, LinearMap.submoduleMap_surjective _ _⟩
-  let bPU : Basis (Fin _) ℤ (U.map (P.restrictScalars ℤ)) := bU.map eMap
-  have hbPU (j : Fin _) : (bPU j : F) = P (bU j : E) := rfl
-  rw [latticeDet_eq_prod_norm_gramSchmidt bU, latticeDet_eq_prod_norm_gramSchmidt bPU]
-  have hP_span : ∀ y ∈ Submodule.span ℝ (Set.range fun j => (bU j : E)), ‖P y‖ ≤ 1 * ‖y‖ :=
-    fun y hy => (one_mul ‖y‖).symm ▸
-      hP y (Submodule.span_mono (Set.range_subset_iff.mpr fun j => (bU j).property) hy)
-  simpa [hbPU, Function.comp_def, one_pow, one_mul] using prod_norm_gramSchmidt_map_le hP_span
+  let eMap : U ≃ₗ[ℤ] U.map (P.restrictScalars ℤ) := equivMapOfInj U (P.restrictScalars ℤ) hinj
+  by_cases hU : Module.Free ℤ U ∧ Module.Finite ℤ U
+  · have := hU.1
+    have := hU.2
+    let bU := Module.finBasis ℤ U
+    let bPU : Basis (Fin _) ℤ (U.map (P.restrictScalars ℤ)) := bU.map eMap
+    have hbPU (j : Fin _) : (bPU j : F) = P (bU j : E) := rfl
+    rw [latticeDet_eq_prod_norm_gramSchmidt bU, latticeDet_eq_prod_norm_gramSchmidt bPU]
+    have hP_span : ∀ y ∈ Submodule.span ℝ (Set.range fun j => (bU j : E)), ‖P y‖ ≤ 1 * ‖y‖ :=
+      fun y hy => (one_mul ‖y‖).symm ▸
+        hP y (Submodule.span_mono (Set.range_subset_iff.mpr fun j => (bU j).property) hy)
+    simpa [hbPU, Function.comp_def, one_pow, one_mul] using prod_norm_gramSchmidt_map_le hP_span
+  · have hPU : ¬ (Module.Free ℤ (U.map (P.restrictScalars ℤ)) ∧
+        Module.Finite ℤ (U.map (P.restrictScalars ℤ))) := fun ⟨_, _⟩ =>
+      hU ⟨Module.Free.of_equiv eMap.symm, Module.Finite.equiv eMap.symm⟩
+    rw [latticeDet_eq_zero_of_not_free_and_finite hPU]
+    exact latticeDet_nonneg U
 
 private theorem filtration_quotient_eq_map (V₁ : Submodule ℝ E) (M : Submodule ℤ E) :
     let M₁ := M ⊓ V₁.restrictScalars ℤ
@@ -145,8 +163,8 @@ private theorem filtration_quotient_eq_map (V₁ : Submodule ℝ E) (M : Submodu
       have := (Submodule.starProjection_apply_eq_zero_iff V₁ᗮ).mp hproj0
       rwa [Submodule.orthogonal_orthogonal] at this
     rw [← hxy]
-    exact (Submodule.starProjection_apply_eq_zero_iff W₁ᗮ).mpr
-      (W₁.le_orthogonal_orthogonal (Submodule.subset_span ⟨‹x ∈ M›, hxV⟩))
+    exact Submodule.starProjection_orthogonal_apply_eq_zero (K := W₁)
+      (Submodule.subset_span ⟨‹x ∈ M›, hxV⟩)
 
 /-- Filtration determinant inequality: for any real subspace `V₁` and any discrete lattice `M`,
 the intersection `M₁ := M ∩ V₁` and orthogonal projection `M_q := π_{V₁ᗮ}(M)` satisfy
@@ -164,13 +182,8 @@ theorem latticeDet_filtration_le (V₁ : Submodule ℝ E) (M : Submodule ℤ E) 
   have : DiscreteTopology Q_M := discreteTopology_quotientLattice hM₁_sat.1
   obtain ⟨hMq_eq, hinj⟩ := filtration_quotient_eq_map V₁ M
   dsimp only [Mq, Q_M] at hMq_eq hinj ⊢
-  have hinj_on : Set.InjOn ((V₁ᗮ.starProjection : E →ₗ[ℝ] E).restrictScalars ℤ) Q_M :=
-    fun x hx y hy h => eq_of_sub_eq_zero (hinj _ (Q_M.sub_mem hx hy) (by
-      rw [map_sub, sub_eq_zero]; exact h))
-  let eQ := (LinearEquiv.ofBijective
-    (((V₁ᗮ.starProjection : E →ₗ[ℝ] E).restrictScalars ℤ).submoduleMap Q_M)
-    ⟨LinearMap.submoduleMap_injective_of_injOn hinj_on,
-      LinearMap.submoduleMap_surjective _ _⟩).trans (LinearEquiv.ofEq _ _ hMq_eq.symm)
+  let eQ := (equivMapOfInj Q_M ((V₁ᗮ.starProjection : E →ₗ[ℝ] E).restrictScalars ℤ) hinj).trans
+    (LinearEquiv.ofEq _ _ hMq_eq.symm)
   refine ⟨eQ.finrank_eq ▸ finrank_add_quotientLattice hM₁_sat.1, ?_⟩
   rw [latticeDet_eq_mul_of_isSaturated hM₁_sat]
   refine mul_le_mul_of_nonneg_left ?_ (latticeDet_nonneg M₁)
@@ -268,8 +281,7 @@ theorem exists_lift_of_le_quotient {K L I : Submodule ℤ E}
   have hM_le : M ≤ L := sup_le hKL (Submodule.span_le.mpr (Set.range_subset_iff.mpr hl_mem))
   have : DiscreteTopology M := DiscreteTopology.of_subset inferInstance hM_le
   have hk0 {k : E} (hkK : k ∈ K) : P k = 0 :=
-    (Submodule.starProjection_apply_eq_zero_iff _).mpr
-      (Submodule.le_orthogonal_orthogonal _ (Submodule.subset_span hkK))
+    Submodule.starProjection_orthogonal_apply_eq_zero (Submodule.subset_span hkK)
   have hP_repr : ∀ x ∈ M, ∃ c : Fin (finrank ℤ I) → ℤ,
       P x = ∑ j, c j • (bI j : E) ∧ x - ∑ j, c j • l j ∈ K := by
     intro x hxM
@@ -280,8 +292,7 @@ theorem exists_lift_of_le_quotient {K L I : Submodule ℤ E}
     exact Finset.sum_congr rfl fun j _ => by rw [map_zsmul, hl_proj]
   have hM_sat : IsSaturated K M := ⟨le_sup_left, fun x hxM hxspan => by
     obtain ⟨c, hPx, hsubK⟩ := hP_repr x hxM
-    have hP0 : P x = 0 := (Submodule.starProjection_apply_eq_zero_iff _).mpr
-      (Submodule.le_orthogonal_orthogonal _ hxspan)
+    have hP0 : P x = 0 := Submodule.starProjection_orthogonal_apply_eq_zero hxspan
     have hc0 : ∀ j, c j = 0 := Fintype.linearIndependent_iff.mp
       (bI.linearIndependent.map' I.subtype (Submodule.ker_subtype I)) c (hPx.symm.trans hP0)
     simpa [hc0] using hsubK⟩
@@ -357,18 +368,18 @@ private theorem basis_pair_of_quotient_singleton (R : Submodule ℤ E)
     simp only [v₂, map_sub, map_zsmul, hPv₁, smul_zero, sub_zero]
     exact hw₀_P
   let vec' : Fin 2 → R := ![⟨v₁, hv₁_mem⟩, ⟨v₂, hv₂_mem⟩]
-  have hli' : LinearIndependent ℤ vec' := Fintype.linearIndependent_iff.mpr fun c hc i => by
-    have h0 : (c 0 • v₁ + c 1 • v₂ : E) = 0 := by
-      simpa [vec', Fin.sum_univ_two] using congrArg Subtype.val hc
-    have hP0 : (c 1 : ℝ) • q₀ = 0 := by
+  have hli' : LinearIndependent ℤ vec' := LinearIndependent.pair_iff.mpr fun c₀ c₁ hc => by
+    have h0 : (c₀ • v₁ + c₁ • v₂ : E) = 0 := by
+      simpa [vec'] using congrArg Subtype.val hc
+    have hP0 : (c₁ : ℝ) • q₀ = 0 := by
       have := congrArg P h0
       simpa [map_add, map_zsmul, hPv₁, hPv₂, Int.cast_smul_eq_zsmul] using this
-    have hc1 : c 1 = 0 := Int.cast_eq_zero.mp ((smul_eq_zero.mp hP0).resolve_right hq₀0)
-    have hc0 : c 0 = 0 := by
+    have hc1 : c₁ = 0 := Int.cast_eq_zero.mp ((smul_eq_zero.mp hP0).resolve_right hq₀0)
+    have hc0 : c₀ = 0 := by
       rw [hc1, zero_smul, add_zero, ← Int.cast_smul_eq_zsmul ℝ, smul_eq_zero,
         Int.cast_eq_zero] at h0
       exact h0.resolve_right hv₁0
-    fin_cases i <;> assumption
+    exact ⟨hc0, hc1⟩
   have hsp' : ⊤ ≤ Submodule.span ℤ (Set.range vec') := fun u _ => by
     have hPu : P u.val ∈ Q' := by
       change P u.val ∈ R.map (((Submodule.span ℝ (K' : Set E))ᗮ.starProjection :
@@ -391,8 +402,10 @@ private theorem basis_pair_of_quotient_singleton (R : Submodule ℤ E)
       (Submodule.smul_mem _ c₂ (Submodule.subset_span ⟨1, rfl⟩))
   exact ⟨Basis.mk hli' hsp', by simp [Basis.coe_mk, vec'], by simp [Basis.coe_mk, vec', v₂]⟩
 
-/-- Gauss–Lagrange reduction for any discrete rank-2 lattice `U`: there exists a `ℤ`-basis
-`(b 0, b 1)` with `‖b 0‖ = λ₁(U) ≤ ‖b 1‖` and `2 |⟪b 0, b 1⟫| ≤ ‖b 0‖²`. -/
+/-- Supporting foundational lemma for `#16720` (non-algorithmic existence step, not a
+standalone cited-result headline): for any discrete rank-2 lattice `U`, there exists a `ℤ`-basis
+`(b 0, b 1)` satisfying `‖b 0‖ = λ₁(U) ≤ ‖b 1‖` and `2 |⟪b 0, b 1⟫| ≤ ‖b 0‖²` (making no claim
+about a reduction algorithm or `‖b 1‖ = λ₂(U)`). -/
 theorem exists_reduced_basis_of_finrank_eq_two {U : Submodule ℤ E} [DiscreteTopology U]
     (hU : finrank ℤ U = 2) :
     ∃ b : Basis (Fin 2) ℤ U,
@@ -435,8 +448,9 @@ theorem exists_reduced_basis_of_finrank_eq_two {U : Submodule ℤ E} [DiscreteTo
   rw [hb0, hb1, hv₁_min]
   exact minimum_le_norm (U.sub_mem hw₀_mem (U.smul_mem m₀ hv₁_mem)) hv₂0
 
-/-- Hermite–Gauss bound in dimension 2: `(3 / 4) * λ₁(U)^4 ≤ (det U)^2` and
-`λ₁(U)^2 ≤ √(4 / 3) * det U`. -/
+/-- Supporting foundational lemma for `#16720` (intermediate rank-2 step rather than a
+standalone cited-result headline): for any discrete rank-2 lattice `U`,
+`(3 / 4) * λ₁(U)^4 ≤ (det U)^2` and `λ₁(U)^2 ≤ √(4 / 3) * det U`. -/
 theorem gauss_two_dim_minimum_sq_le {U : Submodule ℤ E} [DiscreteTopology U]
     (hU : finrank ℤ U = 2) :
     (3 / 4 : ℝ) * minimum U ^ 4 ≤ latticeDet U ^ 2 ∧
