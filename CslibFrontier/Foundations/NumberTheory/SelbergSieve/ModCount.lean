@@ -12,6 +12,7 @@ public import Mathlib.Basic.Real.Basic
 public import Mathlib.Order.Interval.Finset.Nat
 
 import CslibFrontier.Foundations.Data.ZMod.NatCast
+import Mathlib.Data.ZMod.Basic -- shake: keep (for ZMod.natCast_eq_natCast_iff' on main)
 import Mathlib.Tactic.Linarith
 
 /-!
