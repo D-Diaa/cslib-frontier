@@ -17,6 +17,7 @@ public import Mathlib.RingTheory.MvPolynomial.Symmetric.Defs
 public import Mathlib.RingTheory.PowerSeries.Basic
 public import Mathlib.RingTheory.PowerSeries.Exp
 
+import CslibFrontier.Foundations.Data.Multiset.Esymm
 import CslibFrontier.Foundations.RingTheory.PowerSeries.Log
 import Mathlib.Algebra.Algebra.Rat
 import Mathlib.Algebra.BigOperators.Fin
@@ -38,7 +39,7 @@ import Mathlib.Tactic.Ring
 # Formal Chern and Segre Classes, Whitney Sum, Splitting Principle, and Characteristic Genera
 
 Pure-algebraic formal power-series infrastructure for formal Chern classes, Segre classes, the
-Whitney sum formula, line-bundle tensor twists, split-root Vieta vanishing, algebraic single- and
+Whitney sum formula, line-bundle tensor twists, split-root Vieta vanishing, algebraic
 double-bundle splitting transfer, Hirzebruch multiplicative sequences, Newton's identities and the
 formal Chern character, and the universal Todd class over arbitrary commutative rings and
 `ℚ`-algebras, without importing `Complex` (`Real` enters transitively via
@@ -76,16 +77,16 @@ and `CslibFrontierResults/` registration are tracked in `#17922`.
 * `Cslib.ForMathlib.AlgebraicGeometry.ChernSegre.segreClass_succ_eq`,
   `totalSegre_totalChern_segreClass`: Segre recursion and Chern–Segre involution.
 * `Cslib.ForMathlib.AlgebraicGeometry.ChernSegre.totalSegre_mul`,
-  `totalSegre_dual`: Whitney multiplicativity of Segre classes and dual sign law
-  `s_k(E^∨) = (-1)^k s_k(E)`.
+  `totalSegre_dual`, `segreClass_dual`: Whitney multiplicativity of Segre classes and dual sign
+  laws `s(E^∨)(X) = s(E)(-X)` and `s_k(E^∨) = (-1)^k s_k(E)`.
 * `Cslib.ForMathlib.AlgebraicGeometry.ChernSegre.coeff_splitTotalChern`,
   `segreClass_esymm_eq_hsymm`, `splitTotalChern_add_const`,
   `chernPoly_eval_neg_eq_zero`: identification of split Chern and Segre classes with elementary
   and signed complete homogeneous symmetric polynomials, split line-bundle twist formula, and
   split-root Vieta vanishing at `-x_j`.
 * `Cslib.ForMathlib.AlgebraicGeometry.ChernSegre.double_splitting_principle`,
-  `totalChern_twist_whitney`: algebraic double-bundle splitting transfer via `doubleEsymmHom` and
-  universal Whitney compatibility of twists for arbitrary non-split rank-`r₁`, `r₂` Chern tuples.
+  `totalChern_twist_whitney`: algebraic double-bundle splitting transfer and universal Whitney
+  compatibility of twists for arbitrary non-split rank-`r₁`, `r₂` Chern tuples.
 * `Cslib.ForMathlib.AlgebraicGeometry.ChernSegre.universalMulGenus_esymm`,
   `evalNegHom_universalMulGenus`, `universalMulGenus_whitney`: agreement of Hirzebruch's universal
   multiplicative genus with root products, sign-flip duality, and general Whitney multiplicativity
@@ -93,7 +94,7 @@ and `CslibFrontierResults/` registration are tracked in `#17922`.
 * `Cslib.ForMathlib.AlgebraicGeometry.ChernSegre.newton_identity_chern`,
   `chernChar_whitney`, `chernChar_esymm`, `splitChernChar_prod`: formal Newton's identities for
   Chern classes, Whitney additivity of `chernChar`, agreement with `splitChernChar`, and tensor
-  product multiplicativity.
+  product multiplicativity on split roots.
 * `Cslib.ForMathlib.AlgebraicGeometry.ChernSegre.totalTodd_whitney`,
   `totalTodd_dual`, `coeff_one_totalTodd`, `coeff_two_totalTodd`, `coeff_three_totalTodd`,
   `splitTodd_mul_alternating_exp_neg`: universal Whitney multiplicativity and dual-bundle identity
@@ -135,7 +136,8 @@ def totalChern (c : ℕ → R) : PowerSeries R :=
 /-- Coefficient formula for `totalChern c`. -/
 theorem coeff_totalChern (c : ℕ → R) (k : ℕ) :
     coeff k (totalChern c) = if k = 0 then 1 else c k := by
-  rw [totalChern, coeff_mk]
+  dsimp only [totalChern]
+  rw [coeff_mk]
 
 @[simp]
 theorem coeff_zero_totalChern (c : ℕ → R) : coeff 0 (totalChern c) = 1 := by
@@ -181,24 +183,28 @@ def segreClass (c : ℕ → R) (k : ℕ) : R :=
 /-- Definitional coefficient equation relating `totalSegre` and `segreClass`. -/
 theorem coeff_totalSegre (c : ℕ → R) (k : ℕ) :
     coeff k (totalSegre c) = segreClass c k := by
-  rw [segreClass]
+  rfl
 
 @[simp]
 theorem totalChern_mul_totalSegre (c : ℕ → R) : totalChern c * totalSegre c = 1 := by
-  rw [totalSegre, mul_invOfUnit _ 1 (by simp)]
+  unfold totalSegre
+  rw [mul_invOfUnit _ 1 (by simp)]
 
 @[simp]
 theorem totalSegre_mul_totalChern (c : ℕ → R) : totalSegre c * totalChern c = 1 := by
-  rw [totalSegre, invOfUnit_mul _ 1 (by simp)]
+  unfold totalSegre
+  rw [invOfUnit_mul _ 1 (by simp)]
 
 @[simp]
 theorem constantCoeff_totalSegre (c : ℕ → R) : constantCoeff (totalSegre c) = 1 := by
-  rw [totalSegre, constantCoeff_invOfUnit]
+  unfold totalSegre
+  rw [constantCoeff_invOfUnit]
   simp
 
 @[simp]
 theorem segreClass_zero (c : ℕ → R) : segreClass c 0 = 1 := by
-  rw [segreClass, coeff_zero_eq_constantCoeff_apply, constantCoeff_totalSegre]
+  unfold segreClass
+  rw [coeff_zero_eq_constantCoeff_apply, constantCoeff_totalSegre]
 
 /-- `totalSegre c` equals `totalChern (segreClass c)`. -/
 theorem totalSegre_eq_totalChern (c : ℕ → R) :
@@ -331,24 +337,27 @@ def extendChern {r : ℕ} (c : Fin r → R) (k : ℕ) : R :=
 theorem extendChern_apply {r : ℕ} (c : Fin r → R) (k : ℕ) :
     extendChern c k =
       if h : 1 ≤ k ∧ k ≤ r then c ⟨k - 1, by omega⟩ else if k = 0 then 1 else 0 := by
-  rw [extendChern]
+  rfl
 
 @[simp]
 theorem extendChern_zero {r : ℕ} (c : Fin r → R) : extendChern c 0 = 1 := by
-  simp [extendChern]
+  unfold extendChern
+  simp
 
 @[simp]
 theorem extendChern_succ {r : ℕ} (c : Fin r → R) (i : Fin r) :
     extendChern c (i.val + 1) = c i := by
   have hi : 1 ≤ i.val + 1 ∧ i.val + 1 ≤ r := ⟨Nat.succ_pos _, i.isLt⟩
-  simp [extendChern, hi]
+  unfold extendChern
+  simp [hi]
 
 /-- `extendChern c k` vanishes above the bundle rank `r`. -/
 theorem extendChern_of_gt {r : ℕ} (c : Fin r → R) {k : ℕ} (hk : r < k) :
     extendChern c k = 0 := by
   have h1 : ¬(1 ≤ k ∧ k ≤ r) := by omega
   have h2 : k ≠ 0 := by omega
-  simp [extendChern, h1, h2]
+  unfold extendChern
+  simp [h1, h2]
 
 /-- `extendChern` commutes with ring homomorphisms. -/
 theorem extendChern_map {S : Type*} [CommRing S] (f : R →+* S) {r : ℕ} (c : Fin r → R) (k : ℕ) :
@@ -371,7 +380,7 @@ theorem whitneyChernTuple_apply {r₁ r₂ : ℕ} (c₁ : Fin r₁ → R) (c₂ 
     (i : Fin (r₁ + r₂)) :
     whitneyChernTuple c₁ c₂ i =
       coeff (i.val + 1) (totalChern (extendChern c₁) * totalChern (extendChern c₂)) := by
-  rw [whitneyChernTuple]
+  rfl
 
 private theorem coeff_totalChern_extend_gt {r : ℕ} (c : Fin r → R) {k : ℕ} (hk : r < k) :
     coeff k (totalChern (extendChern c)) = 0 := by
@@ -389,7 +398,8 @@ theorem totalChern_whitneyChernTuple {r₁ r₂ : ℕ} (c₁ : Fin r₁ → R) (
   | zero => simp [coeff_zero_eq_constantCoeff_apply]
   | succ k =>
     by_cases hk : k + 1 ≤ r₁ + r₂
-    · simp [whitneyChernTuple, extendChern, hk]
+    · unfold whitneyChernTuple extendChern
+      simp [hk]
     · rw [coeff_succ_totalChern, extendChern_of_gt _ (by omega), coeff_mul]
       refine Eq.symm (Finset.sum_eq_zero fun p hp => ?_)
       rw [mem_antidiagonal] at hp
@@ -401,7 +411,8 @@ theorem totalChern_whitneyChernTuple {r₁ r₂ : ℕ} (c₁ : Fin r₁ → R) (
 theorem whitneyChernTuple_map {S : Type*} [CommRing S] (f : R →+* S) {r₁ r₂ : ℕ}
     (c₁ : Fin r₁ → R) (c₂ : Fin r₂ → R) :
     f ∘ whitneyChernTuple c₁ c₂ = whitneyChernTuple (f ∘ c₁) (f ∘ c₂) := funext fun i => by
-  simp [whitneyChernTuple, ← coeff_map, map_mul, totalChern_map, comp_extendChern_map]
+  unfold whitneyChernTuple
+  simp [← coeff_map, map_mul, totalChern_map, comp_extendChern_map]
 
 /-- Formal `k`-th Chern class of the tensor product `E ⊗ L` of a rank-`r` bundle with Chern
 classes `c : ℕ → R` and a line bundle with first Chern class `l : R`. The sum is restricted to
@@ -415,21 +426,23 @@ theorem twistChern_apply (r : ℕ) (c : ℕ → R) (l : R) (k : ℕ) :
     twistChern r c l k =
       ∑ i ∈ range (min r k + 1),
         ((r - i).choose (k - i) : R) * (if i = 0 then 1 else c i) * l ^ (k - i) := by
-  rw [twistChern]
+  rfl
 
 @[simp]
 theorem twistChern_zero (r : ℕ) (c : ℕ → R) (l : R) : twistChern r c l 0 = 1 := by
-  simp [twistChern]
+  unfold twistChern
+  simp
 
 @[simp]
 theorem twistChern_zero_rank (c : ℕ → R) (l : R) {k : ℕ} (hk : 0 < k) :
     twistChern 0 c l k = 0 := by
-  simp [twistChern, Nat.choose_eq_zero_of_lt hk]
+  unfold twistChern
+  simp [Nat.choose_eq_zero_of_lt hk]
 
 @[simp]
 theorem twistChern_one {r : ℕ} (hr : 1 ≤ r) (c : ℕ → R) (l : R) :
     twistChern r c l 1 = c 1 + (r : R) * l := by
-  rw [twistChern, Nat.min_eq_right hr, Finset.sum_range_succ, Finset.sum_range_one]
+  rw [twistChern_apply, Nat.min_eq_right hr, Finset.sum_range_succ, Finset.sum_range_one]
   simp [add_comm]
 
 /-- `twistChern` commutes with ring homomorphisms. -/
@@ -460,14 +473,14 @@ def splitTotalChern {ι : Type*} [Fintype ι] (x : ι → R) : PowerSeries R :=
 /-- Definitional product formula for `splitTotalChern`. -/
 theorem splitTotalChern_eq {ι : Type*} [Fintype ι] (x : ι → R) :
     splitTotalChern x = ∏ i : ι, (1 + C (x i) * X) := by
-  rw [splitTotalChern]
+  rfl
 
 /-- The `k`-th coefficient of `splitTotalChern x` is the `k`-th elementary symmetric function of
 the Chern roots `x`. -/
 theorem coeff_splitTotalChern {ι : Type*} [Fintype ι] (x : ι → R) (k : ℕ) :
     coeff k (splitTotalChern x) = (Finset.univ.val.map x).esymm k := by
   classical
-  rw [splitTotalChern, Finset.prod_one_add, map_sum, Finset.esymm_map_val]
+  rw [splitTotalChern_eq, Finset.prod_one_add, map_sum, Finset.esymm_map_val]
   have hterm : ∀ t : Finset ι,
       coeff k (∏ i ∈ t, (C (x i) * X)) =
         if t.card = k then ∏ i ∈ t, x i else 0 := by
@@ -494,12 +507,12 @@ theorem splitTotalChern_eq_totalChern {ι : Type*} [Fintype ι] (x : ι → R) :
 theorem splitTotalChern_sum {ι κ : Type*} [Fintype ι] [Fintype κ]
     (x : ι → R) (y : κ → R) :
     splitTotalChern (Sum.elim x y) = splitTotalChern x * splitTotalChern y := by
-  simp [splitTotalChern, Fintype.prod_sum_type]
+  simp [splitTotalChern_eq, Fintype.prod_sum_type]
 
 /-- Negating the Chern roots corresponds to `evalNegHom` (`X ↦ -X`) on `splitTotalChern`. -/
 theorem splitTotalChern_neg {ι : Type*} [Fintype ι] (x : ι → R) :
     splitTotalChern (-x) = evalNegHom (splitTotalChern x) := by
-  simp only [splitTotalChern, Pi.neg_apply, evalNegHom, map_prod, map_add, map_one, map_mul,
+  simp only [splitTotalChern_eq, Pi.neg_apply, evalNegHom, map_prod, map_add, map_one, map_mul,
     rescale_X]
   refine Finset.prod_congr rfl fun i _ => ?_
   have hC : rescale (-1 : R) (C (x i)) = C (x i) := by
@@ -522,7 +535,7 @@ theorem totalSegre_splitTotalChern {ι : Type*} [Fintype ι] (x : ι → R) :
       ∏ i : ι, PowerSeries.mk fun n => (-x i) ^ n := by
   symm
   refine totalSegre_unique (c := fun k => (Finset.univ.val.map x).esymm k) ?_
-  rw [← splitTotalChern_eq_totalChern, splitTotalChern, ← Finset.prod_mul_distrib]
+  rw [← splitTotalChern_eq_totalChern, splitTotalChern_eq, ← Finset.prod_mul_distrib]
   exact Finset.prod_eq_one fun i _ => one_add_C_mul_X_mul_mk_neg_pow (x i)
 
 /-- The `k`-th Segre class of the universal elementary symmetric polynomials equals
@@ -579,7 +592,7 @@ private theorem splitTotalChern_add_const_eq {ι : Type*} [Fintype ι] (x : ι �
   have hlhs : Polynomial.evalRingHom (1 + C l * X)
       (s.map fun r => Polynomial.X + Polynomial.C r).prod =
       splitTotalChern (fun i => x i + l) := by
-    rw [splitTotalChern, Polynomial.coe_evalRingHom, Polynomial.eval_multiset_prod]
+    rw [splitTotalChern_eq, Polynomial.coe_evalRingHom, Polynomial.eval_multiset_prod]
     simp only [s, Multiset.map_map, Function.comp_def, Polynomial.eval_add, Polynomial.eval_X,
       Polynomial.eval_C, Finset.prod_eq_multiset_prod]
     congr 1
@@ -608,10 +621,10 @@ theorem splitTotalChern_add_const {ι : Type*} [Fintype ι] (x : ι → R) (l : 
   ext k
   cases k with
   | zero =>
-    rw [coeff_zero_totalChern, splitTotalChern, coeff_zero_eq_constantCoeff_apply, map_prod]
+    rw [coeff_zero_totalChern, splitTotalChern_eq, coeff_zero_eq_constantCoeff_apply, map_prod]
     exact Finset.prod_eq_one fun i _ => by simp
   | succ k =>
-    rw [hprod, map_sum, coeff_succ_totalChern, twistChern]
+    rw [hprod, map_sum, coeff_succ_totalChern, twistChern_apply]
     have hlhs : ∀ i, coeff (k + 1)
         (C ((Finset.univ.val.map x).esymm i) * X ^ i * (1 + C l * X) ^ (Fintype.card ι - i)) =
         if i ≤ k + 1 then
@@ -687,7 +700,8 @@ private theorem doubleEsymmHom_injective (r₁ r₂ : ℕ) (R : Type*) [CommRing
         change _ = (e.toAlgHom.comp (MvPolynomial.rename Sum.inl)) _
         rw [MvPolynomial.sumAlgEquiv_comp_rename_inl, MvPolynomial.mapAlgHom_apply,
           MvPolynomial.map_esymm]
-      simpa [ψ, doubleEsymmHom, hX, MvPolynomial.esymmAlgHom_apply, MvPolynomial.map_esymm,
+      dsimp only [doubleEsymmHom]
+      simpa [ψ, hX, MvPolynomial.esymmAlgHom_apply, MvPolynomial.map_esymm,
         φ₁, φ₂] using hinl
     · have hX : e (MvPolynomial.X (Sum.inr j)) = MvPolynomial.C (MvPolynomial.X j) := by simp [e]
       have hinr : e.symm (MvPolynomial.C (MvPolynomial.esymm (Fin r₂) R (j + 1))) =
@@ -697,7 +711,8 @@ private theorem doubleEsymmHom_injective (r₁ r₂ : ℕ) (R : Type*) [CommRing
         change _ = (e.toAlgHom.comp (MvPolynomial.rename Sum.inr)) _
         rw [MvPolynomial.sumAlgEquiv_comp_rename_inr]
         rfl
-      simpa [ψ, doubleEsymmHom, hX, MvPolynomial.esymmAlgHom_apply, φ₁, φ₂] using hinr
+      dsimp only [doubleEsymmHom]
+      simpa [ψ, hX, MvPolynomial.esymmAlgHom_apply, φ₁, φ₂] using hinr
   rw [← hψ_eq]
   have h1 : Function.Injective φ₁ :=
     Subtype.val_injective.comp (MvPolynomial.esymmAlgHom_fin_injective _ le_rfl)
@@ -764,7 +779,7 @@ private theorem whitneyChernTuple_esymm_roots {r₁ r₂ : ℕ} (x : Fin r₁ �
   have hy : extendChern (fun j : Fin r₂ => (Finset.univ.val.map y).esymm (j.val + 1)) =
       fun k => (Finset.univ.val.map y).esymm k := funext (extendChern_esymm_roots y)
   funext m
-  rw [whitneyChernTuple, hx, hy, ← splitTotalChern_eq_totalChern x,
+  rw [whitneyChernTuple_apply, hx, hy, ← splitTotalChern_eq_totalChern x,
     ← splitTotalChern_eq_totalChern y, ← splitTotalChern_sum, coeff_splitTotalChern]
 
 private theorem totalChern_twist_whitney_esymm {r₁ r₂ : ℕ} (x : Fin r₁ → R) (y : Fin r₂ → R)
@@ -846,19 +861,19 @@ def mulGenus (f : PowerSeries R) {ι : Type*} [Fintype ι] (x : ι → R) :
 /-- Definitional product formula for `mulGenus`. -/
 theorem mulGenus_eq (f : PowerSeries R) {ι : Type*} [Fintype ι] (x : ι → R) :
     mulGenus f x = ∏ i : ι, rescale (x i) f := by
-  rw [mulGenus]
+  rfl
 
 /-- `mulGenus` turns disjoint sums of root families into products. -/
 theorem mulGenus_sum (f : PowerSeries R) {ι κ : Type*} [Fintype ι] [Fintype κ]
     (x : ι → R) (y : κ → R) :
     mulGenus f (Sum.elim x y) = mulGenus f x * mulGenus f y := by
-  simp [mulGenus, Fintype.prod_sum_type]
+  simp [mulGenus_eq, Fintype.prod_sum_type]
 
 /-- `mulGenus` commutes with coefficient-ring homomorphisms. -/
 theorem mulGenus_map {S : Type*} [CommRing S] (φ : R →+* S) (f : PowerSeries R)
     {ι : Type*} [Fintype ι] (x : ι → R) :
     (mulGenus f x).map φ = mulGenus (f.map φ) (φ ∘ x) := by
-  simp only [mulGenus, map_prod]
+  simp only [mulGenus_eq, map_prod]
   refine Finset.prod_congr rfl fun i _ => ?_
   rw [Function.comp_apply, rescale_map]
 
@@ -872,7 +887,7 @@ private theorem mulGenus_isSymmetric (f : PowerSeries R) (r k : ℕ) :
   have hC : (f.map (MvPolynomial.C : R →+* MvPolynomial (Fin r) R)).map
       (MvPolynomial.rename e).toRingHom = f.map MvPolynomial.C := by
     ext n; simp
-  rw [hC, mulGenus]
+  rw [hC, mulGenus_eq]
   have hprod : (∏ i : Fin r, rescale (MvPolynomial.rename e (MvPolynomial.X i))
       (f.map MvPolynomial.C)) =
       ∏ i : Fin r, rescale (MvPolynomial.X i) (f.map MvPolynomial.C) := by
@@ -881,7 +896,7 @@ private theorem mulGenus_isSymmetric (f : PowerSeries R) (r k : ℕ) :
       (fun _ => rfl)
   change coeff k (∏ i : Fin r, rescale (MvPolynomial.rename e (MvPolynomial.X i))
     (f.map MvPolynomial.C)) = _
-  rw [hprod, mulGenus]
+  rw [hprod, mulGenus_eq]
 
 private def universalMulGenusPoly (f : PowerSeries R) (r k : ℕ) : MvPolynomial (Fin r) R :=
   (MvPolynomial.esymmAlgEquiv (Fin r) R (Fintype.card_fin r)).symm
@@ -897,7 +912,8 @@ private theorem aeval_esymm_universalMulGenusPoly (f : PowerSeries R) (r k : ℕ
     (MvPolynomial.esymmAlgEquiv (Fin r) R (Fintype.card_fin r))
     ⟨coeff k (mulGenus (f.map MvPolynomial.C) (MvPolynomial.X : Fin r → MvPolynomial (Fin r) R)),
       mulGenus_isSymmetric f r k⟩
-  simpa only [universalMulGenusPoly, MvPolynomial.esymmAlgEquiv_apply,
+  dsimp only [universalMulGenusPoly]
+  simpa only [MvPolynomial.esymmAlgEquiv_apply,
     MvPolynomial.esymmAlgHom_apply] using congrArg Subtype.val h
 
 private theorem aeval_X_comp_eq {r : ℕ} {R S : Type*} [CommRing R] [CommRing S] [Algebra R S]
@@ -914,11 +930,12 @@ def universalMulGenus (f : PowerSeries R) (r : ℕ) (c : Fin r → R) : PowerSer
 /-- The constant coefficient of `universalMulGenus f r c` is `(constantCoeff f) ^ r`. -/
 theorem constantCoeff_universalMulGenus (f : PowerSeries R) (r : ℕ) (c : Fin r → R) :
     constantCoeff (universalMulGenus f r c) = constantCoeff f ^ r := by
-  rw [← coeff_zero_eq_constantCoeff_apply, universalMulGenus, coeff_mk]
+  unfold universalMulGenus
+  rw [← coeff_zero_eq_constantCoeff_apply, coeff_mk]
   have h0 : coeff 0 (mulGenus (f.map MvPolynomial.C)
       (MvPolynomial.X : Fin r → MvPolynomial (Fin r) R)) =
       MvPolynomial.C (constantCoeff f ^ r) := by
-    rw [mulGenus, coeff_zero_eq_constantCoeff_apply, map_prod]
+    rw [mulGenus_eq, coeff_zero_eq_constantCoeff_apply, map_prod]
     trans ∏ _i : Fin r, MvPolynomial.C (constantCoeff f)
     · refine Finset.prod_congr rfl fun i _ => ?_
       rw [← coeff_zero_eq_constantCoeff_apply, coeff_rescale, pow_zero, one_mul, coeff_map,
@@ -937,7 +954,8 @@ recovers `mulGenus f x`. -/
 theorem universalMulGenus_esymm (f : PowerSeries R) (r : ℕ) (x : Fin r → R) :
     universalMulGenus f r (fun i => (Finset.univ.val.map x).esymm (i.val + 1)) = mulGenus f x := by
   ext k
-  rw [universalMulGenus, coeff_mk]
+  unfold universalMulGenus
+  rw [coeff_mk]
   have hcomp : MvPolynomial.aeval (fun i : Fin r => (Finset.univ.val.map x).esymm (i.val + 1))
       (universalMulGenusPoly f r k) =
       MvPolynomial.aeval x (MvPolynomial.aeval
@@ -967,7 +985,8 @@ theorem universalMulGenus_map {S : Type*} [CommRing S] (φ : R →+* S) (f : Pow
     (r : ℕ) (c : Fin r → R) :
     (universalMulGenus f r c).map φ = universalMulGenus (f.map φ) r (φ ∘ c) := by
   ext k
-  rw [coeff_map, universalMulGenus, universalMulGenus, coeff_mk, coeff_mk]
+  unfold universalMulGenus
+  rw [coeff_map, coeff_mk, coeff_mk]
   have hpoly : MvPolynomial.map φ (universalMulGenusPoly f r k) =
       universalMulGenusPoly (f.map φ) r k := by
     apply MvPolynomial.esymmAlgHom_fin_injective (m := r) (n := r) S le_rfl
@@ -1050,8 +1069,8 @@ theorem evalNegHom_universalMulGenus (f : PowerSeries R) (r : ℕ) (c : Fin r �
   have hψS : fS.map ψ = fS := PowerSeries.ext fun n => by
     simp only [coeff_map, fS]
     exact AlgHom.commutes _ (coeff n f)
-  have hψc : ψ ∘ cU = fun i => (Finset.univ.val.map x).esymm (i.val + 1) := by
-    funext i; exact MvPolynomial.aeval_X _ i
+  have hψc : ψ ∘ cU = fun i => (Finset.univ.val.map x).esymm (i.val + 1) :=
+    aeval_X_comp_eq _
   have hψneg : ψ ∘ (fun i => (-1 : S) ^ (i.val + 1) * cU i) =
       fun i => (Finset.univ.val.map (-x)).esymm (i.val + 1) := funext fun i => by
     dsimp only [Function.comp_apply, cU]
@@ -1065,7 +1084,7 @@ theorem evalNegHom_universalMulGenus (f : PowerSeries R) (r : ℕ) (c : Fin r �
   simp only [LHS, RHS, ← coeff_map, evalNegHom, ← rescale_map, map_neg, map_one,
     universalMulGenus_map, hψS, hψc, hψneg, universalMulGenus_esymm]
   congr 1
-  simp only [mulGenus, map_prod, rescale_rescale, Pi.neg_apply, mul_neg_one]
+  simp only [mulGenus_eq, map_prod, rescale_rescale, Pi.neg_apply, mul_neg_one]
 
 /-- Universal Whitney multiplicativity of `universalMulGenus` for arbitrary non-split rank-`r₁`,
 `r₂` Chern tuples `c₁, c₂`. -/
@@ -1140,7 +1159,8 @@ def newtonPowerSum (c : ℕ → A) (k : ℕ) : A :=
 
 @[simp]
 theorem newtonPowerSum_zero (c : ℕ → A) : newtonPowerSum c 0 = 0 := by
-  simp [newtonPowerSum]
+  unfold newtonPowerSum
+  simp
 
 /-- Additivity of `newtonPowerSum` under Whitney sum of Chern series. -/
 theorem newtonPowerSum_mul (c₁ c₂ : ℕ → A) (k : ℕ) :
@@ -1150,14 +1170,16 @@ theorem newtonPowerSum_mul (c₁ c₂ : ℕ → A) (k : ℕ) :
       totalChern c₁ * totalChern c₂ := by
     ext m
     cases m <;> simp [coeff_zero_eq_constantCoeff_apply]
-  rw [newtonPowerSum, newtonPowerSum, newtonPowerSum, hmul,
-    logOf_mul (constantCoeff_totalChern c₁) (constantCoeff_totalChern c₂), map_add, mul_add]
+  unfold newtonPowerSum
+  rw [hmul, logOf_mul (constantCoeff_totalChern c₁) (constantCoeff_totalChern c₂), map_add,
+    mul_add]
 
 /-- On elementary symmetric functions of `x : ι → A`, `newtonPowerSum` evaluates to `∑ i, x i ^ k`
 for `k > 0`. -/
 theorem newtonPowerSum_esymm {ι : Type*} [Fintype ι] (x : ι → A) {k : ℕ} (hk : 0 < k) :
     newtonPowerSum (fun m => (Finset.univ.val.map x).esymm m) k = ∑ i : ι, x i ^ k := by
-  rw [newtonPowerSum, ← splitTotalChern_eq_totalChern, splitTotalChern]
+  unfold newtonPowerSum
+  rw [← splitTotalChern_eq_totalChern, splitTotalChern_eq]
   have hlog : logOf (∏ i : ι, (1 + C (x i) * X)) = ∑ i : ι, rescale (x i) (log A) := by
     classical
     induction (Finset.univ : Finset ι) using Finset.induction with
@@ -1203,7 +1225,8 @@ theorem newton_identity_chern (c : ℕ → A) (k : ℕ) :
     rw [Nat.cast_add, Nat.cast_one, Finset.sum_Ico_eq_sum_range, add_tsub_cancel_right,
       mul_comm ((m : A) + 1) (coeff (m + 1) (totalChern c)), ← hder]
     refine Finset.sum_congr rfl fun j _ => ?_
-    rw [coeff_derivative, add_comm j 1, show m + 1 - (1 + j) = m - j by omega, newtonPowerSum]
+    unfold newtonPowerSum
+    rw [coeff_derivative, add_comm j 1, show m + 1 - (1 + j) = m - j by omega]
     have hpow : (-1 : A) ^ j * (-1 : A) ^ (j + 2) = 1 := by
       rw [← pow_add, show j + (j + 2) = 2 * (j + 1) by omega, pow_mul, neg_one_sq, one_pow]
     have hsign : (-1 : A) ^ (1 + j - 1) * ((-1 : A) ^ (1 + j + 1) * ((1 + j : ℕ) : A) *
@@ -1238,7 +1261,8 @@ theorem newtonPowerSum_two (c : ℕ → A) : newtonPowerSum c 2 = c 1 ^ 2 - 2 * 
   linear_combination h
 
 /-- Universal Chern character `ch(r, c) = r + ∑_{k ≥ 1} (p_k / k!) X^k` of a rank-`r` bundle with
-Chern classes `c : ℕ → A`. -/
+Chern classes `c : ℕ → A`. Unlike `twistChern`, this does not truncate `c k` for `k > r`; callers
+modeling a rank-`r` tuple pass `extendChern c`. -/
 def chernChar (r : ℕ) (c : ℕ → A) : PowerSeries A :=
   PowerSeries.mk fun k =>
     if k = 0 then (r : A) else algebraMap ℚ A (1 / (Nat.factorial k : ℚ)) * newtonPowerSum c k
@@ -1248,7 +1272,8 @@ theorem coeff_chernChar (r : ℕ) (c : ℕ → A) (k : ℕ) :
     coeff k (chernChar r c) =
       if k = 0 then (r : A)
       else algebraMap ℚ A (1 / (Nat.factorial k : ℚ)) * newtonPowerSum c k := by
-  rw [chernChar, coeff_mk]
+  unfold chernChar
+  rw [coeff_mk]
 
 @[simp]
 theorem coeff_zero_chernChar (r : ℕ) (c : ℕ → A) : coeff 0 (chernChar r c) = (r : A) := by
@@ -1291,24 +1316,25 @@ def splitChernChar {ι : Type*} [Fintype ι] (x : ι → A) : PowerSeries A :=
 /-- Definitional sum formula for `splitChernChar`. -/
 theorem splitChernChar_eq {ι : Type*} [Fintype ι] (x : ι → A) :
     splitChernChar x = ∑ i : ι, rescale (x i) (exp A) := by
-  rw [splitChernChar]
+  rfl
 
 /-- Coefficient of `splitChernChar x` at degree `k`. -/
 theorem coeff_splitChernChar {ι : Type*} [Fintype ι] (x : ι → A) (k : ℕ) :
     coeff k (splitChernChar x) =
       algebraMap ℚ A (1 / (Nat.factorial k : ℚ)) * ∑ i : ι, x i ^ k := by
-  simp only [splitChernChar, map_sum, coeff_rescale, coeff_exp, ← Finset.sum_mul, mul_comm]
+  simp only [splitChernChar_eq, map_sum, coeff_rescale, coeff_exp, ← Finset.sum_mul, mul_comm]
 
 /-- `splitChernChar` turns disjoint sums of root families into sums. -/
 theorem splitChernChar_sum {ι κ : Type*} [Fintype ι] [Fintype κ] (x : ι → A) (y : κ → A) :
     splitChernChar (Sum.elim x y) = splitChernChar x + splitChernChar y := by
-  simp [splitChernChar, Fintype.sum_sum_type]
+  simp [splitChernChar_eq, Fintype.sum_sum_type]
 
 /-- Tensor product multiplicativity of `splitChernChar`: `ch(E ⊗ F) = ch(E) · ch(F)` on split
 Chern roots. -/
 theorem splitChernChar_prod {ι κ : Type*} [Fintype ι] [Fintype κ] (x : ι → A) (y : κ → A) :
     splitChernChar (fun p : ι × κ => x p.1 + y p.2) = splitChernChar x * splitChernChar y := by
-  rw [splitChernChar, splitChernChar, splitChernChar, Fintype.sum_prod_type, Finset.sum_mul]
+  rw [splitChernChar_eq, splitChernChar_eq, splitChernChar_eq, Fintype.sum_prod_type,
+    Finset.sum_mul]
   simp_rw [Finset.mul_sum]
   refine Finset.sum_congr rfl fun i _ => ?_
   refine Finset.sum_congr rfl fun j _ => ?_
@@ -1317,7 +1343,7 @@ theorem splitChernChar_prod {ι κ : Type*} [Fintype ι] [Fintype κ] (x : ι �
 /-- Negating the Chern roots corresponds to `evalNegHom` (`X ↦ -X`) on `splitChernChar`. -/
 theorem splitChernChar_neg {ι : Type*} [Fintype ι] (x : ι → A) :
     splitChernChar (-x) = evalNegHom (splitChernChar x) := by
-  simp only [splitChernChar, Pi.neg_apply, evalNegHom, map_sum, rescale_rescale, mul_neg_one]
+  simp only [splitChernChar_eq, Pi.neg_apply, evalNegHom, map_sum, rescale_rescale, mul_neg_one]
 
 /-- Agreement of the universal Chern character `chernChar` on elementary symmetric functions of
 `x` with `splitChernChar x`. -/
@@ -1379,7 +1405,7 @@ def splitTodd {ι : Type*} [Fintype ι] (x : ι → A) : PowerSeries A :=
 /-- Definitional equation for `splitTodd` in terms of `mulGenus` and `bernoulli'PowerSeries`. -/
 theorem splitTodd_eq {ι : Type*} [Fintype ι] (x : ι → A) :
     splitTodd x = mulGenus (bernoulli'PowerSeries A) x := by
-  rw [splitTodd]
+  rfl
 
 /-- Universal Todd class `td(r, c)` of an arbitrary rank-`r` bundle with Chern tuple
 `c : Fin r → A`. -/
@@ -1390,7 +1416,7 @@ def totalTodd (r : ℕ) (c : Fin r → A) : PowerSeries A :=
 `bernoulli'PowerSeries`. -/
 theorem totalTodd_eq (r : ℕ) (c : Fin r → A) :
     totalTodd r c = universalMulGenus (bernoulli'PowerSeries A) r c := by
-  rw [totalTodd]
+  rfl
 
 /-- Evaluating `totalTodd` on the elementary symmetric functions of `x : Fin r → A` recovers
 `splitTodd x`. -/
@@ -1407,14 +1433,14 @@ theorem totalTodd_whitney {r₁ r₂ : ℕ} (c₁ : Fin r₁ → A) (c₂ : Fin 
 /-- `totalTodd` commutes with ring homomorphisms between `ℚ`-algebras. -/
 theorem totalTodd_map {B : Type*} [CommRing B] [Algebra ℚ B] (φ : A →+* B) (r : ℕ)
     (c : Fin r → A) : (totalTodd r c).map φ = totalTodd r (φ ∘ c) := by
-  rw [totalTodd, universalMulGenus_map, map_bernoulli'PowerSeries, totalTodd]
+  rw [totalTodd_eq, universalMulGenus_map, map_bernoulli'PowerSeries, ← totalTodd_eq]
 
 private theorem splitTodd_neg {ι : Type*} [Fintype ι] (x : ι → A) :
     evalNegHom (splitTodd x) = rescale (-∑ i : ι, x i) (exp A) * splitTodd x := by
   classical
   have h1 : evalNegHom (splitTodd x) =
       ∏ i : ι, (rescale (-x i) (exp A) * rescale (x i) (bernoulli'PowerSeries A)) := by
-    simp only [splitTodd, mulGenus, map_prod]
+    simp only [splitTodd_eq, mulGenus_eq, map_prod]
     refine Finset.prod_congr rfl fun i _ => ?_
     rw [evalNegHom, rescale_rescale, mul_comm (x i), ← rescale_rescale]
     change rescale (x i) (evalNegHom (bernoulli'PowerSeries A)) = _
@@ -1452,8 +1478,8 @@ theorem totalTodd_dual (r : ℕ) (c : Fin r → A) :
   let ψ : S →+* S := (MvPolynomial.aeval (fun i : Fin r =>
     (Finset.univ.val.map (MvPolynomial.X : Fin r → S)).esymm (i.val + 1))).toRingHom
   let x : Fin r → S := MvPolynomial.X
-  have hψc : ψ ∘ cU = fun i => (Finset.univ.val.map x).esymm (i.val + 1) := by
-    funext i; exact MvPolynomial.aeval_X _ i
+  have hψc : ψ ∘ cU = fun i => (Finset.univ.val.map x).esymm (i.val + 1) :=
+    aeval_X_comp_eq _
   have hψ1 : ψ (extendChern cU 1) = ∑ i : Fin r, x i := by
     rw [extendChern_map, hψc, extendChern_esymm_roots x 1,
       ← MvPolynomial.esymm_eq_multiset_esymm, MvPolynomial.esymm_one]
@@ -1461,13 +1487,6 @@ theorem totalTodd_dual (r : ℕ) (c : Fin r → A) :
   simp only [LHS, RHS, ← coeff_map, map_mul, evalNegHom, ← rescale_map, map_neg, map_one,
     map_exp, totalTodd_map, hψ1, hψc, totalTodd_esymm]
   exact congrArg (coeff k) (splitTodd_neg x)
-
-omit [Algebra ℚ A] in
-private theorem multiset_esymm_cons (k : ℕ) (r : A) (m : Multiset A) :
-    (r ::ₘ m).esymm (k + 1) = m.esymm (k + 1) + r * m.esymm k := by
-  rw [Multiset.esymm, Multiset.powersetCard_cons, Multiset.map_add, Multiset.sum_add,
-    Multiset.map_map]
-  simp [Multiset.esymm, Multiset.sum_map_mul_left]
 
 private theorem coeff_splitTodd_low {ι : Type*} (x : ι → A) (s : Finset ι) :
     let T := ∏ i ∈ s, rescale (x i) (bernoulli'PowerSeries A)
@@ -1486,11 +1505,12 @@ private theorem coeff_splitTodd_low {ι : Type*} (x : ι → A) (s : Finset ι) 
   | insert a s ha ih =>
     rcases ih with ⟨h0, h1, h2, h3⟩
     have ha1 : ((insert a s).val.map x).esymm 1 = (s.val.map x).esymm 1 + x a := by
-      rw [Finset.insert_val_of_notMem ha, Multiset.map_cons, multiset_esymm_cons 0,
-        Multiset.esymm_zero, mul_one]
+      rw [Finset.insert_val_of_notMem ha, Multiset.map_cons,
+        Cslib.ForMathlib.Multiset.esymm_cons_succ (x a) _ 0, Multiset.esymm_zero, mul_one]
     have ha2 : ((insert a s).val.map x).esymm 2 =
         (s.val.map x).esymm 2 + x a * (s.val.map x).esymm 1 := by
-      rw [Finset.insert_val_of_notMem ha, Multiset.map_cons, multiset_esymm_cons 1]
+      rw [Finset.insert_val_of_notMem ha, Multiset.map_cons,
+        Cslib.ForMathlib.Multiset.esymm_cons_succ (x a) _ 1]
     rw [Finset.prod_insert ha, ha1, ha2]
     set F := rescale (x a) (bernoulli'PowerSeries A)
     have hF0 : coeff 0 F = 1 := by simp [F, bernoulli'PowerSeries]
@@ -1566,9 +1586,7 @@ private theorem totalTodd_coeff_transfer (r m : ℕ) (P : MvPolynomial (Fin r) A
   let ψ : S →+* S := (MvPolynomial.aeval (fun i : Fin r =>
     (Finset.univ.val.map (MvPolynomial.X : Fin r → S)).esymm (i.val + 1))).toRingHom
   change ψ (coeff m (totalTodd r (MvPolynomial.X : Fin r → S))) = _
-  rw [← coeff_map, totalTodd_map, show ψ ∘ (MvPolynomial.X : Fin r → S) = fun i =>
-    (Finset.univ.val.map (MvPolynomial.X : Fin r → S)).esymm (i.val + 1) from
-      funext fun i => MvPolynomial.aeval_X _ i, totalTodd_esymm]
+  rw [← coeff_map, totalTodd_map, aeval_X_comp_eq, totalTodd_esymm]
   exact h.symm
 
 omit [Algebra ℚ A] in
@@ -1647,7 +1665,7 @@ Hirzebruch Todd-genus / K-theory identities, `#17922`):
 theorem splitTodd_mul_alternating_exp_neg {ι : Type*} [Fintype ι] (x : ι → A) :
     splitTodd x * (∏ i : ι, (1 - rescale (-x i) (exp A))) =
       C (∏ i : ι, x i) * X ^ Fintype.card ι := by
-  rw [splitTodd, mulGenus, ← Finset.prod_mul_distrib]
+  rw [splitTodd_eq, mulGenus_eq, ← Finset.prod_mul_distrib]
   have hterm : ∀ i : ι,
       rescale (x i) (bernoulli'PowerSeries A) * (1 - rescale (-x i) (exp A)) =
         C (x i) * X := by
