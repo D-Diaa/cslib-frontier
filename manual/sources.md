@@ -3552,7 +3552,7 @@ Mayur Datar, Nicole Immorlica, Piotr Indyk and Vahab S. Mirrokni.
 Harold Davenport.
 *Multiplicative Number Theory*. 3rd edition, revised by Hugh L. Montgomery, Graduate Texts in Mathematics 74, Springer, 2000, ISBN 978-0-387-95097-6 (bibliography key `Davenport2000`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
-Cited in [Multiplicative.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Multiplicative.lean) and [LargeSieve.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve.lean) for Dirichlet character orthogonality, primitive Gauss sums, and the multiplicative large sieve.
+Cited in [Multiplicative.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Multiplicative.lean) and [LargeSieve.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve.lean) for Dirichlet character orthogonality, primitive Gauss sums, and the multiplicative large sieve, and in [PolyaVinogradov.lean](../CslibFrontier/Foundations/NumberTheory/PolyaVinogradov.lean) as supporting topic-level background for discrete Fourier and conductor-reduction character-sum bounds (tracked under `#17957`).
 
 <a id="dawargradelkullmannpago2025"></a>
 ## dawargradelkullmannpago2025
@@ -3619,7 +3619,7 @@ Cited in [Krawtchouk.lean](../CslibFrontier/Foundations/Data/Code/Krawtchouk.lea
 P. Delsarte, J. M. Goethals, and J. J. Seidel.
 "Spherical Codes and Designs."
 *Geometriae Dedicata* 6(3), 363–388, 1977 (bibliography key `DelsarteGoethalsSeidel1977`). https://doi.org/10.1007/BF03187604 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem locators are attributed here.
-Cited in [SphericalDesign.lean](../CslibFrontier/Foundations/Geometry/Euclidean/SphericalDesign.lean), [RademacherShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/RademacherShellAveraging.lean), and [ClassicalSphericalDesigns.lean](../CslibFrontier/Foundations/Analysis/Lattice/ClassicalSphericalDesigns.lean) for the harmonic-polynomial definition and zonal-moment characterization of spherical `t`-designs.
+Cited in [SphericalDesign.lean](../CslibFrontier/Foundations/Geometry/Euclidean/SphericalDesign.lean), [RademacherShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/RademacherShellAveraging.lean), and [ClassicalSphericalDesigns.lean](../CslibFrontier/Foundations/Analysis/Lattice/ClassicalSphericalDesigns.lean) for the harmonic-polynomial definition and zonal-moment characterization of spherical `t`-designs, and in [TupleShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/TupleShellAveraging.lean) for general spherical `t`-design background.
 
 <a id="demaineharmoniaconokanepatrascu2009"></a>
 ## demaineharmoniaconokanepatrascu2009
@@ -4671,6 +4671,15 @@ William Fulton.
 *Young Tableaux: With Applications to Representation Theory and Geometry*.
 London Mathematical Society Student Texts, vol. 35, Cambridge University Press, 1997 (bibliography key `Fulton1997`). https://doi.org/10.1017/CBO9780511626241 . Bibliographic metadata verified via search records on 2026-12-16 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
 Cited at topic level in [WeylDimension.lean](../CslibFrontier/Foundations/Combinatorics/SymmetricFunctions/WeylDimension.lean).
+
+<a id="fulton1998"></a>
+## fulton1998
+
+William Fulton.
+*Intersection Theory* (2nd ed.).
+*Ergebnisse der Mathematik und ihrer Grenzgebiete*, 3.
+Folge, vol. 2, Springer, 1998 (bibliography key `Fulton1998`). https://doi.org/10.1007/978-1-4612-1700-8 . Bibliographic metadata verified via search records on 2026-12-17 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
+Cited at topic level in [ChernSegreClasses.lean](../CslibFrontier/Foundations/AlgebraicGeometry/ChernSegreClasses.lean) (downstream registration tracked in [#17922](https://github.com/cslib-community/cslib-frontier/issues/17922)).
 
 <a id="furstenberg1967"></a>
 ## furstenberg1967
@@ -5766,6 +5775,15 @@ Page 343 finishes the correctness proof, gives the minimum-trace-cost variant, a
 Juho Hirvonen and Jukka Suomela.
 *Distributed Algorithms 2020*, online textbook, Aalto University, https://jukkasuomela.fi/da2020/da2020.pdf . Checked on 2026-11-22 UTC against the PDF edition dated 9 November 2025 (141 pages, SHA-256 `8ce6b0498c5586d51381fb1c99479e5fc3e695757853278156c1e63b5a016fdf`): Chapter 3 (§3.2–§3.3, printed pp. 39–45, port-numbering `PN` model), Chapter 4 (§4.5, Lemma 4.1, printed p. 69 / PDF p. 79: one-round greedy local-maximum color reduction reducing `c > Δ + 1` colors to `c - 1` colors on graphs of maximum degree `Δ`), and Chapter 7 (§7.1–§7.3, printed pp. 115–121 / PDF pp. 125–131, Definition of covering maps on port-numbered networks with `C_6 -> C_3` and `K_{3,3} -> K_3` examples on printed pp. 115–117, Theorem 7.1 on printed pp. 118–119 proving deterministic `PN` state invariance along covering maps, and cycle/coloring impossibility examples in §7.3 on printed pp. 119–121).
 Cited for [LocalGraph/Basic.lean](../CslibFrontier/Computability/Distributed/LocalGraph/Basic.lean) (`PortNumbering`, `GraphCovering`, `PortCovering`, `PortProtocol.state_eq_of_portCovering`) and [LocalGraph/Coloring.lean](../CslibFrontier/Computability/Distributed/LocalGraph/Coloring.lean) (`greedyStep`, `greedyColorReduction_run`, steps toward [#7505](https://github.com/cslib-community/cslib-frontier/issues/7505)).
+
+<a id="hirzebruch1966"></a>
+## hirzebruch1966
+
+Friedrich Hirzebruch.
+*Topological Methods in Algebraic Geometry* (3rd ed.).
+Grundlehren der mathematischen Wissenschaften, vol. 131, Springer, 1966; ISBN `978-3-540-58663-0` and DOI https://doi.org/10.1007/978-3-642-62018-8 identify the 1995 Springer *Classics in Mathematics* reprint of the 1978 corrected 3rd edition (bibliography key `Hirzebruch1966`).
+Bibliographic metadata verified via search records on 2026-12-17 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
+Cited at topic level in [ChernSegreClasses.lean](../CslibFrontier/Foundations/AlgebraicGeometry/ChernSegreClasses.lean) (downstream registration tracked in [#17922](https://github.com/cslib-community/cslib-frontier/issues/17922)).
 
 <a id="hk21"></a>
 ## hk21
@@ -7942,6 +7960,14 @@ I. G. Macdonald.
 *Journal of the London Mathematical Society* (2) 4(1), 181–192, 1971 (bibliography key `Macdonald1971`). https://doi.org/10.1112/jlms/s2-4.1.181 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
 Cited in [OrderedFieldTverbergAndZonotopeEhrhart.lean](../CslibFrontier/Foundations/Combinatorics/Convexity/OrderedFieldTverbergAndZonotopeEhrhart.lean).
 
+<a id="macdonald1995"></a>
+## macdonald1995
+
+I. G. Macdonald.
+*Symmetric Functions and Hall Polynomials* (2nd ed.).
+Oxford Mathematical Monographs, Oxford University Press, 1995 (bibliography key `Macdonald1995`). https://doi.org/10.1093/oso/9780198534891.001.0001 . Bibliographic metadata verified via search records on 2026-12-17 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
+Cited at topic level in [ChernSegreClasses.lean](../CslibFrontier/Foundations/AlgebraicGeometry/ChernSegreClasses.lean) (downstream registration tracked in [#17922](https://github.com/cslib-community/cslib-frontier/issues/17922)).
+
 <a id="mahler1962"></a>
 ## mahler1962
 
@@ -8520,6 +8546,15 @@ DOI: [10.1112/jlms/s1-43.1.93](https://doi.org/10.1112/jlms/s1-43.1.93).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem numbers are attributed here.
 Cited in [Arithmetic.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve/Arithmetic.lean) and [LargeSieve.lean](../CslibFrontier/Foundations/NumberTheory/LargeSieve.lean) for Montgomery's arithmetic large sieve formulation, harmonic vs. squarefree inverse-totient comparison, and interval prime upper bounds.
 
+<a id="montgomery1994"></a>
+## montgomery1994
+
+Hugh L. Montgomery.
+*Ten Lectures on the Interface Between Analytic Number Theory and Harmonic Analysis*.
+CBMS Regional Conference Series in Mathematics, Vol. 84, American Mathematical Society, 1994 (ISBN 978-0-8218-0737-8; bibliography key `Montgomery1994`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean), [PowerSumIdentity.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/PowerSumIdentity.lean), and [FirstMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/FirstMainTheorem.lean).
+
 <a id="montgomeryvaughan1974"></a>
 ## montgomeryvaughan1974
 
@@ -8534,9 +8569,9 @@ Cited in [HilbertInequality.lean](../CslibFrontier/Foundations/NumberTheory/Larg
 ## montgomeryvaughan2007
 
 Hugh L. Montgomery and Robert C. Vaughan.
-*Multiplicative Number Theory I: Classical Theory*.
-Cambridge Studies in Advanced Mathematics, no. 97, Cambridge University Press, Cambridge, 2007, ISBN 978-0-521-84903-6 (bibliography key `MontgomeryVaughan2007`).
-Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem locators are attributed here.
+*Multiplicative Number Theory I: Classical Theory*, Cambridge Studies in Advanced Mathematics 97, Cambridge University Press, Cambridge, 2007 (ISBN 978-0-521-84903-6; bibliography key `MontgomeryVaughan2007`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal chapter, section, or page locators are asserted.
+Cited by [PolyaVinogradov.lean](../CslibFrontier/Foundations/NumberTheory/PolyaVinogradov.lean) as supporting topic-level background on Dirichlet character-sum bounds (tracked under `#17957`).
 Cited in [UpperBound.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/UpperBound.lean) as background / foundational-step context (not registered endpoints) for Selberg's $\Lambda^2$ upper-bound sieve (`#17942`).
 
 <a id="moore05"></a>
@@ -10009,6 +10044,15 @@ Ira Pohl.
 *Communications of the ACM* 15(6), 462–464, 1972. https://doi.org/10.1145/361405.361423 . Bibliographic data from the DOI record.
 Cited, following the customary attribution in Knuth §5.3.3 and CLRS §9.1, for the adversary argument showing that `⌈3n/2⌉ - 2` comparisons are necessary and sufficient to find the minimum and maximum of `n` elements.
 The paper is paywalled and was not inspected, so no theorem number is cited.
+
+<a id="polya1918"></a>
+## polya1918
+
+Georg Pólya.
+"Über die Verteilung der quadratischen Reste und Nichtreste."
+*Nachrichten von der Gesellschaft der Wissenschaften zu Göttingen, Mathematisch-Physikalische Klasse*, pp. 21–29, 1918 (bibliography key `Polya1918`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal theorem or page locators are asserted.
+Cited by [PolyaVinogradov.lean](../CslibFrontier/Foundations/NumberTheory/PolyaVinogradov.lean) as a topic-level supporting reference for explicit `O(√q log q)` Dirichlet character-sum bounds (intermediate steps tracked under `#17957` pending primary-source verification and `CslibFrontierResults/` registration).
 
 <a id="pomfrit26"></a>
 ## pomfrit26
@@ -11816,6 +11860,15 @@ Alexandre B. Tsybakov.
 *Introduction to Nonparametric Estimation*.
 Springer Series in Statistics, Springer, 2009 (ISBN 978-0-387-79051-0). https://doi.org/10.1007/b13794 . Bibliographic metadata checked on 2026-11-10 (full text not inspected); Section 2.4 (`Divergence Measures and Lower Bounds`) is cited for `f`-divergence properties, Hellinger/TV comparisons (with Tsybakov scaling squared Hellinger by `2`, whereas the library normalizes `h ∈ [0, 1]`), `χ²` tensorization, `2 h² ≤ KL ≤ χ²`, and the Ingster/Le Cam mixture second-moment reduction.
 
+<a id="turan1984"></a>
+## turan1984
+
+Pál Turán.
+*On a New Method of Analysis and Its Applications*.
+Pure and Applied Mathematics, John Wiley & Sons, 1984 (ISBN 978-0-471-89255-7; bibliography key `Turan1984`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean), [PowerSumIdentity.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/PowerSumIdentity.lean), and [FirstMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/FirstMainTheorem.lean).
+
 <a id="turpincoan1984"></a>
 ## turpincoan1984
 
@@ -12081,7 +12134,7 @@ Boris Venkov.
 "Réseaux et designs sphériques."
 In Jacques Martinet (ed.), *Réseaux euclidiens, designs sphériques et formes modulaires*, *Monographies de L'Enseignement Mathématique* 37, 10–86, L'Enseignement Mathématique, Geneva, 2001 (ISBN 978-2-940264-02-5; bibliography key `Venkov2001`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem locators are attributed here.
-Cited in [RademacherShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/RademacherShellAveraging.lean) and [ClassicalSphericalDesigns.lean](../CslibFrontier/Foundations/Analysis/Lattice/ClassicalSphericalDesigns.lean) for the spherical `t`-design theory of norm shells in `D₄` and `E₈`.
+Cited in [RademacherShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/RademacherShellAveraging.lean) and [ClassicalSphericalDesigns.lean](../CslibFrontier/Foundations/Analysis/Lattice/ClassicalSphericalDesigns.lean) for the spherical `t`-design theory of norm shells in `D₄` and `E₈`, and in [TupleShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/TupleShellAveraging.lean) for general spherical `t`-design background.
 
 <a id="vetta02"></a>
 ## vetta02
@@ -12090,6 +12143,15 @@ Adrian Vetta.
 "Nash Equilibria in Competitive Societies, with Applications to Facility Location, Traffic Routing and Auctions."
 *43rd Annual IEEE Symposium on Foundations of Computer Science (FOCS 2002)*, 416–425, IEEE, 2002 (bibliography key `Vetta2002`). https://doi.org/10.1109/SFCS.2002.1181966 . Bibliographic metadata from `references.bib` and the Chapter 19 bibliography of [Tardos and Wexler](#tardoswexler07) (p. 513); the full text was not inspected firsthand, so no internal section or theorem locator in this paper is claimed (`unverified` in [Entries/UtilityGame.lean](../CslibFrontierResults/Entries/UtilityGame.lean)).
 Cited via [Tardos and Wexler](#tardoswexler07), §19.4 and §19.5.3 (pp. 502–505, 511), for competitive facility location, valid and basic utility games, and the price-of-anarchy bound of `2` for pure and mixed Nash equilibria in monotone utility games ([UtilityGame/Basic.lean](../CslibFrontier/GameTheory/UtilityGame/Basic.lean), [UtilityGame/CompetitiveFacilityLocation.lean](../CslibFrontier/GameTheory/UtilityGame/CompetitiveFacilityLocation.lean)).
+
+<a id="vinogradov1918"></a>
+## vinogradov1918
+
+I. M. Vinogradov.
+"Sur la distribution des résidus et des non-résidus des puissances."
+*Zhurnal Fiziko-Matematicheskogo Obshchestva pri Permskom Universitete* 1, pp. 94–98, 1918 (bibliography key `Vinogradov1918`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal theorem or page locators are asserted.
+Cited by [PolyaVinogradov.lean](../CslibFrontier/Foundations/NumberTheory/PolyaVinogradov.lean) as a topic-level supporting reference for explicit `O(√p log p)` character-sum bounds on prime moduli (intermediate steps tracked under `#17957` pending primary-source verification and `CslibFrontierResults/` registration; journal volume/issue pagination unverified against the original).
 
 <a id="vocking07"></a>
 ## vocking07
