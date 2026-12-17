@@ -668,7 +668,7 @@ private theorem bost_tensor_two_two_semistable
         (normalizedDet_eq_minimum_of_finrank_eq_one h1).1.symm)
   · exact normalizedDet_ge_of_finrank_eq_two L₁ L₂ hU h2
   · rw [hss₁, hss₂, ← hndT]
-    refine normalizedDet_ge_of_corank (tensorLattice L₁ L₂) hU hU0 (by omega) fun W hW hWrk => ?_
+    refine le_normalizedDet_of_corank (tensorLattice L₁ L₂) hU hU0 (by omega) fun W hW hWrk => ?_
     rw [dualSubmodule_tensorLattice L₁ L₂] at hW
     have hD₁_pos : 0 < finrank ℝ E₁ := by
       have h1 := finrank_eq_finrank_span L₁
