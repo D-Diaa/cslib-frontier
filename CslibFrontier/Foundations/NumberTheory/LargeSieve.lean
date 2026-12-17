@@ -15,23 +15,23 @@ public import CslibFrontier.Foundations.NumberTheory.LargeSieve.Arithmetic
 /-!
 # Classical Additive, Multiplicative, and Arithmetic Large Sieve Inequalities
 
-Umbrella module re-exporting the formalization of Montgomery–Vaughan's Hilbert and periodic
-Hilbert inequalities together with the additive, arithmetic, multiplicative, and Dirichlet
-polynomial large sieve inequalities:
+Umbrella module re-exporting foundational step infrastructure (toward downstream analytic number
+theory consumers and `CslibFrontierResults/` registration tracked in `#17923`) for Montgomery and
+Vaughan's Hilbert and periodic Hilbert inequalities together with the additive, arithmetic,
+multiplicative, and Dirichlet polynomial large sieve inequalities:
 
 * `CslibFrontier.Foundations.NumberTheory.LargeSieve.HilbertInequality`: Montgomery–Vaughan's
-  ordinary (`π / δ`) and periodic (`1 / δ`) Hilbert inequalities via Selberg–Montgomery–Vaughan
-  interpolation.
-* `CslibFrontier.Foundations.NumberTheory.LargeSieve.Additive`: duality for Hermitian forms, the
-  primal and dual additive large sieve inequalities with constant `N + δ⁻¹`, and the `N + Q ^ 2`
-  Farey fraction specialization.
-* `CslibFrontier.Foundations.NumberTheory.LargeSieve.Multiplicative`: primitive Gauss-sum
-  duality, the multiplicative large sieve over primitive Dirichlet characters with constant
-  `N + Q ^ 2`, and the Montgomery–Vaughan mean-value inequality for Dirichlet polynomials.
+  ordinary (`π / δ`) and periodic (`1 / δ`) Hilbert inequalities via Montgomery–Vaughan's
+  Hermitian-eigenvector partial-fraction identity.
+* `CslibFrontier.Foundations.NumberTheory.LargeSieve.Additive`: duality for finite-sum matrix
+  kernels, the primal and dual additive large sieve inequalities with constant `N + δ⁻¹`, and
+  the `N + Q ^ 2` Farey fraction specialization.
+* `CslibFrontier.Foundations.NumberTheory.LargeSieve.Multiplicative`: the multiplicative large
+  sieve over primitive Dirichlet characters with constant `N + Q ^ 2` and the uniform-spacing
+  Montgomery–Vaughan mean-value bound for Dirichlet polynomials.
 * `CslibFrontier.Foundations.NumberTheory.LargeSieve.Arithmetic`: Montgomery's squarefree local
-  avoidance lower bound, the arithmetic large sieve, the radical-based harmonic vs. squarefree
-  inverse-totient comparison, large-sieve interval prime bounds, and Linnik's quadratic
-  non-residue prime bound.
+  avoidance lower bound, the arithmetic large sieve, the harmonic vs. squarefree inverse-totient
+  comparison, large-sieve interval prime bounds, and Linnik's quadratic non-residue prime bound.
 
 ## References
 
