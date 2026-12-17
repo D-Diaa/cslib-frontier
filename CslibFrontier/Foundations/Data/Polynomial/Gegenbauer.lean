@@ -84,7 +84,8 @@ and source-checked result registration are tracked in #17961.
   `Cslib.ForMathlib.Polynomial.Gegenbauer.jacobiMatrix_mulVec_of_eval_eq_zero`,
   `Cslib.ForMathlib.Polynomial.Gegenbauer.diagonal_mul_tridiagonal_jacobiMatrix`: characteristic
   polynomial of `jacobiMatrix` and tridiagonal realizations, eigenvector equation for
-  `jacobiMatrix`, and diagonal similarity with symmetric tridiagonal realizations.
+  `jacobiMatrix`, and diagonal intertwining with symmetric tridiagonal realizations (yielding
+  similarity when the diagonal entries are units).
 
 ## References
 
@@ -576,7 +577,9 @@ theorem one_sub_X_sq_mul_derivative_gegenbauer (lam : R) (n : ℕ) :
     simp only [← C_eq_natCast, C_add, C_mul, C_1, C_ofNat] at hP hQ ⊢
     linear_combination X * hQ - hP
 
-/-- **Gegenbauer second-order linear differential equation**:
+/-- Unregistered supporting algebraic identity (pending #17961, not a registered cited endpoint,
+after the topic-level citations [AndrewsAskeyRoy1999] and [Szego1975]): second-order linear
+differential equation for Gegenbauer polynomials,
 `(1 - X ^ 2) C_n^{(λ)}'' - (2 λ + 1) X C_n^{(λ)}' + n (n + 2 λ) C_n^{(λ)} = 0`. -/
 theorem gegenbauer_ode (lam : R) (n : ℕ) :
     (1 - X ^ 2) * derivative (derivative (gegenbauer lam n)) -
@@ -627,8 +630,9 @@ private theorem two_pow_mul_factorial_mul_ascPochhammer_half (m : ℕ) :
       (2 * (m : R) + 2) * (2 : R) ^ (2 * m) * (m.factorial : R) *
         (ascPochhammer R m).eval (algebraMap ℚ R (1 / 2 : ℚ)) * hhalf
 
-/-- Rodrigues' formula at `λ = 1 / 2`:
-`2 ^ n * n ! * C_n^{(1 / 2)} = (d / dX)^n ((X ^ 2 - 1) ^ n)`. -/
+/-- Unregistered supporting algebraic identity (pending #17961, not a registered cited endpoint,
+after the topic-level citations [AndrewsAskeyRoy1999] and [Szego1975]): Rodrigues-form identity
+at `λ = 1 / 2`, `2 ^ n * n ! * C_n^{(1 / 2)} = (d / dX)^n ((X ^ 2 - 1) ^ n)`. -/
 theorem two_pow_mul_factorial_mul_gegenbauer_half (n : ℕ) :
     ((2 ^ n * n.factorial : ℕ) : R[X]) * gegenbauer (algebraMap ℚ R (1 / 2 : ℚ)) n =
       derivative^[n] ((X ^ 2 - 1 : R[X]) ^ n) := by
@@ -959,7 +963,9 @@ theorem natDegree_monicGegenbauer {lam : R} {n : ℕ} (h : (ascPochhammer R n).e
       (mul_ne_zero (pow_ne_zero n two_ne_zero) h)
   rw [natDegree_C_mul hc, natDegree_gegenbauer h]
 
-/-- Polynomial **Christoffel–Darboux identity** for Gegenbauer polynomials:
+/-- Unregistered supporting algebraic identity (pending #17961, not a registered cited endpoint,
+after the topic-level citations [AndrewsAskeyRoy1999] and [Szego1975]): polynomial
+Christoffel–Darboux identity for Gegenbauer polynomials,
 `2 (X - C y) ∑_{k ≤ t} (k ! (k + λ) / (2 λ)_k) C_k^{(λ)}(y) C_k^{(λ)}(X) =`
 `((t + 1)! / (2 λ)_t) (C_t^{(λ)}(y) C_{t + 1}^{(λ)}(X) - C_{t + 1}^{(λ)}(y) C_t^{(λ)}(X))`. -/
 theorem christoffel_darboux_poly {lam : R} {t : ℕ}
@@ -1028,7 +1034,9 @@ theorem christoffel_darboux_poly {lam : R} {t : ℕ}
     simp only [C_mul, C_add, C_ofNat, C_1] at hsc ⊢
     linear_combination hsc
 
-/-- **Christoffel–Darboux identity** over any characteristic-zero field `R`. -/
+/-- Unregistered supporting algebraic identity (pending #17961, not a registered cited endpoint,
+after the topic-level citations [AndrewsAskeyRoy1999] and [Szego1975]): Christoffel–Darboux
+identity for Gegenbauer polynomials over any characteristic-zero field `R`. -/
 theorem christoffel_darboux {lam : R} {t : ℕ}
     (hlam : (ascPochhammer R t).eval (2 * lam) ≠ 0) (x y : R) :
     2 * (x - y) *
@@ -1048,7 +1056,9 @@ theorem christoffel_darboux {lam : R} {t : ℕ}
       sum_congr rfl fun _ _ => by ring
     _ = _ := by rw [h]; ring
 
-/-- **Confluent Christoffel–Darboux identity** for Gegenbauer polynomials:
+/-- Unregistered supporting algebraic identity (pending #17961, not a registered cited endpoint,
+after the topic-level citations [AndrewsAskeyRoy1999] and [Szego1975]): confluent
+Christoffel–Darboux identity for Gegenbauer polynomials,
 `2 ∑_{k ≤ t} (k ! (k + λ) / (2 λ)_k) (C_k^{(λ)}(x))^2 =`
 `((t + 1)! / (2 λ)_t) ((C_{t + 1}^{(λ)})'(x) C_t^{(λ)}(x) - (C_t^{(λ)})'(x) C_{t + 1}^{(λ)}(x))`. -/
 theorem christoffel_darboux_confluent {lam : R} {t : ℕ}
@@ -1144,7 +1154,8 @@ theorem jacobiMatrix_mulVec_monicGegenbauer {lam : R} {n : ℕ}
       rw [ite_eq_right hlt, ite_eq_left hmn, show n = m + 2 by omega, zero_add]
       linear_combination hrec
 
-/-- A root `x` of `C_n^{(λ)}` gives an eigenvector of `jacobiMatrix lam n` with eigenvalue `x`. -/
+/-- A root `x` of `C_n^{(λ)}` satisfies the eigenvector equation for `jacobiMatrix lam n` with
+eigenvalue `x`. -/
 theorem jacobiMatrix_mulVec_of_eval_eq_zero {lam x : R} {n : ℕ}
     (h : (ascPochhammer R n).eval lam ≠ 0) (hx : (gegenbauer lam n).eval x = 0) :
     (jacobiMatrix lam n).mulVec (fun j => (monicGegenbauer lam j.val).eval x) =

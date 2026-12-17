@@ -21,7 +21,7 @@ import Mathlib.Tactic.Ring
 
 Defines `Cslib.ForMathlib.Matrix.tridiagonal a b c n`, the `n × n` tridiagonal matrix with
 superdiagonal `a`, diagonal `b`, and subdiagonal `c`, together with its entrywise specification,
-transpose/symmetry lemmas, matrix-vector product formula, diagonal similarity intertwining, and
+transpose/symmetry lemmas, matrix-vector product formula, diagonal intertwining, and
 three-term characteristic-polynomial recurrence.
 
 Follow-up work consolidating sibling module-local tridiagonal helpers and Jacobi-matrix consumers is
@@ -35,10 +35,10 @@ tracked in #17961.
 ## Main results
 
 * `Cslib.ForMathlib.Matrix.tridiagonal_transpose`, `Cslib.ForMathlib.Matrix.isSymm_tridiagonal`:
-  transpose swaps superdiagonal and subdiagonal; symmetric matrices have `a = c`.
+  transpose swaps superdiagonal and subdiagonal; `a = c → (tridiagonal a b c n).IsSymm`.
 * `Cslib.ForMathlib.Matrix.tridiagonal_mulVec`: row-wise three-term action on sequences.
-* `Cslib.ForMathlib.Matrix.diagonal_mul_tridiagonal`: diagonal similarity scaling superdiagonal
-  and subdiagonal weights.
+* `Cslib.ForMathlib.Matrix.diagonal_mul_tridiagonal`: diagonal intertwining scaling superdiagonal
+  and subdiagonal weights (yielding diagonal similarity when the diagonal entries are units).
 * `Cslib.ForMathlib.Matrix.charpoly_tridiagonal_add_two`: three-term characteristic-polynomial
   recurrence
   `(tridiagonal a b c (m + 2)).charpoly = (X - C (b (m + 1))) * p_{m+1} - C (a m * c m) * p_m`
@@ -149,9 +149,10 @@ theorem tridiagonal_mulVec {S : Type*} [NonUnitalNonAssocSemiring S] (a b c u : 
       exact sum_eq_zero fun j _ => ite_eq_right (by omega)
   simp_rw [hterm, sum_add_distrib, hdiag, hsup, hsub]
 
-/-- Diagonal similarity intertwining
+/-- Diagonal intertwining
 `D * tridiagonal (d * a) b c n = tridiagonal a b (d * c) n * D`,
-where `D = diagonal (fun i => ∏ j ∈ range i.val, d j)`. -/
+where `D = diagonal (fun i => ∏ j ∈ range i.val, d j)` (yielding diagonal similarity when the
+diagonal entries are units). -/
 theorem diagonal_mul_tridiagonal {S : Type*} [CommSemiring S] (a b c d : ℕ → S) (n : ℕ) :
     Matrix.diagonal (fun i : Fin n => ∏ j ∈ range i.val, d j) *
         tridiagonal (fun m => d m * a m) b c n =
@@ -174,17 +175,10 @@ theorem diagonal_mul_tridiagonal {S : Type*} [CommSemiring S] (a b c d : ℕ →
 private theorem charmatrix_tridiagonal_submatrix {S : Type*} [CommRing S] (a b c : ℕ → S)
     {n k : ℕ} (f : Fin k → Fin n) (hf : ∀ i : Fin k, (f i).val = i.val) :
     (tridiagonal a b c n).charmatrix.submatrix f f = (tridiagonal a b c k).charmatrix := by
+  rw [← Matrix.charmatrix_submatrix _ fun i j e => Fin.ext (by rw [← hf i, ← hf j, e])]
+  congr 1
   ext i j
-  simp only [Matrix.submatrix_apply]
-  by_cases h : i = j
-  · subst h
-    rw [Matrix.charmatrix_apply_eq, Matrix.charmatrix_apply_eq, tridiagonal_apply,
-      tridiagonal_apply]
-    simp only [hf, ↓reduceIte]
-  · have hne : f i ≠ f j := fun e => h (Fin.ext (by rw [← hf i, ← hf j, e]))
-    rw [Matrix.charmatrix_apply_ne _ _ _ hne, Matrix.charmatrix_apply_ne _ _ _ h,
-      tridiagonal_apply, tridiagonal_apply]
-    simp only [hf]
+  simp only [Matrix.submatrix_apply, tridiagonal_apply, hf]
 
 private theorem charmatrix_tridiagonal_apply_zero {S : Type*} [CommRing S] (a b c : ℕ → S)
     {n : ℕ} {i j : Fin n} (h0 : i ≠ j) (h1 : i.val + 1 ≠ j.val) (h2 : j.val + 1 ≠ i.val) :
