@@ -14,6 +14,7 @@ public import Mathlib.Analysis.InnerProductSpace.PiL2
 public import Mathlib.Data.ZMod.Basic
 
 import CslibFrontier.Foundations.Data.BitString.Parity.DotProduct
+import CslibFrontier.Foundations.Data.Finset.FiberParity
 import CslibFrontier.Foundations.Data.ZMod.Two
 import CslibFrontier.Foundations.Geometry.Euclidean.TupleShellAveraging
 import CslibFrontier.Foundations.LinearAlgebra.FiniteCount
@@ -384,7 +385,7 @@ private theorem sum_bw16MinShell_tuple {k : ℕ} (hk1 : 1 ≤ k) (hk3 : k ≤ 3)
   · rw [ite_eq_right hev, ite_eq_right hev, ite_eq_right hev, mul_zero, zero_add]
     exact ite_eq_right fun ⟨hO, _⟩ => by
       have hcard8 := card_mem_bw16Blocks hO
-      have hle := odd_coordMult_card_le f
+      have hle := (Cslib.ForMathlib.Finset.odd_coordMult_card_le f).trans_eq (Fintype.card_fin _)
       omega
 
 /-- Intermediate finite-configuration step (a step toward the spherical `7`-design property of

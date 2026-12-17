@@ -16,6 +16,7 @@ public import Mathlib.Data.ZMod.Basic
 import CslibFrontier.Foundations.Data.BitString.ZModTwo
 import CslibFrontier.Foundations.Data.Code.CosetWeight
 import CslibFrontier.Foundations.Data.Finset.CardAddOne
+import CslibFrontier.Foundations.Data.Finset.FiberParity
 import CslibFrontier.Foundations.Data.ZMod.Two
 import CslibFrontier.Foundations.Geometry.Euclidean.TupleShellAveraging
 import Mathlib.Tactic.IntervalCases
@@ -466,8 +467,8 @@ private theorem sum_leechType3_tuple {m : ℕ} (f : Fin m → Fin 24)
           signVal (bitEquiv (c j))) *
           (-3 : ℝ) ^ (Finset.univ.filter fun t => f t = i₀).card := fun c i₀ => by
     simp only [leechType3Vec, Finset.prod_mul_distrib]
-    rw [prod_sign_comp_eq_prod_filter_odd f (fun i => signVal (bitEquiv (c i)))
-      fun i => by rw [sq, signVal_mul_self]]
+    rw [Cslib.ForMathlib.Finset.prod_sign_comp_eq_prod_filter_odd f
+      (fun i => signVal (bitEquiv (c i))) fun i => by rw [sq, signVal_mul_self]]
     congr 1
     simp only [Finset.prod_ite, Finset.prod_const, one_pow, mul_one]
   simp_rw [hterm, ← Finset.mul_sum, ← Finset.sum_mul, sum_golay_prod_signVal hO_le]
@@ -628,7 +629,9 @@ private theorem sum_leechMinShell_even_tuple {k : ℕ} (hk1 : 1 ≤ k) (hk5 : k 
   rw [sum_leechMinShell_eq, sum_dTypeRoots_tuple hk1 4 f,
     sum_blockSignShell_tuple (by norm_num : 0 < 8) golayOctads 2 (by norm_num)
       (fun _ hB => card_mem_golayOctads hB) f,
-    sum_leechType3_tuple f ((odd_coordMult_card_le f).trans (by omega)),
+    sum_leechType3_tuple f
+      (((Cslib.ForMathlib.Finset.odd_coordMult_card_le f).trans_eq (Fintype.card_fin _)).trans
+        (by omega)),
     sum_neg_three_pow_even hev, ite_eq_left hev, ite_eq_left hev, ite_eq_left (Or.inl hev)]
   rcases sum_coordMult_half_of_even hev with ⟨hsum, hpos, hbounds, hprod⟩
   rcases hbounds hk1 with ⟨hS1, hSk⟩
@@ -684,7 +687,9 @@ private theorem sum_leechMinShell_tuple {k : ℕ} (hk1 : 1 ≤ k) (hk5 : k ≤ 5
   · rw [ite_eq_right hev, mul_zero, sum_leechMinShell_eq, sum_dTypeRoots_tuple hk1 4 f,
       sum_blockSignShell_tuple (by norm_num : 0 < 8) golayOctads 2 (by norm_num)
         (fun _ hB => card_mem_golayOctads hB) f,
-      sum_leechType3_tuple f ((odd_coordMult_card_le f).trans (by omega)),
+      sum_leechType3_tuple f
+      (((Cslib.ForMathlib.Finset.odd_coordMult_card_le f).trans_eq (Fintype.card_fin _)).trans
+        (by omega)),
       ite_eq_right hev, ite_eq_right hev, zero_add]
     set O := Finset.univ.filter fun i : Fin 24 => Odd (Finset.univ.filter fun t => f t = i).card
     by_cases hO : O ∈ golayOctads
