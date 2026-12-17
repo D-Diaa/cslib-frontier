@@ -3603,7 +3603,7 @@ Cited in [Krawtchouk.lean](../CslibFrontier/Foundations/Data/Code/Krawtchouk.lea
 P. Delsarte, J. M. Goethals, and J. J. Seidel.
 "Spherical Codes and Designs."
 *Geometriae Dedicata* 6(3), 363–388, 1977 (bibliography key `DelsarteGoethalsSeidel1977`). https://doi.org/10.1007/BF03187604 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem locators are attributed here.
-Cited in [SphericalDesign.lean](../CslibFrontier/Foundations/Geometry/Euclidean/SphericalDesign.lean), [RademacherShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/RademacherShellAveraging.lean), and [ClassicalSphericalDesigns.lean](../CslibFrontier/Foundations/Analysis/Lattice/ClassicalSphericalDesigns.lean) for the harmonic-polynomial definition and zonal-moment characterization of spherical `t`-designs.
+Cited in [SphericalDesign.lean](../CslibFrontier/Foundations/Geometry/Euclidean/SphericalDesign.lean), [RademacherShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/RademacherShellAveraging.lean), [TupleShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/TupleShellAveraging.lean), and [ClassicalSphericalDesigns.lean](../CslibFrontier/Foundations/Analysis/Lattice/ClassicalSphericalDesigns.lean) for the harmonic-polynomial definition, zonal-moment characterization, and coordinate-tuple averaging of spherical `t`-designs.
 
 <a id="demaineharmoniaconokanepatrascu2009"></a>
 ## demaineharmoniaconokanepatrascu2009
@@ -11953,7 +11953,7 @@ Boris Venkov.
 "Réseaux et designs sphériques."
 In Jacques Martinet (ed.), *Réseaux euclidiens, designs sphériques et formes modulaires*, *Monographies de L'Enseignement Mathématique* 37, 10–86, L'Enseignement Mathématique, Geneva, 2001 (ISBN 978-2-940264-02-5; bibliography key `Venkov2001`).
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem locators are attributed here.
-Cited in [RademacherShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/RademacherShellAveraging.lean) and [ClassicalSphericalDesigns.lean](../CslibFrontier/Foundations/Analysis/Lattice/ClassicalSphericalDesigns.lean) for the spherical `t`-design theory of norm shells in `D₄` and `E₈`.
+Cited in [RademacherShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/RademacherShellAveraging.lean) and [ClassicalSphericalDesigns.lean](../CslibFrontier/Foundations/Analysis/Lattice/ClassicalSphericalDesigns.lean) for the spherical `t`-design theory of norm shells in `D₄` and `E₈`, and in [TupleShellAveraging.lean](../CslibFrontier/Foundations/Geometry/Euclidean/TupleShellAveraging.lean) for general spherical `t`-design background.
 
 <a id="vetta02"></a>
 ## vetta02

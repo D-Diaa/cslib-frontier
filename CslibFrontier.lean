@@ -3369,6 +3369,7 @@ public import CslibFrontier.Crypto.Computational.KeyExchange.RandomOracle.BMGood
 public import CslibFrontier.DataStructure.Dictionary.SuccinctWhpModelTick.Stage2
 public import CslibFrontier.Computability.Complexity.Classes.AlgorithmsToLowerBounds.AmplifiedMACircuit
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.LargeMetaProg
+public import CslibFrontier.Foundations.Data.Finset.CardAddOne
 public import CslibFrontier.Computability.Complexity.Classes.EXP
 public import CslibFrontier.Computability.Complexity.Problems.NCL.ConstraintGraph.AndOr
 public import CslibFrontier.Computability.Complexity.Classes.Measure.Conservation
@@ -15611,6 +15612,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.Andr
 public import CslibFrontier.MachineLearning.PACBayes.Catoni
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.ParameterSelecting.Exec
 public import CslibFrontier.Computability.Kolmogorov.Incompleteness
+public import CslibFrontier.Foundations.Geometry.Euclidean.TupleShellAveraging
 public import CslibFrontier.Computability.Circuit.Quantum.DyadicCode
 public import CslibFrontier.Crypto.Computational.LWE.NormalForm
 public import CslibFrontier.Computability.WordRAM.Realization.QueryPaid
