@@ -77,8 +77,8 @@ The library counts the same protocol exactly, `(2p − 1)b` bits of memory state
 
 Ittai Abraham, Danny Dolev, Rica Gonen and Joseph Y. Halpern.
 "Distributed Computing Meets Game Theory: Robust Mechanisms for Rational Secret Sharing and Multiparty Computation."
-*Proceedings of the Twenty-Fifth Annual ACM Symposium on Principles of Distributed Computing (PODC 2006)*, 53–62, 2006. https://doi.org/10.1145/1146381.1146393 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
-Cited in [SecretSharing.lean](../CslibFrontier/GameTheory/RationalCrypto/SecretSharing.lean) and [Payoff.lean](../CslibFrontier/GameTheory/Strategic/Payoff.lean) alongside [dodisrabin2007](#dodisrabin2007) for `k`-resilient equilibria (`(t - 1)`-resilience) in rational secret sharing via randomized geometric termination.
+*Proceedings of the Twenty-Fifth Annual ACM Symposium on Principles of Distributed Computing (PODC 2006)*, 53–62, 2006. https://doi.org/10.1145/1146381.1146393 . An outside-fleet primary-source check on 2026-12-17 inspected Definition 1 (p. 3) in the author-hosted PDF (https://www.cs.cornell.edu/home/halpern/papers/podc06.pdf#page=3); the rest of the paper was not inspected locally and no other theorem locators are attributed here.
+Cited in [SecretSharing.lean](../CslibFrontier/GameTheory/RationalCrypto/SecretSharing.lean) and [Payoff.lean](../CslibFrontier/GameTheory/Strategic/Payoff.lean) alongside [dodisrabin2007](#dodisrabin2007) for `k`-resilient equilibria (`(t - 1)`-resilience in rational secret sharing via randomized geometric termination), and cited only for motivation/comparison in [Basic.lean](../CslibFrontier/GameTheory/Bayesian/Basic.lean) and [Mediated.lean](../CslibFrontier/GameTheory/Bayesian/Mediated.lean) (which formalize the weaker strict-all-gain quantifier `¬ ∀ i ∈ C, honest i < dev i`; the 2026-12-17 outside-fleet primary-source check confirmed Definition 1 here uses the stronger per-member quantifier `∀ i ∈ C, dev i ≤ honest i`, which remains distinct and open for the mediated CE separation under [#7789](https://github.com/cslib-community/cslib-frontier/issues/7789)).
 
 <a id="abukhzam2007"></a>
 ## abukhzam2007
@@ -3856,7 +3856,7 @@ Cited in [SupportTheorem.lean](../CslibFrontier/Computability/Circuit/Boolean/Sy
 Yevgeniy Dodis and Tal Rabin.
 "Cryptography and Game Theory."
 Chapter 8 of Noam Nisan, Tim Roughgarden, Éva Tardos and Vijay V. Vazirani (eds.), *Algorithmic Game Theory*, Cambridge University Press, 181–206, 2007. https://doi.org/10.1017/CBO9780511800481.010 . Checked against the university-hosted PDF of the 2007 edition (SHA-256 `83084d9996024ca92f313c5ae55fec7b3b379f06172a4c24b62229da9c558543`, PDF pp. 202–227, printed pp. 181–206) on 2026-11-28 and 2026-11-29: Section 8.1.1 Definition 8.1 (malicious real/ideal MPC security, refusal inputs `⊥`, guaranteed output delivery, fairness, correctness-and-privacy without fairness, and perfect/statistical/computational regimes, pp. 183–185), Section 8.1.2 (Theorem 8.2 unproved literature survey and Shamir `(k, n)` secret sharing, pp. 185–187), Section 8.2 (games with incomplete information and mediated games with `T_i ∪ {⊥}` reports, pp. 187–189), Section 8.4.1 (`k`-resilient Nash equilibrium, interim vs. ex-ante `k`-resilient correlated equilibrium, and `2`-resilient ex-ante vs. interim separation, pp. 191–192), Section 8.4.2 (detectable abort, p. 194; Claim 8.4 correlated equilibrium conditional payoff min-max bound, p. 195), Section 8.5.1 Definition 8.5 (non-cooperatively computable functions, p. 198), Theorem 8.6 and Footnote 8 (characterization via non-domination and non-reversibility under high-correctness priority, pp. 197–199), the "Collusions" (`k-NCC`) remark (p. 199), and Definition 8.8 and Footnote 9 (`IDoWDS`, p. 200).
-Cited by [Malicious.lean](../CslibFrontier/Crypto/Protocols/MPC/Malicious.lean) (Definition 8.1 real/ideal malicious MPC taxonomy and detectable-abort fair MPC), [Basic.lean](../CslibFrontier/GameTheory/Bayesian/Basic.lean) (general finite Bayesian games and `k`-resilient Bayesian Nash equilibria), [Mediated.lean](../CslibFrontier/GameTheory/Bayesian/Mediated.lean) (mediated games, strong uniform `∀ i ∈ C` interim vs. ex-ante `k`-resilient CE forbidding self-sacrificing deviations, and strong uniform `2`-resilient ex-ante vs. interim separations; under standard strict-all-gain `k`-resilience, `evenParityUniform` has no profitable pair deviation and both interim impossibility statements fail), [Dominance.lean](../CslibFrontier/GameTheory/Strategic/Dominance.lean) (`IDoWDS`), [Payoff.lean](../CslibFrontier/GameTheory/Strategic/Payoff.lean) (`PayoffGame.WeaklyDominatesOn`, `PayoffGame.idowdsIter`), [SecretSharing.lean](../CslibFrontier/GameTheory/RationalCrypto/SecretSharing.lean) (Halpern–Teague bounded-round `IDoWDS` collapse and the utility-dependent `k < n` geometric-termination protocol, with 1-shot stage `IDoWDS` survival proved on `geometricStageGame` for `(n, n)` sharing; the `k < n/2` and `k < n/3` regimes of Theorem 8.9 are not formalized there), and [NonCooperativeComputation.lean](../CslibFrontier/GameTheory/RationalCrypto/NonCooperativeComputation.lean) (Claim 8.4, Definition 8.5, Theorem 8.6, Footnote 8, and `k-NCC`).
+Cited by [Malicious.lean](../CslibFrontier/Crypto/Protocols/MPC/Malicious.lean) (Definition 8.1 real/ideal malicious MPC taxonomy and detectable-abort fair MPC), [Basic.lean](../CslibFrontier/GameTheory/Bayesian/Basic.lean) (general finite Bayesian games per Section 8.2, and strict-all-gain `k`-resilient Bayesian Nash equilibria citing Section 8.4.1, p. 192 & footnote 3 for motivation/comparison only; the stronger per-member quantifier of Section 8.4.1 remains distinct), [Mediated.lean](../CslibFrontier/GameTheory/Bayesian/Mediated.lean) (mediated games per Section 8.2, strict-all-gain interim vs. ex-ante `k`-resilient CE with pre-mediation shared randomness, and library-original 3-player witness games `parityElectionGame` (8 actions) and `safeParityElectionGame` (9 actions, with opt-out) for the strict-all-gain model, citing Section 8.4.1, p. 192 & footnote 3 for motivation/comparison only; an outside-fleet primary-source check on 2026-12-17 confirmed Section 8.4.1 uses the stronger per-member quantifier `∀ i ∈ C, dev i ≤ honest i` and expressly distinguishes strict-all-gain in footnote 3, leaving the per-member separation open under [#7789](https://github.com/cslib-community/cslib-frontier/issues/7789)), [Dominance.lean](../CslibFrontier/GameTheory/Strategic/Dominance.lean) (`IDoWDS`), [Payoff.lean](../CslibFrontier/GameTheory/Strategic/Payoff.lean) (`PayoffGame.WeaklyDominatesOn`, `PayoffGame.idowdsIter`), [SecretSharing.lean](../CslibFrontier/GameTheory/RationalCrypto/SecretSharing.lean) (Halpern–Teague bounded-round `IDoWDS` collapse and the utility-dependent `k < n` geometric-termination protocol, with 1-shot stage `IDoWDS` survival proved on `geometricStageGame` for `(n, n)` sharing; the `k < n/2` and `k < n/3` regimes of Theorem 8.9 are not formalized there), and [NonCooperativeComputation.lean](../CslibFrontier/GameTheory/RationalCrypto/NonCooperativeComputation.lean) (Claim 8.4, Definition 8.5, Theorem 8.6, Footnote 8, and `k-NCC`).
 
 <a id="dolev1982"></a>
 ## dolev1982
@@ -4662,6 +4662,8 @@ Debrecen* 6 (1959), 290–297; that paper was not inspected.
 Also inspected Lemma 33.10 (pp. 696–697, truncated inclusion-exclusion/Bonferroni bounds) and Theorem 33.11 (pp. 697–698, Brun's sieve).
 The source's `B_r` (written `B_k = E[choose(S_n, k)]`) is formalized as the sum of `r`-fold intersection measures with limit `lam^r / r!` (binomial-moment normalization).
 The formalization deliberately extends the result to finite measures by using the `r = 0` hypothesis to require that the total mass converges to 1.
+Also inspected §5.1, Theorems 5.2 and 5.3 (pp. 75–79, threshold for the appearance of a fixed small subgraph `H` in `G(n, p)`).
+[SubgraphThreshold.lean](../CslibFrontier/Foundations/Probability/Combinatorics/BinomialRandomGraph/SubgraphThreshold.lean) formalizes both halves using the equivalent (not proved in Lean) per-subgraph copy-count conditions `n ^ v(J) * p(n) ^ e(J) → 0` and `n ^ v(J) * p(n) ^ e(J) → ∞` rather than the rational-exponent form `p(n) * n ^ (1 / m(H))`.
 The publisher's ISBN and DOI are from catalogue records.
 
 <a id="fulkerson1956"></a>
@@ -7407,6 +7409,15 @@ Cited as a target for the **crash-stop intermediate step** in `CslibFrontier/Com
 Leslie Lamport, Robert Shostak and Marshall Pease.
 "The Byzantine Generals Problem."
 *ACM Transactions on Programming Languages and Systems* 4(3), 382–401, July 1982. https://doi.org/10.1145/357172.357176 ; author-hosted copy of the typeset article: https://lamport.azurewebsites.net/pubs/byz.pdf . Checked against that copy on 2026-11-08 UTC by worker w169-omt: §1, pp. 383–384 (conditions 1′ and 2 on the values `v(i)`, the interactive consistency conditions IC1 and IC2, and the reduction in which each general sends its value by a solution to the commander problem); §3, pp. 387–388 (the oral-message assumptions A1–A3, the default order RETREAT, the definition of `OM(m)` and of `majority`, and the remark that values are prefixed by the sequence of relaying lieutenants); p. 390 (Lemma 1: `OM(m)` satisfies IC2 with more than `2k + m` generals and at most `k` traitors; Theorem 1: `OM(m)` satisfies IC1 and IC2 with more than `3m` generals and at most `m` traitors); §7, pp. 400–401 (message paths of length up to `m + 1`, and up to `(n − 1)(n − 2)⋯(n − m − 1)` messages).
+
+<a id="landau1928"></a>
+## landau1928
+
+Edmund Landau.
+"Über eine trigonometrische Summe."
+*Nachrichten von der Gesellschaft der Wissenschaften zu Göttingen, Mathematisch-Physikalische Klasse*, pp. 21–24, 1928 (bibliography key `Landau1928`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal theorem or page locators are asserted.
+Cited by [OscillatoryIntegral.lean](../CslibFrontier/Foundations/Analysis/OscillatoryIntegral.lean) as background for the discrete first-order exponential sum steps (tracked in `#17959`, where primary-source verification and registration are deferred).
 
 <a id="lang1983"></a>
 ## lang1983
@@ -11441,6 +11452,14 @@ Andrew M. Steane.
 Series A: Mathematical, Physical and Engineering Sciences* 452(1954), 2551–2577, 1996 (bibliography key `Steane1996`). https://doi.org/10.1098/rspa.1996.0136 . Bibliographic metadata taken from `references.bib`; the full published PDF was not inspected locally in this pass and no theorem locators are attributed here.
 Cited by [CSSCode.lean](../CslibFrontier/Foundations/Quantum/CSSCode.lean) for the Calderbank–Shor–Steane (CSS) quantum code construction.
 
+<a id="stein1993"></a>
+## stein1993
+
+Elias M. Stein.
+*Harmonic Analysis: Real-Variable Methods, Orthogonality, and Oscillatory Integrals*, Princeton Mathematical Series 43, Princeton University Press, Princeton, NJ, 1993 (ISBN 978-0-691-03216-0; bibliography key `Stein1993`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal chapter, proposition, or page locators are asserted.
+Cited by [OscillatoryIntegral.lean](../CslibFrontier/Foundations/Analysis/OscillatoryIntegral.lean) for background on van der Corput oscillatory integral estimates and integration-by-parts amplitude bounds.
+
 <a id="stickneywatson1978"></a>
 ## stickneywatson1978
 
@@ -11809,6 +11828,14 @@ Kl.*, No. 7, 1–22, 1906 (bibliography key `Thue1906`).
 Bibliographic metadata comes from standard combinatorics-on-words references; the 1906 original text was not locally inspected, so no internal Satz or page locator is asserted here.
 Cited by [SquareFree.lean](../CslibFrontier/Foundations/Combinatorics/Words/SquareFree.lean) and [Avoidability.lean](../CslibFrontier/Foundations/Combinatorics/Words/Avoidability.lean) for the existence of arbitrarily long ternary square-free words (`exists_isSquareFree_length`).
 
+<a id="titchmarsh1986"></a>
+## titchmarsh1986
+
+E. C. Titchmarsh (revised by D. R. Heath-Brown).
+*The Theory of the Riemann Zeta-Function*, second edition, Oxford University Press, Oxford, 1986 (ISBN 978-0-19-853369-6; bibliography key `Titchmarsh1986`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal chapter, lemma, or page locators are asserted.
+Cited by [OscillatoryIntegral.lean](../CslibFrontier/Foundations/Analysis/OscillatoryIntegral.lean) for background on van der Corput oscillatory integral bounds and Kusmin–Landau exponential sum estimates.
+
 <a id="toda1991"></a>
 ## toda1991
 
@@ -11975,7 +12002,9 @@ Cited in [PolyDesignNW.lean](../CslibFrontier/Computability/Complexity/Classes/B
 Salil Vadhan.
 "The Complexity of Differential Privacy."
 Tutorial manuscript, August 9, 2016, https://privacytools.seas.harvard.edu/files/privacytools/files/complexityprivacy_1.pdf ; published in *Tutorials on the Foundations of Cryptography*, edited by Yehuda Lindell, Information Security and Cryptography, Springer, 2017, pp. 347–450, https://doi.org/10.1007/978-3-319-57048-8_7 (bibliography key `Vadhan2016`).
-Cited in [RandomizedResponse.lean](../CslibFrontier/Privacy/DifferentialPrivacy/RandomizedResponse.lean) (§1.5, p. 6, randomized response with general bias `(1 ± ε) / 2` and `O(1 / (√n · ε))` additive accuracy) and [BayesianPrivacy.lean](../CslibFrontier/Privacy/DifferentialPrivacy/BayesianPrivacy.lean) (§1.6, pp. 8–11, Propositions 1.6 and 1.7, forward and converse Bayesian characterizations of pure differential privacy).
+Checked firsthand against the August 9, 2016 tutorial manuscript PDF (SHA-256 `f5faee4d46634b9b9ca6c7c655f773ce428fc393ed485d53e4dabfd96da5b692`) on 2026-12-13 UTC (re-verified 2026-12-16 UTC): §1.5 ("Basic Mechanisms", printed p. 8 / PDF p. 9 in the 2016 manuscript, not the 2017 Springer chapter pagination `pp. 347–450`) states Definition 1.2 (Laplace mechanism `M_{q,B}(x) = q(x) + Lap(B/ε)` for `q : X^n → ℝ`, bound `B`, `ε > 0`, with density proportional to `exp (-|z|/σ)` on p. 7 / PDF p. 8), Theorem 1.3 ((1) `B ≥ GS_q` implies `ε`-DP; (2) `Pr[|M_{q,B}(x) - q(x)| > (B/ε) ln(1/β)] ≤ β` for every `x ∈ X^n` and `β > 0`), and the three global sensitivity examples immediately below Theorem 1.3 (pointwise maximum `max{q_1, …, q_t}` with `GS_q ≤ max_i GS_{q_i}`, Hamming distance `d(x, H)` to `H ⊆ X^n` with `GS_q ≤ 1`, and statistical/linear average `(1/n) ∑ q(x_i)` for `q : X → [0, 1]` with `GS_q ≤ 1/n`).
+Statement-level differences from the manuscript: `Laplace.lean` models the continuous output distribution directly as `laplaceMeasure μ σ : Measure ℝ` with Lebesgue density `(2 * σ)⁻¹ * exp (-|x - μ| / σ)` for `σ > 0` and `Measure.dirac μ` for `σ ≤ 0` (matching `ProbabilityTheory.gaussianReal`), generalizes `(X^n, ∼)` and `GS_q = max_{x ∼ x'} |q(x) - q(x')|` to arbitrary `(D, Adj)` with `Sensitivity Adj q B`, proves the `(ε, 0)`-DP event inequality in `laplaceMeasure_differentiallyPrivate` for arbitrary sets `S : Set ℝ` (without `MeasurableSet S`) and covers `B = 0` directly via the Dirac branch, proves `laplaceMeasure_accuracy` for all `B ≥ 0`, `ε > 0`, `β > 0` (matching the manuscript's `β > 0` domain, with the `β > 1` branch immediate from total mass `1`), requires `H.Nonempty` in `sensitivity_sInf_hammingDist` (avoiding `Nat.sInf ∅ = 0`) and `[Fintype ι] [Nonempty ι]` in `sensitivity_average_unit` / `sensitivity_average_of_abs_sub_le` (avoiding `n = 0` division by zero), and generalizes `[0, 1]` to any oscillation bound `|f a - f b| ≤ B`.
+Cited in [RandomizedResponse.lean](../CslibFrontier/Privacy/DifferentialPrivacy/RandomizedResponse.lean) (§1.5, p. 6, randomized response with general bias `(1 ± ε) / 2` and `O(1 / (√n · ε))` additive accuracy), [BayesianPrivacy.lean](../CslibFrontier/Privacy/DifferentialPrivacy/BayesianPrivacy.lean) (§1.6, pp. 8–11, Propositions 1.6 and 1.7, forward and converse Bayesian characterizations of pure differential privacy), [Sensitivity.lean](../CslibFrontier/Privacy/DifferentialPrivacy/Sensitivity.lean) (§1.5, p. 8, pointwise maximum sensitivity), [Hamming.lean](../CslibFrontier/Privacy/DifferentialPrivacy/Hamming.lean) (§1.5, p. 8, distance to a nonempty set and empirical average sensitivities), and [Laplace.lean](../CslibFrontier/Privacy/DifferentialPrivacy/Laplace.lean) (§1.5, Definition 1.2 and Theorem 1.3, p. 8, continuous Laplace mechanism privacy and accuracy).
 
 <a id="valiant1976"></a>
 ## valiant1976
@@ -12065,6 +12094,14 @@ Aron van Baarsen and Sihang Pu.
 *Advances in Cryptology -- ASIACRYPT 2025, Part V*, LNCS, 327–360, Springer, 2025 (bibliography key `vanBaarsenPu2025`; https://doi.org/10.1007/978-981-95-5116-3_11 ; full version IACR Cryptology ePrint Archive, Paper 2025/911, https://eprint.iacr.org/2025/911).
 Bibliographic metadata checked against the Crossref record of the DOI and the open ePrint abstract page (revised 2025-10-15) on 2026-12-12 UTC; the full PDF was not read, so internal theorem, figure or page locators are not claimed.
 Motivated the original analysis of a cell-tagged VOLE-OPRF fuzzy matching construction in [FuzzyVOLEPSI/Basic.lean](../CslibFrontier/Crypto/Protocols/FuzzyVOLEPSI/Basic.lean) (`L_∞` correctness conditioned on full-rank first- and second-layer encodings `hP`, `hQ`, and exact semi-honest sender privacy in the ideal-VOLE hybrid), [FuzzyVOLEPSI/Soundness.lean](../CslibFrontier/Crypto/Protocols/FuzzyVOLEPSI/Soundness.lean) (out-of-ball uniformity and false-positive bounds), and the step toward receiver privacy in [FuzzyVOLEPSI/QueryView.lean](../CslibFrontier/Crypto/Protocols/FuzzyVOLEPSI/QueryView.lean) (the sender's decoded table is close to uniform; not receiver privacy), which are not statements of the paper's theorems.
+
+<a id="vandercorput1921"></a>
+## vandercorput1921
+
+J. G. van der Corput.
+"Zahlentheoretische Abschätzungen."
+*Mathematische Annalen* 84(1–2), pp. 53–79, 1921 (bibliography key `vanderCorput1921`). https://doi.org/10.1007/BF01458693 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal theorem or page locators are asserted.
+Cited by [OscillatoryIntegral.lean](../CslibFrontier/Foundations/Analysis/OscillatoryIntegral.lean) as background for the first- and second-derivative oscillatory integral steps (tracked in `#17959`, where primary-source verification and registration are deferred).
 
 <a id="vanderzanden2015"></a>
 ## vanderzanden2015
