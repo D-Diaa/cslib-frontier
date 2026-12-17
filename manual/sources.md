@@ -3538,6 +3538,14 @@ Mayur Datar, Nicole Immorlica, Piotr Indyk and Vahab S. Mirrokni.
 “Locality-sensitive hashing scheme based on p-stable distributions.”
 *Proceedings of the Twentieth Annual Symposium on Computational Geometry (SoCG 2004)*, ACM, 253–262, 2004. https://doi.org/10.1145/997817.997857 . Bibliographic metadata checked against DBLP search results; the full text was not inspected (attempted archive links returned HTTP 404), so section and theorem locators remain unverified.
 
+<a id="davenport2000"></a>
+## davenport2000
+
+Harold Davenport.
+*Multiplicative Number Theory*, third edition, Graduate Texts in Mathematics 74, Springer, New York, 2000 (ISBN 978-0-387-95097-6; bibliography key `Davenport2000`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal chapter, section, or page locators are asserted.
+Cited by [PolyaVinogradov.lean](../CslibFrontier/Foundations/NumberTheory/PolyaVinogradov.lean) for the discrete Fourier proof and conductor-reduction background of the Pólya–Vinogradov character-sum bound.
+
 <a id="dawargradelkullmannpago2025"></a>
 ## dawargradelkullmannpago2025
 
@@ -8450,6 +8458,14 @@ Definition 3 compares distinct predecessor gates, while the Lean conditions comp
 The two agree on circuits whose and- and or-gates have distinct predecessors, which removing repeated arguments achieves.
 The probability computation of Section 2 (PDF p. 4, checked 2026-11-26), a bottom-up pass evaluating and-gates using `×`, or-gates using `+` and not-gates using `1 - x`, is formalized in [DeterministicDecomposableArithmetic.lean](../CslibFrontier/Computability/Circuit/Boolean/DeterministicDecomposableArithmetic.lean): over every commutative ring a d-D with `s` gates has a syntactically multilinear circuit with at most `4s` gates computing the multilinear representative of its function (`Circuit.IsDeterministicDecomposable.exists_syntacticallyMultilinear`).
 
+<a id="montgomeryvaughan2007"></a>
+## montgomeryvaughan2007
+
+Hugh L. Montgomery and Robert C. Vaughan.
+*Multiplicative Number Theory I: Classical Theory*, Cambridge Studies in Advanced Mathematics 97, Cambridge University Press, Cambridge, 2007 (ISBN 978-0-521-84903-6; bibliography key `MontgomeryVaughan2007`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal chapter, theorem, or page locators are asserted.
+Cited by [PolyaVinogradov.lean](../CslibFrontier/Foundations/NumberTheory/PolyaVinogradov.lean) for background on character-sum bounds and partial summation.
+
 <a id="moore05"></a>
 ## moore05
 
@@ -9920,6 +9936,15 @@ Ira Pohl.
 *Communications of the ACM* 15(6), 462–464, 1972. https://doi.org/10.1145/361405.361423 . Bibliographic data from the DOI record.
 Cited, following the customary attribution in Knuth §5.3.3 and CLRS §9.1, for the adversary argument showing that `⌈3n/2⌉ - 2` comparisons are necessary and sufficient to find the minimum and maximum of `n` elements.
 The paper is paywalled and was not inspected, so no theorem number is cited.
+
+<a id="polya1918"></a>
+## polya1918
+
+Georg Pólya.
+"Über die Verteilung der quadratischen Reste und Nichtreste."
+*Nachrichten von der Gesellschaft der Wissenschaften zu Göttingen, Mathematisch-Physikalische Klasse*, pp. 21–29, 1918 (bibliography key `Polya1918`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal theorem or page locators are asserted.
+Cited by [PolyaVinogradov.lean](../CslibFrontier/Foundations/NumberTheory/PolyaVinogradov.lean) for the classical `O(√q log q)` Dirichlet character-sum inequality.
 
 <a id="pomfrit26"></a>
 ## pomfrit26
@@ -11984,6 +12009,15 @@ Adrian Vetta.
 "Nash Equilibria in Competitive Societies, with Applications to Facility Location, Traffic Routing and Auctions."
 *43rd Annual IEEE Symposium on Foundations of Computer Science (FOCS 2002)*, 416–425, IEEE, 2002 (bibliography key `Vetta2002`). https://doi.org/10.1109/SFCS.2002.1181966 . Bibliographic metadata from `references.bib` and the Chapter 19 bibliography of [Tardos and Wexler](#tardoswexler07) (p. 513); the full text was not inspected firsthand, so no internal section or theorem locator in this paper is claimed (`unverified` in [Entries/UtilityGame.lean](../CslibFrontierResults/Entries/UtilityGame.lean)).
 Cited via [Tardos and Wexler](#tardoswexler07), §19.4 and §19.5.3 (pp. 502–505, 511), for competitive facility location, valid and basic utility games, and the price-of-anarchy bound of `2` for pure and mixed Nash equilibria in monotone utility games ([UtilityGame/Basic.lean](../CslibFrontier/GameTheory/UtilityGame/Basic.lean), [UtilityGame/CompetitiveFacilityLocation.lean](../CslibFrontier/GameTheory/UtilityGame/CompetitiveFacilityLocation.lean)).
+
+<a id="vinogradov1918"></a>
+## vinogradov1918
+
+I. M. Vinogradov.
+"Sur la distribution des résidus et des non-résidus des puissances."
+*Zhurnal Fiziko-Matematicheskogo Obshchestva pri Permskom Universitete* 1, pp. 94–98, 1918 (bibliography key `Vinogradov1918`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass, so no internal theorem or page locators are asserted.
+Cited by [PolyaVinogradov.lean](../CslibFrontier/Foundations/NumberTheory/PolyaVinogradov.lean) for the classical `O(√q log q)` Dirichlet character-sum inequality.
 
 <a id="vocking07"></a>
 ## vocking07
