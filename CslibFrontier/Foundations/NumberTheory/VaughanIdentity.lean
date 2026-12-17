@@ -1,0 +1,57 @@
+/-
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Abdulrahman Diaa
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Init
+public import CslibFrontier.Foundations.NumberTheory.VaughanIdentity.Convolution
+public import CslibFrontier.Foundations.NumberTheory.VaughanIdentity.DivisorMoments
+public import CslibFrontier.Foundations.NumberTheory.VaughanIdentity.Bilinear
+public import CslibFrontier.Foundations.NumberTheory.VaughanIdentity.ExponentialSums
+
+/-!
+# Vaughan's Identity and Classical Bilinear Prime Sums
+
+Aggregator module re-exporting the foundational API for Vaughan's identity, Heath-Brown's
+generalized identity, divisor moment bounds, Type I/II bilinear decompositions, Vinogradov
+spacing estimates, and Vaughan–Vinogradov exponential sum bounds for `Λ` and `μ`
+(after [Vaughan1977]; [HeathBrown1982]; [Vaughan1997]; [Davenport2000]; [IwaniecKowalski2004];
+[MontgomeryVaughan2007]).
+
+## Main definitions
+
+* `Cslib.NumberTheory.VaughanIdentity.truncLe`, `truncGt`: arithmetic function cutoffs.
+* `Cslib.NumberTheory.VaughanIdentity.vaughanVonMangoldtTypeICoeff`,
+  `vaughanMoebiusTypeICoeff`, `vaughanTypeIICoeff`: Type I and Type II Vaughan coefficients.
+* `Cslib.NumberTheory.VaughanIdentity.dyadicBlock`: half-open dyadic interval partition blocks.
+* `Cslib.NumberTheory.VaughanIdentity.ePhase`, `distToInt`, `minInvDist`: additive character
+  phase `exp (2πi x)` and clamped nearest-integer reciprocal bound `min H (1 / (2 ‖θ‖))`.
+
+## Main results
+
+* `Cslib.NumberTheory.VaughanIdentity.vaughan_vonMangoldt_eq`, `vaughan_moebius_eq`,
+  `heathBrown_moebius_eq`, `heathBrown_vonMangoldt_eq`: exact Dirichlet-convolution identities.
+* `Cslib.NumberTheory.VaughanIdentity.sum_Ioc_divisor_card_sq_le`,
+  `sum_Ioc_vonMangoldt_sq_le_all`: divisor and von Mangoldt second-moment bounds.
+* `Cslib.NumberTheory.VaughanIdentity.sum_Ioc_vonMangoldt_smul_eq_vaughan`,
+  `sum_Ioc_moebius_smul_eq_vaughan`, `norm_bilinear_typeII_le_of_inner`,
+  `norm_sum_vonMangoldt_le_of_typeI_typeII`: bilinear Type I/II reductions over `Ioc 0 N`.
+* `Cslib.NumberTheory.VaughanIdentity.norm_sum_Ioc_ePhase_le_minInvDist`,
+  `sum_Ioc_minInvDist_const_le`, `sum_Ioc_minInvDist_div_le`, `norm_bilinear_typeII_ePhase_le`,
+  `norm_sum_vonMangoldt_ePhase_le`, `norm_sum_moebius_ePhase_le`: Vinogradov spacing and
+  minor-arc Vaughan–Vinogradov prime exponential sum bounds.
+
+## References
+
+* [H. Davenport, *Multiplicative Number Theory*][Davenport2000]
+* [D. R. Heath-Brown, *Prime numbers in short intervals and a generalized Vaughan
+  identity*][HeathBrown1982]
+* [H. Iwaniec and E. Kowalski, *Analytic Number Theory*][IwaniecKowalski2004]
+* [H. L. Montgomery and R. C. Vaughan, *Multiplicative Number Theory I*][MontgomeryVaughan2007]
+* [R. C. Vaughan, *Sommes trigonométriques sur les nombres premiers*][Vaughan1977]
+* [R. C. Vaughan, *The Hardy–Littlewood Method*][Vaughan1997]
+-/
