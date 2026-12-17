@@ -4661,8 +4661,9 @@ Cited at topic level in [WeylDimension.lean](../CslibFrontier/Foundations/Combin
 
 William Fulton.
 *Intersection Theory* (2nd ed.).
-Springer, 1998 (bibliography key `Fulton1998`). https://doi.org/10.1007/978-1-4612-1700-8 . Bibliographic metadata verified via search records on 2026-12-17 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
-Cited at topic level in [ChernSegreClasses.lean](../CslibFrontier/Foundations/AlgebraicGeometry/ChernSegreClasses.lean).
+*Ergebnisse der Mathematik und ihrer Grenzgebiete*, 3.
+Folge, vol. 2, Springer, 1998 (bibliography key `Fulton1998`). https://doi.org/10.1007/978-1-4612-1700-8 . Bibliographic metadata verified via search records on 2026-12-17 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
+Cited at topic level in [ChernSegreClasses.lean](../CslibFrontier/Foundations/AlgebraicGeometry/ChernSegreClasses.lean) (downstream registration tracked in [#17922](https://github.com/cslib-community/cslib-frontier/issues/17922)).
 
 <a id="furstenberg1967"></a>
 ## furstenberg1967
@@ -5756,8 +5757,9 @@ Cited for [LocalGraph/Basic.lean](../CslibFrontier/Computability/Distributed/Loc
 
 Friedrich Hirzebruch.
 *Topological Methods in Algebraic Geometry* (3rd ed.).
-Grundlehren der mathematischen Wissenschaften, vol. 131, Springer, 1966 (bibliography key `Hirzebruch1966`). https://doi.org/10.1007/978-3-642-62018-8 . Bibliographic metadata verified via search records on 2026-12-17 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
-Cited at topic level in [ChernSegreClasses.lean](../CslibFrontier/Foundations/AlgebraicGeometry/ChernSegreClasses.lean).
+Grundlehren der mathematischen Wissenschaften, vol. 131, Springer, 1966; ISBN `978-3-540-58663-0` and DOI https://doi.org/10.1007/978-3-642-62018-8 identify the 1995 Springer *Classics in Mathematics* reprint of the 1978 corrected 3rd edition (bibliography key `Hirzebruch1966`).
+Bibliographic metadata verified via search records on 2026-12-17 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
+Cited at topic level in [ChernSegreClasses.lean](../CslibFrontier/Foundations/AlgebraicGeometry/ChernSegreClasses.lean) (downstream registration tracked in [#17922](https://github.com/cslib-community/cslib-frontier/issues/17922)).
 
 <a id="hk21"></a>
 ## hk21
@@ -7912,7 +7914,7 @@ Cited in [OrderedFieldTverbergAndZonotopeEhrhart.lean](../CslibFrontier/Foundati
 I. G. Macdonald.
 *Symmetric Functions and Hall Polynomials* (2nd ed.).
 Oxford Mathematical Monographs, Oxford University Press, 1995 (bibliography key `Macdonald1995`). https://doi.org/10.1093/oso/9780198534891.001.0001 . Bibliographic metadata verified via search records on 2026-12-17 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
-Cited at topic level in [ChernSegreClasses.lean](../CslibFrontier/Foundations/AlgebraicGeometry/ChernSegreClasses.lean).
+Cited at topic level in [ChernSegreClasses.lean](../CslibFrontier/Foundations/AlgebraicGeometry/ChernSegreClasses.lean) (downstream registration tracked in [#17922](https://github.com/cslib-community/cslib-frontier/issues/17922)).
 
 <a id="mahler64"></a>
 ## mahler64
