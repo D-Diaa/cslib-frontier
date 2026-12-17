@@ -27,13 +27,12 @@ import Mathlib.Tactic.Ring
 Unregistered foundational algebraic (`Real`-free and `Complex`-free) step infrastructure for
 Jacobi's complementary-minor identities, adjugate minor formulas, Sylvester's determinant identity,
 the general Desnanot–Jacobi identity, and Dodgson condensation over arbitrary commutative rings
-and fields (after [HornJohnson2013] and [BrualdiSchneider1983]). Remaining downstream migrations
-(`CslibFrontier/Foundations/LinearAlgebra/Matrix/TotalPositivity/Fekete.lean`
-`fekete_three_term_det`,
+and fields (after [HornJohnson2013] and [BrualdiSchneider1983]). Evaluating potential downstream
+consumers (`CslibFrontier/Foundations/LinearAlgebra/Matrix/ChebotarevDFT/PositiveChar.lean`,
 `CslibFrontier/Foundations/LinearAlgebra/Matrix/CrossInterpolation.lean`,
-`CslibFrontier/Foundations/LinearAlgebra/Matrix/ChebotarevDFT/PositiveChar.lean`),
-primary-source locator verification, and `CslibFrontierResults/` registration are tracked in
-`#17970`.
+`CslibFrontier/Foundations/LinearAlgebra/Matrix/TotalPositivity/Fekete.lean`
+`fekete_three_term_det`), primary-source locator verification, and `CslibFrontierResults/`
+registration are tracked in `#17970`.
 
 ## Main definitions
 
@@ -44,28 +43,26 @@ primary-source locator verification, and `CslibFrontierResults/` registration ar
 
 ## Main results
 
-* `Cslib.ForMathlib.Matrix.det_toBlocks₁₁_mul_det_of_mul_eq_smul`,
-  `Cslib.ForMathlib.Matrix.det_toBlocks₁₁_inv_mul_det`,
-  `Cslib.ForMathlib.Matrix.det_toBlocks₁₁_inv`,
-  `Cslib.ForMathlib.Matrix.det_toBlocks₁₁_adjugate`: block Jacobi complementary-minor identities for
-  scalar-product pairs, adjugates, and inverses.
+All theorems below are unregistered foundational steps toward `#17970` (not yet registered
+cited results; after [HornJohnson2013] and [BrualdiSchneider1983]):
+
+* `Cslib.ForMathlib.Matrix.det_toBlocks₁₁_mul_det_of_mul_eq_smul`: block Jacobi complementary-minor
+  step for scalar-product pairs `B * C = d • 1`.
 * `Cslib.ForMathlib.Matrix.det_submatrix_mul_eq_smul_compl`,
-  `Cslib.ForMathlib.Matrix.det_submatrix_inv_mul_det`,
-  `Cslib.ForMathlib.Matrix.det_submatrix_inv`,
   `Cslib.ForMathlib.Matrix.det_submatrix_adjugate`: `Equiv`-partitioned Jacobi complementary-minor
-  identities on arbitrary finite index types without order hypotheses.
+  steps on arbitrary finite index types without order hypotheses.
 * `Cslib.ForMathlib.Matrix.det_submatrix_orderEmbOfFin_inv_mul_det`,
   `Cslib.ForMathlib.Matrix.det_submatrix_orderEmbOfFin_inv`,
   `Cslib.ForMathlib.Matrix.det_submatrix_orderEmbOfFin_adjugate`,
   `Cslib.ForMathlib.Matrix.det_submatrix_orderEmbOfFin_inv_fin`,
   `Cslib.ForMathlib.Matrix.det_submatrix_orderEmbOfFin_adjugate_fin`: ordered `Finset` Jacobi
-  complementary-minor identities with `Set.powersetCard.sign` and index-sum signs.
+  complementary-minor steps with `Set.powersetCard.sign` and index-sum signs.
 * `Cslib.ForMathlib.Matrix.det_sylvesterMinorMatrix`,
   `Cslib.ForMathlib.Matrix.det_sylvesterMinorMatrix_fin_two`: foundational Sylvester determinant
   steps over arbitrary commutative rings.
 * `Cslib.ForMathlib.Matrix.desnanot_jacobi_succAbove`,
   `Cslib.ForMathlib.Matrix.dodgson_condensation`: foundational Desnanot–Jacobi step for any two
-  deleted rows and columns and rectangular Dodgson contiguous-minor condensation step.
+  deleted rows and columns and rectangular Dodgson single-step contiguous-minor condensation step.
 
 ## References
 
@@ -84,13 +81,15 @@ open scoped BigOperators
 
 namespace Cslib.ForMathlib.Matrix
 
-/-! ### 1. Block Jacobi complementary-minor identities -/
+/-! ### 1. Block Jacobi complementary-minor steps -/
 
 section BlockJacobi
 
 variable {α β R : Type*} [Fintype α] [Fintype β] [DecidableEq α] [DecidableEq β] [CommRing R]
 
-/-- Block Jacobi identity for a scalar-product pair `B * C = d • 1`:
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result; after
+[HornJohnson2013] and [BrualdiSchneider1983]): block Jacobi complementary-minor step for a
+scalar-product pair `B * C = d • 1`, giving
 `(toBlocks₁₁ B).det * C.det = d ^ Fintype.card α * (toBlocks₂₂ C).det`. -/
 theorem det_toBlocks₁₁_mul_det_of_mul_eq_smul {B C : Matrix (α ⊕ β) (α ⊕ β) R} {d : R}
     (hBC : B * C = d • 1) :
@@ -121,51 +120,32 @@ theorem det_toBlocks₁₁_mul_det_of_mul_eq_smul {B C : Matrix (α ⊕ β) (α 
     Matrix.det_fromBlocks_zero₁₂, Matrix.det_smul, Matrix.det_one, mul_one] at hdet
   exact hdet
 
-/-- Block Jacobi identity for an inverse matrix over a commutative ring with unit determinant. -/
-theorem det_toBlocks₁₁_inv_mul_det {A : Matrix (α ⊕ β) (α ⊕ β) R} (hA : IsUnit A.det) :
-    (Matrix.toBlocks₁₁ A⁻¹).det * A.det = (Matrix.toBlocks₂₂ A).det := by
-  simpa using det_toBlocks₁₁_mul_det_of_mul_eq_smul (d := (1 : R))
-    (by simpa using Matrix.nonsing_inv_mul A hA)
-
-/-- Block Jacobi identity for an inverse matrix over a field. -/
-theorem det_toBlocks₁₁_inv {K : Type*} [Field K] {A : Matrix (α ⊕ β) (α ⊕ β) K}
-    (hA : A.det ≠ 0) :
-    (Matrix.toBlocks₁₁ A⁻¹).det = A.det⁻¹ * (Matrix.toBlocks₂₂ A).det := by
-  have h := det_toBlocks₁₁_inv_mul_det (isUnit_iff_ne_zero.mpr hA)
-  calc
-    (Matrix.toBlocks₁₁ A⁻¹).det = ((Matrix.toBlocks₁₁ A⁻¹).det * A.det) * A.det⁻¹ := by
-      rw [mul_assoc, mul_inv_cancel₀ hA, mul_one]
-    _ = A.det⁻¹ * (Matrix.toBlocks₂₂ A).det := by rw [h, mul_comm]
-
 end BlockJacobi
 
-/-! ### 2. `Equiv`-partitioned Jacobi identities -/
+/-! ### 2. `Equiv`-partitioned Jacobi complementary-minor steps -/
 
 section EquivJacobi
 
 variable {ι α β R : Type*} [Fintype ι] [Fintype α] [Fintype β]
   [DecidableEq ι] [DecidableEq α] [DecidableEq β] [CommRing R]
 
-private theorem det_submatrix_equiv_split (e₁ e₂ : α ⊕ β ≃ ι) (A : Matrix ι ι R) :
-    (A.submatrix e₂ e₁).det = (Equiv.Perm.sign (e₂.symm.trans e₁) : ℤ) * A.det := by
-  rw [show A.submatrix e₂ e₁ = (A.submatrix id (e₂.symm.trans e₁)).submatrix e₂ e₂ from by
-      ext x y
-      simp,
-    Matrix.det_submatrix_equiv_self, Matrix.det_permute']
-
-/-- `Equiv`-partitioned Jacobi complementary-minor identity for `B * A = d • 1` on an arbitrary
-finite index type `ι`. -/
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result; after
+[HornJohnson2013] and [BrualdiSchneider1983]): `Equiv`-partitioned Jacobi complementary-minor
+step for `B * A = d • 1` on an arbitrary finite index type `ι`. -/
 theorem det_submatrix_mul_eq_smul_compl (e₁ e₂ : α ⊕ β ≃ ι) {B A : Matrix ι ι R} {d : R}
     (hBA : B * A = d • 1) :
     (B.submatrix (e₁ ∘ Sum.inl) (e₂ ∘ Sum.inl)).det * A.det =
       (Equiv.Perm.sign (e₂.symm.trans e₁) : ℤ) * d ^ Fintype.card α *
         (A.submatrix (e₂ ∘ Sum.inr) (e₁ ∘ Sum.inr)).det := by
   have hmul : B.submatrix e₁ e₂ * A.submatrix e₂ e₁ = d • 1 := by
-    rw [← Matrix.submatrix_mul _ _ _ _ _ e₂.bijective, hBA]
-    change d • (1 : Matrix ι ι R).submatrix e₁ e₁ = d • 1
-    rw [Matrix.submatrix_one_equiv]
+    rw [← Matrix.submatrix_mul _ _ _ _ _ e₂.bijective, hBA, Matrix.submatrix_smul]
+    exact congrArg (fun X : Matrix (α ⊕ β) (α ⊕ β) R => d • X) (Matrix.submatrix_one_equiv e₁)
   have hblock := det_toBlocks₁₁_mul_det_of_mul_eq_smul hmul
-  rw [det_submatrix_equiv_split] at hblock
+  have hreidx := Matrix.det_reindex e₂.symm e₁.symm A
+  rw [Matrix.reindex_apply, Equiv.symm_symm, Equiv.symm_symm,
+    show e₁.symm.trans e₂ = (e₂.symm.trans e₁).symm from rfl,
+    Equiv.Perm.sign_symm] at hreidx
+  rw [hreidx] at hblock
   have hs : ((Equiv.Perm.sign (e₂.symm.trans e₁) : ℤ) : R) *
       ((Equiv.Perm.sign (e₂.symm.trans e₁) : ℤ) : R) = 1 := by
     rw [← Int.cast_mul, ← Units.val_mul, Int.units_mul_self]
@@ -187,33 +167,9 @@ theorem det_submatrix_mul_eq_smul_compl (e₁ e₂ : α ⊕ β ≃ ι) {B A : Ma
         change _ * (d ^ Fintype.card α * (A.submatrix (e₂ ∘ Sum.inr) (e₁ ∘ Sum.inr)).det) = _
         ring
 
-/-- `Equiv`-partitioned Jacobi complementary-minor identity for `A⁻¹` over a commutative ring with
-unit determinant. -/
-theorem det_submatrix_inv_mul_det (e₁ e₂ : α ⊕ β ≃ ι) {A : Matrix ι ι R} (hA : IsUnit A.det) :
-    (A⁻¹.submatrix (e₁ ∘ Sum.inl) (e₂ ∘ Sum.inl)).det * A.det =
-      (Equiv.Perm.sign (e₂.symm.trans e₁) : ℤ) *
-        (A.submatrix (e₂ ∘ Sum.inr) (e₁ ∘ Sum.inr)).det := by
-  simpa using det_submatrix_mul_eq_smul_compl e₁ e₂ (d := (1 : R))
-    (by simpa using Matrix.nonsing_inv_mul A hA)
-
-/-- `Equiv`-partitioned Jacobi complementary-minor identity for `A⁻¹` over a field. -/
-theorem det_submatrix_inv {K : Type*} [Field K] (e₁ e₂ : α ⊕ β ≃ ι) {A : Matrix ι ι K}
-    (hA : A.det ≠ 0) :
-    (A⁻¹.submatrix (e₁ ∘ Sum.inl) (e₂ ∘ Sum.inl)).det =
-      (Equiv.Perm.sign (e₂.symm.trans e₁) : ℤ) * A.det⁻¹ *
-        (A.submatrix (e₂ ∘ Sum.inr) (e₁ ∘ Sum.inr)).det := by
-  have h := det_submatrix_inv_mul_det e₁ e₂ (isUnit_iff_ne_zero.mpr hA)
-  calc
-    (A⁻¹.submatrix (e₁ ∘ Sum.inl) (e₂ ∘ Sum.inl)).det =
-        ((A⁻¹.submatrix (e₁ ∘ Sum.inl) (e₂ ∘ Sum.inl)).det * A.det) * A.det⁻¹ := by
-      rw [mul_assoc, mul_inv_cancel₀ hA, mul_one]
-    _ = (Equiv.Perm.sign (e₂.symm.trans e₁) : ℤ) * A.det⁻¹ *
-          (A.submatrix (e₂ ∘ Sum.inr) (e₁ ∘ Sum.inr)).det := by
-      rw [h]
-      ring
-
-/-- `Equiv`-partitioned Jacobi complementary-minor identity for the adjugate matrix over any
-commutative ring when `α` is nonempty. -/
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result; after
+[HornJohnson2013] and [BrualdiSchneider1983]): `Equiv`-partitioned Jacobi complementary-minor
+step for the adjugate matrix over any commutative ring when `α` is nonempty. -/
 theorem det_submatrix_adjugate [Nonempty α] (e₁ e₂ : α ⊕ β ≃ ι) (A : Matrix ι ι R) :
     (A.adjugate.submatrix (e₁ ∘ Sum.inl) (e₂ ∘ Sum.inl)).det =
       (Equiv.Perm.sign (e₂.symm.trans e₁) : ℤ) * A.det ^ (Fintype.card α - 1) *
@@ -240,21 +196,9 @@ theorem det_submatrix_adjugate [Nonempty α] (e₁ e₂ : α ⊕ β ≃ ι) (A :
     RingHom.map_det_submatrix, RingHom.map_det, RingHom.mapMatrix_apply, hUA, hUadj] at hφ
   exact hφ
 
-/-- Block Jacobi identity for the adjugate matrix over any commutative ring when the selected block
-is nonempty: `(toBlocks₁₁ A.adjugate).det = A.det ^ (Fintype.card α - 1) * (toBlocks₂₂ A).det`. -/
-theorem det_toBlocks₁₁_adjugate [Nonempty α] (A : Matrix (α ⊕ β) (α ⊕ β) R) :
-    (Matrix.toBlocks₁₁ A.adjugate).det =
-      A.det ^ (Fintype.card α - 1) * (Matrix.toBlocks₂₂ A).det := by
-  have h := det_submatrix_adjugate (Equiv.refl (α ⊕ β)) (Equiv.refl (α ⊕ β)) A
-  rw [Equiv.refl_symm, Equiv.refl_trans] at h
-  change A.adjugate.toBlocks₁₁.det =
-      ((Equiv.Perm.sign (1 : Equiv.Perm (α ⊕ β)) : ℤ) : R) * A.det ^ (Fintype.card α - 1) *
-        A.toBlocks₂₂.det at h
-  rwa [Equiv.Perm.sign_one, Units.val_one, Int.cast_one, one_mul] at h
-
 end EquivJacobi
 
-/-! ### 3. Ordered `Finset` Jacobi complementary-minor identities -/
+/-! ### 3. Ordered `Finset` Jacobi complementary-minor steps -/
 
 section FinsetJacobi
 
@@ -453,8 +397,9 @@ private theorem det_submatrix_shuffle_inl_inr {ι R : Type*} [Fintype ι] [Linea
       Finset.orderEmbOfFin_eq_orderEmbOfFin_iff.mpr rfl
     exact congrArg₂ M rfl hb
 
-/-- Ordered `Finset` Jacobi complementary-minor identity for `A⁻¹` over a commutative ring with
-unit determinant (`ι` arbitrary finite linear order). -/
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result; after
+[HornJohnson2013] and [BrualdiSchneider1983]): ordered `Finset` Jacobi complementary-minor step for
+`A⁻¹` over a commutative ring with unit determinant (`ι` arbitrary finite linear order). -/
 theorem det_submatrix_orderEmbOfFin_inv_mul_det {ι R : Type*} [Fintype ι] [LinearOrder ι]
     [CommRing R] {A : Matrix ι ι R} (hA : IsUnit A.det) (I J : Finset ι)
     (hIJ : I.card = J.card) :
@@ -465,13 +410,16 @@ theorem det_submatrix_orderEmbOfFin_inv_mul_det {ι R : Type*} [Fintype ι] [Lin
   let hIJc : Iᶜ.card = Jᶜ.card := by rw [Finset.card_compl, Finset.card_compl, hIJ]
   let eI := shuffleEquiv I
   let eJ := (Equiv.sumCongr (finCongr hIJ) (finCongr hIJc)).trans (shuffleEquiv J)
-  have h := det_submatrix_inv_mul_det eI eJ hA
-  rw [sign_shuffleEquiv_trans I J hIJ, (det_submatrix_shuffle_inl_inr A⁻¹ I J hIJ).1,
+  have h := det_submatrix_mul_eq_smul_compl eI eJ (d := (1 : R))
+    (by rw [one_smul]; exact Matrix.nonsing_inv_mul A hA)
+  rw [one_pow, mul_one, sign_shuffleEquiv_trans I J hIJ,
+    (det_submatrix_shuffle_inl_inr A⁻¹ I J hIJ).1,
     (det_submatrix_shuffle_inl_inr A I J hIJ).2] at h
   exact h
 
-/-- Ordered `Finset` Jacobi complementary-minor identity for `A⁻¹` over a field (`ι` arbitrary
-finite linear order). -/
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result; after
+[HornJohnson2013] and [BrualdiSchneider1983]): ordered `Finset` Jacobi complementary-minor step for
+`A⁻¹` over a field (`ι` arbitrary finite linear order). -/
 theorem det_submatrix_orderEmbOfFin_inv {ι K : Type*} [Fintype ι] [LinearOrder ι] [Field K]
     {A : Matrix ι ι K} (hA : A.det ≠ 0) (I J : Finset ι) (hIJ : I.card = J.card) :
     (A⁻¹.submatrix (I.orderEmbOfFin rfl) (J.orderEmbOfFin hIJ.symm)).det =
@@ -487,8 +435,10 @@ theorem det_submatrix_orderEmbOfFin_inv {ι K : Type*} [Fintype ι] [LinearOrder
       rw [mul_assoc, mul_inv_cancel₀ hA, mul_one]
     _ = _ := by rw [h]; ring
 
-/-- Ordered `Finset` Jacobi complementary-minor identity for `A.adjugate` over any commutative ring
-when `I` is nonempty (`ι` arbitrary finite linear order). -/
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result; after
+[HornJohnson2013] and [BrualdiSchneider1983]): ordered `Finset` Jacobi complementary-minor step for
+`A.adjugate` over any commutative ring when `I` is nonempty (`ι` arbitrary finite linear
+order). -/
 theorem det_submatrix_orderEmbOfFin_adjugate {ι R : Type*} [Fintype ι] [LinearOrder ι]
     [CommRing R] (A : Matrix ι ι R) (I J : Finset ι) (hI : I.Nonempty)
     (hIJ : I.card = J.card) :
@@ -506,8 +456,10 @@ theorem det_submatrix_orderEmbOfFin_adjugate {ι R : Type*} [Fintype ι] [Linear
     (det_submatrix_shuffle_inl_inr A I J hIJ).2, Fintype.card_fin] at h
   exact h
 
-/-- Ordered `Finset (Fin n)` Jacobi complementary-minor identity for `A⁻¹` over a field with
-explicit index-sum sign `(-1) ^ (∑ i ∈ I, i.val + ∑ j ∈ J, j.val)`. -/
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result; after
+[HornJohnson2013] and [BrualdiSchneider1983]): ordered `Finset (Fin n)` Jacobi complementary-minor
+step for `A⁻¹` over a field with explicit index-sum sign
+`(-1) ^ (∑ i ∈ I, i.val + ∑ j ∈ J, j.val)`. -/
 theorem det_submatrix_orderEmbOfFin_inv_fin {n : ℕ} {K : Type*} [Field K]
     {A : Matrix (Fin n) (Fin n) K} (hA : A.det ≠ 0) (I J : Finset (Fin n))
     (hIJ : I.card = J.card) :
@@ -518,8 +470,10 @@ theorem det_submatrix_orderEmbOfFin_inv_fin {n : ℕ} {K : Type*} [Field K]
   have h := det_submatrix_orderEmbOfFin_inv hA I J hIJ
   rwa [powersetCard_sign_mul_fin I J hIJ, Int.cast_pow, Int.cast_neg, Int.cast_one] at h
 
-/-- Ordered `Finset (Fin n)` Jacobi complementary-minor identity for `A.adjugate` over any
-commutative ring with explicit index-sum sign `(-1) ^ (∑ i ∈ I, i.val + ∑ j ∈ J, j.val)`. -/
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result; after
+[HornJohnson2013] and [BrualdiSchneider1983]): ordered `Finset (Fin n)` Jacobi complementary-minor
+step for `A.adjugate` over any commutative ring when `I` is nonempty with explicit index-sum
+sign `(-1) ^ (∑ i ∈ I, i.val + ∑ j ∈ J, j.val)`. -/
 theorem det_submatrix_orderEmbOfFin_adjugate_fin {n : ℕ} {R : Type*} [CommRing R]
     (A : Matrix (Fin n) (Fin n) R) (I J : Finset (Fin n)) (hI : I.Nonempty)
     (hIJ : I.card = J.card) :
@@ -604,9 +558,9 @@ section SylvesterAndDodgson
 
 variable {α β R : Type*} [Fintype α] [Fintype β] [DecidableEq α] [DecidableEq β] [CommRing R]
 
-/-- Foundational step for Sylvester's determinant identity (after [HornJohnson2013],
-[BrualdiSchneider1983]; unregistered, primary-source check and registration tracked in `#17970`):
-over any commutative ring when `β` is nonempty,
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result; after
+[HornJohnson2013] and [BrualdiSchneider1983]): Sylvester's determinant identity over any
+commutative ring when `β` is nonempty,
 `(sylvesterMinorMatrix M).det = M.toBlocks₁₁.det ^ (Fintype.card β - 1) * M.det`. -/
 theorem det_sylvesterMinorMatrix [Nonempty β] (M : Matrix (α ⊕ β) (α ⊕ β) R) :
     (sylvesterMinorMatrix M).det = M.toBlocks₁₁.det ^ (Fintype.card β - 1) * M.det := by
@@ -666,9 +620,9 @@ theorem det_sylvesterMinorMatrix [Nonempty β] (M : Matrix (α ⊕ β) (α ⊕ �
     hUM] at hφ
   exact hφ
 
-/-- Foundational 2×2 Sylvester / Desnanot–Jacobi block identity step over any commutative ring
-(unregistered; primary-source check and registration tracked in `#17970`), without invertibility
-assumptions on the pivot block `A`. -/
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result; after
+[HornJohnson2013] and [BrualdiSchneider1983]): 2×2 Sylvester / Desnanot–Jacobi block step over
+any commutative ring, without invertibility assumptions on the pivot block `A`. -/
 theorem det_sylvesterMinorMatrix_fin_two (A : Matrix α α R) (b₀ b₁ c₀ c₁ : α → R)
     (d₀₀ d₀₁ d₁₀ d₁₁ : R) :
     A.det *
@@ -716,8 +670,8 @@ private theorem orderEmbOfFin_compl_pair {n : ℕ} {a b : Fin (n + 2)} (hab : a 
   conv_rhs at heq => rw [ha]
   exact Fin.succAbove_ne a' x (Fin.succAbove_right_injective heq)
 
-/-- Foundational step for the general Desnanot–Jacobi identity (unregistered; primary-source
-check and registration tracked in `#17970`): deleting any two rows `i₀ < i₁` and any two columns
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result; step
+after the Desnanot–Jacobi identity): deleting any two rows `i₀ < i₁` and any two columns
 `j₀ < j₁` of an `(n + 2) × (n + 2)` matrix over an arbitrary commutative ring. -/
 theorem desnanot_jacobi_succAbove {n : ℕ} (A : Matrix (Fin (n + 2)) (Fin (n + 2)) R)
     {i₀ i₁ j₀ j₁ : Fin (n + 2)} (hi : i₀ < i₁) (hj : j₀ < j₁) :
@@ -786,11 +740,11 @@ theorem desnanot_jacobi_succAbove {n : ℕ} (A : Matrix (Fin (n + 2)) (Fin (n + 
   have hmul := congrArg (fun x => (-1 : R) ^ (i₀.val + i₁.val + j₀.val + j₁.val) * x) hjac
   simpa [← mul_assoc, ← mul_pow, show (-1 : R) * -1 = 1 by ring] using hmul.symm
 
-/-- Foundational step for Dodgson's condensation identity (unregistered; primary-source check and
-registration tracked in `#17970`): for any rectangular `m × n` matrix `A` over a commutative ring
-and any in-bounds `(k + 2) × (k + 2)` contiguous block at `(i, j)`, the `(k + 2) × (k + 2)` minor
-times the interior `k × k` minor equals the `2 × 2` determinant of the four `(k + 1) × (k + 1)`
-corner minors. -/
+/-- Unregistered foundational step toward `#17970` (not yet the registered cited result;
+single-step identity after Dodgson's condensation): for any rectangular `m × n` matrix `A` over a
+commutative ring and any in-bounds `(k + 2) × (k + 2)` contiguous block at `(i, j)`, the
+`(k + 2) × (k + 2)` minor times the interior `k × k` minor equals the `2 × 2` determinant of the
+four `(k + 1) × (k + 1)` corner minors (not the iterative condensation algorithm). -/
 theorem dodgson_condensation {m n k i j : ℕ} (hi : i + (k + 2) ≤ m) (hj : j + (k + 2) ≤ n)
     (A : Matrix (Fin m) (Fin n) R) :
     (A.submatrix (fun r : Fin (k + 2) => (⟨i + r.val, by omega⟩ : Fin m))

@@ -416,7 +416,7 @@ theorem exists_isTotallyPositive_mul_not_of_lt :
 
 end TotalPositivity
 
-/-! ### 4. Block-shuffle signs and checkerboard inverse preservation -/
+/-! ### 4. Checkerboard inverse preservation -/
 
 section CheckerboardInverse
 
