@@ -13,7 +13,6 @@ public import Mathlib.NumberTheory.SelbergSieve
 
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
