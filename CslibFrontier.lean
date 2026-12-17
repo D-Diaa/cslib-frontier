@@ -14970,6 +14970,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.Hofm
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Dispatch.TailSlabOps.Frame
 public import CslibFrontier.DataStructure.Memory.Spec
 public import CslibFrontier.Foundations.BooleanAnalysis.RestrictionDegree
+public import CslibFrontier.Foundations.AlgebraicGeometry.HilbertSamuelAndGradedMultiplicity
 public import CslibFrontier.Foundations.NumberTheory.KloostermanSalieAndCarlitzUchiyama
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.TC0SATBridge
 public import CslibFrontier.Tactic.TotalDegree
