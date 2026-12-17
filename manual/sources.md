@@ -7898,6 +7898,15 @@ Kurt Mahler.
 *Michigan Mathematical Journal* 11(3), 257–262, 1964. https://doi.org/10.1307/mmj/1028999140 . Bibliographic metadata from `references.bib`; the Project Euclid full text was gated behind an automated challenge and was not directly inspected, so internal lemma and theorem numbers reported in secondary mathematical records (Lemma 1 for Hadamard's determinant inequality and Theorem 2 for the root-separation lower bound `|α - β| > √3 · m^{-(m+2)/2} · |D(f)|^{1/2} · M(f)^{-(m-1)}` for degree `m ≥ 2` in terms of discriminant `D(f)` and Mahler measure `M(f)`) remain unverified against the primary article.
 In [`RootBound.lean`](../CslibFrontier/Foundations/Algebra/Polynomial/RealRoot/RootBound.lean), `Polynomial.mignotte_sep_mahler_complex` proves the squared non-strict complex form `3 · ‖D(f)‖ ≤ ‖α - β‖² · d^{d+2} · M(f)^{2(d-1)}`, and `Polynomial.mignotte_sep_sqNorm_real` / `Polynomial.mignotte_sep_sqNorm_rat` combine it with `|D(f)| ≥ 1` for separable integer polynomials and Landau's coefficient `ℓ²` bound `M(f) ≤ ‖f‖₂`.
 
+<a id="makai1964"></a>
+## makai1964
+
+E. Makai.
+"On a minimum problem.
+II."
+*Acta Mathematica Academiae Scientiarum Hungaricae* 15(1–2), 63–66, 1964 (bibliography key `Makai1964`). https://doi.org/10.1007/bf01897022 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean).
+
 <a id="malkhireiter1998"></a>
 ## malkhireiter1998
 
@@ -8449,6 +8458,15 @@ AMW 2018, CEUR Workshop Proceedings 2100, paper 19. https://ceur-ws.org/Vol-2100
 Definition 3 compares distinct predecessor gates, while the Lean conditions compare argument positions, which may read the same gate: `x ∨ x` fails determinism at `x = true` and `x ∧ x` fails decomposability.
 The two agree on circuits whose and- and or-gates have distinct predecessors, which removing repeated arguments achieves.
 The probability computation of Section 2 (PDF p. 4, checked 2026-11-26), a bottom-up pass evaluating and-gates using `×`, or-gates using `+` and not-gates using `1 - x`, is formalized in [DeterministicDecomposableArithmetic.lean](../CslibFrontier/Computability/Circuit/Boolean/DeterministicDecomposableArithmetic.lean): over every commutative ring a d-D with `s` gates has a syntactically multilinear circuit with at most `4s` gates computing the multilinear representative of its function (`Circuit.IsDeterministicDecomposable.exists_syntacticallyMultilinear`).
+
+<a id="montgomery1994"></a>
+## montgomery1994
+
+Hugh L. Montgomery.
+*Ten Lectures on the Interface Between Analytic Number Theory and Harmonic Analysis*.
+CBMS Regional Conference Series in Mathematics, Vol. 84, American Mathematical Society, 1994 (ISBN 978-0-8218-0737-8; bibliography key `Montgomery1994`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean), [PowerSumIdentity.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/PowerSumIdentity.lean), [FirstMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/FirstMainTheorem.lean), [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean), and [Applications.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/Applications.lean).
 
 <a id="moore05"></a>
 ## moore05
@@ -11212,6 +11230,14 @@ Perspectives in Mathematical Logic, Springer, 1987. https://doi.org/10.1007/978-
 It is cited as a standard reference for oracle computations, the use principle and finite extension constructions.
 No chapter or theorem locator is claimed.
 
+<a id="sosturan1955"></a>
+## sosturan1955
+
+V. T. Sós and P. Turán.
+"On some new theorems in the theory of Diophantine approximations."
+*Acta Mathematica Academiae Scientiarum Hungaricae* 6(3–4), 241–255, 1955 (bibliography key `SosTuran1955`). https://doi.org/10.1007/BF02024389 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean).
+
 <a id="spalek2008"></a>
 ## spalek2008
 
@@ -11688,6 +11714,15 @@ Alexandre B. Tsybakov.
 *Introduction to Nonparametric Estimation*.
 Springer Series in Statistics, Springer, 2009 (ISBN 978-0-387-79051-0). https://doi.org/10.1007/b13794 . Bibliographic metadata checked on 2026-11-10 (full text not inspected); Section 2.4 (`Divergence Measures and Lower Bounds`) is cited for `f`-divergence properties, Hellinger/TV comparisons (with Tsybakov scaling squared Hellinger by `2`, whereas the library normalizes `h ∈ [0, 1]`), `χ²` tensorization, `2 h² ≤ KL ≤ χ²`, and the Ingster/Le Cam mixture second-moment reduction.
 
+<a id="turan1984"></a>
+## turan1984
+
+Pál Turán.
+*On a New Method of Analysis and Its Applications*.
+Pure and Applied Mathematics, John Wiley & Sons, 1984 (ISBN 978-0-471-89255-7; bibliography key `Turan1984`).
+Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [TuranPowerSum.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum.lean), [PowerSumIdentity.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/PowerSumIdentity.lean), [FirstMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/FirstMainTheorem.lean), [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean), and [Applications.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/Applications.lean).
+
 <a id="turpincoan1984"></a>
 ## turpincoan1984
 
@@ -11721,6 +11756,14 @@ Helge Tverberg.
 "A generalization of Radon's theorem II."
 *Bulletin of the Australian Mathematical Society* 24(3), 321–325, 1981 (bibliography key `Tverberg1981`). https://doi.org/10.1017/S0004972700004858 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
 Cited in [OrderedFieldTverbergAndZonotopeEhrhart.lean](../CslibFrontier/Foundations/Combinatorics/Convexity/OrderedFieldTverbergAndZonotopeEhrhart.lean).
+
+<a id="uchiyama1958"></a>
+## uchiyama1958
+
+Saburô Uchiyama.
+"Sur un problème posé par M. Paul Turán."
+*Acta Arithmetica* 4(3), 240–246, 1958 (bibliography key `Uchiyama1958`). https://doi.org/10.4064/AA-4-3-240-246 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
+Cited in [SecondMainTheorem.lean](../CslibFrontier/Foundations/NumberTheory/TuranPowerSum/SecondMainTheorem.lean).
 
 <a id="uov26"></a>
 ## uov26
