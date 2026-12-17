@@ -5041,6 +5041,7 @@ public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.StreamingFixedPrime
 public import CslibFrontier.Computability.Communication.LogRankUpperBound
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Oracle.Iteration
 public import CslibFrontier.Computability.Circuit.Frontier.Layouts.BoundedDegree
+public import CslibFrontier.Foundations.AlgebraicGeometry.PluckerEmbeddingAndGrassmannian
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Loop.Space
 public import CslibFrontier.Computability.Complexity.Problems.SubsetSum
 public import CslibFrontier.Foundations.Combinatorics.GaussianMatchingCover
