@@ -1873,6 +1873,7 @@ public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.BoundedR
 public import CslibFrontier.Computability.Complexity.Reduction.EncTuring
 public import CslibFrontier.Crypto.Computational.Kilian.RawVerifier
 public import CslibFrontier.Crypto.Protocols.DHPSI.Security
+public import CslibFrontier.Foundations.AlgebraicGeometry.WeilHeightAndMahlerMeasure
 public import CslibFrontier.GameTheory.Evolutionary.CournotImitation
 public import CslibFrontier.Crypto.Computational.SIS.Ajtai
 public import CslibFrontier.Computability.PropertyTesting.Boolean.SharpLinearityAndGroupBLR
@@ -2046,6 +2047,7 @@ public import CslibFrontier.Computability.MCSP.Magnification.MaskOracle
 public import CslibFrontier.Computability.Complexity.Classes.CountingSimulation.Containments
 public import CslibFrontier.Computability.Machines.AuxPDA.Counting
 public import CslibFrontier.Computability.DecisionTree.Dual
+public import CslibFrontier.Crypto.Protocols.MPC.CDM.PolyTime
 public import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.SectionPairing
 public import CslibFrontier.Algorithms.WordRAM.CostScalingMinCostFlow.Internal.WordRAMPrep
 public import CslibFrontier.Computability.Complexity.Classes.TFNP.Subclasses.PotentialLine
@@ -5266,6 +5268,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.Pfaffian.Wick
 public import CslibFrontier.Tactic.FirstOrder.Init
 public import CslibFrontier.Foundations.Combinatorics.WeightBudget
 public import CslibFrontier.Computability.Complexity.FineGrained.CountingPowerSearch
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.SimBothHonest
 public import CslibFrontier.Computability.PCP.TwoProverGame.PlayerSwap
 public import CslibFrontier.Computability.Communication.Lifting.UnsafeWitness
 public import CslibFrontier.Computability.QueryComplexity.PointerFunction.LowerBound
@@ -16140,6 +16143,7 @@ public import CslibFrontier.Crypto.Protocols.Labrador.FoldBase
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.BQP.Counting
 public import CslibFrontier.Computability.Circuit.SumOfTerms
 public import CslibFrontier.Crypto.Computational.SecondPreimageResistant
+public import CslibFrontier.Computability.WordRAM.Trace.ChunkReplay
 public import CslibFrontier.Crypto.Protocols.MAC.CarterWegman
 public import CslibFrontier.Crypto.Protocols.McEliece
 public import CslibFrontier.Computability.Complexity.Problems.SAT.ExactOne.GeometryData
@@ -16643,6 +16647,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtom
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rank
 public import CslibFrontier.Probability.PMF.Chebyshev
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Instance.Bandwidth
+public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.Price.ConeHomogenization
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.QueryReplayLoad
 public import CslibFrontier.Foundations.Combinatorics.SubsetPairCount
 public import CslibFrontier.Crypto.Computational.KZG.Scheme
