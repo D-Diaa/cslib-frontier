@@ -8,9 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.NumberTheory.VaughanIdentity.DivisorMoments
+public import CslibFrontier.Foundations.NumberTheory.VaughanIdentity.Convolution
 public import Mathlib.Analysis.Complex.Basic
 
+import CslibFrontier.Foundations.NumberTheory.VaughanIdentity.DivisorMoments
 import Mathlib.NumberTheory.Chebyshev
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -18,9 +19,10 @@ import Mathlib.Tactic.Ring
 /-!
 # Bilinear Type I and Type II Reductions for Vaughan's Identity
 
-Sum decompositions, discrete Abel summation, dyadic interval partitioning, and Cauchy–Schwarz
-bilinear reductions for Vaughan's identities ([Vaughan1977]; [Vaughan1997]; [Davenport2000];
-[IwaniecKowalski2004]; [MontgomeryVaughan2007]):
+Foundational step infrastructure (toward downstream consumers and `CslibFrontierResults/`
+registration tracked in `#17963`, without claiming primary-source-verified endpoints) for sum
+decompositions, discrete Abel summation, dyadic interval partitioning, and Cauchy–Schwarz bilinear
+reductions (after [Vaughan1977]; [Vaughan1997]; [Davenport2000]; [IwaniecKowalski2004]).
 
 ## Main definitions
 
@@ -29,22 +31,23 @@ bilinear reductions for Vaughan's identities ([Vaughan1977]; [Vaughan1997]; [Dav
 ## Main results
 
 * `Cslib.NumberTheory.VaughanIdentity.sum_Ioc_vonMangoldt_smul_eq_vaughan` and
-  `sum_Ioc_moebius_smul_eq_vaughan`: exact 4-term Type I / Type II decompositions of
-  `∑ n ∈ Ioc 0 N, Λ n • φ n` and `∑ n ∈ Ioc 0 N, (μ n : ℝ) • φ n`.
+  `sum_Ioc_moebius_smul_eq_vaughan`: foundational steps toward `#17963` giving exact 4-term
+  Type I / Type II decompositions of `∑ n ∈ Ioc 0 N, Λ n • φ n` and
+  `∑ n ∈ Ioc 0 N, (μ n : R) • φ n`.
 * `Cslib.NumberTheory.VaughanIdentity.sum_Ioc_log_smul_eq_sub` and
   `norm_sum_Ioc_log_smul_le`: discrete summation by parts eliminating logarithmic weights.
 * `Cslib.NumberTheory.VaughanIdentity.biUnion_dyadicBlock_eq_Ioc` and
-  `sum_Ioc_eq_sum_dyadic`: dyadic decomposition of `Ioc U M` into `≤ Nat.log 2 M + 1` blocks.
+  `sum_Ioc_eq_sum_dyadic`: dyadic decomposition of `Ioc U M` into
+  `[Nat.log 2 (U + 1), Nat.log 2 M]`.
 * `Cslib.NumberTheory.VaughanIdentity.norm_bilinear_typeII_sq_le` and
   `norm_bilinear_typeII_le_of_inner`: Cauchy–Schwarz dispersion inequality for Type II sums.
-* `Cslib.NumberTheory.VaughanIdentity.norm_sum_vonMangoldt_le_of_typeI_typeII`: general
-  Vaughan Type I / Type II reduction theorem in `ℂ`.
+* `Cslib.NumberTheory.VaughanIdentity.norm_sum_vonMangoldt_le_of_typeI_typeII`: foundational step
+  toward `#17963` for the general Vaughan Type I / Type II reduction theorem in a real normed space.
 
 ## References
 
 * [H. Davenport, *Multiplicative Number Theory*][Davenport2000]
 * [H. Iwaniec and E. Kowalski, *Analytic Number Theory*][IwaniecKowalski2004]
-* [H. L. Montgomery and R. C. Vaughan, *Multiplicative Number Theory I*][MontgomeryVaughan2007]
 * [R. C. Vaughan, *Sommes trigonométriques sur les nombres premiers*][Vaughan1977]
 * [R. C. Vaughan, *The Hardy–Littlewood Method*][Vaughan1997]
 -/
@@ -58,8 +61,8 @@ open ArithmeticFunction Finset
 
 /-! ### Vaughan sum decompositions over `Ioc 0 N` -/
 
-private theorem sum_Ioc_truncLe_smul {M : Type*} [AddCommGroup M] [Module ℝ M]
-    (N U : ℕ) (f : ArithmeticFunction ℝ) (φ : ℕ → M) :
+private theorem sum_Ioc_truncLe_smul {R M : Type*} [Semiring R] [AddCommGroup M] [Module R M]
+    (N U : ℕ) (f : ArithmeticFunction R) (φ : ℕ → M) :
     ∑ n ∈ Ioc 0 N, truncLe U f n • φ n = ∑ n ∈ Ioc 0 (min N U), f n • φ n := by
   have hsub : Ioc 0 (min N U) ⊆ Ioc 0 N := Finset.Ioc_subset_Ioc_right (min_le_left _ _)
   rw [← Finset.sum_subset hsub]
@@ -68,11 +71,10 @@ private theorem sum_Ioc_truncLe_smul {M : Type*} [AddCommGroup M] [Module ℝ M]
     simp [truncLe_apply, hnU]
   · intro n hn hnot
     rw [Finset.mem_Ioc] at hn hnot
-    have hgt : U < n := by omega
-    rw [truncLe_eq_zero_of_lt _ hgt, zero_smul]
+    rw [truncLe_eq_zero_of_lt _ (by omega : U < n), zero_smul]
 
-private theorem sum_Ioc_typeI_smul {M : Type*} [AddCommGroup M] [Module ℝ M]
-    (N B : ℕ) (f g : ArithmeticFunction ℝ) (hf : ∀ m, B < m → f m = 0) (φ : ℕ → M) :
+private theorem sum_Ioc_typeI_smul {R M : Type*} [Semiring R] [AddCommGroup M] [Module R M]
+    (N B : ℕ) (f g : ArithmeticFunction R) (hf : ∀ m, B < m → f m = 0) (φ : ℕ → M) :
     ∑ n ∈ Ioc 0 N, (f * g) n • φ n =
       ∑ m ∈ Ioc 0 (min N B), f m • ∑ k ∈ Ioc 0 (N / m), g k • φ (m * k) := by
   rw [sum_Ioc_mul_smul_eq]
@@ -82,11 +84,21 @@ private theorem sum_Ioc_typeI_smul {M : Type*} [AddCommGroup M] [Module ℝ M]
   rw [Finset.mem_Ioc] at hm hnot
   rw [hf m (by omega), zero_smul]
 
-private theorem sum_Ioc_typeII_smul {M : Type*} [AddCommGroup M] [Module ℝ M]
-    (N U V : ℕ) (f : ArithmeticFunction ℝ) (φ : ℕ → M) :
-    ∑ n ∈ Ioc 0 N, (truncGt U f * vaughanTypeIICoeff (R := ℝ) V) n • φ n =
+private theorem sum_Ioc_typeI_zeta_smul {R M : Type*} [Semiring R] [AddCommGroup M] [Module R M]
+    (N B : ℕ) (f : ArithmeticFunction R) (hf : ∀ m, B < m → f m = 0) (φ : ℕ → M) :
+    ∑ n ∈ Ioc 0 N, (f * (ζ : ArithmeticFunction R)) n • φ n =
+      ∑ m ∈ Ioc 0 (min N B), f m • ∑ k ∈ Ioc 0 (N / m), φ (m * k) := by
+  rw [sum_Ioc_typeI_smul N B f _ hf φ]
+  refine Finset.sum_congr rfl fun m _ => ?_
+  congr 1
+  refine Finset.sum_congr rfl fun k hk => ?_
+  rw [natCoe_apply, zeta_apply_ne (Finset.mem_Ioc.mp hk).1.ne', Nat.cast_one, one_smul]
+
+private theorem sum_Ioc_typeII_smul {R M : Type*} [Ring R] [AddCommGroup M] [Module R M]
+    (N U V : ℕ) (f : ArithmeticFunction R) (φ : ℕ → M) :
+    ∑ n ∈ Ioc 0 N, (truncGt U f * vaughanTypeIICoeff (R := R) V) n • φ n =
       ∑ m ∈ Ioc U (N / (V + 1)), f m •
-        ∑ k ∈ Ioc V (N / m), vaughanTypeIICoeff (R := ℝ) V k • φ (m * k) := by
+        ∑ k ∈ Ioc V (N / m), vaughanTypeIICoeff (R := R) V k • φ (m * k) := by
   rw [sum_Ioc_mul_smul_eq]
   have hNV : N / (V + 1) ≤ N := Nat.div_le_self N (V + 1)
   have hsub_m : Ioc U (N / (V + 1)) ⊆ Ioc 0 N :=
@@ -109,15 +121,15 @@ private theorem sum_Ioc_typeII_smul {M : Type*} [AddCommGroup M] [Module ℝ M]
         have hlt : N < m * (V + 1) := (Nat.div_lt_iff_lt_mul (Nat.succ_pos V)).mp hm_big
         have hlt2 : N / m < V + 1 := (Nat.div_lt_iff_lt_mul hm.1).mpr (by rwa [mul_comm])
         omega
-      have hzero : ∑ k ∈ Ioc 0 (N / m), vaughanTypeIICoeff (R := ℝ) V k • φ (m * k) = 0 :=
+      have hzero : ∑ k ∈ Ioc 0 (N / m), vaughanTypeIICoeff (R := R) V k • φ (m * k) = 0 :=
         Finset.sum_eq_zero fun k hk => by
           rw [vaughanTypeIICoeff_eq_zero_of_le ((Finset.mem_Ioc.mp hk).2.trans hNm_le), zero_smul]
       rw [hzero, smul_zero]
 
-/-- Vaughan's identity for sums of `Λ`: decomposes `∑ n ∈ Ioc 0 N, Λ n • φ n` into
-a short head (`n ≤ U`), linear Type I sums (`m ≤ U * V`), log-weighted Type I sums (`d ≤ V`),
-and bilinear Type II sums (`U < m ≤ N / (V + 1)`, `V < k ≤ N / m`) (after [Vaughan1977];
-[IwaniecKowalski2004]). -/
+/-- Foundational step toward `#17963`: Vaughan's identity for sums of `Λ`, decomposing
+`∑ n ∈ Ioc 0 N, Λ n • φ n` into a short head (`n ≤ U`), linear Type I sums (`m ≤ U * V`),
+log-weighted Type I sums (`d ≤ V`), and bilinear Type II sums (`U < m ≤ N / (V + 1)`,
+`V < k ≤ N / m`) (after [Vaughan1977]; [IwaniecKowalski2004]). -/
 theorem sum_Ioc_vonMangoldt_smul_eq_vaughan {M : Type*} [AddCommGroup M] [Module ℝ M]
     (N U V : ℕ) (φ : ℕ → M) :
     ∑ n ∈ Ioc 0 N, Λ n • φ n =
@@ -136,15 +148,8 @@ theorem sum_Ioc_vonMangoldt_smul_eq_vaughan {M : Type*} [AddCommGroup M] [Module
     rw [vaughan_vonMangoldt_apply U V n, add_smul, add_smul, add_smul]
   rw [Finset.sum_congr rfl hpoint, Finset.sum_add_distrib, Finset.sum_add_distrib,
     Finset.sum_add_distrib]
-  have h1 : ∑ n ∈ Ioc 0 N, (vaughanVonMangoldtTypeICoeff U V * (ζ : ArithmeticFunction ℝ)) n •
-      φ n = ∑ m ∈ Ioc 0 (min N (U * V)), vaughanVonMangoldtTypeICoeff U V m •
-        ∑ k ∈ Ioc 0 (N / m), φ (m * k) := by
-    rw [sum_Ioc_typeI_smul N (U * V) _ _ (fun _ hm =>
-      vaughanVonMangoldtTypeICoeff_eq_zero_of_lt hm) φ]
-    refine Finset.sum_congr rfl fun m _ => ?_
-    congr 1
-    refine Finset.sum_congr rfl fun k hk => ?_
-    rw [natCoe_apply, zeta_apply_ne (Finset.mem_Ioc.mp hk).1.ne', Nat.cast_one, one_smul]
+  have h1 := sum_Ioc_typeI_zeta_smul N (U * V) (vaughanVonMangoldtTypeICoeff U V)
+    (fun _ hm => vaughanVonMangoldtTypeICoeff_eq_zero_of_lt hm) φ
   have h2 : ∑ n ∈ Ioc 0 N, (truncLe V (μ : ArithmeticFunction ℝ) * ArithmeticFunction.log) n •
       φ n = ∑ d ∈ Ioc 0 (min N V), (μ d : ℝ) •
         ∑ k ∈ Ioc 0 (N / d), Real.log k • φ (d * k) := by
@@ -155,41 +160,35 @@ theorem sum_Ioc_vonMangoldt_smul_eq_vaughan {M : Type*} [AddCommGroup M] [Module
     rfl
   rw [sum_Ioc_truncLe_smul, h1, h2, sum_Ioc_typeII_smul]
 
-/-- Vaughan's identity for sums of `μ`: decomposes `∑ n ∈ Ioc 0 N, (μ n : ℝ) • φ n` into
-two short heads (`n ≤ U` and `n ≤ V`), Type I linear sums (`m ≤ U * V`), and bilinear Type II
-sums (`U < m ≤ N / (V + 1)`, `V < k ≤ N / m`) (after [Vaughan1977]; [IwaniecKowalski2004]). -/
-theorem sum_Ioc_moebius_smul_eq_vaughan {M : Type*} [AddCommGroup M] [Module ℝ M]
+/-- Foundational step toward `#17963`: Vaughan-type identity for sums of `μ`, decomposing
+`∑ n ∈ Ioc 0 N, (μ n : R) • φ n` into two short heads (`n ≤ U` and `n ≤ V`), Type I linear sums
+(`m ≤ U * V`), and bilinear Type II sums (`U < m ≤ N / (V + 1)`, `V < k ≤ N / m`) (after
+[IwaniecKowalski2004]). -/
+theorem sum_Ioc_moebius_smul_eq_vaughan {R M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
     (N U V : ℕ) (φ : ℕ → M) :
-    ∑ n ∈ Ioc 0 N, (μ n : ℝ) • φ n =
-      ∑ n ∈ Ioc 0 (min N U), (μ n : ℝ) • φ n +
-        ∑ n ∈ Ioc 0 (min N V), (μ n : ℝ) • φ n +
-        ∑ m ∈ Ioc 0 (min N (U * V)), vaughanMoebiusTypeICoeff (R := ℝ) U V m •
+    ∑ n ∈ Ioc 0 N, (μ n : R) • φ n =
+      ∑ n ∈ Ioc 0 (min N U), (μ n : R) • φ n +
+        ∑ n ∈ Ioc 0 (min N V), (μ n : R) • φ n +
+        ∑ m ∈ Ioc 0 (min N (U * V)), vaughanMoebiusTypeICoeff (R := R) U V m •
           ∑ k ∈ Ioc 0 (N / m), φ (m * k) +
-        ∑ m ∈ Ioc U (N / (V + 1)), (μ m : ℝ) •
-          ∑ k ∈ Ioc V (N / m), vaughanTypeIICoeff (R := ℝ) V k • φ (m * k) := by
-  have hpoint : ∀ n ∈ Ioc 0 N, (μ n : ℝ) • φ n =
-      truncLe U (μ : ArithmeticFunction ℝ) n • φ n +
-        truncLe V (μ : ArithmeticFunction ℝ) n • φ n +
-        (vaughanMoebiusTypeICoeff (R := ℝ) U V * (ζ : ArithmeticFunction ℝ)) n • φ n +
-        (truncGt U (μ : ArithmeticFunction ℝ) * vaughanTypeIICoeff (R := ℝ) V) n • φ n :=
+        ∑ m ∈ Ioc U (N / (V + 1)), (μ m : R) •
+          ∑ k ∈ Ioc V (N / m), vaughanTypeIICoeff (R := R) V k • φ (m * k) := by
+  have hpoint : ∀ n ∈ Ioc 0 N, (μ n : R) • φ n =
+      truncLe U (μ : ArithmeticFunction R) n • φ n +
+        truncLe V (μ : ArithmeticFunction R) n • φ n +
+        (vaughanMoebiusTypeICoeff (R := R) U V * (ζ : ArithmeticFunction R)) n • φ n +
+        (truncGt U (μ : ArithmeticFunction R) * vaughanTypeIICoeff (R := R) V) n • φ n :=
     fun n _ => by rw [vaughan_moebius_apply U V n, add_smul, add_smul, add_smul]
   rw [Finset.sum_congr rfl hpoint, Finset.sum_add_distrib, Finset.sum_add_distrib,
     Finset.sum_add_distrib]
-  have h1 : ∑ n ∈ Ioc 0 N, (vaughanMoebiusTypeICoeff (R := ℝ) U V * (ζ : ArithmeticFunction ℝ)) n •
-      φ n = ∑ m ∈ Ioc 0 (min N (U * V)), vaughanMoebiusTypeICoeff (R := ℝ) U V m •
-        ∑ k ∈ Ioc 0 (N / m), φ (m * k) := by
-    rw [sum_Ioc_typeI_smul N (U * V) _ _ (fun _ hm =>
-      vaughanMoebiusTypeICoeff_eq_zero_of_lt hm) φ]
-    refine Finset.sum_congr rfl fun m _ => ?_
-    congr 1
-    refine Finset.sum_congr rfl fun k hk => ?_
-    rw [natCoe_apply, zeta_apply_ne (Finset.mem_Ioc.mp hk).1.ne', Nat.cast_one, one_smul]
+  have h1 := sum_Ioc_typeI_zeta_smul N (U * V) (vaughanMoebiusTypeICoeff (R := R) U V)
+    (fun _ hm => vaughanMoebiusTypeICoeff_eq_zero_of_lt hm) φ
   rw [sum_Ioc_truncLe_smul, sum_Ioc_truncLe_smul, h1, sum_Ioc_typeII_smul]
   rfl
 
 /-! ### Discrete Abel summation for logarithmic Type I weights -/
 
-/-- Discrete summation by parts for `∑ k ∈ Ioc 0 M, Real.log k • g k`. -/
+/-- Discrete summation by parts for `∑ k ∈ Ioc 0 N, Real.log k • g k`. -/
 theorem sum_Ioc_log_smul_eq_sub {M : Type*} [AddCommGroup M] [Module ℝ M]
     (N : ℕ) (g : ℕ → M) :
     ∑ k ∈ Ioc 0 N, Real.log k • g k =
@@ -204,8 +203,8 @@ theorem sum_Ioc_log_smul_eq_sub {M : Type*} [AddCommGroup M] [Module ℝ M]
     have hG : ∀ k : ℕ, ∑ i ∈ range (k + 1), g' i = ∑ j ∈ Ioc 0 k, g j := fun k => by
       rw [Finset.range_eq_Ico, Finset.sum_eq_sum_Ico_succ_bot (Nat.succ_pos k)]
       simp only [g', ite_true, zero_add]
-      have hIco : Ico 1 (k + 1) = Ioc 0 k := by ext j; simp; omega
-      rw [hIco]
+      rw [show (1 : ℕ) = Order.succ 0 from rfl, show k.succ = Order.succ k from rfl,
+        Finset.Ico_succ_succ_eq_Ioc]
       refine Finset.sum_congr rfl fun j hj => by simp [(Finset.mem_Ioc.mp hj).1.ne']
     rw [hL, Finset.sum_Ioc_by_parts (fun k => Real.log k) g' hpos]
     simp only [zero_add, Nat.cast_one, Real.log_one, zero_smul, sub_zero, hG, Nat.cast_add]
@@ -218,19 +217,17 @@ theorem norm_sum_Ioc_log_smul_le {E : Type*} [NormedAddCommGroup E] [NormedSpace
   rcases eq_or_ne N 0 with rfl | hN
   · simp
   · have hN1 : 1 ≤ N := Nat.one_le_iff_ne_zero.mpr hN
-    have hlog_nonneg : 0 ≤ Real.log N := Real.log_nonneg (by exact_mod_cast hN1)
+    have hlog_nonneg : 0 ≤ Real.log N := Real.log_natCast_nonneg N
     rw [sum_Ioc_log_smul_eq_sub]
     have h1 : ‖Real.log N • (∑ j ∈ Ioc 0 N, g j)‖ ≤ Real.log N * B := by
       rw [norm_smul, Real.norm_of_nonneg hlog_nonneg]
       exact mul_le_mul_of_nonneg_left (hB N (Finset.mem_Ioc.mpr ⟨hN1, le_rfl⟩)) hlog_nonneg
     have htel : ∑ k ∈ Ioc 0 (N - 1),
         (Real.log ((k + 1 : ℕ) : ℝ) - Real.log (k : ℝ)) = Real.log N := by
-      have hIoc : Ioc 0 (N - 1) = Ico 1 N := by ext k; simp; omega
-      rw [hIoc]
-      rcases eq_or_ne N 1 with rfl | _
-      · simp
-      · rw [Finset.sum_Ico_sub (fun k : ℕ => Real.log (k : ℝ)) hN1]
-        simp
+      rw [← Finset.Ico_succ_succ_eq_Ioc, Order.succ_eq_add_one, Order.succ_eq_add_one,
+        zero_add, Nat.sub_add_cancel hN1,
+        Finset.sum_Ico_sub (fun k : ℕ => Real.log (k : ℝ)) hN1]
+      simp
     have h2 : ‖∑ k ∈ Ioc 0 (N - 1),
           (Real.log (k + 1) - Real.log k) • (∑ j ∈ Ioc 0 k, g j)‖ ≤ Real.log N * B := by
       calc ‖∑ k ∈ Ioc 0 (N - 1),
@@ -267,7 +264,6 @@ def dyadicBlock (U M j : ℕ) : Finset ℕ :=
 
 theorem dyadicBlock_def (U M j : ℕ) :
     dyadicBlock U M j = Ioc (max U (2 ^ j - 1)) (min M (2 ^ (j + 1) - 1)) := by
-  unfold dyadicBlock
   rfl
 
 theorem mem_dyadicBlock_iff {U M j m : ℕ} :
@@ -303,11 +299,6 @@ theorem biUnion_dyadicBlock_eq_Ioc (U M : ℕ) :
     exact mem_dyadicBlock_iff.mpr
       ⟨Finset.mem_Ioc.mpr hm, Nat.pow_log_le_self 2 hm_pos.ne',
         Nat.lt_pow_succ_log_self (by decide) m⟩
-
-theorem dyadic_block_count_le (U M : ℕ) :
-    (Icc (Nat.log 2 (U + 1)) (Nat.log 2 M)).card ≤ Nat.log 2 M + 1 := by
-  rw [Nat.card_Icc]
-  omega
 
 theorem dyadicBlock_right_le_double (U M j : ℕ) :
     min M (2 ^ (j + 1) - 1) ≤ 2 * (max U (2 ^ j - 1) + 1) := by
@@ -424,15 +415,17 @@ theorem norm_bilinear_typeII_le_of_inner (L R V N : ℕ) (α β f : ℕ → ℂ)
 
 /-! ### General Vaughan Type I / Type II reduction theorem -/
 
-/-- Bounds the short initial head `∑ n ∈ Ioc 0 (min N U), Λ n * f n` when `‖f n‖ ≤ 1`. -/
-theorem norm_vaughan_head_le (N U : ℕ) {f : ℕ → ℂ} (hf : ∀ n, ‖f n‖ ≤ 1) :
-    ‖∑ n ∈ Ioc 0 (min N U), (Λ n : ℂ) * f n‖ ≤ (Real.log 4 + 4) * U := by
-  calc ‖∑ n ∈ Ioc 0 (min N U), (Λ n : ℂ) * f n‖
-      ≤ ∑ n ∈ Ioc 0 (min N U), ‖(Λ n : ℂ) * f n‖ := norm_sum_le _ _
+/-- Bounds the short initial head `∑ n ∈ Ioc 0 (min N U), Λ n • f n` when
+`‖f n‖ ≤ 1` for `n ∈ Ioc 0 (min N U)`. -/
+theorem norm_vaughan_head_le {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    (N U : ℕ) {f : ℕ → E} (hf : ∀ n ∈ Ioc 0 (min N U), ‖f n‖ ≤ 1) :
+    ‖∑ n ∈ Ioc 0 (min N U), Λ n • f n‖ ≤ (Real.log 4 + 4) * U := by
+  calc ‖∑ n ∈ Ioc 0 (min N U), Λ n • f n‖
+      ≤ ∑ n ∈ Ioc 0 (min N U), ‖Λ n • f n‖ := norm_sum_le _ _
     _ ≤ ∑ n ∈ Ioc 0 (min N U), Λ n := by
-        refine Finset.sum_le_sum fun n _ => ?_
-        rw [norm_mul, Complex.norm_real, Real.norm_of_nonneg vonMangoldt_nonneg]
-        exact mul_le_of_le_one_right vonMangoldt_nonneg (hf n)
+        refine Finset.sum_le_sum fun n hn => ?_
+        rw [norm_smul, Real.norm_of_nonneg vonMangoldt_nonneg]
+        exact mul_le_of_le_one_right vonMangoldt_nonneg (hf n hn)
     _ ≤ (Real.log 4 + 4) * (min N U : ℕ) := by
         have hpsi : ∑ n ∈ Ioc 0 (min N U), Λ n = Chebyshev.psi (min N U : ℕ) := by
           rw [Chebyshev.psi, Nat.floor_natCast]
@@ -442,23 +435,19 @@ theorem norm_vaughan_head_le (N U : ℕ) {f : ℕ → ℂ} (hf : ∀ n, ‖f n�
         gcongr
         exact min_le_right N U
 
-/-- Bounds the linear Type I sum in Vaughan's identity for `Λ`. -/
-theorem norm_vaughan_typeI_lin_le (N U V : ℕ) (f : ℕ → ℂ) {B₁ : ℕ → ℝ}
-    (hB₁ : ∀ m ∈ Ioc 0 (min N (U * V)), ∀ t ∈ Ioc 0 (N / m),
-      ‖∑ k ∈ Ioc 0 t, f (m * k)‖ ≤ B₁ m) :
+private theorem norm_vaughan_typeI_lin_le {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    (N U V : ℕ) (f : ℕ → E) {B₁ : ℕ → ℝ}
+    (hB₁ : ∀ m ∈ Ioc 0 (min N (U * V)), ‖∑ k ∈ Ioc 0 (N / m), f (m * k)‖ ≤ B₁ m) :
     ‖∑ m ∈ Ioc 0 (min N (U * V)),
-        (vaughanVonMangoldtTypeICoeff U V m : ℂ) * ∑ k ∈ Ioc 0 (N / m), f (m * k)‖ ≤
+        vaughanVonMangoldtTypeICoeff U V m • ∑ k ∈ Ioc 0 (N / m), f (m * k)‖ ≤
       Real.log N * ∑ m ∈ Ioc 0 (min N (U * V)), B₁ m := by
-  have hlog_nonneg : 0 ≤ Real.log N := by
-    rcases eq_or_ne N 0 with rfl | hN
-    · simp
-    · exact Real.log_nonneg (by exact_mod_cast Nat.one_le_iff_ne_zero.mpr hN)
-  calc ‖∑ m ∈ Ioc 0 (min N (U * V)), (vaughanVonMangoldtTypeICoeff U V m : ℂ) *
+  have hlog_nonneg : 0 ≤ Real.log N := Real.log_natCast_nonneg N
+  calc ‖∑ m ∈ Ioc 0 (min N (U * V)), vaughanVonMangoldtTypeICoeff U V m •
         ∑ k ∈ Ioc 0 (N / m), f (m * k)‖
       ≤ ∑ m ∈ Ioc 0 (min N (U * V)),
           |vaughanVonMangoldtTypeICoeff U V m| * ‖∑ k ∈ Ioc 0 (N / m), f (m * k)‖ := by
         refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun m _ => ?_)
-        rw [norm_mul, Complex.norm_real, Real.norm_eq_abs]
+        rw [norm_smul, Real.norm_eq_abs]
     _ ≤ ∑ m ∈ Ioc 0 (min N (U * V)), Real.log N * B₁ m := by
         refine Finset.sum_le_sum fun m hm => ?_
         have hm_mem := Finset.mem_Ioc.mp hm
@@ -466,82 +455,61 @@ theorem norm_vaughan_typeI_lin_le (N U V : ℕ) (f : ℕ → ℂ) {B₁ : ℕ �
         have hlog_m : |vaughanVonMangoldtTypeICoeff U V m| ≤ Real.log N :=
           (abs_vaughanVonMangoldtTypeICoeff_le_log U V m).trans
             (Real.log_le_log (Nat.cast_pos.mpr hm_mem.1) hm_le_N)
-        rcases eq_or_ne (N / m) 0 with hNm0 | hNm_pos
-        · have hm_big : N < m := (Nat.div_eq_zero_iff.mp hNm0).resolve_left hm_mem.1.ne'
-          have : m < m := lt_of_le_of_lt (hm_mem.2.trans (min_le_left _ _)) hm_big
-          omega
-        · exact mul_le_mul hlog_m (hB₁ m hm (N / m)
-            (Finset.mem_Ioc.mpr ⟨Nat.pos_of_ne_zero hNm_pos, le_rfl⟩))
-            (norm_nonneg _) hlog_nonneg
+        exact mul_le_mul hlog_m (hB₁ m hm) (norm_nonneg _) hlog_nonneg
     _ = Real.log N * ∑ m ∈ Ioc 0 (min N (U * V)), B₁ m := (Finset.mul_sum _ _ _).symm
 
-/-- Bounds the log-weighted Type I sum in Vaughan's identity for `Λ` via Abel summation. -/
-theorem norm_vaughan_typeI_log_le (N V : ℕ) (f : ℕ → ℂ) {B₁ : ℕ → ℝ}
-    (hB₁ : ∀ d ∈ Ioc 0 (min N V), ∀ t ∈ Ioc 0 (N / d),
-      ‖∑ k ∈ Ioc 0 t, f (d * k)‖ ≤ B₁ d) :
+private theorem norm_vaughan_typeI_log_le {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    (N V : ℕ) (f : ℕ → E) {B₁ : ℕ → ℝ}
+    (hB₁ : ∀ d ∈ Ioc 0 (min N V), ∀ t ∈ Ioc 0 (N / d), ‖∑ k ∈ Ioc 0 t, f (d * k)‖ ≤ B₁ d) :
     ‖∑ d ∈ Ioc 0 (min N V),
-        ((μ d : ℝ) : ℂ) * ∑ k ∈ Ioc 0 (N / d), (Real.log k : ℂ) * f (d * k)‖ ≤
+        (μ d : ℝ) • ∑ k ∈ Ioc 0 (N / d), Real.log k • f (d * k)‖ ≤
       2 * Real.log N * ∑ d ∈ Ioc 0 (min N V), B₁ d := by
-  calc ‖∑ d ∈ Ioc 0 (min N V), ((μ d : ℝ) : ℂ) *
-        ∑ k ∈ Ioc 0 (N / d), (Real.log k : ℂ) * f (d * k)‖
+  calc ‖∑ d ∈ Ioc 0 (min N V), (μ d : ℝ) • ∑ k ∈ Ioc 0 (N / d), Real.log k • f (d * k)‖
       ≤ ∑ d ∈ Ioc 0 (min N V),
           |(μ d : ℝ)| * ‖∑ k ∈ Ioc 0 (N / d), Real.log k • f (d * k)‖ := by
         refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun d _ => ?_)
-        have hsmul : ∑ k ∈ Ioc 0 (N / d), (Real.log k : ℂ) * f (d * k) =
-            ∑ k ∈ Ioc 0 (N / d), Real.log k • f (d * k) :=
-          Finset.sum_congr rfl fun k _ => Complex.real_smul.symm
-        rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, hsmul]
+        rw [norm_smul, Real.norm_eq_abs]
     _ ≤ ∑ d ∈ Ioc 0 (min N V), 2 * Real.log N * B₁ d := by
         refine Finset.sum_le_sum fun d hd => ?_
         have hd_mem := Finset.mem_Ioc.mp hd
         have hμ : |(μ d : ℝ)| ≤ 1 := by
-          rcases moebius_eq_or d with h | h | h <;> simp [h]
-        rcases eq_or_ne (N / d) 0 with h0 | hpos
-        · have hd_big : N < d := (Nat.div_eq_zero_iff.mp h0).resolve_left hd_mem.1.ne'
-          have : d < d := lt_of_le_of_lt (hd_mem.2.trans (min_le_left _ _)) hd_big
-          omega
-        · have hstep := norm_sum_Ioc_log_smul_le (N / d) (fun k => f (d * k)) (hB₁ d hd)
-          have habel : ‖∑ k ∈ Ioc 0 (N / d), Real.log k • f (d * k)‖ ≤ 2 * Real.log N * B₁ d := by
-            refine hstep.trans (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
-              (Real.log_le_log (Nat.cast_pos.mpr (Nat.pos_of_ne_zero hpos))
-                (by exact_mod_cast Nat.div_le_self N d)) (by norm_num)) ?_)
-            exact (norm_nonneg _).trans (hB₁ d hd (N / d)
-              (Finset.mem_Ioc.mpr ⟨Nat.pos_of_ne_zero hpos, le_rfl⟩))
-          calc |(μ d : ℝ)| * ‖∑ k ∈ Ioc 0 (N / d), Real.log k • f (d * k)‖
-              ≤ 1 * (2 * Real.log N * B₁ d) :=
-                mul_le_mul hμ habel (norm_nonneg _) zero_le_one
-            _ = 2 * Real.log N * B₁ d := one_mul _
+          rw [← Int.cast_abs]
+          exact_mod_cast (abs_moebius_le_one (n := d))
+        have hpos : 0 < N / d := Nat.div_pos (hd_mem.2.trans (min_le_left _ _)) hd_mem.1
+        have hstep := norm_sum_Ioc_log_smul_le (N / d) (fun k => f (d * k)) (hB₁ d hd)
+        have habel : ‖∑ k ∈ Ioc 0 (N / d), Real.log k • f (d * k)‖ ≤ 2 * Real.log N * B₁ d := by
+          refine hstep.trans (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
+            (Real.log_le_log (Nat.cast_pos.mpr hpos) (by exact_mod_cast Nat.div_le_self N d))
+            (by norm_num)) ?_)
+          exact (norm_nonneg _).trans (hB₁ d hd (N / d) (Finset.mem_Ioc.mpr ⟨hpos, le_rfl⟩))
+        calc |(μ d : ℝ)| * ‖∑ k ∈ Ioc 0 (N / d), Real.log k • f (d * k)‖
+            ≤ 1 * (2 * Real.log N * B₁ d) := mul_le_mul hμ habel (norm_nonneg _) zero_le_one
+          _ = 2 * Real.log N * B₁ d := one_mul _
     _ = 2 * Real.log N * ∑ d ∈ Ioc 0 (min N V), B₁ d := (Finset.mul_sum _ _ _).symm
 
-/-- General Vaughan Type I / Type II reduction for `∑ n ∈ Ioc 0 N, Λ n * f n`: bounds the
-weighted prime sum in terms of unweighted Type I partial-sum bounds `B₁` and dyadic Type II
-bilinear bounds `B₂` ([Vaughan1977]; [Davenport2000]; [IwaniecKowalski2004]). -/
-theorem norm_sum_vonMangoldt_le_of_typeI_typeII (N U V : ℕ) (f : ℕ → ℂ)
-    (hf : ∀ n, ‖f n‖ ≤ 1) {B₁ : ℕ → ℝ} {B₂ : ℕ → ℝ}
-    (hB₁ : ∀ d ∈ Ioc 0 (min N (max (U * V) V)), ∀ t ∈ Ioc 0 (N / d),
-      ‖∑ k ∈ Ioc 0 t, f (d * k)‖ ≤ B₁ d)
+/-- Foundational step toward `#17963`: general Vaughan Type I / Type II reduction for
+`∑ n ∈ Ioc 0 N, Λ n • f n` in a real normed space `E`, bounding the weighted prime sum in terms of
+unweighted Type I partial-sum bounds `B₁` and dyadic Type II bilinear bounds `B₂` (after
+[Vaughan1977]; [Davenport2000]; [IwaniecKowalski2004]). -/
+theorem norm_sum_vonMangoldt_le_of_typeI_typeII {E : Type*} [NormedAddCommGroup E]
+    [NormedSpace ℝ E] (N U V : ℕ) (f : ℕ → E) (hf : ∀ n ∈ Ioc 0 (min N U), ‖f n‖ ≤ 1)
+    {B₁ : ℕ → ℝ} {B₂ : ℕ → ℝ}
+    (hB₁_lin : ∀ m ∈ Ioc 0 (min N (U * V)), ‖∑ k ∈ Ioc 0 (N / m), f (m * k)‖ ≤ B₁ m)
+    (hB₁_log : ∀ d ∈ Ioc 0 (min N V), ∀ t ∈ Ioc 0 (N / d), ‖∑ k ∈ Ioc 0 t, f (d * k)‖ ≤ B₁ d)
     (hB₂ : ∀ j ∈ Icc (Nat.log 2 (U + 1)) (Nat.log 2 (N / (V + 1))),
-      ‖∑ m ∈ dyadicBlock U (N / (V + 1)) j, (Λ m : ℂ) *
-        ∑ k ∈ Ioc V (N / m), (vaughanTypeIICoeff (R := ℝ) V k : ℂ) * f (m * k)‖ ≤ B₂ j) :
-    ‖∑ n ∈ Ioc 0 N, (Λ n : ℂ) * f n‖ ≤
+      ‖∑ m ∈ dyadicBlock U (N / (V + 1)) j, Λ m •
+        ∑ k ∈ Ioc V (N / m), vaughanTypeIICoeff (R := ℝ) V k • f (m * k)‖ ≤ B₂ j) :
+    ‖∑ n ∈ Ioc 0 N, Λ n • f n‖ ≤
       (Real.log 4 + 4) * U +
         Real.log N * ∑ m ∈ Ioc 0 (min N (U * V)), B₁ m +
         2 * Real.log N * ∑ d ∈ Ioc 0 (min N V), B₁ d +
         ∑ j ∈ Icc (Nat.log 2 (U + 1)) (Nat.log 2 (N / (V + 1))), B₂ j := by
-  have hvaughan := sum_Ioc_vonMangoldt_smul_eq_vaughan N U V f
-  simp_rw [Complex.real_smul] at hvaughan
-  rw [hvaughan]
+  rw [sum_Ioc_vonMangoldt_smul_eq_vaughan N U V f]
   have hhead := norm_vaughan_head_le N U hf
-  have htI_lin := norm_vaughan_typeI_lin_le N U V f fun m hm =>
-    hB₁ m (Finset.mem_Ioc.mpr ⟨(Finset.mem_Ioc.mp hm).1,
-      le_min ((Finset.mem_Ioc.mp hm).2.trans (min_le_left _ _))
-        (((Finset.mem_Ioc.mp hm).2.trans (min_le_right _ _)).trans (le_max_left _ _))⟩)
-  have htI_log := norm_vaughan_typeI_log_le N V f fun d hd =>
-    hB₁ d (Finset.mem_Ioc.mpr ⟨(Finset.mem_Ioc.mp hd).1,
-      le_min ((Finset.mem_Ioc.mp hd).2.trans (min_le_left _ _))
-        (((Finset.mem_Ioc.mp hd).2.trans (min_le_right _ _)).trans (le_max_right _ _))⟩)
-  have htII : ‖∑ m ∈ Ioc U (N / (V + 1)), (Λ m : ℂ) *
-        ∑ k ∈ Ioc V (N / m), (vaughanTypeIICoeff (R := ℝ) V k : ℂ) * f (m * k)‖ ≤
+  have htI_lin := norm_vaughan_typeI_lin_le N U V f hB₁_lin
+  have htI_log := norm_vaughan_typeI_log_le N V f hB₁_log
+  have htII : ‖∑ m ∈ Ioc U (N / (V + 1)), Λ m •
+        ∑ k ∈ Ioc V (N / m), vaughanTypeIICoeff (R := ℝ) V k • f (m * k)‖ ≤
       ∑ j ∈ Icc (Nat.log 2 (U + 1)) (Nat.log 2 (N / (V + 1))), B₂ j := by
     rw [sum_Ioc_eq_sum_dyadic]
     exact (norm_sum_le _ _).trans (Finset.sum_le_sum hB₂)
@@ -552,13 +520,5 @@ theorem norm_sum_vonMangoldt_le_of_typeI_typeII (N U V : ℕ) (f : ℕ → ℂ)
 private example : dyadicBlock 0 0 0 = ∅ := by
   rw [dyadicBlock_def]
   simp
-
-private example (f : ℕ → ℂ) (hf : ∀ n, ‖f n‖ ≤ 1) :
-    ‖∑ n ∈ Ioc 0 0, (Λ n : ℂ) * f n‖ ≤ (Real.log 4 + 4) * (0 : ℕ) +
-      Real.log ((0 : ℕ) : ℝ) * ∑ _m ∈ Ioc 0 (min 0 (0 * 0)), (0 : ℝ) +
-      2 * Real.log ((0 : ℕ) : ℝ) * ∑ _d ∈ Ioc 0 (min 0 0), (0 : ℝ) +
-      ∑ _j ∈ Icc (Nat.log 2 (0 + 1)) (Nat.log 2 (0 / (0 + 1))), (0 : ℝ) :=
-  norm_sum_vonMangoldt_le_of_typeI_typeII 0 0 0 f hf (fun _ hm => by simp at hm)
-    (fun _ _ => by simp [dyadicBlock_def])
 
 end Cslib.NumberTheory.VaughanIdentity

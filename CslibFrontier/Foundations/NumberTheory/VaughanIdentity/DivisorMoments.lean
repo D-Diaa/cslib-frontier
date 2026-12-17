@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.NumberTheory.VaughanIdentity.Convolution
 
+import CslibFrontier.Foundations.NumberTheory.Harmonic
 import Mathlib.NumberTheory.Chebyshev
 import Mathlib.NumberTheory.Harmonic.Bounds
 import Mathlib.Tactic.FieldSimp
@@ -20,31 +21,30 @@ import Mathlib.Tactic.Ring
 /-!
 # Convolution Summation, Dirichlet's Hyperbola Method, and Divisor Moments
 
-Elementary summation identities and second-moment bounds supporting Vaughan's identity and
-bilinear prime sums ([Davenport2000]; [IwaniecKowalski2004]; [MontgomeryVaughan2007];
-[Vaughan1997]):
+Foundational step infrastructure (toward downstream analytic number theory consumers and
+`CslibFrontierResults/` registration tracked in `#17963`, without claiming primary-source-verified
+endpoints) for Dirichlet-convolution summation, Dirichlet's hyperbola identity, and second-moment
+bounds (after [Davenport2000]; [IwaniecKowalski2004]; [MontgomeryVaughan2007]).
 
 ## Main results
 
 * `Cslib.NumberTheory.VaughanIdentity.sum_Ioc_antidiagonal_eq` and `sum_Ioc_mul_smul_eq`:
   rearrangement of Dirichlet-convolution sums over `Finset.Ioc 0 N`.
 * `Cslib.NumberTheory.VaughanIdentity.sum_Ioc_mul_eq_hyperbola` and
-  `sum_Ioc_divisor_card_eq_hyperbola`: Dirichlet's hyperbola identity for general convolutions
-  and for the divisor function `d(n)`.
+  `sum_Ioc_divisor_card_eq_hyperbola`: foundational steps toward `#17963` for Dirichlet's hyperbola
+  identity on general convolutions and the divisor function `d(n)`.
 * `Cslib.NumberTheory.VaughanIdentity.divisors_card_mul_le`, `sum_Ioc_divisor_card_le`,
   `sum_Ioc_divisor_card_div_le`, and `sum_Ioc_divisor_card_sq_le`: submultiplicativity of `d(n)`
-  and elementary upper bounds on `∑_{n ≤ N} d(n)`, `∑_{n ≤ N} d(n) / n`, and
+  and upper bounds on `∑_{n ≤ N} d(n)`, `∑_{n ≤ N} d(n) / n`, and
   `∑_{n ≤ N} d(n) ^ 2 ≤ N (log N + 1) ^ 3`.
-* `Cslib.NumberTheory.VaughanIdentity.sum_Ioc_vonMangoldt_sq_le`,
-  `sum_Ioc_vaughanVonMangoldtTypeICoeff_sq_le`, and `sum_Ioc_vaughanTypeIICoeff_sq_le`:
-  `ℓ²` coefficient bounds for `Λ`, Type I, and Type II weights.
+* `Cslib.NumberTheory.VaughanIdentity.sum_Ioc_vonMangoldt_sq_le` and
+  `sum_Ioc_vaughanTypeIICoeff_sq_le`: `ℓ²` coefficient bounds for `Λ` and Vaughan Type II weights.
 
 ## References
 
 * [H. Davenport, *Multiplicative Number Theory*][Davenport2000]
 * [H. Iwaniec and E. Kowalski, *Analytic Number Theory*][IwaniecKowalski2004]
 * [H. L. Montgomery and R. C. Vaughan, *Multiplicative Number Theory I*][MontgomeryVaughan2007]
-* [R. C. Vaughan, *The Hardy–Littlewood Method*][Vaughan1997]
 -/
 
 public section
@@ -110,27 +110,7 @@ theorem sum_Ioc_mul_smul_eq {R M : Type*} [Semiring R] [AddCommMonoid M] [Module
   refine Finset.sum_congr rfl fun a _ => ?_
   rw [Finset.smul_sum]
 
-/-- Commuted nested expansion of `∑ n ∈ Ioc 0 N, (f * g) n • φ n` over `b ∈ Ioc 0 N` and
-`a ∈ Ioc 0 (N / b)`. -/
-theorem sum_Ioc_mul_smul_eq_swap {R M : Type*} [CommSemiring R] [AddCommMonoid M] [Module R M]
-    (N : ℕ) (f g : ArithmeticFunction R) (φ : ℕ → M) :
-    ∑ n ∈ Ioc 0 N, (f * g) n • φ n =
-      ∑ b ∈ Ioc 0 N, g b • ∑ a ∈ Ioc 0 (N / b), f a • φ (a * b) := by
-  rw [mul_comm, sum_Ioc_mul_smul_eq]
-  refine Finset.sum_congr rfl fun b _ => ?_
-  congr 1
-  refine Finset.sum_congr rfl fun a _ => ?_
-  rw [mul_comm]
-
 /-! ### Dirichlet's hyperbola identity -/
-
-private theorem sum_Ioc_split_at {M : Type*} [AddCommMonoid M] {A B : ℕ} (hAB : A ≤ B)
-    (h : ℕ → M) : ∑ x ∈ Ioc 0 B, h x = ∑ x ∈ Ioc 0 A, h x + ∑ x ∈ Ioc A B, h x := by
-  have hunion : Ioc 0 A ∪ Ioc A B = Ioc 0 B := Finset.Ioc_union_Ioc_eq_Ioc (Nat.zero_le A) hAB
-  have hdisj : Disjoint (Ioc 0 A) (Ioc A B) := Finset.disjoint_left.mpr fun x hx₁ hx₂ => by
-    simp only [Finset.mem_Ioc] at hx₁ hx₂
-    omega
-  rw [← hunion, Finset.sum_union hdisj]
 
 private theorem sum_Ioc_swap_Ioc_div {M : Type*} [AddCommMonoid M]
     {U V N : ℕ} (hUV_gt : N < (U + 1) * (V + 1)) (f : ℕ → ℕ → M) :
@@ -167,26 +147,28 @@ private theorem sum_Ioc_antidiagonal_split {M : Type*} [AddCommGroup M]
     have hNU : N ≤ U := by simpa using hUV_gt
     have hsplit : ∑ a ∈ Ioc 0 U, ∑ b ∈ Ioc 0 (N / a), f a b =
         ∑ a ∈ Ioc 0 N, ∑ b ∈ Ioc 0 (N / a), f a b := by
-      rw [sum_Ioc_split_at hNU (fun a => ∑ b ∈ Ioc 0 (N / a), f a b)]
+      rw [← Finset.sum_Ioc_consecutive (fun a => ∑ b ∈ Ioc 0 (N / a), f a b) (Nat.zero_le N) hNU]
       have hzero : ∑ a ∈ Ioc N U, ∑ b ∈ Ioc 0 (N / a), f a b = 0 :=
         Finset.sum_eq_zero fun a ha => by
           rw [Nat.div_eq_of_lt (Finset.mem_Ioc.mp ha).1]; simp
       rw [hzero, add_zero]
     simp [hsplit]
   · have hUN : U ≤ N := le_trans (Nat.le_mul_of_pos_right U (Nat.pos_of_ne_zero hV0)) hUV_le
-    have hsplit_a := sum_Ioc_split_at hUN (fun a => ∑ b ∈ Ioc 0 (N / a), f a b)
+    have hsplit_a :=
+      (Finset.sum_Ioc_consecutive (fun a => ∑ b ∈ Ioc 0 (N / a), f a b) (Nat.zero_le U) hUN).symm
     have hsplit_b : ∀ b ∈ Ioc 0 V, ∑ a ∈ Ioc 0 (N / b), f a b =
         ∑ a ∈ Ioc 0 U, f a b + ∑ a ∈ Ioc U (N / b), f a b := fun b hb => by
       have hUb : U ≤ N / b := (Nat.le_div_iff_mul_le (Finset.mem_Ioc.mp hb).1).mpr
         ((Nat.mul_le_mul_left U (Finset.mem_Ioc.mp hb).2).trans hUV_le)
-      exact sum_Ioc_split_at hUb (fun a => f a b)
+      exact (Finset.sum_Ioc_consecutive (fun a => f a b) (Nat.zero_le U) hUb).symm
     rw [hsplit_a, sum_Ioc_swap_Ioc_div hUV_gt f,
       Finset.sum_congr rfl (fun b hb => hsplit_b b hb), Finset.sum_add_distrib,
       Finset.sum_comm (s := Ioc 0 V) (t := Ioc 0 U)]
     abel
 
-/-- Dirichlet's hyperbola identity for a convolution `f * g` over `Ioc 0 N` when
-`U * V ≤ N < (U + 1) * (V + 1)` (after [Davenport2000]; [IwaniecKowalski2004]). -/
+/-- Foundational algebraic step toward `#17963`: Dirichlet's hyperbola identity for a
+convolution `f * g` over `Ioc 0 N` when `U * V ≤ N < (U + 1) * (V + 1)` (after [Davenport2000];
+[IwaniecKowalski2004]). -/
 theorem sum_Ioc_mul_eq_hyperbola {R : Type*} [CommRing R] (f g : ArithmeticFunction R)
     {U V N : ℕ} (hUV_le : U * V ≤ N) (hUV_gt : N < (U + 1) * (V + 1)) :
     ∑ n ∈ Ioc 0 N, (f * g) n =
@@ -206,8 +188,9 @@ theorem sum_Ioc_mul_eq_hyperbola {R : Type*} [CommRing R] (f g : ArithmeticFunct
   rw [Finset.mul_sum]
   refine Finset.sum_congr rfl fun a _ => mul_comm _ _
 
-/-- Dirichlet's hyperbola divisor-sum identity:
-`∑ n ∈ Ioc 0 N, n.divisors.card = 2 * ∑ a ∈ Ioc 0 (Nat.sqrt N), (N / a) - (Nat.sqrt N) ^ 2`. -/
+/-- Foundational algebraic step toward `#17963`: Dirichlet's hyperbola divisor-sum identity
+`∑ n ∈ Ioc 0 N, n.divisors.card = 2 * ∑ a ∈ Ioc 0 (Nat.sqrt N), (N / a) - (Nat.sqrt N) ^ 2`
+(after [Davenport2000]; [IwaniecKowalski2004]). -/
 theorem sum_Ioc_divisor_card_eq_hyperbola (N : ℕ) :
     ∑ n ∈ Ioc 0 N, n.divisors.card =
       2 * ∑ a ∈ Ioc 0 (Nat.sqrt N), (N / a) - (Nat.sqrt N) ^ 2 := by
@@ -219,20 +202,13 @@ theorem sum_Ioc_divisor_card_eq_hyperbola (N : ℕ) :
     have hhyp := sum_Ioc_mul_eq_hyperbola (R := ℤ) (ζ : ArithmeticFunction ℤ)
       (ζ : ArithmeticFunction ℤ) hle hgt
     have hdiv : ∀ n ∈ Ioc 0 N, ((ζ * ζ : ArithmeticFunction ℤ) n) = (n.divisors.card : ℤ) := by
-      intro n hn
-      have hn0 : n ≠ 0 := (Finset.mem_Ioc.mp hn).1.ne'
-      have h1 : ∀ d ∈ n.divisors, (ζ : ArithmeticFunction ℤ) d *
-          (ζ : ArithmeticFunction ℤ) (n / d) = (1 : ℤ) := by
-        intro d hd
-        have hd0 : d ≠ 0 := (Nat.pos_of_mem_divisors hd).ne'
-        have hnd0 : n / d ≠ 0 := (Nat.div_ne_zero_iff_of_dvd (Nat.dvd_of_mem_divisors hd)).mpr
-          ⟨hn0, hd0⟩
-        simp [zeta_apply_ne hd0, zeta_apply_ne hnd0]
-      rw [ArithmeticFunction.mul_apply, Nat.sum_divisorsAntidiagonal (fun d q =>
-        (ζ : ArithmeticFunction ℤ) d * (ζ : ArithmeticFunction ℤ) q),
-        Finset.sum_congr rfl h1, Finset.sum_const, nsmul_eq_mul, mul_one]
+      intro n _
+      rw [coe_zeta_mul_apply]
+      have h1 : ∀ d ∈ n.divisors, (ζ : ArithmeticFunction ℤ) d = 1 := fun d hd =>
+        by simp [zeta_apply_ne (Nat.pos_of_mem_divisors hd).ne']
+      rw [Finset.sum_congr rfl h1, Finset.sum_const, nsmul_eq_mul, mul_one]
     have hconst : ∀ M : ℕ, ∑ a ∈ Ioc 0 M, (ζ : ArithmeticFunction ℤ) a = (M : ℤ) := fun M => by
-      have h1 : ∀ a ∈ Ioc 0 M, (ζ : ArithmeticFunction ℤ) a = (1 : ℤ) := fun a ha => by
+      have h1 : ∀ a ∈ Ioc 0 M, (ζ : ArithmeticFunction ℤ) a = 1 := fun a ha => by
         simp [zeta_apply_ne (Finset.mem_Ioc.mp ha).1.ne']
       rw [Finset.sum_congr rfl h1, Finset.sum_const, Nat.card_Ioc, tsub_zero, nsmul_eq_mul, mul_one]
     rw [Finset.sum_congr rfl hdiv] at hhyp
@@ -265,37 +241,19 @@ theorem sum_Ioc_divisor_card_eq_hyperbola (N : ℕ) :
 theorem divisors_card_mul_le {a b : ℕ} (ha : a ≠ 0) (hb : b ≠ 0) :
     (a * b).divisors.card ≤ a.divisors.card * b.divisors.card := by
   rw [← Finset.card_product]
-  refine Finset.card_le_card_of_surjOn (fun p => p.1 * p.2) ?_
-  intro d hd
-  obtain ⟨hd_dvd, _⟩ := Nat.mem_divisors.mp hd
-  set u := d.gcd a
-  have hu_dvd_d : u ∣ d := Nat.gcd_dvd_left d a
-  have hu_dvd_a : u ∣ a := Nat.gcd_dvd_right d a
-  have hd_ne : d ≠ 0 := fun hd0 => mul_ne_zero ha hb (Nat.eq_zero_of_zero_dvd (hd0 ▸ hd_dvd))
-  have hu_pos : 0 < u := Nat.gcd_pos_of_pos_left a (Nat.pos_of_ne_zero hd_ne)
-  set v := d / u
-  have huv : u * v = d := Nat.mul_div_cancel' hu_dvd_d
-  have hv_dvd_b : v ∣ b := by
-    have hcop : Nat.Coprime (a / u) v := (Nat.coprime_div_gcd_div_gcd hu_pos).symm
-    have hdvd : v ∣ (a / u) * b := by
-      have h1 : u * v ∣ u * ((a / u) * b) := by
-        rw [← mul_assoc, Nat.mul_div_cancel' hu_dvd_a, huv]
-        exact hd_dvd
-      exact (Nat.mul_dvd_mul_iff_left hu_pos).mp h1
-    exact hcop.symm.dvd_of_dvd_mul_left hdvd
-  exact ⟨(u, v), Finset.mem_product.mpr ⟨Nat.mem_divisors.mpr ⟨hu_dvd_a, ha⟩,
-    Nat.mem_divisors.mpr ⟨hv_dvd_b, hb⟩⟩, huv⟩
+  refine Finset.card_le_card_of_surjOn (fun p => p.1 * p.2) fun d hd => ?_
+  obtain ⟨u, v, hu, hv, rfl⟩ := exists_dvd_and_dvd_of_dvd_mul (Nat.mem_divisors.mp hd).1
+  exact ⟨(u, v), Finset.mem_product.mpr ⟨Nat.mem_divisors.mpr ⟨hu, ha⟩,
+    Nat.mem_divisors.mpr ⟨hv, hb⟩⟩, rfl⟩
 
 private theorem sum_Ioc_inv_le_log_add_one (N : ℕ) :
     ∑ a ∈ Ioc 0 N, (a : ℝ)⁻¹ ≤ Real.log N + 1 := by
   have hcast : ∑ a ∈ Ioc 0 N, (a : ℝ)⁻¹ = (harmonic N : ℝ) := by
-    rw [harmonic_eq_sum_Icc, Rat.cast_sum]
-    rcases eq_or_ne N 0 with rfl | hN
-    · simp
-    · have hIoc : Icc 1 N = Ioc 0 N := by ext x; simp; omega
-      rw [hIoc]
-      refine Finset.sum_congr rfl fun a _ => ?_
-      rw [Rat.cast_inv, Rat.cast_natCast]
+    rw [cast_harmonic, ← Finset.Icc_succ_left_eq_Ioc, ← Finset.Ico_succ_right_eq_Icc,
+      Order.succ_eq_add_one, Order.succ_eq_add_one, zero_add,
+      show Ico 1 (N + 1) = Ico (0 + 1) (N + 1) by simp,
+      ← Finset.sum_Ico_add' (fun k : ℕ => (k : ℝ)⁻¹) 0 N 1, Finset.range_eq_Ico]
+    simp
   rw [hcast]
   linarith [harmonic_le_one_add_log N]
 
@@ -315,10 +273,9 @@ theorem sum_Ioc_divisor_card_le (N : ℕ) :
         refine Finset.sum_congr rfl fun a _ => ?_
         rw [Finset.sum_const, Nat.card_Ioc, tsub_zero, nsmul_eq_mul, mul_one]
     _ ≤ ∑ a ∈ Ioc 0 N, (N : ℝ) * (a : ℝ)⁻¹ := by
-        refine Finset.sum_le_sum fun a ha => ?_
-        have ha_pos : (0 : ℝ) < a := Nat.cast_pos.mpr (Finset.mem_Ioc.mp ha).1
-        rw [← div_eq_mul_inv, le_div_iff₀ ha_pos]
-        exact_mod_cast Nat.div_mul_le_self N a
+        refine Finset.sum_le_sum fun a _ => ?_
+        rw [← div_eq_mul_inv]
+        exact Nat.cast_div_le
     _ = (N : ℝ) * ∑ a ∈ Ioc 0 N, (a : ℝ)⁻¹ := (Finset.mul_sum _ _ _).symm
     _ ≤ (N : ℝ) * (Real.log N + 1) :=
         mul_le_mul_of_nonneg_left (sum_Ioc_inv_le_log_add_one N) (Nat.cast_nonneg N)
@@ -352,8 +309,9 @@ theorem sum_Ioc_divisor_card_div_le (N : ℕ) :
         have hnonneg : 0 ≤ ∑ a ∈ Ioc 0 N, (a : ℝ)⁻¹ := Finset.sum_nonneg fun _ _ => by positivity
         exact pow_le_pow_left₀ hnonneg (sum_Ioc_inv_le_log_add_one N) 2
 
-/-- Classical second-moment bound for the divisor function:
-`∑ k ∈ Ioc 0 N, d(k) ^ 2 ≤ N * (log N + 1) ^ 3`. -/
+/-- Foundational step toward `#17963`: classical second-moment bound for the divisor function
+`∑ k ∈ Ioc 0 N, d(k) ^ 2 ≤ N * (log N + 1) ^ 3` (after [IwaniecKowalski2004];
+[MontgomeryVaughan2007]). -/
 theorem sum_Ioc_divisor_card_sq_le (N : ℕ) :
     ∑ k ∈ Ioc 0 N, (k.divisors.card : ℝ) ^ 2 ≤ (N : ℝ) * (Real.log N + 1) ^ 3 := by
   have hsq : ∀ k ∈ Ioc 0 N, (k.divisors.card : ℝ) ^ 2 ≤
@@ -387,17 +345,13 @@ theorem sum_Ioc_divisor_card_sq_le (N : ℕ) :
           (sum_Ioc_divisor_card_le (N / a)) (Nat.cast_nonneg _)
     _ ≤ ∑ a ∈ Ioc 0 N, (a.divisors.card : ℝ) * (((N : ℝ) / a) * (Real.log N + 1)) := by
         refine Finset.sum_le_sum fun a ha => mul_le_mul_of_nonneg_left ?_ (Nat.cast_nonneg _)
-        have ha_pos : (0 : ℝ) < a := Nat.cast_pos.mpr (Finset.mem_Ioc.mp ha).1
-        have hdiv : ((N / a : ℕ) : ℝ) ≤ (N : ℝ) / a := by
-          rw [le_div_iff₀ ha_pos]; exact_mod_cast Nat.div_mul_le_self N a
+        have hpos : 0 < N / a := Nat.div_pos (Finset.mem_Ioc.mp ha).2 (Finset.mem_Ioc.mp ha).1
         have hlog : Real.log (N / a : ℕ) + 1 ≤ Real.log N + 1 := by
-          have hpos : 0 < N / a := Nat.div_pos (Finset.mem_Ioc.mp ha).2 (Finset.mem_Ioc.mp ha).1
           linarith [Real.log_le_log (Nat.cast_pos.mpr hpos)
             (Nat.cast_le.mpr (Nat.div_le_self N a))]
-        have hpos : 0 < N / a := Nat.div_pos (Finset.mem_Ioc.mp ha).2 (Finset.mem_Ioc.mp ha).1
         have hlog_nn : 0 ≤ Real.log (N / a : ℕ) + 1 := by
-          linarith [Real.log_nonneg (by exact_mod_cast hpos : (1 : ℝ) ≤ (N / a : ℕ))]
-        exact mul_le_mul hdiv hlog hlog_nn (by positivity)
+          linarith [Real.log_natCast_nonneg (N / a)]
+        exact mul_le_mul Nat.cast_div_le hlog hlog_nn (by positivity)
     _ = (N : ℝ) * (Real.log N + 1) * ∑ a ∈ Ioc 0 N, (a.divisors.card : ℝ) / a := by
         rw [Finset.mul_sum]
         refine Finset.sum_congr rfl fun a _ => by ring
@@ -428,40 +382,6 @@ theorem sum_Ioc_vonMangoldt_sq_le {N : ℕ} (hN : 1 ≤ N) :
     _ ≤ Real.log N * ((Real.log 4 + 4) * N) := mul_le_mul_of_nonneg_left hsum hlog_nonneg
     _ = (Real.log 4 + 4) * (N : ℝ) * Real.log N := by ring
 
-/-- Second-moment bound for `Λ` valid for every `N : ℕ`. -/
-theorem sum_Ioc_vonMangoldt_sq_le_all (N : ℕ) :
-    ∑ n ∈ Ioc 0 N, Λ n ^ 2 ≤ (Real.log 4 + 4) * (N : ℝ) * (Real.log N + 1) := by
-  rcases eq_or_ne N 0 with rfl | hN
-  · simp
-  · refine (sum_Ioc_vonMangoldt_sq_le (Nat.one_le_iff_ne_zero.mpr hN)).trans ?_
-    gcongr
-    linarith
-
-/-- Second-moment bound for Vaughan Type I coefficients:
-`∑ m ∈ Ioc 0 M, vaughanVonMangoldtTypeICoeff U V m ^ 2 ≤ M * (log M + 1) ^ 2`. -/
-theorem sum_Ioc_vaughanVonMangoldtTypeICoeff_sq_le (U V M : ℕ) :
-    ∑ m ∈ Ioc 0 M, vaughanVonMangoldtTypeICoeff U V m ^ 2 ≤
-      (M : ℝ) * (Real.log M + 1) ^ 2 := by
-  rcases eq_or_ne M 0 with rfl | hM
-  · simp
-  · have hM1 : 1 ≤ M := Nat.one_le_iff_ne_zero.mpr hM
-    have hlog_nonneg : 0 ≤ Real.log M := Real.log_nonneg (by exact_mod_cast hM1)
-    calc ∑ m ∈ Ioc 0 M, vaughanVonMangoldtTypeICoeff U V m ^ 2
-        ≤ ∑ _m ∈ Ioc 0 M, (Real.log M) ^ 2 := by
-          refine Finset.sum_le_sum fun m hm => ?_
-          rw [← sq_abs]
-          have hm_pos : 0 < m := (Finset.mem_Ioc.mp hm).1
-          have hm_le : (m : ℝ) ≤ M := by exact_mod_cast (Finset.mem_Ioc.mp hm).2
-          have hlog : Real.log m ≤ Real.log M := Real.log_le_log (Nat.cast_pos.mpr hm_pos) hm_le
-          have habs : |vaughanVonMangoldtTypeICoeff U V m| ≤ Real.log M :=
-            (abs_vaughanVonMangoldtTypeICoeff_le_log U V m).trans hlog
-          exact pow_le_pow_left₀ (abs_nonneg _) habs 2
-      _ = (M : ℝ) * (Real.log M) ^ 2 := by
-          rw [Finset.sum_const, Nat.card_Ioc, tsub_zero, nsmul_eq_mul]
-      _ ≤ (M : ℝ) * (Real.log M + 1) ^ 2 := by
-          gcongr
-          linarith
-
 /-- Second-moment bound for Vaughan Type II coefficients:
 `∑ k ∈ Ioc 0 K, vaughanTypeIICoeff V k ^ 2 ≤ K * (log K + 1) ^ 3`. -/
 theorem sum_Ioc_vaughanTypeIICoeff_sq_le (V K : ℕ) :
@@ -473,17 +393,5 @@ theorem sum_Ioc_vaughanTypeIICoeff_sq_le (V K : ℕ) :
         rw [← sq_abs]
         exact pow_le_pow_left₀ (abs_nonneg _) (abs_vaughanTypeIICoeff_le_card_divisors V k) 2
     _ ≤ (K : ℝ) * (Real.log K + 1) ^ 3 := sum_Ioc_divisor_card_sq_le K
-
-private example : ∑ n ∈ Ioc 0 6, n.divisors.card =
-    2 * ∑ a ∈ Ioc 0 (Nat.sqrt 6), 6 / a - (Nat.sqrt 6) ^ 2 :=
-  sum_Ioc_divisor_card_eq_hyperbola 6
-
-private example : ∑ n ∈ Ioc 0 0, n.divisors.card =
-    2 * ∑ a ∈ Ioc 0 (Nat.sqrt 0), 0 / a - (Nat.sqrt 0) ^ 2 :=
-  sum_Ioc_divisor_card_eq_hyperbola 0
-
-private example : ∑ n ∈ Ioc 0 0, Λ n ^ 2 ≤
-    (Real.log 4 + 4) * ((0 : ℕ) : ℝ) * (Real.log ((0 : ℕ) : ℝ) + 1) :=
-  sum_Ioc_vonMangoldt_sq_le_all 0
 
 end Cslib.NumberTheory.VaughanIdentity
