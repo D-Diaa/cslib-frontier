@@ -30,8 +30,6 @@ finite-order bounds for `Real.Gamma`, `Complex.Gamma`, and Deligne's archimedean
   unit-strip and squared comparison bounds for `Complex.Gamma`.
 * `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_le_strip`:
   `‖Complex.Gamma w‖ ≤ 1 / a + Real.exp (-1)` for `0 < a ≤ w.re ≤ 1`.
-* `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_bound_re_ge_one`:
-  `‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ (‖s‖ + 1)` for `1 ≤ s.re`.
 * `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.stirling_bound_re_ge_zero`,
   `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.half_bound_re_ge_zero`,
   `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.gammaReal_bound_re_ge_zero`:
@@ -42,9 +40,8 @@ finite-order bounds for `Real.Gamma`, `Complex.Gamma`, and Deligne's archimedean
 
 ## References
 
-* [DLMF], §5.2(i) Eq. 5.2.1, §5.4(i) Eq. 5.4.6 (background; tightened here via `exp (-1)`),
-  §5.5(i) Eq. 5.5.1, §5.6(ii) Eq. 5.6.6, and §5.11(i)–(ii) for Stirling bounds in the right
-  half-plane.
+* [DLMF], §5.2(i) Eq. 5.2.1, §5.5(i) Eq. 5.5.1, §5.6(ii) Eq. 5.6.6, and §5.11(i)–(ii) for
+  Stirling bounds in the right half-plane.
 * Ported, consolidated, and adapted from `GammaBounds.lean` and the `Gamma` submodule
   (`IntegralBounds.lean`, `GammaStirlingAux.lean`, `StripBounds.lean`) in
   [`AlexKontorovich/PrimeNumberTheoremAnd`](https://github.com/AlexKontorovich/PrimeNumberTheoremAnd/tree/471f10c8164d59ed782680c5cd5d884e632e43c9)
@@ -241,12 +238,6 @@ private lemma norm_Gamma_le_rpow_of_re_ge_one {s : ℂ} (hs : 1 ≤ s.re) :
         Real.rpow_le_rpow (norm_nonneg _) (by linarith) (Nat.cast_nonneg m)
     _ ≤ (1 + ‖s‖) ^ ‖s‖ :=
         Real.rpow_le_rpow_of_exponent_le (by linarith [norm_nonneg s]) hm_le
-
-/-- For `re s ≥ 1`, `‖Γ(s)‖ ≤ (1 + ‖s‖) ^ (‖s‖ + 1)`. -/
-theorem norm_bound_re_ge_one {s : ℂ} (hs : 1 ≤ s.re) :
-    ‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ (‖s‖ + 1) :=
-  (norm_Gamma_le_rpow_of_re_ge_one hs).trans
-    (Real.rpow_le_rpow_of_exponent_le (by linarith [norm_nonneg s]) (by linarith))
 
 /-- **Explicit-constant Stirling-type upper bound for `Re(s) ≥ 0` and `‖s‖ ≥ 1`** ([DLMF], §5.11):
 `‖Γ(s)‖ ≤ exp (‖s‖ · log (1 + ‖s‖))`. -/
