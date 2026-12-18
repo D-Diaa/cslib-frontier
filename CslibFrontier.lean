@@ -9391,6 +9391,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Ker
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.RectMatMul.Fast
 public import CslibFrontier.Languages.SQL.Column
 public import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.Extraction
+public import CslibFrontier.Foundations.Analysis.SpecialFunctions.BeurlingSelbergVaaler
 public import CslibFrontier.Computability.Complexity.Classes.Oracle.BQP.SimonCircuit
 public import CslibFrontier.Foundations.GroupTheory.IcosahedralRep
 public import CslibFrontier.Computability.PolyTime.FieldOps.BivariateInterp
