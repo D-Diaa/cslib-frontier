@@ -250,24 +250,15 @@ private theorem isHermitian_le_sqrt_sq {Y : Matrix n n 𝕜} (hY : Y.IsHermitian
   classical
   have hY2 : (Y * Y).PosSemidef := by
     simpa only [hY.eq] using posSemidef_conjTranspose_mul_self Y
+  have hcont : ContinuousOn (fun x : ℝ => Real.sqrt (x * x)) (spectrum ℝ Y) :=
+    (continuousOn_id.mul continuousOn_id).sqrt
   have hcfc : CFC.sqrt (Y * Y) = cfc (fun x : ℝ => Real.sqrt (x * x)) Y := by
-    refine (CFC.sqrt_eq_iff (Y * Y) (cfc (fun x : ℝ => Real.sqrt (x * x)) Y) hY2.nonneg ?_).mpr
-      ?_
-    · exact cfc_nonneg fun x _ => Real.sqrt_nonneg _
-    · have hcont : ContinuousOn (fun x : ℝ => Real.sqrt (x * x)) (spectrum ℝ Y) := by
-        rw [continuousOn_iff_continuous_domRestrict]
-        fun_prop
-      have hid : ContinuousOn (fun x : ℝ => x) (spectrum ℝ Y) := by
-        rw [continuousOn_iff_continuous_domRestrict]
-        fun_prop
-      calc
-        cfc (fun x : ℝ => Real.sqrt (x * x)) Y * cfc (fun x : ℝ => Real.sqrt (x * x)) Y
-            = cfc (fun x : ℝ => Real.sqrt (x * x) * Real.sqrt (x * x)) Y :=
-                (cfc_mul _ _ Y hcont hcont).symm
-        _ = cfc (fun x : ℝ => x * x) Y :=
-                cfc_congr fun x _ => Real.mul_self_sqrt (mul_self_nonneg x)
-        _ = cfc (fun x : ℝ => x) Y * cfc (fun x : ℝ => x) Y := cfc_mul _ _ Y hid hid
-        _ = Y * Y := by rw [cfc_id' ℝ Y hY.isSelfAdjoint]
+    refine (CFC.sqrt_eq_iff (Y * Y) _ hY2.nonneg
+      (cfc_nonneg fun x _ => Real.sqrt_nonneg _)).mpr ?_
+    rw [← cfc_mul _ _ Y hcont hcont,
+      cfc_congr fun x _ => Real.mul_self_sqrt (mul_self_nonneg x),
+      cfc_mul (fun x : ℝ => x) (fun x : ℝ => x) Y continuousOn_id continuousOn_id,
+      cfc_id' ℝ Y hY.isSelfAdjoint]
   rw [hcfc]
   conv_lhs => rw [← cfc_id' ℝ Y hY.isSelfAdjoint]
   refine hY.cfc_le_cfc_iff.mpr fun i => ?_
@@ -1057,24 +1048,18 @@ theorem geomMeanWeighted_symm {A B : Matrix n n 𝕜} (hA : A.PosDef) (hB : B.Po
   have hPu : IsUnit P.det := (isUnit_iff_isUnit_det P).mp hP.isUnit
   have hU_mem : U ∈ unitaryGroup n 𝕜 := by
     rw [mem_unitaryGroup_iff']
-    calc
-      star U * U = P⁻¹ * (Kᴴ * K) * P⁻¹ := by
-            simp only [U, star_eq_conjTranspose, conjTranspose_mul, hP.inv.isHermitian.eq,
-              Matrix.mul_assoc]
-      _ = (P⁻¹ * P) * (P * P⁻¹) := by
-            rw [← hPP]
-            simp only [Matrix.mul_assoc]
-      _ = 1 := by
-            rw [Matrix.nonsing_inv_mul P hPu, Matrix.mul_nonsing_inv P hPu, Matrix.mul_one]
+    simp only [U, star_eq_conjTranspose, conjTranspose_mul, hP.inv.isHermitian.eq]
+    rw [Matrix.mul_assoc, ← Matrix.mul_assoc Kᴴ K P⁻¹, ← hPP, ← Matrix.mul_assoc P⁻¹ (P * P) P⁻¹,
+      ← Matrix.mul_assoc P⁻¹ P P, Matrix.nonsing_inv_mul P hPu, Matrix.one_mul,
+      Matrix.mul_nonsing_inv P hPu]
   have hUP : U * P = K := by rw [Matrix.mul_assoc, Matrix.nonsing_inv_mul P hPu, Matrix.mul_one]
   have hPU : P * Uᴴ = Kᴴ := by
     rw [← conjTranspose_conjTranspose P, ← conjTranspose_mul, hP.isHermitian.eq, hUP]
   have hKH : Kᴴ = T * S⁻¹ := by simp only [K, conjTranspose_mul, hTH, hSinvH]
   have hUK : U * (Kᴴ * K) * Uᴴ = S⁻¹ * B * S⁻¹ := by
+    rw [← hPP]
     calc
-      U * (Kᴴ * K) * Uᴴ = (U * P) * (P * Uᴴ) := by
-            rw [← hPP]
-            simp only [Matrix.mul_assoc]
+      U * (P * P) * Uᴴ = (U * P) * (P * Uᴴ) := by simp only [Matrix.mul_assoc]
       _ = S⁻¹ * (T * T) * S⁻¹ := by simp only [hUP, hPU, K, hKH, Matrix.mul_assoc]
       _ = S⁻¹ * B * S⁻¹ := by rw [hTT]
   have hN_inv : T⁻¹ * A * T⁻¹ = (Kᴴ * K)⁻¹ := by
@@ -1085,17 +1070,16 @@ theorem geomMeanWeighted_symm {A B : Matrix n n 𝕜} (hA : A.PosDef) (hB : B.Po
   have hP_mid : K * CFC.rpow (Kᴴ * K) (t - 1) * Kᴴ = U * CFC.rpow (Kᴴ * K) t * Uᴴ := by
     have hPr : P = CFC.rpow (Kᴴ * K) (1 / 2) := by
       simpa only [CFC.rpow_eq_pow] using CFC.sqrt_eq_rpow (a := Kᴴ * K)
+    have hmid : P * CFC.rpow (Kᴴ * K) (t - 1) * P = CFC.rpow (Kᴴ * K) t := by
+      rw [hPr]
+      simp only [CFC.rpow_eq_pow]
+      rw [← CFC.rpow_add hKK_pos.isUnit, ← CFC.rpow_add hKK_pos.isUnit]
+      ring_nf
+    rw [← hmid]
     calc
       K * CFC.rpow (Kᴴ * K) (t - 1) * Kᴴ
           = (U * P) * CFC.rpow (Kᴴ * K) (t - 1) * (P * Uᴴ) := by rw [hUP, hPU]
-      _ = U * (CFC.rpow (Kᴴ * K) (1 / 2) * CFC.rpow (Kᴴ * K) (t - 1) *
-            CFC.rpow (Kᴴ * K) (1 / 2)) * Uᴴ := by
-            rw [hPr]
-            simp only [Matrix.mul_assoc]
-      _ = U * CFC.rpow (Kᴴ * K) t * Uᴴ := by
-            simp only [CFC.rpow_eq_pow]
-            rw [← CFC.rpow_add hKK_pos.isUnit, ← CFC.rpow_add hKK_pos.isUnit]
-            ring_nf
+      _ = U * (P * CFC.rpow (Kᴴ * K) (t - 1) * P) * Uᴴ := by simp only [Matrix.mul_assoc]
   have hT_eq1 : T = S * K := by simp only [K, ← Matrix.mul_assoc, hSSinv, Matrix.one_mul]
   have hT_eq2 : T = Kᴴ * S := by rw [hKH, Matrix.mul_assoc, hSinvS, Matrix.mul_one]
   dsimp only [geomMeanWeighted]
