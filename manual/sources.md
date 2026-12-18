@@ -5459,6 +5459,17 @@ Uffe Haagerup.
 *Advances in Mathematics* 56(2), 93–116, 1985 (bibliography key `Haagerup1985`). https://doi.org/10.1016/0001-8708(85)90026-X . Bibliographic metadata only; the published article PDF was not inspected firsthand in this pass, so internal theorem and page locators remain unverified.
 Cited by [StateExtraction.lean](../CslibFrontier/Foundations/Analysis/NoncommutativeGrothendieck/StateExtraction.lean) for the Hahn–Banach state-extraction step in the noncommutative Grothendieck inequality.
 
+<a id="hadamard1893"></a>
+## hadamard1893
+
+Jacques Hadamard.
+"Étude sur les propriétés des fonctions entières et en particulier d'une fonction considérée par Riemann."
+*Journal de Mathématiques Pures et Appliquées* (4e série) 9, 171–215, 1893 (bibliography key `Hadamard1893`).
+NUMDAM record: http://www.numdam.org/item?id=JMPA_1893_4_9__171_0 (46-page PDF, SHA-256 `572bc10ad6861735733f3ab13c50e9321d584660088d49d0017b0a1d42c64312`, where printed p. 171 is PDF p. 2).
+Checked firsthand on 2026-12-18 UTC on Part II §53 (printed p. 209, PDF p. 40) and Part III §§54–58 (printed pp. 210–215, PDF pp. 41–46): Riemann's entire function `ξ(x)` (eq. (45), via the theta series eq. (46)) is expanded in power series (eqs. (47)–(49)), shown to satisfy the coefficient decay estimate of §53 with `α = 2 - ε` and `λ = 1 / 2 + ε`, and proved in §58 to have genus zero as a function of `x²` (order `≤ 1` in `s`), factoring into primary factors without an exponential factor.
+Cited by [ZetaFiniteOrder.lean](../CslibFrontier/Foundations/NumberTheory/ZetaFiniteOrder.lean) (`completedRiemannZeta₀_order_one`, `zeta_minus_pole_entire_growth`), which proves order `≤ 1` for Mathlib's `completedRiemannZeta₀` and `DirichletCharacter.LFunctionTrivChar₁ 1` via the functional equation, first-order Euler–Maclaurin continuation, and right-half-plane Stirling bounds rather than theta-integral Taylor coefficients.
+This entry shares the `Hadamard1893` bibliography key and `#hadamard1893` anchor with PRs #18138, #18142, and #18148.
+
 <a id="hadzilacostoueg1994"></a>
 ## hadzilacostoueg1994
 
