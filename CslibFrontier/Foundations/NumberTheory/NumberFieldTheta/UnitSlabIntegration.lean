@@ -19,9 +19,6 @@ outer radial integral over `a : ℝ` and an inner angular integral over `unitAng
 
 ## Main definitions
 
-* `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitCoordinateShiftHom` and
-  `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitCoordinateLattice`: the additive
-  homomorphism and subgroup lattice of log-unit coordinate shifts in `realSpace K`.
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitAngularParamSet`: the unit cube
   `[0, 1)^{r₁ + r₂ - 1}` in `{w : InfinitePlace K // w ≠ w₀} → ℝ`.
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitRadialAngularEquiv` and
@@ -35,7 +32,7 @@ outer radial integral over `a : ℝ` and an inner angular integral over `unitAng
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.setIntegral_radialSlab_eq_radialAngular`:
   Fubini/product-measure disintegration over the radial and angular unit-slab coordinates
   ([Hecke1917Zeta, §3, pp. 86–87]), specialized to `unitFundamentalParamSet K` in
-  `setIntegral_unitFundamentalParamSet_eq_radialAngular`.
+Cslib.ForMathlib.NumberTheory.NumberFieldTheta.setIntegral_unitFundamentalParamSet_eq_radialAngular.
 
 ## References
 
@@ -56,43 +53,6 @@ open MeasureTheory NumberField NumberField.InfinitePlace NumberField.Units Set
 namespace Cslib.ForMathlib.NumberTheory.NumberFieldTheta
 
 variable {K : Type*} [Field K] [NumberField K]
-
-/-- `unitCoordinateShift` as an additive group homomorphism into `realSpace K`. -/
-@[expose] def unitCoordinateShiftHom :
-    ({w : InfinitePlace K // w ≠ w₀} → ℤ) →+ mixedEmbedding.realSpace K where
-  toFun := unitCoordinateShift
-  map_zero' := by
-    ext w
-    by_cases hw : w = w₀ <;> simp [unitCoordinateShift, hw]
-  map_add' z z' := by
-    ext w
-    by_cases hw : w = w₀ <;> simp [unitCoordinateShift, hw]
-
-/-- Evaluation of `unitCoordinateShiftHom`. -/
-@[simp]
-theorem unitCoordinateShiftHom_apply (z : {w : InfinitePlace K // w ≠ w₀} → ℤ) :
-    unitCoordinateShiftHom (K := K) z = unitCoordinateShift z :=
-  rfl
-
-/-- Additive subgroup of `realSpace K` spanned by `unitCoordinateShift`. -/
-@[expose] def unitCoordinateLattice : AddSubgroup (mixedEmbedding.realSpace K) :=
-  (unitCoordinateShiftHom (K := K)).range
-
-/-- Every `unitCoordinateShift z` belongs to `unitCoordinateLattice`. -/
-theorem unitCoordinateShift_mem_lattice (z : {w : InfinitePlace K // w ≠ w₀} → ℤ) :
-    unitCoordinateShift z ∈ unitCoordinateLattice (K := K) :=
-  ⟨z, rfl⟩
-
-/-- `unitCoordinateLattice` is countable. -/
-instance countable_unitCoordinateLattice : Countable (unitCoordinateLattice (K := K)) :=
-  Function.Surjective.countable
-    (f := fun z : {w : InfinitePlace K // w ≠ w₀} → ℤ ↦
-      (⟨unitCoordinateShift z, unitCoordinateShift_mem_lattice z⟩ :
-        unitCoordinateLattice (K := K)))
-    (by
-      intro g
-      obtain ⟨z, hz⟩ := g.prop
-      exact ⟨z, Subtype.ext (by simpa using hz)⟩)
 
 /-- The unit angular cube `[0, 1)^{r₁ + r₂ - 1}` in `{w : InfinitePlace K // w ≠ w₀} → ℝ`. -/
 @[expose] def unitAngularParamSet (K : Type*) [Field K] [NumberField K] :
@@ -162,7 +122,6 @@ open Classical in
 theorem measurePreserving_unitRadialAngularEquiv :
     MeasurePreserving (unitRadialAngularEquiv (K := K)) volume
       ((volume : Measure ℝ).prod (volume : Measure ({w : InfinitePlace K // w ≠ w₀} → ℝ))) := by
-  classical
   let _ : Fintype {w : InfinitePlace K // w = w₀} := Unique.fintype
   let e := MeasurableEquiv.piEquivPiSubtypeProd (fun _ : InfinitePlace K ↦ ℝ) (fun w ↦ w = w₀)
   have he := volume_preserving_piEquivPiSubtypeProd (fun _ : InfinitePlace K ↦ ℝ) (fun w ↦ w = w₀)

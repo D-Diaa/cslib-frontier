@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 The FLT Project, Abdulrahman Diaa. All rights reserved.
+Copyright (c) 2026 The FLT Project, Axiom Math, Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: The FLT Project, Abdulrahman Diaa
+Authors: The FLT Project, Axiom Math, Abdulrahman Diaa
 -/
 
 module

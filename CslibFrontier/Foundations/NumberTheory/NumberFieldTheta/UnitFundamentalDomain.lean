@@ -16,18 +16,20 @@ public import Mathlib.NumberTheory.NumberField.CanonicalEmbedding.NormLeOne
 Unfolding of integrals over `NumberField.mixedEmbedding.realSpace K` across log-unit
 translates of the infinite fundamental slab `ℝ × [0, 1)^{r₁ + r₂ - 1}`
 ([Hecke1917Zeta, §3, pp. 84–87]), together with the explicit product decomposition
-`(𝓞 K)ˣ ≃ torsion K × ({w : InfinitePlace K // w ≠ w₀} → ℤ)`.
+`torsion K × ({w : InfinitePlace K // w ≠ w₀} → ℤ) ≃ (𝓞 K)ˣ`.
 
 ## Main definitions
 
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitFundamentalParamSet`: the slab
   `{x : realSpace K | ∀ w ≠ w₀, x w ∈ [0, 1)}`.
-* `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitCoordinateShift` and
-  `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.fundamentalUnitForShift`: integer shifts in log
-  unit coordinates and the corresponding fundamental-unit products.
+* `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitFloor`,
+  `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitCoordinateShift`, and
+  `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.fundamentalUnitForShift`: coordinatewise unit
+  floors, integer shifts in log unit coordinates, and the corresponding fundamental-unit products.
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitFundamentalTranslate`: translates of the
   fundamental slab by integer shifts.
-* `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitExponentReindex` and
+* `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitExponentReindex`,
+  `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitDecompositionMap`, and
   `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitDecompositionEquiv`: splitting of `(𝓞 K)ˣ`
   into torsion units times fundamental-unit powers.
 
@@ -35,8 +37,8 @@ translates of the infinite fundamental slab `ℝ × [0, 1)^{r₁ + r₂ - 1}`
 
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.expMapBasis_add_unitCoordinateShift`:
   action of unit shifts under `expMapBasis`.
-* `integral_eq_tsum_setIntegral_add_unitCoordinateShift`: unfolding integrable functions over
-  `realSpace K` as a sum over `unitFundamentalParamSet K`.
+* Unfolding integrable functions over `realSpace K` as a sum over `unitFundamentalParamSet K`:
+Cslib.ForMathlib.NumberTheory.NumberFieldTheta.integral_eq_tsum_setIntegral_add_unitCoordinateShift.
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.setIntegral_expMapBasis_image` and
   `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.integrableOn_expMapBasis_image_iff`:
   Bochner change of variables along `expMapBasis`.
@@ -242,7 +244,6 @@ theorem setIntegral_expMapBasis_image {E : Type*} [NormedAddCommGroup E] [Normed
           (∏ w : {w : InfinitePlace K // IsComplex w}, expMapBasis x w.val)⁻¹ *
           2⁻¹ ^ nrComplexPlaces K * Module.finrank ℚ K * regulator K) •
             f (expMapBasis x) := by
-  classical
   rw [integral_image_eq_integral_abs_det_fderiv_smul volume hs
     (fun x _ ↦ (hasFDerivAt_expMapBasis K x).hasFDerivWithinAt) (injective_expMapBasis K).injOn]
   refine setIntegral_congr_fun hs fun x _ ↦ ?_
@@ -261,7 +262,6 @@ theorem integrableOn_expMapBasis_image_iff {E : Type*} [NormedAddCommGroup E] [N
             2⁻¹ ^ nrComplexPlaces K * Module.finrank ℚ K * regulator K) •
               f (expMapBasis x))
         s := by
-  classical
   rw [integrableOn_image_iff_integrableOn_abs_det_fderiv_smul volume hs
     (fun x _ ↦ (hasFDerivAt_expMapBasis K x).hasFDerivWithinAt) (injective_expMapBasis K).injOn]
   refine integrableOn_congr_fun (fun x _ ↦ ?_) hs
@@ -324,8 +324,8 @@ theorem bijective_unitDecompositionMap : Function.Bijective (unitDecompositionMa
     rw [unitDecompositionMap, fundamentalUnitForShift_unitExponentReindex]
     simp_all
 
-/-- Equivalence `(𝓞 K)ˣ ≃ torsion K × ({w // w ≠ w₀} → ℤ)` induced by Dirichlet's unit theorem.
--/
+/-- Equivalence `torsion K × ({w : InfinitePlace K // w ≠ w₀} → ℤ) ≃ (𝓞 K)ˣ` induced by
+Dirichlet's unit theorem. -/
 @[expose] def unitDecompositionEquiv :
     torsion K × ({w : InfinitePlace K // w ≠ w₀} → ℤ) ≃ (𝓞 K)ˣ :=
   Equiv.ofBijective (unitDecompositionMap K) (bijective_unitDecompositionMap K)

@@ -79,7 +79,7 @@ theorem traceDualIdealUnit_traceDualIdealUnit (I : (FractionalIdeal (𝓞 K)⁰ 
   ext
   simp
 
-/-- Landsberg–Dedekind formula `I* = 1* * I⁻¹ = (𝔇 * I)⁻¹` ([Hecke1917Zeta, §1, p. 82]). -/
+/-- Landsberg–Dedekind formula `I* = 1* * I⁻¹` ([Hecke1917Zeta, §1, p. 82]). -/
 theorem coe_traceDualIdealUnit_eq_dual_one_mul_inv (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ) :
     (traceDualIdealUnit K I : FractionalIdeal (𝓞 K)⁰ K) =
       FractionalIdeal.dual ℤ ℚ (1 : FractionalIdeal (𝓞 K)⁰ K) *

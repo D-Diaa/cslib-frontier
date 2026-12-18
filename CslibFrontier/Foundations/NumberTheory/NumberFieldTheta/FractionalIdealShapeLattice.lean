@@ -11,10 +11,12 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.NumberTheory.NumberFieldTheta.GaussianLattice
 public import CslibFrontier.Foundations.NumberTheory.NumberFieldTheta.TraceIdealDuality
 
+import CslibFrontier.Tactic.ENNRealToReal
+
 /-!
 # Radial-shape fractional ideal lattices and Poisson summation
 
-Deforms `traceIdealLattice K I` by a place-wise positive scaling `q : InfinitePlace K → ℝ`
+Deforms `traceIdealLattice K I` by a place-wise nonzero scaling `q : InfinitePlace K → ℝ`
 (`shapeIdealLattice K I q hq`), computes its covolume, identifies its inner-product dual lattice
 with the conjugate shape lattice for `traceDualIdealUnit K I` and `w ↦ (q w)⁻¹`, and establishes
 Poisson summation for `fractionalShapeIdealTheta K I q hq` ([Hecke1917Zeta, §2, pp. 82–84]).
@@ -39,7 +41,7 @@ Poisson summation for `fractionalShapeIdealTheta K I q hq` ([Hecke1917Zeta, §2,
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.dualLattice_shapeIdealLattice`: duality between
   `shapeIdealLattice K I q hq` and `conjugateShapeIdealLattice K (traceDualIdealUnit K I) q⁻¹`.
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.covolume_shapeIdealLattice`: explicit covolume
-  formula in terms of `∏_{w real} q w * ∏_{w complex} (q w)²` and `absNorm I * √|discr K|`.
+  formula in terms of `|(∏_{w real} q w) * ∏_{w complex} (q w)²|` and `absNorm I * √|discr K|`.
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.fractionalShapeIdealTheta_poissonSummation`:
   Hecke's theta transformation identity for `fractionalShapeIdealTheta`
   ([Hecke1917Zeta, §2, pp. 83–84]).
@@ -66,16 +68,12 @@ section TraceCovolume
 
 variable (K : Type*) [Field K] [NumberField K]
 
-/-- Continuous linear equivalence between two copies of `mixedEmbedding.euclidean.mixedSpace K`
-mediating `traceToMixed K` and `mixedEmbedding.euclidean.toMixed K`. -/
-@[expose] def traceToEuclidean :
+private def traceToEuclidean :
     mixedEmbedding.euclidean.mixedSpace K ≃L[ℝ] mixedEmbedding.euclidean.mixedSpace K :=
   (traceToMixed K).trans (mixedEmbedding.euclidean.toMixed K).symm
 
 open Classical in
-/-- `traceIdealLattice K I` is the comap of `euclideanIdealLattice K I` along `traceToEuclidean`.
--/
-theorem traceIdealLattice_eq_comap_euclideanIdealLattice (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ) :
+private theorem traceIdealLattice_eq_comap_euclideanIdealLattice (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ) :
     traceIdealLattice K I =
       ZLattice.comap ℝ (euclideanIdealLattice K I) (traceToEuclidean K).toLinearMap :=
   rfl
@@ -142,11 +140,13 @@ private theorem covolume_comap_continuousLinearEquiv
         μ (ZSpan.fundamentalDomain (b.ofZLatticeBasis ℝ L)) :=
     MeasureTheory.Measure.addHaar_preimage_linearMap μ
       (LinearEquiv.isUnit_det' e.toLinearEquiv).ne_zero _
+  have hfin : μ (ZSpan.fundamentalDomain (b.ofZLatticeBasis ℝ L)) ≠ ⊤ :=
+    (Bornology.IsBounded.measure_lt_top (ZSpan.fundamentalDomain_isBounded _)).ne
   rw [ZLattice.covolume_eq_measure_fundamentalDomain _ μ
       (ZLattice.isAddFundamentalDomain (b.ofZLatticeComap ℝ L e.toLinearEquiv) μ),
     ZLattice.covolume_eq_measure_fundamentalDomain L μ (ZLattice.isAddFundamentalDomain b μ),
-    hfund, MeasureTheory.measureReal_def, MeasureTheory.measureReal_def, hmeasure,
-    ENNReal.toReal_mul, ENNReal.toReal_ofReal (abs_nonneg _)]
+    hfund, MeasureTheory.measureReal_def, MeasureTheory.measureReal_def, hmeasure]
+  ennreal_to_real
   simp
 
 open Classical in
@@ -211,7 +211,6 @@ open Classical in
 theorem inner_traceRadialScale (q : InfinitePlace K → ℝ) (hq : ∀ w, q w ≠ 0)
     (v z : mixedEmbedding.euclidean.mixedSpace K) :
     inner ℝ (traceRadialScale K q hq v) z = inner ℝ v (traceRadialScale K q hq z) := by
-  classical
   suffices
       (∑ w : {w : InfinitePlace K // IsReal w},
           (WithLp.fst z).ofLp w * (q w.val * (WithLp.fst v).ofLp w)) +
@@ -233,7 +232,9 @@ theorem inner_traceRadialScale (q : InfinitePlace K → ℝ) (hq : ∀ w, q w �
       LinearEquiv.prodCongr_apply, ContinuousLinearEquiv.prodCongr_symm,
       ContinuousLinearEquiv.prodCongr_apply, ContinuousLinearEquiv.piCongrRight_symm_apply]
   refine congrArg₂ (· + ·) (by grind) (Finset.sum_congr rfl fun w _ ↦ ?_)
-  simp [divideBySqrtTwo]
+  simp only [divideBySqrtTwo, ContinuousLinearEquiv.smulLeft_apply_apply, Units.smul_def,
+    Units.val_mk0, Complex.real_smul, Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im,
+    Complex.mul_im, zero_mul, sub_zero, add_zero]
   ring
 
 /-- The inverse of `traceRadialScale K q hq` is `traceRadialScale K q⁻¹`. -/
@@ -379,9 +380,7 @@ theorem traceRadialScale_traceEmbedding_mem_shapeIdealLattice (I : (FractionalId
   rw [ContinuousLinearEquiv.symm_apply_apply, traceEmbedding_mem_traceIdealLattice]
 
 open Classical in
-/-- `latticeTheta` on the dual of `shapeIdealLattice K I q hq` equals `latticeTheta` on
-`shapeIdealLattice K (traceDualIdealUnit K I) q⁻¹`. -/
-theorem dualLatticeTheta_shapeIdealLattice (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ)
+private theorem dualLatticeTheta_shapeIdealLattice (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ)
     (q : InfinitePlace K → ℝ) (hq : ∀ w, q w ≠ 0) :
     latticeTheta
         (LinearMap.BilinForm.dualSubmodule (innerₗ (mixedEmbedding.euclidean.mixedSpace K))
@@ -416,8 +415,7 @@ private theorem radialMixedSpaceUnit_toLinearMap (q : InfinitePlace K → ℝ) (
     (funext fun w ↦ by simp [radialMixedSpaceUnit, mixedSpaceOfRealSpace_apply])
 
 open Classical in
-/-- Determinant of left multiplication by `radialMixedSpaceUnit K q hq` on `mixedSpace K`. -/
-theorem det_radialMixedSpaceUnit (q : InfinitePlace K → ℝ) (hq : ∀ w, q w ≠ 0) :
+private theorem det_radialMixedSpaceUnit (q : InfinitePlace K → ℝ) (hq : ∀ w, q w ≠ 0) :
     LinearMap.det ((radialMixedSpaceUnit K q hq).mulLeftLinearEquiv ℝ
         (mixedSpace K)).toLinearMap =
       (∏ w : {w : InfinitePlace K // IsReal w}, q w.val) *

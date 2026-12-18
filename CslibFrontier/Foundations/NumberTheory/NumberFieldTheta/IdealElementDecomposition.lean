@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 The FLT Project, Abdulrahman Diaa. All rights reserved.
+Copyright (c) 2026 The FLT Project, Axiom Math, Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: The FLT Project, Abdulrahman Diaa
+Authors: The FLT Project, Axiom Math, Abdulrahman Diaa
 -/
 
 module
@@ -15,21 +15,24 @@ public import CslibFrontier.Foundations.NumberTheory.NumberFieldTheta.UnitFundam
 
 Bijection between `idealSet K J × ({w : InfinitePlace K // w ≠ w₀} → ℤ)` and nonzero elements of
 an integral ideal `J : (Ideal (𝓞 K))⁰` ([Hecke1917Zeta, §3, pp. 84–87]), together with
-countability of `idealSet K J` and `nonzeroIdealElement K J`.
+countability of `idealSet K J` and `nonzeroIdealElement K J`. Note that `idealSet K J` is
+`torsion K`-invariant, retaining the `|torsion K|` roots-of-unity multiplicity while
+`unitShiftIndex K` indexes the torsion-free rank-`(r₁ + r₂ - 1)` quotient.
 
 ## Main definitions
 
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.idealSetIntNorm`: integer norm of an element
   of `idealSet K J`.
-* `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.idealSetElement` and
-  `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.idealSetInteger`: preimage of `a : idealSet K J`
-  in `K` and `𝓞 K`.
+* `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.idealSetInteger` and
+  `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.idealSetElement`: preimage of `a : idealSet K J`
+  in `𝓞 K` and `K`.
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.unitShiftIndex` and
   `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.nonzeroIdealElement`: exponent index type and
   nonzero ideal elements.
-* `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.idealElementDecompositionEquiv` and
+* `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.idealElementDecompositionMap`,
+  `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.idealElementDecompositionEquiv`, and
   `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.idealElementMulDecompositionEquiv`:
-  equivalences `idealSet K J × unitShiftIndex K ≃ nonzeroIdealElement K J`.
+  decomposition map and equivalences `idealSet K J × unitShiftIndex K ≃ nonzeroIdealElement K J`.
 
 ## Main results
 
@@ -66,47 +69,6 @@ variable (K : Type*) [Field K] [NumberField K]
 @[expose] def idealSetIntNorm (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) : ℕ :=
   intNorm (idealSetEquiv K J a).val
 
-/-- Preimage in `K` of an element `a : idealSet K J`. -/
-@[expose] def idealSetElement (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) : K :=
-  (preimageOfMemIntegerSet (idealSetEquiv K J a).val : 𝓞 K)
-
-/-- `idealSetElement K J a` is nonzero. -/
-theorem idealSetElement_ne_zero (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) :
-    idealSetElement K J a ≠ 0 := by
-  rw [idealSetElement]
-  simp
-
-/-- Absolute field norm of `idealSetElement K J a` equals `idealSetIntNorm K J a`. -/
-theorem absNorm_idealSetElement (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) :
-    (((|Algebra.norm ℚ (idealSetElement K J a)| : ℚ) : ℝ)) = idealSetIntNorm K J a := by
-  calc
-    (((|Algebra.norm ℚ (idealSetElement K J a)| : ℚ) : ℝ)) =
-        mixedEmbedding.norm (mixedEmbedding K (idealSetElement K J a)) := by simp
-    _ = mixedEmbedding.norm (a : mixedSpace K) := by
-      rw [idealSetElement, mixedEmbedding_preimageOfMemIntegerSet, idealSetEquiv_apply]
-    _ = idealSetIntNorm K J a := by
-      rw [idealSetIntNorm, intNorm_idealSetEquiv_apply]
-
-/-- `idealSetElement K J` is injective. -/
-theorem idealSetElement_injective (J : (Ideal (𝓞 K))⁰) :
-    Function.Injective (idealSetElement K J) := by
-  intro a b hab
-  apply Subtype.ext
-  calc
-    (a : mixedSpace K) = mixedEmbedding K (idealSetElement K J a) := by
-      rw [idealSetElement, mixedEmbedding_preimageOfMemIntegerSet, idealSetEquiv_apply]
-    _ = mixedEmbedding K (idealSetElement K J b) := congrArg _ hab
-    _ = (b : mixedSpace K) := by
-      rw [idealSetElement, mixedEmbedding_preimageOfMemIntegerSet, idealSetEquiv_apply]
-
-/-- Exponent tuples indexing the torsion-free unit lattice `{w : InfinitePlace K // w ≠ w₀} → ℤ`.
--/
-abbrev unitShiftIndex := {w : InfinitePlace K // w ≠ w₀} → ℤ
-
-/-- Nonzero elements of an integral ideal `J : (Ideal (𝓞 K))⁰`. -/
-abbrev nonzeroIdealElement (J : (Ideal (𝓞 K))⁰) :=
-  {x : 𝓞 K // (x : 𝓞 K) ∈ (J : Ideal (𝓞 K)) ∧ x ≠ 0}
-
 /-- Preimage in `𝓞 K` of an element `a : idealSet K J`. -/
 @[expose] def idealSetInteger (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) : 𝓞 K :=
   preimageOfMemIntegerSet (idealSetEquiv K J a).val
@@ -121,6 +83,50 @@ theorem idealSetInteger_ne_zero (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) :
     idealSetInteger K J a ≠ 0 :=
   mem_nonZeroDivisors_iff_ne_zero.mp (preimageOfMemIntegerSet (idealSetEquiv K J a).val).property
 
+private theorem mixedEmbedding_idealSetInteger (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) :
+    mixedEmbedding K ((idealSetInteger K J a : 𝓞 K) : K) = (a : mixedSpace K) := by
+  rw [idealSetInteger, mixedEmbedding_preimageOfMemIntegerSet, idealSetEquiv_apply]
+
+/-- Preimage in `K` of an element `a : idealSet K J`. -/
+@[expose] def idealSetElement (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) : K :=
+  (idealSetInteger K J a : K)
+
+/-- `idealSetElement K J a` is nonzero. -/
+theorem idealSetElement_ne_zero (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) :
+    idealSetElement K J a ≠ 0 :=
+  RingOfIntegers.coe_ne_zero_iff.mpr (idealSetInteger_ne_zero K J a)
+
+/-- Absolute field norm of `idealSetElement K J a` equals `idealSetIntNorm K J a`. -/
+theorem absNorm_idealSetElement (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) :
+    (((|Algebra.norm ℚ (idealSetElement K J a)| : ℚ) : ℝ)) = idealSetIntNorm K J a := by
+  calc
+    (((|Algebra.norm ℚ (idealSetElement K J a)| : ℚ) : ℝ)) =
+        mixedEmbedding.norm (mixedEmbedding K (idealSetElement K J a)) := by simp
+    _ = mixedEmbedding.norm (a : mixedSpace K) := by
+      rw [idealSetElement, mixedEmbedding_idealSetInteger]
+    _ = idealSetIntNorm K J a := by
+      rw [idealSetIntNorm, intNorm_idealSetEquiv_apply]
+
+/-- `idealSetElement K J` is injective. -/
+theorem idealSetElement_injective (J : (Ideal (𝓞 K))⁰) :
+    Function.Injective (idealSetElement K J) := by
+  intro a b hab
+  apply Subtype.ext
+  calc
+    (a : mixedSpace K) = mixedEmbedding K (idealSetElement K J a) := by
+      rw [idealSetElement, mixedEmbedding_idealSetInteger]
+    _ = mixedEmbedding K (idealSetElement K J b) := congrArg _ hab
+    _ = (b : mixedSpace K) := by
+      rw [idealSetElement, mixedEmbedding_idealSetInteger]
+
+/-- Exponent tuples indexing the torsion-free unit lattice `{w : InfinitePlace K // w ≠ w₀} → ℤ`.
+-/
+abbrev unitShiftIndex := {w : InfinitePlace K // w ≠ w₀} → ℤ
+
+/-- Nonzero elements of an integral ideal `J : (Ideal (𝓞 K))⁰`. -/
+abbrev nonzeroIdealElement (J : (Ideal (𝓞 K))⁰) :=
+  {x : 𝓞 K // (x : 𝓞 K) ∈ (J : Ideal (𝓞 K)) ∧ x ≠ 0}
+
 /-- `idealSetInteger K J` is injective. -/
 theorem idealSetInteger_injective (J : (Ideal (𝓞 K))⁰) :
     Function.Injective (idealSetInteger K J) := fun _ _ hab ↦
@@ -130,7 +136,7 @@ private theorem idealSetInteger_eq_of_mixedEmbedding_eq {J : (Ideal (𝓞 K))⁰
     {c : idealSet K J} {y : 𝓞 K} (hy : mixedEmbedding K (y : K) = (c : mixedSpace K)) :
     idealSetInteger K J c = y :=
   RingOfIntegers.coe_injective <| mixedEmbedding_injective K <| by
-    rw [idealSetInteger, mixedEmbedding_preimageOfMemIntegerSet, idealSetEquiv_apply, hy]
+    rw [mixedEmbedding_idealSetInteger, hy]
 
 /-- Decomposition map sending `(a, z)` to `(fundamentalUnitForShift z)⁻¹ * idealSetInteger a` in
 `nonzeroIdealElement K J`. -/
@@ -169,11 +175,11 @@ theorem injective_idealElementDecompositionMap (J : (Ideal (𝓞 K))⁰) :
             (((fundamentalUnitForShift z')⁻¹ : (𝓞 K)ˣ) * idealSetInteger K J a') :=
         congrArg _ hval
       _ = idealSetInteger K J a' := by simp
-  have haembed : mixedEmbedding K ((idealSetInteger K J a : 𝓞 K) : K) = (a : mixedSpace K) := by
-    rw [idealSetInteger, mixedEmbedding_preimageOfMemIntegerSet, idealSetEquiv_apply]
+  have haembed : mixedEmbedding K ((idealSetInteger K J a : 𝓞 K) : K) = (a : mixedSpace K) :=
+    mixedEmbedding_idealSetInteger K J a
   have haembed' : mixedEmbedding K ((idealSetInteger K J a' : 𝓞 K) : K) =
-      (a' : mixedSpace K) := by
-    rw [idealSetInteger, mixedEmbedding_preimageOfMemIntegerSet, idealSetEquiv_apply]
+      (a' : mixedSpace K) :=
+    mixedEmbedding_idealSetInteger K J a'
   have hsmul : v • (a : mixedSpace K) = (a' : mixedSpace K) := by
     rw [unitSMul_smul]
     grind
@@ -220,15 +226,14 @@ theorem surjective_idealElementDecompositionMap (J : (Ideal (𝓞 K))⁰) :
           (J : Ideal (𝓞 K)).mul_mem_left _ (idealSetInteger_mem K J a), by
             rw [unitSMul_smul]
             push_cast
-            rw [map_mul, idealSetInteger, mixedEmbedding_preimageOfMemIntegerSet,
-              idealSetEquiv_apply]⟩⟩⟩
+            rw [map_mul, mixedEmbedding_idealSetInteger]⟩⟩⟩
   have hbInteger : idealSetInteger K J b = (↑((ζ : (𝓞 K)ˣ)⁻¹) : 𝓞 K) * idealSetInteger K J a :=
     idealSetInteger_eq_of_mixedEmbedding_eq K (by
       change mixedEmbedding K ((((↑((ζ : (𝓞 K)ˣ)⁻¹) : 𝓞 K) * idealSetInteger K J a : 𝓞 K) : K)) =
         ((ζ : (𝓞 K)ˣ)⁻¹) • (a : mixedSpace K)
       rw [unitSMul_smul]
       push_cast
-      rw [map_mul, idealSetInteger, mixedEmbedding_preimageOfMemIntegerSet, idealSetEquiv_apply])
+      rw [map_mul, mixedEmbedding_idealSetInteger])
   refine ⟨(b, z), Subtype.ext ?_⟩
   change ((fundamentalUnitForShift z)⁻¹ : (𝓞 K)ˣ) * idealSetInteger K J b = x
   rw [hbInteger, haInteger, ← huDecomp]
@@ -254,18 +259,11 @@ theorem idealElementDecompositionEquiv_apply (J : (Ideal (𝓞 K))⁰)
     idealElementDecompositionEquiv K J p = idealElementDecompositionMap K J p :=
   rfl
 
-/-- Negation equivalence on `unitShiftIndex K`. -/
-@[expose] def unitShiftNegEquiv : unitShiftIndex K ≃ unitShiftIndex K where
-  toFun z := -z
-  invFun z := -z
-  left_inv := neg_neg
-  right_inv := neg_neg
-
 /-- Multiplicative variant of `idealElementDecompositionEquiv` sending `(a, z)` to
 `fundamentalUnitForShift z * idealSetInteger a`. -/
 @[expose] def idealElementMulDecompositionEquiv (J : (Ideal (𝓞 K))⁰) :
     idealSet K J × unitShiftIndex K ≃ nonzeroIdealElement K J :=
-  (Equiv.prodCongr (Equiv.refl _) (unitShiftNegEquiv K)).trans
+  (Equiv.prodCongr (Equiv.refl _) (Equiv.neg (unitShiftIndex K))).trans
     (idealElementDecompositionEquiv K J)
 
 /-- Coercion of `idealElementMulDecompositionEquiv K J p` to `K`. -/

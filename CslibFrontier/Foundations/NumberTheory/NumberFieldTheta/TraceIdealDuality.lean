@@ -340,7 +340,6 @@ private theorem innerDualBasis_traceIdealRealBasis_apply (I : (FractionalIdeal (
     LinearMap.BilinForm.dualBasis (innerₗ (mixedEmbedding.euclidean.mixedSpace K))
         ZLattice.innerₗ_nondegenerate (traceIdealRealBasis K I) i =
       traceConjugation K (traceEmbedding K ((basisOfFractionalIdeal K I).traceDual i)) := by
-  classical
   have h : LinearMap.BilinForm.dualBasis (innerₗ (mixedEmbedding.euclidean.mixedSpace K))
         ZLattice.innerₗ_nondegenerate (traceIdealRealBasis K I) =
       fun j ↦ traceConjugation K
@@ -411,7 +410,6 @@ private theorem span_conjugate_traceDual_basisOfFractionalIdeal
     span ℤ (Set.range fun i : Free.ChooseBasisIndex ℤ I ↦
         traceConjugation K (traceEmbedding K ((basisOfFractionalIdeal K I).traceDual i))) =
       conjugateTraceIdealLattice K (traceDualIdealUnit K I) := by
-  classical
   let cZ : mixedEmbedding.euclidean.mixedSpace K ≃ₗ[ℤ] mixedEmbedding.euclidean.mixedSpace K :=
     (traceConjugation K).toLinearEquiv.restrictScalars ℤ
   have hrange : Set.range (fun i : Free.ChooseBasisIndex ℤ I ↦
