@@ -5550,6 +5550,22 @@ Georges Hansel.
 Bibliographic metadata only (`references.bib`); the full text was not inspected locally, so no internal theorem or page locator is claimed.
 Cited in [KrichevskiiThreshold.lean](../CslibFrontier/Computability/Circuit/Monotone/KrichevskiiThreshold.lean) alongside [krichevskii1964](#krichevskii1964), [katonaszemeredi1967](#katonaszemeredi1967) and [jukna2012](#jukna2012) for the exact monotone formula size of the 2-threshold function (`eformulaSize_threshold_two`).
 
+<a id="hansen1980"></a>
+## hansen1980
+
+Frank Hansen.
+"An Operator Inequality."
+*Mathematische Annalen* 246, 249–250, 1980 (bibliography key `Hansen1980`). https://doi.org/10.1007/BF01371046 . Checked against the GDZ digitized PDF (`PPN235181684_0246`, `LOG_0049`, SHA-256 `f82a101d1805603c4d79be8ebffb613e60ed3162e22568af15d8ac7e752a42f7`, printed pp. 249–250, PDF pp. 2–3) for the main Theorem proving `a^* f(x) a ≤ f(a^* x a)` for bounded Hilbert-space operators `x ≥ 0`, contractions `‖a‖ ≤ 1`, and operator monotone functions `f` on `[0, ∞)` via `2 × 2` unitary dilation.
+Formalized for finite matrices over any `RCLike` scalar field in [OperatorJensen.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/OperatorJensen.lean) (`hansen_div_add`, `hansen_of_operatorMonotone`, `hansen_rpow`, `hansen_sqrt`, and isometric `hansen_log`).
+
+<a id="hansenpedersen1982"></a>
+## hansenpedersen1982
+
+Frank Hansen and Gert Kjærgård Pedersen.
+"Jensen's Inequality for Operators and Löwner's Theorem."
+*Mathematische Annalen* 258, 229–241, 1982 (bibliography key `HansenPedersen1982`). https://doi.org/10.1007/BF01450679 . Checked against the GDZ digitized PDF (`PPN235181684_0258`, `LOG_0043`, SHA-256 `f836e6038d451718e791db7a996a54522daae68c1bd20c1ca4e5fc3a7f52709b`, printed pp. 229–241, PDF pp. 2–14) for Section 2, Theorem 2.1 (pp. 230–231, PDF pp. 3–4, conditions `(i)`–`(iv)` characterizing operator convexity with `f(0) ≤ 0`), Theorem 2.5 (pp. 232–233, PDF pp. 5–6, equivalence with operator monotonicity of `-f` for continuous `f ≤ 0` on `[0, ∞)`), and Section 4, Theorem 4.4 (p. 239, PDF p. 12, Löwner integral representation).
+Formalized for finite matrices over any `RCLike` scalar field in [OperatorJensen.lean](../CslibFrontier/Foundations/LinearAlgebra/Matrix/OperatorJensen.lean) (`hansenPedersen_concave_tfae`, `hansenPedersen_convex_tfae`, `hansenPedersen_isometry_tfae`, `hansenPedersen_monotone_iff`, `operatorJensen_of_operatorConcave`, `operatorJensen_of_operatorConcaveOn_eq_one`, together with direct resolvent `cfc_setIntegral` proofs of `loewnerHeinz_rpow`, `loewnerHeinz_sqrt`, `loewnerHeinz_log`, `concaveOn_cfc_rpow`, `concaveOn_sqrt`, `concaveOn_cfc_log`, `operatorJensen_rpow`, `operatorJensen_sqrt`, and `operatorJensen_log`).
+
 <a id="hanson03"></a>
 ## hanson03
 
