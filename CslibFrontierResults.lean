@@ -251,6 +251,7 @@ import CslibFrontierResults.Entries.WordsAvoidability
 import CslibFrontierResults.Entries.Thinning
 import CslibFrontierResults.Entries.CarryChain
 import CslibFrontierResults.Entries.Original
+import CslibFrontierResults.Entries.PerronFormula
 import CslibFrontierResults.Entries.ClosedSubgroupUnitary
 import CslibFrontierResults.Entries.KabanetsImpagliazzo
 import CslibFrontierResults.Entries.LogCFLUnambiguity
