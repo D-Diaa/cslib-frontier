@@ -27,11 +27,13 @@ register_result "dirichlet-sinc-kernel-inversion" where
   ]
   review := .recorded
   scope := "For any complex Banach space E and integrable f : ℝ → E, \
-    fourierInvTrunc_tendsto_of_sinc_kernel equates convergence as T → ∞ of the symmetric \
+    fourierInvTrunc_tendsto_of_sinc_kernel reduces convergence as T → ∞ of the symmetric \
     truncated inverse Fourier integral fourierInvTrunc (𝓕 f) x T (following Perron1908 eq. (35) \
-    symmetric principal-value vertical truncation lim_{h → ∞} ∫_{-h}^{h}) with convergence of \
-    the Dirichlet sinc-kernel convolution. Under global integrability of f and local \
-    interval-integrability of (f (x - u) - f x) / (π * u) on (-R, R) for some R > 0, \
+    symmetric principal-value vertical truncation lim_{h → ∞} ∫_{-h}^{h}) to convergence of \
+    the Dirichlet sinc-kernel convolution (one-way implication with target f x, obtained from \
+    the exact finite-height identity fourierInvTrunc_fourier_eq_sinc_kernel for 0 ≤ T). \
+    Under global integrability of f and local interval-integrability of \
+    (f (x - u) - f x) / (π * u) on (-R, R) for some R > 0, \
     sinc_kernel_tendsto_of_integrable_local_quotient proves convergence of that Dirichlet sinc \
     convolution to f x via the classical Abelian sinc integral and the Riemann–Lebesgue lemma \
     (without assuming 𝓕 f ∈ L¹)."
@@ -59,10 +61,11 @@ register_result "bilateral-laplace-mellin-inversion" where
     truncated Mellin-type integral (2π)⁻¹ ∫_{-T}^T laplaceIntegral f (σ + t*I) * x^(σ + t*I) dt \
     converges to f (Real.log x) under global integrability of y ↦ exp (-σ * y) * f y and local \
     interval-integrability of the normalized difference quotient around Real.log x on (-R, R) \
-    (adapting Mellin1910 eqs. (42)–(43) and (62)–(63) under t = exp (-y) and symmetric Perron1908 \
-    eq. (35) truncation, replacing analyticity/strip hypotheses by L¹ and local-quotient \
-    hypotheses). laplaceInvLineTrunc_tendsto_laplaceTransformBilateral_eq provides the \
+    (adapting Mellin1910 eqs. (42)–(43) and (62)–(63), with Mellin's spatial variable set to \
+    exp (-y) = x⁻¹ so that the kernel becomes x^s, and symmetric Perron1908 eq. (35) \
+    truncation, replacing analyticity/strip hypotheses by L¹ and local-quotient hypotheses). \
+    laplaceInvLineTrunc_tendsto_laplaceTransformBilateral_eq provides the \
     vector-valued exponential-shift bridge to fourierInvTrunc, and the corollaries prove \
     continuity of laplaceIntegral f along vertical lines σ ± t * I under weighted L¹ \
-    integrability alone (dropping the redundant continuity assumption from \
-    PrimeNumberTheoremAnd)."
+    integrability alone (dropping the continuity assumption on the source function used in \
+    PrimeNumberTheoremAnd; dominated convergence only needs a.e. strong measurability)."

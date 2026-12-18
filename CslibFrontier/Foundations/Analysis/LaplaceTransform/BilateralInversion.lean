@@ -25,21 +25,30 @@ vertical-line inversion (`laplaceIntegralCpowTrunc_tendsto_of_integrable_local_q
 
 Adapted from `LaplaceInversion.lean` in
 `AlexKontorovich/PrimeNumberTheoremAnd` (commit `471f10c8164d59ed782680c5cd5d884e632e43c9`),
-strengthening the vertical-line continuity statements by dropping the redundant continuity
-hypothesis on the source function (already implied a.e. by weighted `L¹` integrability).
+strengthening the vertical-line continuity statements by dropping the continuity hypothesis on
+the source function: dominated convergence in `t` only needs a.e. strong measurability in `y`,
+which follows from weighted `L¹` integrability, while continuity in `t` comes from the kernel
+`t ↦ Complex.exp (-(t * I * y))`.
 
 ## Main definitions
 
 * `Cslib.ForMathlib.LaplaceTransform.laplaceTransformBilateral`: vector-valued bilateral Laplace
   transform `∫ x, exp (-s * x) • f x`.
-* `Cslib.ForMathlib.LaplaceTransform.laplaceIntegral`: scalar multiplication-form bilateral Laplace
-  integral `∫ y, f y * exp (-s * y)`.
+* `Cslib.ForMathlib.LaplaceTransform.laplaceIntegral`: scalar multiplication-form bilateral
+  (two-sided) Laplace integral `∫ y, f y * exp (-s * y)`, equal to `laplaceTransformBilateral` on
+  `E = ℂ` (`laplaceIntegral_eq_laplaceTransformBilateral`).
 * `Cslib.ForMathlib.LaplaceTransform.laplaceInvLineTrunc`: symmetric truncated Bromwich integral
   `(2π)⁻¹ • ∫ t in (-T)..T, exp ((σ + t * I) * x) • F (σ + t * I)`.
 * `Cslib.ForMathlib.LaplaceTransform.laplaceIntegralCpowTrunc`: symmetric truncated Mellin-type
   inversion integral `(2π)⁻¹ * ∫ t in (-T)..T, laplaceIntegral f (σ + t * I) * x ^ (σ + t * I)`.
 
 ## Main results
+
+* `laplaceTransformBilateral_eq_fourier`,
+  `laplaceInvLineTrunc_laplaceTransformBilateral_eq_fourierInvTrunc`, and
+  `laplaceIntegralCpowTrunc_eq_laplaceInvLineTrunc` (in `Cslib.ForMathlib.LaplaceTransform`): exact
+  bridges from the bilateral Laplace transform and its truncated vertical-line inversion integrals
+  to the Fourier transform and `fourierInvTrunc`.
 
 * `Cslib.ForMathlib.LaplaceTransform.continuous_laplaceIntegral_verticalLine_add_of_integrable`,
   `Cslib.ForMathlib.LaplaceTransform.continuous_laplaceIntegral_verticalLine_of_integrable`:
@@ -66,7 +75,7 @@ public section
 
 namespace Cslib.ForMathlib.LaplaceTransform
 
-open Real Complex Set MeasureTheory Filter FourierTransform
+open Real Complex MeasureTheory Filter FourierTransform
 open Cslib.ForMathlib.Analysis
 open scoped FourierTransform Topology
 
@@ -79,7 +88,9 @@ variable {E : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E]
 @[expose] def laplaceTransformBilateral (f : ℝ → E) (s : ℂ) : E :=
   ∫ x : ℝ, Complex.exp (-s * (x : ℂ)) • f x
 
-/-- Complex-valued bilateral Laplace integral, written in multiplication form. -/
+/-- Complex-valued bilateral (two-sided) Laplace integral, written in multiplication form; kept
+for compatibility with `PrimeNumberTheoremAnd` and equal to `laplaceTransformBilateral` on `ℂ`
+(`laplaceIntegral_eq_laplaceTransformBilateral`). -/
 @[expose] def laplaceIntegral (f : ℝ → ℂ) (s : ℂ) : ℂ :=
   ∫ y : ℝ, f y * Complex.exp (-s * (y : ℂ))
 
@@ -97,35 +108,43 @@ variable {E : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E]
     ∫ t in (-T)..T, laplaceIntegral f ((sigma : ℂ) + (t : ℂ) * I) *
       (x : ℂ) ^ ((sigma : ℂ) + (t : ℂ) * I)
 
-/-- Continuity of the bilateral Laplace integral along the `σ + t * I` vertical line,
+/-- The multiplication-form `laplaceIntegral` agrees with `laplaceTransformBilateral` on `ℂ`. -/
+theorem laplaceIntegral_eq_laplaceTransformBilateral (f : ℝ → ℂ) (s : ℂ) :
+    laplaceIntegral f s = laplaceTransformBilateral f s := by
+  unfold laplaceIntegral laplaceTransformBilateral
+  congr with y
+  rw [smul_eq_mul, mul_comm]
+
+/-- Continuity of the bilateral Laplace integral along the `sigma + t * I` vertical line,
 under integrability of the exponentially weighted source on that line. -/
 theorem continuous_laplaceIntegral_verticalLine_add_of_integrable
-    {φ : ℝ → ℂ} {σ : ℝ}
-    (hφ_int : Integrable (fun y : ℝ => Complex.exp (-((σ : ℂ) * (y : ℂ))) * φ y)) :
-    Continuous (fun t : ℝ => laplaceIntegral φ ((σ : ℂ) + (t : ℂ) * I)) := by
+    {f : ℝ → ℂ} {sigma : ℝ}
+    (hf_int : Integrable (fun y : ℝ => Complex.exp (-((sigma : ℂ) * (y : ℂ))) * f y)) :
+    Continuous (fun t : ℝ => laplaceIntegral f ((sigma : ℂ) + (t : ℂ) * I)) := by
   rw [continuous_iff_continuousAt]
   intro t0
-  let g : ℝ → ℂ := fun y => Complex.exp (-((σ : ℂ) * (y : ℂ))) * φ y
+  let g : ℝ → ℂ := fun y => Complex.exp (-((sigma : ℂ) * (y : ℂ))) * f y
   let F : ℝ → ℝ → ℂ := fun t y => Complex.exp (-((t : ℂ) * I * (y : ℂ))) * g y
-  have hF_eq : ∀ t y : ℝ, F t y = φ y * Complex.exp (-(((σ : ℂ) + (t : ℂ) * I) * (y : ℂ))) := by
+  have hF_eq : ∀ t y : ℝ, F t y = f y * Complex.exp (-(((sigma : ℂ) + (t : ℂ) * I) * (y : ℂ))) := by
     intro t y
     dsimp [F, g]
-    rw [← mul_assoc, mul_comm _ (φ y), mul_assoc, ← Complex.exp_add]
+    rw [← mul_assoc, mul_comm _ (f y), mul_assoc, ← Complex.exp_add]
     congr 2
     ring
   have hF_meas : ∀ᶠ t in 𝓝 t0, AEStronglyMeasurable (F t) volume :=
     Eventually.of_forall fun t =>
       ((by fun_prop : Continuous fun y : ℝ => Complex.exp (-((t : ℂ) * I * (y : ℂ))))
-        |>.aestronglyMeasurable).mul hφ_int.aestronglyMeasurable
+        |>.aestronglyMeasurable).mul hf_int.aestronglyMeasurable
   have h_bound : ∀ᶠ t in 𝓝 t0, ∀ᵐ y ∂volume, ‖F t y‖ ≤ ‖g y‖ :=
     Eventually.of_forall fun t => Eventually.of_forall fun y => by
       dsimp [F]
       rw [norm_mul, show -((t : ℂ) * I * (y : ℂ)) = (((-(t * y) : ℝ) : ℂ) * I) by
-        push_cast; ring, Complex.norm_exp_ofReal_mul_I, one_mul]
+        push_cast
+        ring, Complex.norm_exp_ofReal_mul_I, one_mul]
   have h_lim : ∀ᵐ y ∂volume, Tendsto (fun t => F t y) (𝓝 t0) (𝓝 (F t0 y)) :=
     Eventually.of_forall fun y => (by fun_prop : Continuous fun t : ℝ => F t y).continuousAt
   have h_tendsto := tendsto_integral_filter_of_dominated_convergence
-    (μ := volume) (fun y => ‖g y‖) hF_meas h_bound hφ_int.norm h_lim
+    (μ := volume) (fun y => ‖g y‖) hF_meas h_bound hf_int.norm h_lim
   unfold ContinuousAt laplaceIntegral
   simpa only [hF_eq, neg_mul] using h_tendsto
 
@@ -142,7 +161,9 @@ theorem continuous_laplaceIntegral_verticalLine_of_integrable
   push_cast
   ring
 
-private theorem laplaceTransformBilateral_eq_fourier (f : ℝ → E) (s : ℂ) :
+/-- The bilateral Laplace transform at `s` is the Fourier transform of the exponentially weighted
+source `x ↦ exp (-(re s) * x) • f x` at frequency `im s / (2π)`. -/
+theorem laplaceTransformBilateral_eq_fourier (f : ℝ → E) (s : ℂ) :
     laplaceTransformBilateral f s =
       𝓕 (fun x : ℝ => Complex.exp (-(s.re : ℂ) * (x : ℂ)) • f x) (s.im / (2 * π)) := by
   calc
@@ -151,9 +172,11 @@ private theorem laplaceTransformBilateral_eq_fourier (f : ℝ → E) (s : ℂ) :
             (Complex.exp (-(s.re : ℂ) * (x : ℂ)) • f x) := by
           unfold laplaceTransformBilateral
           congr with x
-          conv => lhs; rw [← re_add_im s]
+          conv_lhs => rw [← re_add_im s]
           rw [neg_add, add_mul, Complex.exp_add, mul_comm, ← smul_eq_mul, smul_assoc]
-          norm_cast; push_cast; ring_nf
+          norm_cast
+          push_cast
+          ring_nf
     _ = 𝓕 (fun x : ℝ => Complex.exp (-(s.re : ℂ) * (x : ℂ)) • f x) (s.im / (2 * π)) := by
           rw [Real.fourier_eq']
           congr with x
@@ -163,7 +186,10 @@ private theorem laplaceTransformBilateral_eq_fourier (f : ℝ → E) (s : ℂ) :
           push_cast
           field_simp [h2pi]
 
-private theorem laplaceInvLineTrunc_laplaceTransformBilateral_eq_fourierInvTrunc
+/-- Exact finite-height bridge: the truncated vertical-line inversion integral of
+`laplaceTransformBilateral f` equals `exp (sigma * x) • fourierInvTrunc (𝓕 g) x T` for
+`g y = exp (-sigma * y) • f y`. -/
+theorem laplaceInvLineTrunc_laplaceTransformBilateral_eq_fourierInvTrunc
     (sigma : ℝ) (f : ℝ → E) (x T : ℝ) :
     laplaceInvLineTrunc sigma (laplaceTransformBilateral f) x T =
       Complex.exp ((sigma : ℂ) * (x : ℂ)) •
@@ -184,7 +210,8 @@ private theorem laplaceInvLineTrunc_laplaceTransformBilateral_eq_fourierInvTrunc
     congr 1
     rw [smul_eq_mul, ← Complex.exp_add]
     congr 1
-    push_cast; ring_nf
+    push_cast
+    ring_nf
   rw [hsplit, SMulCommClass.smul_comm (M := ℝ) (N := ℂ) (α := E)]
 
 /-- Exponential-shift bridge reducing symmetric vertical-line bilateral Laplace inversion
@@ -195,47 +222,49 @@ This step assumes convergence of `fourierInvTrunc`; see
 principal-value inversion theorem from weighted `L¹` and local quotient integrability. -/
 theorem laplaceInvLineTrunc_tendsto_laplaceTransformBilateral_eq
     (sigma : ℝ) (f : ℝ → E) {x : ℝ}
-    (hlim : Filter.Tendsto
+    (hlim : Tendsto
       (fun T : ℝ =>
         fourierInvTrunc
           (𝓕 (fun y : ℝ => Complex.exp (-((sigma : ℂ) * (y : ℂ))) • f y)) x T)
-      Filter.atTop
-      (nhds (Complex.exp (-((sigma : ℂ) * (x : ℂ))) • f x))) :
-    Filter.Tendsto
+      atTop
+      (𝓝 (Complex.exp (-((sigma : ℂ) * (x : ℂ))) • f x))) :
+    Tendsto
       (fun T : ℝ => laplaceInvLineTrunc sigma (laplaceTransformBilateral f) x T)
-      Filter.atTop (nhds (f x)) := by
+      atTop (𝓝 (f x)) := by
   let g : ℝ → E := fun y => Complex.exp (-((sigma : ℂ) * (y : ℂ))) • f y
-  have hscaled : Filter.Tendsto
+  have hscaled : Tendsto
       (fun T : ℝ => Complex.exp ((sigma : ℂ) * (x : ℂ)) • fourierInvTrunc (𝓕 g) x T)
-      Filter.atTop (nhds (Complex.exp ((sigma : ℂ) * (x : ℂ)) • g x)) :=
+      atTop (𝓝 (Complex.exp ((sigma : ℂ) * (x : ℂ)) • g x)) :=
     (by simpa [g] using hlim :
-      Filter.Tendsto (fun T : ℝ => fourierInvTrunc (𝓕 g) x T) Filter.atTop (nhds (g x))).const_smul
+      Tendsto (fun T : ℝ => fourierInvTrunc (𝓕 g) x T) atTop (𝓝 (g x))).const_smul
       (Complex.exp ((sigma : ℂ) * (x : ℂ)))
   have htarget : Complex.exp ((sigma : ℂ) * (x : ℂ)) • g x = f x := by
     simp [g, ← smul_assoc, ← Complex.exp_add]
   rw [htarget] at hscaled
-  refine hscaled.congr' (Filter.Eventually.of_forall fun T => ?_)
+  refine hscaled.congr' (Eventually.of_forall fun T => ?_)
   exact (laplaceInvLineTrunc_laplaceTransformBilateral_eq_fourierInvTrunc sigma f x T).symm
 
-private theorem laplaceIntegralCpowTrunc_eq_laplaceInvLineTrunc
+/-- For `0 < x`, the Mellin-variable `x ^ s` truncation `laplaceIntegralCpowTrunc` is the
+vertical-line truncation `laplaceInvLineTrunc` evaluated at `Real.log x`. -/
+theorem laplaceIntegralCpowTrunc_eq_laplaceInvLineTrunc
     (sigma : ℝ) (f : ℝ → ℂ) {x : ℝ} (hx : 0 < x) (T : ℝ) :
     laplaceIntegralCpowTrunc f sigma x T =
       laplaceInvLineTrunc sigma (laplaceTransformBilateral f) (Real.log x) T := by
-  have hl : ∀ s : ℂ, laplaceIntegral f s = laplaceTransformBilateral f s := fun s => by
-    unfold laplaceIntegral laplaceTransformBilateral
-    congr with y
-    rw [smul_eq_mul]; ring
   unfold laplaceIntegralCpowTrunc laplaceInvLineTrunc
-  simp_rw [hl, smul_eq_mul]
+  simp_rw [laplaceIntegral_eq_laplaceTransformBilateral, smul_eq_mul]
   rw [RCLike.real_smul_eq_coe_mul]
   congr 1
-  · push_cast; field_simp [Real.pi_ne_zero]; rfl
+  · push_cast
+    field_simp [Real.pi_ne_zero]
+    rfl
   · refine intervalIntegral.integral_congr fun t _ => ?_
     have hcpow : Complex.exp (((sigma : ℂ) + (t : ℂ) * I) * (Real.log x : ℂ)) =
         (x : ℂ) ^ ((sigma : ℂ) + (t : ℂ) * I) := by
       rw [Complex.cpow_def_of_ne_zero (Complex.ofReal_ne_zero.mpr hx.ne'), Complex.ofReal_log hx.le]
-      congr 1; ring
-    rw [← hcpow]; ring
+      congr 1
+      ring
+    rw [← hcpow]
+    ring
 
 /-- Principal-value Mellin vertical-line inversion
 (`laplaceIntegralCpowTrunc f sigma x T → f (log x)`) for `0 < x`, under global integrability of
@@ -251,23 +280,23 @@ theorem laplaceIntegralCpowTrunc_tendsto_of_integrable_local_quotient
                 f (Real.log x - u) -
               Complex.exp (-((sigma : ℂ) * (Real.log x : ℂ))) * f (Real.log x)))
       volume (-R) R) :
-    Filter.Tendsto (fun T : ℝ => laplaceIntegralCpowTrunc f sigma x T)
-      Filter.atTop (nhds (f (Real.log x))) := by
+    Tendsto (fun T : ℝ => laplaceIntegralCpowTrunc f sigma x T)
+      atTop (𝓝 (f (Real.log x))) := by
   let g : ℝ → ℂ := fun y => Complex.exp (-((sigma : ℂ) * (y : ℂ))) * f y
   have hsinc := sinc_kernel_tendsto_of_integrable_local_quotient (E := ℂ) hg hR hq
   have hf := fourierInvTrunc_tendsto_of_sinc_kernel (E := ℂ) hg hsinc
   have hline := laplaceInvLineTrunc_tendsto_laplaceTransformBilateral_eq (E := ℂ) sigma f
     (x := Real.log x) (by simpa [g, smul_eq_mul] using hf)
-  refine hline.congr' (Filter.Eventually.of_forall fun T => ?_)
+  refine hline.congr' (Eventually.of_forall fun T => ?_)
   exact (laplaceIntegralCpowTrunc_eq_laplaceInvLineTrunc sigma f hx T).symm
 
 -- Non-vacuity check for vertical-line continuity and Mellin inversion on `(1 + y^2)⁻¹`.
 private example :
     Continuous (fun t : ℝ => laplaceIntegral (fun y : ℝ => (((1 + y ^ 2)⁻¹ : ℝ) : ℂ))
       ((0 : ℝ) - (t : ℂ) * I)) ∧
-      Filter.Tendsto
+      Tendsto
         (fun T : ℝ => laplaceIntegralCpowTrunc (fun y : ℝ => (((1 + y ^ 2)⁻¹ : ℝ) : ℂ)) 0 1 T)
-        Filter.atTop (nhds ((((1 + (Real.log 1) ^ 2)⁻¹ : ℝ) : ℂ))) := by
+        atTop (𝓝 ((((1 + (Real.log 1) ^ 2)⁻¹ : ℝ) : ℂ))) := by
   have hg : Integrable (fun y : ℝ => Complex.exp (-((0 : ℝ) * (y : ℂ))) *
       (((1 + y ^ 2)⁻¹ : ℝ) : ℂ)) := by
     have hfR : Integrable (fun y : ℝ => (1 + y ^ 2)⁻¹) := by
@@ -287,7 +316,8 @@ private example :
     filter_upwards [show ∀ᵐ u : ℝ, u ≠ 0 by simp [ae_iff, measure_singleton]] with u hu
     rw [ite_eq_right hu, smul_eq_mul, Real.log_one]
     simp only [ofReal_zero, zero_mul, neg_zero, Complex.exp_zero, one_mul, zero_sub]
-    push_cast; field_simp [Real.pi_ne_zero, hu, show (1 + u ^ 2 : ℂ) ≠ 0 by
+    push_cast
+    field_simp [Real.pi_ne_zero, hu, show (1 + u ^ 2 : ℂ) ≠ 0 by
       exact_mod_cast (by positivity : (0 : ℝ) < 1 + u ^ 2).ne']
     ring
   exact ⟨continuous_laplaceIntegral_verticalLine_of_integrable hg,
