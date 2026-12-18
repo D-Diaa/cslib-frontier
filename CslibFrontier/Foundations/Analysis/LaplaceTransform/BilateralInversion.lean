@@ -44,12 +44,11 @@ which follows from weighted `L¹` integrability, while continuity in `t` comes f
 
 ## Main results
 
-* `laplaceTransformBilateral_eq_fourier`,
+* `laplaceIntegral_eq_laplaceTransformBilateral`, `laplaceTransformBilateral_eq_fourier`,
   `laplaceInvLineTrunc_laplaceTransformBilateral_eq_fourierInvTrunc`, and
-  `laplaceIntegralCpowTrunc_eq_laplaceInvLineTrunc` (in `Cslib.ForMathlib.LaplaceTransform`): exact
-  bridges from the bilateral Laplace transform and its truncated vertical-line inversion integrals
-  to the Fourier transform and `fourierInvTrunc`.
-
+  `laplaceIntegralCpowTrunc_eq_laplaceInvLineTrunc`: exact bridges relating `laplaceIntegral` to
+  `laplaceTransformBilateral` and the bilateral Laplace transform and its truncated vertical-line
+  inversion integrals to the Fourier transform and `fourierInvTrunc`.
 * `Cslib.ForMathlib.LaplaceTransform.continuous_laplaceIntegral_verticalLine_add_of_integrable`,
   `Cslib.ForMathlib.LaplaceTransform.continuous_laplaceIntegral_verticalLine_of_integrable`:
   continuity of `laplaceIntegral f` along vertical lines `σ + t * I` and `σ - t * I` when
