@@ -21,7 +21,7 @@ import Mathlib.LinearAlgebra.Dimension.Localization
 # Bost `(2, 3)` tensor-product semistability theorem
 
 This module proves Bost's `(2, 3)` tensor-product semistability equality (the `(2, 3)` case of
-Bost's conjecture, [Andre2011] Conjecture 0.1 eq. (2), `arXiv:1008.1553v1`, p. 3; semistable case
+Bost's conjecture, [Andre2011] Conjecture 0.1 eq. (2), p. 631; semistable case
 in [deShalitParzanchevski2012] Corollary 1.4, `arXiv:1211.3454v1`, p. 7) for discrete Euclidean
 lattices, written in multiplicative coordinates `nd L = exp (-μ(L))`, `nd_min L = exp (-μ_max(L))`:
 
@@ -48,8 +48,8 @@ line `ℝ ∙ u₀` and a two-sided filtration argument cancels `‖u₀‖` and
   binary-cubic matrix-pencil discriminant bound `abs_discCubic_pencil_le_half` and dual-line
   filtration above.
 * Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor product*
-  [Andre2011], author preprint `arXiv:1008.1553v1`: §0.3 Conjecture 0.1 eq. (2) (p. 3, Bost's
-  conjecture `μ_max(⊗ Ēᵢ) = ∑ μ_max(Ēᵢ)` and equivalence with semistability preservation).
+  [Andre2011], *Tohoku Math. J.* (2) 63(4): §0.3 Conjecture 0.1 eq. (2) (p. 631, Bost's conjecture
+  `μ_max(Ē₁ ⊗ Ē₂) = μ_max(Ē₁) + μ_max(Ē₂)` and equivalence with semistability preservation).
 * J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994], published *Invent. Math.* 118(2)
   GDZ scan: §2.1 Proposition 2.2 (p. 237, eq. (2.3)) and §4.1 Proposition 4.1 / eq. (4.2)
   (pp. 244–245, `SL(N)_ℤ`-invariant polynomials and hypersurface discriminants as background; the
@@ -1438,7 +1438,7 @@ private theorem bost_tensor_two_three_isZLattice
         (le_antisymm (minNormalizedDet_le_normalizedDet le_rfl hL₂0) (le_of_not_gt hss₂))
 
 /-- **Bost `(2, 3)` tensor-product semistability theorem** (the `(2, 3)` case of Bost's conjecture,
-[Andre2011] Conjecture 0.1 eq. (2), `arXiv:1008.1553v1`, p. 3; semistable case in
+[Andre2011] Conjecture 0.1 eq. (2), p. 631; semistable case in
 [deShalitParzanchevski2012] Corollary 1.4, `arXiv:1211.3454v1`, p. 7, extended here to arbitrary
 discrete rank-`(2, 3)` lattices via saturated-factor descent): for arbitrary discrete rank-2
 Euclidean lattice `L₁` and rank-3 Euclidean lattice `L₂`,
