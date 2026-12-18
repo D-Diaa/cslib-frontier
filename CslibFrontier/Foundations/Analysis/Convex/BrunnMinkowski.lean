@@ -18,7 +18,8 @@ import Mathlib.Tactic.Positivity
 
 This file establishes the multiplicative, additive, and compact convex-combination forms of the
 Brunn–Minkowski inequality on finite-dimensional real normed spaces equipped with any additive Haar
-measure `μ` (see [Gardner2002] for the classical survey).
+measure `μ` ([Gardner2002], Section 4, Theorem 4.1, eqs. (10)–(12), p. 362; Section 7, eq. (22),
+pp. 367–368).
 
 Rather than repeating a standalone box-splitting argument, the proof reuses
 `MeasureTheory.prekopa_leindler` from
@@ -39,9 +40,16 @@ public module interface stays free of probability dependencies):
    `.toReal` (`brunn_minkowski_compact`) and yields the scaled affine/convex-combination form
    (`brunn_minkowski_convex_comb_compact`).
 
-These declarations are unregistered foundational Mathlib-candidate statements (not yet registered
-in `CslibFrontierResults/`). The reference [Gardner2002] is cited at topic level; no internal
-theorem or page locators are claimed.
+These declarations are unregistered foundational Mathlib-candidate statements (pending independent
+review before any `CslibFrontierResults/` registration). Relative to [Gardner2002, Section 4,
+Theorem 4.1, p. 362; Section 7, eq. (22), p. 368]: (i) we work over any finite-dimensional real
+normed space `E` and any additive Haar measure `μ` rather than `(ℝ^n, V_n)`, with `n = finrank ℝ E`
+explicitly (`[Nontrivial E]` / `1 ≤ n` in the additive forms); (ii) we omit boundedness (noted as
+removable on p. 362) and state the general forms in `ℝ≥0∞`; (iii) rather than requiring the sum set
+to be measurable (or replacing `V_n` by inner measure `V_{*n}`, Section 10, p. 374), we pass to its
+measurable hull `toMeasurable`, so `μ` gives the outer measure on non-measurable sum sets and agrees
+with `V_n` on measurable ones; and (iv) equality characterizations (pp. 363–364) and the
+inner-measure/essential-sum variants (pp. 374–375) are not formalized.
 
 ## Main results
 
@@ -58,7 +66,9 @@ theorem or page locators are claimed.
 
 ## References
 
-* [R. J. Gardner, *The Brunn-Minkowski inequality*][Gardner2002]
+* [R. J. Gardner, *The Brunn-Minkowski inequality*][Gardner2002], Section 1, eq. (2) (p. 355);
+  Section 4, Theorem 4.1, eqs. (10)–(12) (p. 362); Section 7, Theorem 7.1 and eq. (22)
+  (pp. 367–368); Section 10 (pp. 373–375)
 -/
 
 public section
@@ -109,10 +119,11 @@ private lemma nullMeasurableSet_image_cle {F : Type*} [NormedAddCommGroup F] [No
   exact hmap.mono_ac (Measure.absolutelyContinuous_smul (ENNReal.coe_ne_zero.mpr hc))
 
 /-- Multiplicative Brunn–Minkowski inequality in `ℝ≥0∞` for an additive Haar measure `μ` on a
-finite-dimensional real normed space `E` (unregistered Mathlib-candidate statement; see
-[Gardner2002] at topic level). For `a, b > 0` with `a + b = 1` and null-measurable `S`, `T`,
-`μ S ^ a * μ T ^ b ≤ μ (a • S + b • T)`. No measurability assumption is needed on
-`a • S + b • T` because the proof passes to its measurable hull `toMeasurable`. -/
+finite-dimensional real normed space `E` (unregistered Mathlib-candidate step after [Gardner2002],
+Section 7, eq. (22), pp. 367–368). For `a, b > 0` with `a + b = 1` and null-measurable `S`, `T`,
+`μ S ^ a * μ T ^ b ≤ μ (a • S + b • T)`. Unlike eq. (22) for bounded measurable sets in `ℝ^n`, this
+drops boundedness and nonemptiness and requires no measurability on `a • S + b • T` (passing to its
+measurable hull `toMeasurable`, so `μ` evaluates the outer measure when not measurable). -/
 theorem brunn_minkowski_mul {S T : Set E} (hS : NullMeasurableSet S μ)
     (hT : NullMeasurableSet T μ) {a b : ℝ} (ha : 0 < a) (hb : 0 < b) (hab : a + b = 1) :
     μ S ^ a * μ T ^ b ≤ μ (a • S + b • T) := by
@@ -166,10 +177,11 @@ private lemma measure_inv_rpow_smul [Nontrivial E] {S : Set E} (hS0 : μ S ≠ 0
     ENNReal.ofReal_inv_of_pos htr, ENNReal.ofReal_toReal hSt, ENNReal.inv_mul_cancel hS0 hSt]
 
 /-- Additive Brunn–Minkowski inequality in `ℝ≥0∞` for an additive Haar measure `μ` on a
-nontrivial finite-dimensional real normed space `E` (unregistered Mathlib-candidate statement;
-see [Gardner2002] at topic level). For nonempty null-measurable `S`, `T`,
-`μ S ^ (1 / finrank ℝ E) + μ T ^ (1 / finrank ℝ E) ≤ μ (S + T) ^ (1 / finrank ℝ E)`. No
-measurability assumption is required on `S + T` (its `Measure` value is its outer measure). -/
+nontrivial finite-dimensional real normed space `E` (unregistered Mathlib-candidate step after
+[Gardner2002], Section 4, Theorem 4.1 and eq. (11) with coefficients omitted, p. 362). For nonempty
+null-measurable `S`, `T`, `μ S ^ (1 / finrank ℝ E) + μ T ^ (1 / finrank ℝ E) ≤
+μ (S + T) ^ (1 / finrank ℝ E)`. Unlike Theorem 4.1, boundedness is omitted and no measurability is
+required on `S + T` (its `Measure` value is its outer measure when not measurable). -/
 theorem brunn_minkowski [Nontrivial E] {S T : Set E} (hS : NullMeasurableSet S μ)
     (hSne : S.Nonempty) (hT : NullMeasurableSet T μ) (hTne : T.Nonempty) :
     μ S ^ (1 / (Module.finrank ℝ E : ℝ)) + μ T ^ (1 / (Module.finrank ℝ E : ℝ)) ≤
@@ -225,9 +237,9 @@ end General
 section Compact
 
 /-- Compact Brunn–Minkowski inequality in `Fin n → ℝ` (`1 ≤ n`) expressed with `.toReal`
-(unregistered Mathlib-candidate statement; see [Gardner2002] at topic level). For nonempty compact
-sets `S`, `T`, `(volume S).toReal ^ (1 / n) + (volume T).toReal ^ (1 / n) ≤
-(volume (S + T)).toReal ^ (1 / n)`. -/
+(unregistered Mathlib-candidate specialization of `brunn_minkowski`, after [Gardner2002], Section 4,
+Theorem 4.1 and eq. (11) with coefficients omitted, p. 362). For nonempty compact sets `S`, `T`,
+`(volume S).toReal ^ (1 / n) + (volume T).toReal ^ (1 / n) ≤ (volume (S + T)).toReal ^ (1 / n)`. -/
 theorem brunn_minkowski_compact {n : ℕ} (hn : 1 ≤ n) {S T : Set (Fin n → ℝ)}
     (hSc : IsCompact S) (hSne : S.Nonempty) (hTc : IsCompact T) (hTne : T.Nonempty) :
     (volume S).toReal ^ (1 / (n : ℝ)) + (volume T).toReal ^ (1 / (n : ℝ)) ≤
@@ -252,9 +264,10 @@ private lemma toReal_volume_smul_rpow {n : ℕ} (hn : 1 ≤ n) (c : ℝ) (S : Se
     mul_one_div_cancel hnR.ne', Real.rpow_one]
 
 /-- Compact convex-combination Brunn–Minkowski inequality in `Fin n → ℝ` (`1 ≤ n`) expressed with
-`.toReal` (unregistered Mathlib-candidate statement; see [Gardner2002] at topic level). Applies in
-particular to convex combinations `t ∈ Set.Icc 0 1`; the range hypotheses `0 ≤ t ≤ 1` are omitted
-because `volume (c • S) = |c| ^ n * volume S` and `r ≤ |r|` establish the bound for all `t : ℝ`. -/
+`.toReal` (unregistered Mathlib-candidate statement after [Gardner2002], Section 4, Theorem 4.1,
+eq. (10), p. 362). Applies in particular to convex combinations `t ∈ Set.Icc 0 1`; the range
+hypotheses `0 ≤ t ≤ 1` are omitted because `volume (c • S) = |c| ^ n * volume S` and `r ≤ |r|`
+establish the bound for all `t : ℝ`. -/
 theorem brunn_minkowski_convex_comb_compact {n : ℕ} (hn : 1 ≤ n) {S T : Set (Fin n → ℝ)}
     (hSc : IsCompact S) (hSne : S.Nonempty) (hTc : IsCompact T) (hTne : T.Nonempty) (t : ℝ) :
     (1 - t) * (volume S).toReal ^ (1 / (n : ℝ)) + t * (volume T).toReal ^ (1 / (n : ℝ)) ≤
