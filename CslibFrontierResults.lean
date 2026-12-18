@@ -400,6 +400,7 @@ import CslibFrontierResults.Entries.ArithmeticCircuitLowerBounds
 import CslibFrontierResults.Entries.ChargePump
 import CslibFrontierResults.Entries.MisraGriesMerge
 import CslibFrontierResults.Entries.MorgensternLinearCircuit
+import CslibFrontierResults.Entries.CompositeLWENormalForm
 import CslibFrontierResults.Entries.BoundedDepthTreewidth
 import CslibFrontierResults.Entries.SergeevBkSequence
 import CslibFrontierResults.Entries.OperatorScaling

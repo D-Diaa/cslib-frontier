@@ -7138,6 +7138,7 @@ public import CslibFrontier.Foundations.MeasureTheory.Integral.DyadicThresholds
 public import CslibFrontier.Algorithms.WordRAM.Arborescence.Internal.EdmondsOutEntry
 public import CslibFrontier.Computability.Circuit.Boolean.NaturalProof.ConstDepth
 public import CslibFrontier.Logics.FirstOrder.Operator.TransitiveClosure
+public import CslibFrontier.Crypto.Computational.LWE.CompositeNormalForm.NumberTheory
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.BinaryCompilation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimeListLookup
 public import CslibFrontier.Foundations.Combinatorics.Words.Avoidability
@@ -8647,6 +8648,7 @@ public import CslibFrontier.Foundations.Data.List.Period
 public import CslibFrontier.Computability.Circuit.Arithmetic.PowerSeriesHensel
 public import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.QuadraticTwist
 public import CslibFrontier.Probability.StochasticDomination.Adapted
+public import CslibFrontier.Crypto.Computational.LWE.CompositeNormalForm.Submatrix
 public import CslibFrontier.Computability.DecisionTree.Restrict
 public import CslibFrontier.Computability.Complexity.Classes.TimeSpace.Williams
 public import CslibFrontier.Computability.WordRAM.WordSize.Standalone
@@ -9385,6 +9387,7 @@ public import CslibFrontier.Crypto.Computational.Nonuniform.ZeroKnowledge
 public import CslibFrontier.Computability.Circuit.Arithmetic.RootCircuit
 public import CslibFrontier.Computability.WordRAM.Realization.ArrayOps
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.Typed
+public import CslibFrontier.Crypto.Computational.LWE.CompositeNormalForm.GaussianCoupling
 public import CslibFrontier.Algorithms.Lean.Arborescence.Branching
 public import CslibFrontier.Computability.Complexity.Classes.Alternation.NP
 public import CslibFrontier.Crypto.Primitives.Garbling.PointPermute.Reduction
@@ -14858,6 +14861,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.SixPart
 public import CslibFrontier.Computability.Distributed.OrientedCycle.LCL.Basic
 public import CslibFrontier.Computability.WordRAM.Realization.PrefixFrame
 public import CslibFrontier.Computability.Circuit.Arithmetic.SyntacticMultilinear.RazMatrix
+public import CslibFrontier.Crypto.Computational.LWE.CompositeNormalForm
 public import CslibFrontier.Foundations.Analysis.SpecialFunctions.StirlingLower
 public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.CompressorExponentCheck
 public import CslibFrontier.Computability.Distributed.MutualExclusion.SingleRegisterImpossibility
