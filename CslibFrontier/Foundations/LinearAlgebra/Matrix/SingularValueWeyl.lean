@@ -76,6 +76,8 @@ matrix singular-value theorems below are standard finite-dimensional corollaries
 * `Cslib.ForMathlib.Matrix.abs_singularValues_sub_le`,
   `Cslib.ForMathlib.Matrix.abs_singularValues_sub_le_frobenius`: Weyl's operator-norm and
   Frobenius-norm singular-value perturbation inequalities.
+* `Matrix.sup_eigenvalues_mul_conjTranspose_eq`: largest eigenvalues of `M * Mᴴ` and `Mᴴ * M`
+  coincide (top-index corollary of `singularValues_conjTranspose`).
 
 ## References
 
@@ -352,22 +354,20 @@ theorem abs_singularValues_sub_le (A E : Matrix m n 𝕜) {M : ℝ}
   exact abs_le.mpr ⟨by linarith, by linarith⟩
 
 /-- **Weyl's Frobenius-norm singular-value perturbation inequality** (corollary of
-`abs_singularValues_sub_le` via Cauchy–Schwarz):
+`abs_singularValues_sub_le` via `Matrix.l2_opNorm_le_frobenius_norm`):
 `|singularValues (A + E) k - singularValues A k| ≤ √(∑ i, ∑ j, ‖E i j‖ ^ 2)` for every `k`. -/
 theorem abs_singularValues_sub_le_frobenius (A E : Matrix m n 𝕜) (k : Fin (Fintype.card n)) :
     |singularValues (A + E) k - singularValues A k| ≤
       Real.sqrt (∑ i : m, ∑ j : n, ‖E i j‖ ^ 2) := by
   refine abs_singularValues_sub_le A E (fun v => ?_) k
-  refine (sq_le_sq₀ (norm_nonneg _) (mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg v))).mp ?_
-  rw [mul_pow, Real.sq_sqrt (Finset.sum_nonneg fun _ _ => Finset.sum_nonneg fun _ _ => sq_nonneg _),
-    EuclideanSpace.norm_sq_eq, EuclideanSpace.norm_sq_eq, Finset.sum_mul]
-  refine Finset.sum_le_sum fun i _ => ?_
-  have habs : ‖(E *ᵥ v.ofLp) i‖ ≤ ∑ j : n, ‖E i j‖ * ‖v.ofLp j‖ := by
-    rw [Matrix.mulVec, dotProduct]
-    refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun j _ => ?_)
-    exact (norm_mul _ _).le
-  exact (pow_le_pow_left₀ (norm_nonneg _) habs 2).trans
-    (Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun j => ‖E i j‖) (fun j => ‖v.ofLp j‖))
+  have hop : ‖toEuclideanLin E v‖ ≤ (open scoped Matrix.Norms.L2Operator in ‖E‖) * ‖v‖ := by
+    simpa only [Matrix.toLpLin_apply, WithLp.toLp_ofLp] using E.l2_opNorm_mulVec v.ofLp
+  have hfrob : (open scoped Matrix.Norms.Frobenius in ‖E‖) =
+      Real.sqrt (∑ i : m, ∑ j : n, ‖E i j‖ ^ 2) := by
+    simpa only [Real.sqrt_eq_rpow, Real.rpow_two] using
+      (open scoped Matrix.Norms.Frobenius in Matrix.frobenius_norm_def E)
+  exact hop.trans (mul_le_mul_of_nonneg_right
+    ((Matrix.l2_opNorm_le_frobenius_norm E).trans_eq hfrob) (norm_nonneg v))
 
 end Perturbation
 
@@ -433,3 +433,33 @@ private example :
 end Examples
 
 end Cslib.ForMathlib.Matrix
+
+namespace Matrix
+
+private theorem sup'_eigenvalues_eq_eigenvalues₀_zero {n 𝕜 : Type*} [Fintype n] [Nonempty n]
+    [DecidableEq n] [RCLike 𝕜] {A : Matrix n n 𝕜} (hA : A.IsHermitian) :
+    Finset.univ.sup' Finset.univ_nonempty hA.eigenvalues =
+      hA.eigenvalues₀ ⟨0, Fintype.card_pos⟩ := by
+  refine le_antisymm (Finset.sup'_le _ _ fun i _ => hA.eigenvalues₀_antitone (Fin.zero_le _)) ?_
+  let i₀ : n := Fintype.equivOfCardEq (Fintype.card_fin (Fintype.card n)) ⟨0, Fintype.card_pos⟩
+  have hi₀ : hA.eigenvalues i₀ = hA.eigenvalues₀ ⟨0, Fintype.card_pos⟩ := by
+    simp [IsHermitian.eigenvalues, i₀]
+  exact hi₀ ▸ Finset.le_sup' hA.eigenvalues (Finset.mem_univ i₀)
+
+/-- The largest eigenvalues of `M * Mᴴ` and `Mᴴ * M` coincide for any matrix `M` over `𝕜`. -/
+theorem sup_eigenvalues_mul_conjTranspose_eq {m n 𝕜 : Type*} [Fintype m] [Fintype n] [RCLike 𝕜]
+    [Nonempty m] [Nonempty n] [DecidableEq m] [DecidableEq n] (M : Matrix m n 𝕜) :
+    Finset.univ.sup' Finset.univ_nonempty
+        (Matrix.isHermitian_mul_conjTranspose_self M).eigenvalues =
+      Finset.univ.sup' Finset.univ_nonempty
+        (Matrix.isHermitian_conjTranspose_mul_self M).eigenvalues := by
+  rw [sup'_eigenvalues_eq_eigenvalues₀_zero, sup'_eigenvalues_eq_eigenvalues₀_zero]
+  have h0 : (Matrix.isHermitian_mul_conjTranspose_self M).eigenvalues₀ ⟨0, Fintype.card_pos⟩ =
+      (Matrix.isHermitian_conjTranspose_mul_self Mᴴ).eigenvalues₀ ⟨0, Fintype.card_pos⟩ := by
+    congr 1
+    simp only [Matrix.conjTranspose_conjTranspose]
+  rw [h0, ← Cslib.ForMathlib.Matrix.singularValues_sq Mᴴ ⟨0, Fintype.card_pos⟩,
+    ← Cslib.ForMathlib.Matrix.singularValues_sq M ⟨0, Fintype.card_pos⟩,
+    Cslib.ForMathlib.Matrix.singularValues_conjTranspose M Fintype.card_pos Fintype.card_pos]
+
+end Matrix
