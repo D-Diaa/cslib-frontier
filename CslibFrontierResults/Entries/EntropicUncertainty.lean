@@ -16,9 +16,9 @@ register_result "bbm-entropic-uncertainty" where
   topic := "quantum information"
   sources := [
     { paper := BBM1975,
-      theorem := "Eq. (1) and p. 130 N-dimensional inequality",
+      theorem := "Eq. (1) and p. 130 unnormalized n-dimensional inequality",
       locator := "Commun. math. Phys. 44 (1975), Eq. (1), p. 129; Eqs. (2)–(4) and \
-        unnumbered N-dimensional inequality, pp. 130–131" },
+        unnumbered inequality (with N = ‖Ψ‖₂), p. 130; Gaussian equality remark, p. 131" },
     { paper := BialynickiBirulaRudnicki2010,
       theorem := "§1.5 Eq. (24) and §2.1 Eqs. (46)–(51)",
       locator := "arXiv:1001.4668v2 (2011), §1.5 Eq. (24), pp. 9–11; §2.1 Eqs. (46)–(51), \
@@ -26,7 +26,9 @@ register_result "bbm-entropic-uncertainty" where
   ]
   theorems := [
     Cslib.ForMathlib.Analysis.Fourier.diffEntropy_add_fourier_ge_of_memLp,
-    Cslib.ForMathlib.Analysis.Fourier.diffEntropy_add_fourier_ge_of_memLp_fourier,
+    Cslib.ForMathlib.Analysis.Fourier.diffEntropy_add_fourier_ge_of_memLp_fourier
+  ]
+  corollaries := [
     Cslib.ForMathlib.Analysis.Fourier.diffEntropy_add_fourier_euclidean_ge_of_memLp,
     Cslib.ForMathlib.Analysis.Fourier.diffEntropy_add_fourier_real_ge_of_memLp,
     Cslib.ForMathlib.Analysis.Fourier.diffEntropy_add_fourierIntegral_ge,
@@ -46,4 +48,9 @@ register_result "bbm-entropic-uncertainty" where
     convention), the frequency differential entropy shifts by -n ln (2π), matching \
     n * (1 + ln π) in BBM1975 Eq. (1). Proved by differentiating the sharp Babenko–Beckner \
     Hausdorff–Young inequality at p = 2⁻ via dominated convergence; centered Gaussian \
-    sharpness witnesses verify exact attainment in n dimensions and ℝ."
+    sharpness witnesses discharge all four hypotheses of diffEntropy_add_fourierIntegral_ge \
+    and verify exact attainment in n dimensions and ℝ. Gap vs. the full classical statement: \
+    arbitrary L² wave functions without an L^{p₀} (1 < p₀ < 2) assumption in position or \
+    frequency, uniqueness of Gaussian extremizers (conjectured in BBM1975, p. 131), the \
+    Heisenberg/Gross–Nelson consequences (Eqs. (6)–(8)), and the angle–angular-momentum \
+    analog (Eq. (9)) are not formalized."
