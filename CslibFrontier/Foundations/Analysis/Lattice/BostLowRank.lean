@@ -36,7 +36,7 @@ In the slope conventions `μ(L) = -log (nd L)` and `μ_max(L) = -log (nd_min L)`
 `bost_tensor_two_two_of_semistable` matches the rank-`(2, 2)` case of [deShalitParzanchevski2012]
 Corollary 1.4 (`arXiv:1211.3454v1`, p. 7), and `bost_tensor_two_two` extends it to arbitrary
 discrete rank-2 lattices via saturated-factor descent (the `(2, 2)` case of Bost's conjecture in
-[Andre2011] Conjecture 0.1, eq. (2), `arXiv:1008.1553v1`, p. 3). The binary-cubic matrix-pencil
+[Andre2011] Conjecture 0.1, eq. (2), p. 631). The binary-cubic matrix-pencil
 discriminant bound `abs_discCubic_pencil_le_half` (`|disc| ≤ 1 / 2`) is proved directly here as an
 explicit low-rank instance of Bost's `SL(N)_ℤ`-invariant-polynomial method ([Bost1994]); the
 constant `1 / 2` itself is not stated in [Bost1994].
@@ -49,9 +49,9 @@ constant `1 / 2` itself is not stated in [Bost1994].
   rank-2 sublattice step), §1.5 eqs. (1.30)–(1.32) (pp. 6–7, duality), and Corollary 1.4 (p. 7,
   `(2, 2)` and `(2, 3)` semistable tensor products).
 * Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor product*
-  [Andre2011], author preprint `arXiv:1008.1553v1`: §0.2–0.3 (pp. 2–3, Conjecture 0.1 eq. (2),
-  Bost's conjecture `μ_max(⊗ Ēᵢ) = ∑ μ_max(Ēᵢ)` and its equivalence with semistability
-  preservation; Proposition 0.2 eq. (3), general upper bound with `(1 / 2) log rk` loss).
+  [Andre2011], *Tohoku Math. J.* (2) 63(4): §0.2–0.3 (pp. 630–631, Conjecture 0.1 eq. (2), Bost's
+  conjecture `μ_max(Ē₁ ⊗ Ē₂) = μ_max(Ē₁) + μ_max(Ē₂)` and its equivalence with semistability
+  preservation; Proposition 0.2 eq. (3), upper bound with `(1 / 2) log rk` loss).
 * J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994], published *Invent. Math.* 118(2)
   GDZ scan: §2.1 Proposition 2.2 (p. 237, eq. (2.3)) and §4.1 Proposition 4.1 / eq. (4.2)
   (pp. 244–245, `SL(N)_ℤ`-invariant polynomials and hypersurface discriminants as background; does
@@ -60,9 +60,9 @@ constant `1 / 2` itself is not stated in [Bost1994].
   *Publ. Math. IHÉS* 93 (Numdam PDF): §4.1.1 eq. (4.2) and Lemma 4.2(i)–(ii) eqs. (4.4)–(4.5)
   (pp. 195–196, slope duality, degree additivity on saturated filtrations, rank-1 twists) and
   §4.1.4 Propositions 4.5–4.6 eqs. (4.11), (4.14) (pp. 199–201, filtered slope inequality).
-* É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013], author
-  preprint `arXiv:1109.2812v1`: §1 Corollary 1.4(2) (p. 3, statement of Bost's conjecture and
-  logarithmic-loss tensor bound) and §2.3 / §5.1 (pp. 4, 10, maximal-slope destabilizing subspace).
+* É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013],
+  *Israel J. Math.* 195: §1 Corollaire 1.4(2) (p. 567, logarithmic-loss tensor bound; Bost's
+  conjecture p. 568) and §2.3 / §5.1 (pp. 570, 580, maximal-slope destabilizing subspace).
 -/
 
 public section
@@ -331,7 +331,7 @@ theorem finite_latticeDet_le_of_finrank :
 /-- Attainment of `minNormalizedDet L`: every nonzero discrete lattice `L` admits a nonzero
 saturated sublattice `K ≤ L` with `normalizedDet K = minNormalizedDet L` (cf.
 [deShalitParzanchevski2012] §1.2, eq. (1.7), `arXiv:1211.3454v1`, p. 3; [GaudronRemond2013] §2.3,
-`arXiv:1109.2812v1`, p. 4). -/
+p. 570). -/
 theorem exists_isSaturated_normalizedDet_eq_minNormalizedDet (L : Submodule ℤ E)
     [DiscreteTopology L] (hL : L ≠ ⊥) :
     ∃ K ≤ L, K ≠ ⊥ ∧ IsSaturated K L ∧ normalizedDet K = minNormalizedDet L := by
@@ -712,7 +712,7 @@ theorem minNormalizedDet_tensorLattice_restrictToSpan
     map_tensorLattice_restrictToSpan]
 
 /-- **Bost `(2, 2)` tensor-product semistability theorem** (the `(2, 2)` case of Bost's conjecture,
-[Andre2011] Conjecture 0.1 eq. (2), `arXiv:1008.1553v1`, p. 3; semistable case proved in
+[Andre2011] Conjecture 0.1 eq. (2), p. 631; semistable case proved in
 [deShalitParzanchevski2012] Corollary 1.4, `arXiv:1211.3454v1`, p. 7, extended here to arbitrary
 discrete rank-2 lattices via unstable-factor descent): for arbitrary discrete rank-2 Euclidean
 lattices `L₁, L₂`, `nd_min(L₁ ⊗ L₂) = nd_min(L₁) · nd_min(L₂)`. -/
