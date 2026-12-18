@@ -92,23 +92,23 @@ private lemma primeValueHom_multiset_prod_of_prime {M : Type*} [CommMonoidWithZe
       simp only [Multiset.prod_cons, map_mul, primeValueHom_apply_of_prime a hm.1,
         ih hm.2, Multiset.map_cons]
 
-private noncomputable def primeIdealCode (R : Type*) [CommRing R] [IsDedekindDomain R]
+private noncomputable def primeIdealCode (R : Type*) [CommRing R]
     [Countable (HeightOneSpectrum R)] (P : HeightOneSpectrum R) : ℕ :=
   letI := Encodable.ofCountable (HeightOneSpectrum R)
   Nat.nth Nat.Prime (Encodable.encode P)
 
-private lemma prime_primeIdealCode (R : Type*) [CommRing R] [IsDedekindDomain R]
+private lemma prime_primeIdealCode (R : Type*) [CommRing R]
     [Countable (HeightOneSpectrum R)] (P : HeightOneSpectrum R) :
     Nat.Prime (primeIdealCode R P) :=
   Nat.nth_mem_of_infinite Nat.infinite_setOfPred_prime _
 
-private lemma primeIdealCode_injective (R : Type*) [CommRing R] [IsDedekindDomain R]
+private lemma primeIdealCode_injective (R : Type*) [CommRing R]
     [Countable (HeightOneSpectrum R)] : Function.Injective (primeIdealCode R) := by
   let := Encodable.ofCountable (HeightOneSpectrum R)
   exact (Nat.nth_strictMono Nat.infinite_setOfPred_prime).injective.comp
     Encodable.encode_injective
 
-private noncomputable def primeIdealCodeEmbedding (R : Type*) [CommRing R] [IsDedekindDomain R]
+private noncomputable def primeIdealCodeEmbedding (R : Type*) [CommRing R]
     [Countable (HeightOneSpectrum R)] : HeightOneSpectrum R ↪ Nat.Primes where
   toFun P := ⟨primeIdealCode R P, prime_primeIdealCode R P⟩
   inj' _ _ h := primeIdealCode_injective R (Subtype.ext_iff.mp h)
@@ -136,11 +136,11 @@ private lemma idealPrimeCode_injective (R : Type*) [CommRing R] [IsDedekindDomai
       Nat.prime_iff.mp (prime_mem_idealPrimeCode_factors R J p hp))]
   exact congrArg normalizedFactors h
 
-private noncomputable def primeIdealAtCode (R : Type*) [CommRing R] [IsDedekindDomain R]
+private noncomputable def primeIdealAtCode (R : Type*) [CommRing R]
     [Countable (HeightOneSpectrum R)] : ℕ → Option (HeightOneSpectrum R) :=
   Function.extend (primeIdealCode R) some (fun _ ↦ none)
 
-private lemma primeIdealAtCode_eq_some_iff (R : Type*) [CommRing R] [IsDedekindDomain R]
+private lemma primeIdealAtCode_eq_some_iff (R : Type*) [CommRing R]
     [Countable (HeightOneSpectrum R)] {p : ℕ} {P : HeightOneSpectrum R} :
     primeIdealAtCode R p = some P ↔ primeIdealCode R P = p := by
   classical
