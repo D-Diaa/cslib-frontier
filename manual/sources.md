@@ -938,7 +938,7 @@ Michael F. Atiyah and Ian G. Macdonald.
 *Introduction to Commutative Algebra*.
 Addison-Wesley, 1969 (bibliography key `AtiyahMacdonald1969`).
 Bibliographic metadata only (`references.bib`).
-Cited in [HilbertSerre.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/HilbertSerre.lean) and [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Poincaré series, the Hilbert–Serre theorem, graded Hilbert polynomials, and Bézout degree scaling.
+Cited in [HilbertSerre.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/HilbertSerre.lean), [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean), [AssociatedGraded.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/AssociatedGraded.lean), and [KrullDimension.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/KrullDimension.lean) for graded Poincaré series, the Hilbert–Serre theorem, Hilbert–Samuel polynomials, regular-element dimension drop, and the Krull–Chevalley–Samuel dimension theorem.
 
 <a id="atseriasdalmau2008"></a>
 ## atseriasdalmau2008
@@ -8368,7 +8368,7 @@ Hideyuki Matsumura.
 *Commutative Ring Theory*.
 Cambridge Studies in Advanced Mathematics Vol. 8, Cambridge University Press, 1986 (bibliography key `Matsumura1986`).
 Bibliographic metadata only (`references.bib`).
-Cited in [HilbertSerre.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/HilbertSerre.lean) and [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Poincaré series, the Hilbert–Serre theorem, graded Hilbert polynomials, and graded multiplicity.
+Cited in [HilbertSerre.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/HilbertSerre.lean), [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean), [AssociatedGraded.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/AssociatedGraded.lean), and [KrullDimension.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/KrullDimension.lean) for Artin–Rees stability, Hilbert–Samuel polynomials, multiplicity, and Krull–Chevalley–Samuel dimension theory.
 
 <a id="mattern1987"></a>
 ## mattern1987
