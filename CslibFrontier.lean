@@ -12848,6 +12848,7 @@ public import CslibFrontier.Foundations.Analysis.Fourier.GowersNorm
 public import CslibFrontier.Languages.Probabilistic.Oracle.Substitution
 public import CslibFrontier.DataStructure.SplayTree.WilberSecond
 public import CslibFrontier.Foundations.Data.Fintype.AgreeOn
+public import CslibFrontier.Foundations.Analysis.Fourier.MehlerPoly
 public import CslibFrontier.Computability.Complexity.Classes.NP.WitnessTree
 public import CslibFrontier.GameTheory.Congestion.CapacityAugmentation
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.RawControllerEncoding
