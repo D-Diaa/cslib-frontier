@@ -35,8 +35,7 @@ translates of the infinite fundamental slab `ℝ × [0, 1)^{r₁ + r₂ - 1}`
 
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.expMapBasis_add_unitCoordinateShift`:
   action of unit shifts under `expMapBasis`.
-* `Cslib.ForMathlib.NumberTheory.NumberFieldTheta` integral unfolding:
-  `integral_eq_tsum_setIntegral_add_unitCoordinateShift` unfolds integrable functions over
+* `integral_eq_tsum_setIntegral_add_unitCoordinateShift`: unfolding integrable functions over
   `realSpace K` as a sum over `unitFundamentalParamSet K`.
 * `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.setIntegral_expMapBasis_image` and
   `Cslib.ForMathlib.NumberTheory.NumberFieldTheta.integrableOn_expMapBasis_image_iff`:
