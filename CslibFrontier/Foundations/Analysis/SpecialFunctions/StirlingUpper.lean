@@ -21,9 +21,10 @@ import Mathlib.Tactic.Positivity
 /-!
 # Upper Stirling bound for factorials
 
-This module provides the elementary Stirling upper bound `n! ≤ e √n (n / e)^n` for `1 ≤ n`,
-completing Mathlib's lower bound `Stirling.le_factorial_stirling` without pulling in `RiemannZeta`
-or `Gamma` in its public interface.
+This module provides the elementary Stirling upper bound `n! ≤ e √n (n / e)^n` and its logarithmic
+form `Real.log (n!) ≤ n * Real.log n - n + Real.log n / 2 + 1` for `1 ≤ n`, completing Mathlib's
+lower bound `Stirling.le_factorial_stirling` without pulling in `RiemannZeta` or `Gamma` in its
+public interface.
 
 ## Main results
 
@@ -80,5 +81,11 @@ theorem log_factorial_le_stirling {n : ℕ} (hn : 1 ≤ n) :
     Real.log_rpow hn0, Real.log_pow, Real.log_div hn0.ne' (Real.exp_pos _).ne', Real.log_exp]
     at hlog
   linarith
+
+/-- At `n = 1`, `log_factorial_le_stirling` is tight (`0 ≤ 0`). -/
+private example :
+    Real.log ((1 : ℕ)! : ℝ) ≤
+      ((1 : ℕ) : ℝ) * Real.log (1 : ℕ) - (1 : ℕ) + Real.log (1 : ℕ) / 2 + 1 :=
+  log_factorial_le_stirling le_rfl
 
 end Cslib.ForMathlib.Stirling
