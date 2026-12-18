@@ -4824,6 +4824,14 @@ Hana Galperin and Avi Wigderson.
 *Information and Control* 56(3), 183–198, 1983 (bibliography key `GalperinWigderson1983`). https://doi.org/10.1016/S0019-9958(83)80004-7 . Bibliographic metadata only was checked; the full text was not inspected locally and no internal section or theorem numbers are attributed here.
 Cited as background on circuit-succinct representations in [SuccinctNFA/Basic.lean](../CslibFrontier/Computability/Automata/SuccinctNFA/Basic.lean) and [SuccinctNFA/Complexity.lean](../CslibFrontier/Computability/Automata/SuccinctNFA/Complexity.lean).
 
+<a id="gardner2002"></a>
+## gardner2002
+
+Richard J. Gardner.
+"The Brunn-Minkowski Inequality."
+*Bulletin of the American Mathematical Society (New Series)* 39(3), 355–405, 2002 (bibliography key `Gardner2002`). https://doi.org/10.1090/S0273-0979-02-00941-2 . Bibliographic metadata verified via search records on 2026-12-18 UTC; the full text was not inspected locally in this pass and no internal theorem or page locators are claimed.
+Cited at topic level in [BrunnMinkowski.lean](../CslibFrontier/Foundations/Analysis/Convex/BrunnMinkowski.lean).
+
 <a id="gargraztal2018"></a>
 ## gargraztal2018
 
