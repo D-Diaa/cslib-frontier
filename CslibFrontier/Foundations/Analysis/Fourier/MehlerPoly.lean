@@ -61,11 +61,22 @@ on the discrete Rademacher cube:
   application of Beckner's Lemma 1 (`eLpNorm_twoPointOp_le`) and Lemma 2
   (`eLpNorm_kernelOp_prod_le`) gives `‖T_ω^{(N)}‖_{L^p → L^q} ≤ 1` on `(Fin N → Bool)` with
   `T_ω^{(N)}(φ_{N,m}) = ω^m φ_{N,m}`.
-* **Krawtchouk-to-Hermite CLT** (`tendsto_expect_rpow_norm_poly`, `eLpNorm_mehlerOp_poly_le`,
-  `mehlerCLM`, `eLpNorm_mehlerOp_le`): uniform subgaussian moment bounds on normalized Rademacher
-  sums yield Beckner's contraction `‖mehlerOp ω f‖_{L^q(stdGaussian)} ≤ ‖f‖_{L^p(stdGaussian)}`
-  on all polynomials (`1 < p ≤ 2`), extend continuously to `mehlerCLM : L^p →L[ℂ] L^q`, and
-  identify `mehlerCLM` with `mehlerOp ω` on `L^2(stdGaussian)` for `1 < p < 2`.
+* **Krawtchouk-to-Hermite CLT** (`eLpNorm_mehlerOp_poly_le`): uniform subgaussian moment bounds
+  on normalized Rademacher sums transfer the cube contraction to Beckner's polynomial contraction
+  `‖mehlerOp ω P‖_{L^q(stdGaussian)} ≤ ‖P‖_{L^p(stdGaussian)}` for `1 < p ≤ 2`. The continuous
+  extension `mehlerCLM` and the `L^2` identification `eLpNorm_mehlerOp_le` live in
+  `MehlerHermite`.
+
+## Main results
+
+* `Cslib.ForMathlib.Analysis.Fourier.mehlerOp_hermite` and `mehlerOp_hermite_sum`: Hermite
+  polynomials are eigenfunctions of `mehlerOp (I * r)` for every `r : ℝ`.
+* `Cslib.ForMathlib.Analysis.Fourier.eLpNorm_rademacherOp_le`: the discrete cube contraction
+  `L^p(bernoulliPi N) → L^q(bernoulliPi N)` for `ω = i √(p - 1)`.
+* `Cslib.ForMathlib.Analysis.Fourier.memLp_poly_stdGaussian`: polynomials lie in every
+  `L^r(stdGaussian)`.
+* `Cslib.ForMathlib.Analysis.Fourier.eLpNorm_mehlerOp_poly_le`: Beckner's Theorem 2 on
+  polynomials.
 
 ## References
 
@@ -1497,7 +1508,7 @@ theorem mehlerOp_hermite_sum (r x : ℝ) (d : ℕ) (c : ℕ → ℂ) :
 /-- **Beckner's Theorem 2 on polynomials** ([Beckner1975], eqs. `[7]`–`[8]`): for `1 < p ≤ 2`
 with Hölder conjugate `q` and `ω = I * √(p - 1)`, the Mehler operator `mehlerOp ω` is a
 contraction from `L^p(stdGaussian)` to `L^q(stdGaussian)` on complex polynomials. -/
-theorem eLpNorm_mehlerOp_poly_le {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+theorem eLpNorm_mehlerOp_poly_le {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) (P : ℂ[X]) :
     eLpNorm (mehlerOp (I * ↑(√(p - 1))) (fun y => P.eval (y : ℂ)))
         (ENNReal.ofReal q) stdGaussian ≤
@@ -1540,7 +1551,7 @@ theorem eLpNorm_mehlerOp_poly_le {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
     rw [hfun]
     exact eLpNorm_rademacherOp_le hpq hp2 N _
   have hq1 : 1 ≤ q := by linarith [hpq.symm.lt]
-  have hp1' : 1 ≤ p := hp1.le
+  have hp1' : 1 ≤ p := hpq.lt.le
   have htL := tendsto_eLpNorm_poly_coeff Q_herm (krawApprox d (fun m => ω ^ m * c m)) d hQ_deg
     (krawApprox_natDegree_le d _) (fun k _ => krawApprox_coeff_tendsto d _ k) hq1
   have htR := tendsto_eLpNorm_poly_coeff P_herm (krawApprox d c) d hP_deg

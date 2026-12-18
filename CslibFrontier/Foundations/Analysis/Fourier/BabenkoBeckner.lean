@@ -8,24 +8,13 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.Analysis.Fourier.BecknerTwoPoint
-public import CslibFrontier.Foundations.Analysis.Fourier.MehlerHermite
 public import Mathlib.Analysis.Distribution.TemperedDistribution
 public import Mathlib.Analysis.Fourier.FourierTransform
 public import Mathlib.Analysis.Fourier.LpSpace
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 
-import Mathlib.Analysis.Distribution.SchwartzSpace.Fourier
-import Mathlib.Analysis.Normed.Operator.Extend
-import Mathlib.Analysis.SpecialFunctions.Gaussian.FourierTransform
-import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
-import Mathlib.MeasureTheory.Constructions.Pi
-import Mathlib.MeasureTheory.Function.ConvergenceInMeasure
-import Mathlib.MeasureTheory.Function.Holder
-import Mathlib.MeasureTheory.Function.LpSeminorm.Basic
-import Mathlib.MeasureTheory.Function.LpSeminorm.CompareExp
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.MeasureTheory.Integral.Prod
+import CslibFrontier.Foundations.Analysis.Fourier.BecknerTwoPoint
+import CslibFrontier.Foundations.Analysis.Fourier.MehlerHermite
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -35,15 +24,13 @@ import Mathlib.Tactic.Ring
 # The Babenko-Beckner Sharp Hausdorff-Young Inequality
 
 This module proves Beckner's sharp Hausdorff-Young inequality ([Beckner1975], Theorem 1,
-eqs. `[3]`-`[4]`) in 1D and `n` dimensions, together with its `L^p -> L^q` continuous linear
+eqs. `[5]`-`[6]`) in 1D and `n` dimensions, together with its `L^p -> L^q` continuous linear
 extension and compatibility with Mathlib's `L^1` and `L^2` Fourier transforms.
 
 ## Main definitions
 
 * `Cslib.ForMathlib.Analysis.Fourier.becknerConst`: the sharp Babenko-Beckner constant
   `((p ^ (1 / p)) / (q ^ (1 / q))) ^ (1 / 2)`.
-* `Cslib.ForMathlib.Analysis.Fourier.fourierPiOp`: the `n`-dimensional Fourier integral operator on
-  `Fin n -> ℝ`.
 * `Cslib.ForMathlib.Analysis.Fourier.becknerFourierNDCLM`: the continuous linear extension of the
   Fourier transform from Schwartz functions to `L^p(V) ->L[ℂ] L^q(V)` on any finite-dimensional
   real inner product space `V` for `1 < p ≤ 2`.
@@ -69,8 +56,9 @@ extension and compatibility with Mathlib's `L^1` and `L^2` Fourier transforms.
 
 ## References
 
-* William Beckner, *Inequalities in Fourier Analysis*, Proc. Nat. Acad. Sci. USA 72(2), 1975,
-  pp. 638-641 (`[Beckner1975]`).
+* [W. Beckner, *Inequalities in Fourier Analysis on $R^n$*][Beckner1975], Proc. Nat. Acad. Sci.
+  USA 72(2), 1975, pp. 638-641, Theorem 1 (eqs. `[5]`-`[6]`, with the Fourier transform
+  normalized as in eq. `[3]`).
 -/
 
 open MeasureTheory Filter Complex
@@ -341,13 +329,13 @@ private lemma eLpNorm_poly_gaussian_eq_stdGaussian {p : ℝ} (hp0 : 0 < p) (P : 
     Real.sqrt_eq_rpow, ← Real.rpow_mul (by positivity)]
   norm_num [div_eq_mul_inv, mul_comm]
 
-private lemma rpow_scale_eq_becknerConst {p q : ℝ} (hp1 : 1 < p)
+private lemma rpow_scale_eq_becknerConst {p q : ℝ}
     (hpq : Real.HolderConjugate p q) :
     ((2 * Real.pi) ^ (1 / 2 : ℝ) * (p * (2 * Real.pi)) ^ (q / 2 : ℝ) *
         (√(p - 1) / (2 * Real.pi * p))) ^ q⁻¹ * (2 * Real.pi) ^ (-(1 / (2 * p))) =
       becknerConst p := by
-  have hp0 : 0 < p := by linarith
-  have hsub : 0 < p - 1 := by linarith
+  have hp0 : 0 < p := hpq.pos
+  have hsub : 0 < p - 1 := sub_pos.2 hpq.lt
   have hq0 : 0 < q := by linarith [hpq.symm.lt]
   have hinv : p⁻¹ + q⁻¹ = 1 := hpq.inv_add_inv_eq_one
   have h_pq : p - 1 = p / q := by
@@ -403,7 +391,7 @@ private lemma rpow_scale_eq_becknerConst {p q : ℝ} (hp1 : 1 < p)
     _ = 1 * (p ^ (1 / p) / q ^ (1 / q)) ^ (1 / 2 : ℝ) := by rw [hpi_exp, hp_exp]
     _ = becknerConst p := by rw [one_mul, becknerConst_eq hpq]
 
-private lemma norm_mehlerOp_poly_rpow_eq {p q : ℝ} (hp1 : 1 < p)
+private lemma norm_mehlerOp_poly_rpow_eq {p q : ℝ}
     (hpq : Real.HolderConjugate p q) (P : ℂ[X]) (ξ : ℝ) :
     let c₁ : ℝ := 2 * Real.pi * p / √(p - 1)
     let g : ℝ → ℂ := fun y : ℝ => P.eval (y : ℂ) * ↑(Real.exp (-y ^ 2 / (2 * p)))
@@ -412,9 +400,9 @@ private lemma norm_mehlerOp_poly_rpow_eq {p q : ℝ} (hp1 : 1 < p)
       ((p * (2 * Real.pi)) ^ (-(1 / 2 : ℝ))) ^ q * (2 * Real.pi) ^ (-(1 / 2 : ℝ)) *
         ‖𝓕 g ξ‖ ^ q := by
   intro c₁ g
-  have hp0 : 0 < p := by linarith
+  have hp0 : 0 < p := hpq.pos
   have hq0 : 0 < q := by linarith [hpq.symm.lt]
-  have hF := fourier_poly_gaussian_eq_mehlerOp hp1 P ξ
+  have hF := fourier_poly_gaussian_eq_mehlerOp hpq.lt P ξ
   change mehlerOp (I * ↑(√(p - 1))) (fun y : ℝ => P.eval (y : ℂ)) (-c₁ * ξ) = _ at hF
   rw [hF, ProbabilityTheory.gaussianPDFReal_def]
   dsimp only
@@ -447,20 +435,20 @@ private lemma norm_mehlerOp_poly_rpow_eq {p q : ℝ} (hp1 : 1 < p)
     _ = ((p * (2 * Real.pi)) ^ (-(1 / 2 : ℝ))) ^ q * (2 * Real.pi) ^ (-(1 / 2 : ℝ)) *
           ‖𝓕 g ξ‖ ^ q := by rw [Real.exp_zero, mul_one]
 
-private lemma integrable_fourier_poly_gaussian_rpow {p q : ℝ} (hp1 : 1 < p)
+private lemma integrable_fourier_poly_gaussian_rpow {p q : ℝ}
     (hpq : Real.HolderConjugate p q) (P : ℂ[X]) :
     let g : ℝ → ℂ := fun y : ℝ => P.eval (y : ℂ) * ↑(Real.exp (-y ^ 2 / (2 * p)))
     Integrable (fun ξ : ℝ => ‖𝓕 g ξ‖ ^ q) volume := by
   intro g
-  have hp0 : 0 < p := by linarith
-  have hsub : 0 < p - 1 := by linarith
+  have hp0 : 0 < p := hpq.pos
+  have hsub : 0 < p - 1 := sub_pos.2 hpq.lt
   have hq0 : 0 < q := by linarith [hpq.symm.lt]
   let c₁ : ℝ := 2 * Real.pi * p / √(p - 1)
   have hc₁ : 0 < c₁ := by positivity
   let M : ℝ → ℂ := mehlerOp (I * ↑(√(p - 1))) (fun y : ℝ => P.eval (y : ℂ))
   have hL_int : Integrable (fun x : ℝ => ‖M x‖ ^ q) stdGaussian := by
     simpa [ENNReal.toReal_ofReal hq0.le] using
-      (memLp_mehlerOp_poly hp1 hpq P).integrable_norm_rpow
+      (memLp_mehlerOp_poly p hpq.symm.pos P).integrable_norm_rpow
         (ENNReal.ofReal_pos.2 hq0).ne' ENNReal.ofReal_ne_top
   rw [stdGaussian_eq, ProbabilityTheory.gaussianReal_of_var_ne_zero 0 one_ne_zero,
     ProbabilityTheory.gaussianPDF_def,
@@ -478,7 +466,7 @@ private lemma integrable_fourier_poly_gaussian_rpow {p q : ℝ} (hp1 : 1 < p)
     ext ξ
     rw [ENNReal.toReal_ofReal (ProbabilityTheory.gaussianPDFReal_nonneg 0 1 _),
       smul_eq_mul, mul_comm]
-    exact norm_mehlerOp_poly_rpow_eq hp1 hpq P ξ
+    exact norm_mehlerOp_poly_rpow_eq hpq P ξ
   rw [h_eq'] at h_comp
   let C : ℝ := ((p * (2 * Real.pi)) ^ (-(1 / 2 : ℝ))) ^ q * (2 * Real.pi) ^ (-(1 / 2 : ℝ))
   have hc_pos : 0 < C := by positivity
@@ -487,7 +475,7 @@ private lemma integrable_fourier_poly_gaussian_rpow {p q : ℝ} (hp1 : 1 < p)
   rw [← h_simp]
   exact h_comp.const_mul C⁻¹
 
-private lemma integral_mehlerOp_poly_scale {p q : ℝ} (hp1 : 1 < p)
+private lemma integral_mehlerOp_poly_scale {p q : ℝ}
     (hpq : Real.HolderConjugate p q) (P : ℂ[X]) :
     let g : ℝ → ℂ := fun y : ℝ => P.eval (y : ℂ) * ↑(Real.exp (-y ^ 2 / (2 * p)))
     let M : ℝ → ℂ := mehlerOp (I * ↑(√(p - 1))) (fun y : ℝ => P.eval (y : ℂ))
@@ -495,11 +483,11 @@ private lemma integral_mehlerOp_poly_scale {p q : ℝ} (hp1 : 1 < p)
       ((2 * Real.pi) ^ (1 / 2 : ℝ) * (p * (2 * Real.pi)) ^ (q / 2 : ℝ) *
         (√(p - 1) / (2 * Real.pi * p))) * ∫ x : ℝ, ‖M x‖ ^ q ∂stdGaussian := by
   intro g M
-  have hp0 : 0 < p := by linarith
-  have hsub : 0 < p - 1 := by linarith
+  have hp0 : 0 < p := hpq.pos
+  have hsub : 0 < p - 1 := sub_pos.2 hpq.lt
   let c₁ : ℝ := 2 * Real.pi * p / √(p - 1)
   have hc₁ : 0 < c₁ := by positivity
-  have h_pt := norm_mehlerOp_poly_rpow_eq hp1 hpq P
+  have h_pt := norm_mehlerOp_poly_rpow_eq hpq P
   have h_int_M : ∫ x : ℝ, ‖M x‖ ^ q ∂stdGaussian =
       c₁ * ∫ ξ : ℝ, ‖M (-c₁ * ξ)‖ ^ q * ProbabilityTheory.gaussianPDFReal 0 1 (-c₁ * ξ) := by
     rw [stdGaussian_eq, ProbabilityTheory.integral_gaussianReal_eq_integral_smul one_ne_zero]
@@ -543,7 +531,7 @@ private lemma integral_mehlerOp_poly_scale {p q : ℝ} (hp1 : 1 < p)
     _ = C * (c₁ * (D * ∫ ξ : ℝ, ‖𝓕 g ξ‖ ^ q)) := by ring
     _ = C * ∫ x : ℝ, ‖M x‖ ^ q ∂stdGaussian := by rw [← h_int_M]
 
-private lemma eLpNorm_fourier_poly_gaussian_eq {p q : ℝ} (hp1 : 1 < p)
+private lemma eLpNorm_fourier_poly_gaussian_eq {p q : ℝ}
     (hpq : Real.HolderConjugate p q) (P : ℂ[X]) :
     let g : ℝ → ℂ := fun y : ℝ => P.eval (y : ℂ) * ↑(Real.exp (-y ^ 2 / (2 * p)))
     eLpNorm (𝓕 g) (ENNReal.ofReal q) volume =
@@ -552,9 +540,9 @@ private lemma eLpNorm_fourier_poly_gaussian_eq {p q : ℝ} (hp1 : 1 < p)
         eLpNorm (mehlerOp (I * ↑(√(p - 1))) (fun y : ℝ => P.eval (y : ℂ)))
           (ENNReal.ofReal q) stdGaussian := by
   intro g
-  have hp0 : 0 < p := by linarith
+  have hp0 : 0 < p := hpq.pos
   have hq0 : 0 < q := by linarith [hpq.symm.lt]
-  have hM_mem := memLp_mehlerOp_poly hp1 hpq P
+  have hM_mem := memLp_mehlerOp_poly p hpq.symm.pos P
   have hF_meas : Measurable (𝓕 g) := by
     have hg_int : Integrable g volume :=
       memLp_one_iff_integrable.1 (by
@@ -563,24 +551,24 @@ private lemma eLpNorm_fourier_poly_gaussian_eq {p q : ℝ} (hp1 : 1 < p)
     exact (continuous_fourier_of_integrable hg_int).measurable
   have hF_mem : MemLp (𝓕 g) (ENNReal.ofReal q) volume :=
     memLp_of_integrable_norm_rpow hq0 hF_meas.aestronglyMeasurable
-      (integrable_fourier_poly_gaussian_rpow hp1 hpq P)
+      (integrable_fourier_poly_gaussian_rpow hpq P)
   rw [hF_mem.eLpNorm_eq_integral_rpow_norm (ENNReal.ofReal_pos.2 hq0).ne' ENNReal.ofReal_ne_top,
     hM_mem.eLpNorm_eq_integral_rpow_norm (ENNReal.ofReal_pos.2 hq0).ne' ENNReal.ofReal_ne_top,
     ENNReal.toReal_ofReal hq0.le, ← ENNReal.ofReal_mul (by positivity)]
   congr 1
-  rw [integral_mehlerOp_poly_scale hp1 hpq P,
+  rw [integral_mehlerOp_poly_scale hpq P,
     Real.mul_rpow (by positivity) (integral_nonneg fun _ => by positivity)]
 
-private lemma eLpNorm_fourier_poly_gaussian_le {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+private lemma eLpNorm_fourier_poly_gaussian_le {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) (P : ℂ[X]) :
     let g : ℝ → ℂ := fun y : ℝ => P.eval (y : ℂ) * ↑(Real.exp (-y ^ 2 / (2 * p)))
     eLpNorm (𝓕 g) (ENNReal.ofReal q) volume ≤
       ENNReal.ofReal (becknerConst p) * eLpNorm g (ENNReal.ofReal p) volume := by
   intro g
-  have hp0 : 0 < p := by linarith
+  have hp0 : 0 < p := hpq.pos
   let cL : ℝ := ((2 * Real.pi) ^ (1 / 2 : ℝ) * (p * (2 * Real.pi)) ^ (q / 2 : ℝ) *
     (√(p - 1) / (2 * Real.pi * p))) ^ q⁻¹
-  rw [eLpNorm_fourier_poly_gaussian_eq hp1 hpq P]
+  rw [eLpNorm_fourier_poly_gaussian_eq hpq P]
   calc
     ENNReal.ofReal cL *
         eLpNorm (mehlerOp (I * ↑(√(p - 1))) (fun y : ℝ => P.eval (y : ℂ)))
@@ -588,7 +576,7 @@ private lemma eLpNorm_fourier_poly_gaussian_le {p q : ℝ} (hp1 : 1 < p) (hp2 : 
       ≤ ENNReal.ofReal cL *
           eLpNorm (fun y : ℝ => P.eval (y : ℂ)) (ENNReal.ofReal p) stdGaussian := by
         gcongr
-        exact eLpNorm_mehlerOp_poly_le hp1 hp2 hpq P
+        exact eLpNorm_mehlerOp_poly_le hp2 hpq P
     _ = ENNReal.ofReal cL *
           (ENNReal.ofReal ((2 * Real.pi) ^ (-(1 / (2 * p)))) *
             eLpNorm g (ENNReal.ofReal p) volume) := by
@@ -602,7 +590,7 @@ private lemma eLpNorm_fourier_poly_gaussian_le {p q : ℝ} (hp1 : 1 < p) (hp2 : 
           eLpNorm g (ENNReal.ofReal p) volume := by
         rw [← mul_assoc, ← ENNReal.ofReal_mul (by positivity)]
     _ = ENNReal.ofReal (becknerConst p) * eLpNorm g (ENNReal.ofReal p) volume := by
-        rw [rpow_scale_eq_becknerConst hp1 hpq]
+        rw [rpow_scale_eq_becknerConst hpq]
 
 private lemma pt_sub_poly_gaussian_le {p r : ℝ} (hp0 : 0 < p) (hr1 : 1 ≤ r)
     (g : ℝ → ℂ) (P_tilde : ℂ[X]) (z : ℝ) :
@@ -1073,20 +1061,20 @@ private lemma tendsto_eLpNorm_of_sub_tendsto {p : ℝ} (hp1 : 1 ≤ p) {f : ℝ 
       ENNReal.ofReal_le_ofReal hp1)).trans_eq (by rw [eLpNorm_neg])
 
 /-- **Babenko-Beckner Sharp Hausdorff-Young Inequality (1D)** ([Beckner1975], Theorem 1,
-eqs. `[3]`-`[4]`): for `1 < p ≤ 2` with Hölder conjugate `q` and integrable `f : ℝ → ℂ`,
+eqs. `[5]`-`[6]`): for `1 < p ≤ 2` with Hölder conjugate `q` and integrable `f : ℝ → ℂ`,
 `‖𝓕 f‖_{L^q(ℝ)} ≤ ((p^(1/p)) / (q^(1/q)))^(1/2) * ‖f‖_{L^p(ℝ)}`. -/
-theorem eLpNorm_fourier_real_le_beckner {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+theorem eLpNorm_fourier_real_le_beckner {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) {f : ℝ → ℂ} (hf : Integrable f volume) :
     eLpNorm (𝓕 f) (ENNReal.ofReal q) volume ≤
       ENNReal.ofReal (becknerConst p) * eLpNorm f (ENNReal.ofReal p) volume := by
-  have hp0 : 0 < p := by linarith
+  have hp0 : 0 < p := hpq.pos
   have hq0 : 0 < q := by linarith [hpq.symm.lt]
   by_cases h_inf : eLpNorm f (ENNReal.ofReal p) volume = ⊤
-  · rw [h_inf, ENNReal.mul_top (ENNReal.ofReal_pos.2 (becknerConst_pos hp1)).ne']
+  · rw [h_inf, ENNReal.mul_top (ENNReal.ofReal_pos.2 (becknerConst_pos hpq.lt)).ne']
     exact le_top
   · have hfp : MemLp f (ENNReal.ofReal p) volume :=
       (memLp_iff_eLpNorm_of_ne_zero (ENNReal.ofReal_pos.2 hp0).ne').2 (lt_top_iff_ne_top.2 h_inf)
-    obtain ⟨P, ht1, htp⟩ := exists_poly_gaussian_approx_one_and_p hp1 hp2 hf hfp
+    obtain ⟨P, ht1, htp⟩ := exists_poly_gaussian_approx_one_and_p hpq.lt hp2 hf hfp
     let φ : ℕ → ℝ → ℂ := fun (n : ℕ) (y : ℝ) =>
       (P n).eval (y : ℂ) * ↑(Real.exp (-y ^ 2 / (2 * p)))
     have hφ1 (n : ℕ) : Integrable (φ n) volume :=
@@ -1095,7 +1083,7 @@ theorem eLpNorm_fourier_real_le_beckner {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2
         simpa only [ENNReal.ofReal_one] using memLp_poly_gaussian_volume hp0 one_pos (P n))
     have hq_pos : ENNReal.ofReal q ≠ 0 := (ENNReal.ofReal_pos.2 hq0).ne'
     have hq_top : ENNReal.ofReal q ≠ ⊤ := ENNReal.ofReal_ne_top
-    have h_eLp_lim := tendsto_eLpNorm_of_sub_tendsto hp1.le φ htp
+    have h_eLp_lim := tendsto_eLpNorm_of_sub_tendsto hpq.lt.le φ htp
     have h_pt_enorm (ξ : ℝ) :
         Tendsto (fun n => ‖𝓕 (φ n) ξ‖ₑ ^ q) atTop (𝓝 (‖𝓕 f ξ‖ₑ ^ q)) :=
       (ENNReal.continuous_rpow_const.tendsto _).comp
@@ -1121,7 +1109,7 @@ theorem eLpNorm_fourier_real_le_beckner {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2
                 ENNReal.toReal_ofReal hq0.le, ← ENNReal.rpow_mul, one_div_mul_cancel hq0.ne',
                 ENNReal.rpow_one]
             rw [← h_lhs]
-            exact ENNReal.rpow_le_rpow (eLpNorm_fourier_poly_gaussian_le hp1 hp2 hpq (P n)) hq0.le
+            exact ENNReal.rpow_le_rpow (eLpNorm_fourier_poly_gaussian_le hp2 hpq (P n)) hq0.le
         _ = (ENNReal.ofReal (becknerConst p) * eLpNorm f (ENNReal.ofReal p) volume) ^ q :=
             Tendsto.liminf_eq ((ENNReal.continuous_rpow_const.tendsto _).comp
               (ENNReal.Tendsto.const_mul h_eLp_lim (Or.inr ENNReal.ofReal_ne_top)))
@@ -1139,7 +1127,7 @@ end OneDimBabenkoBeckner
 section HigherDimBabenkoBeckner
 
 /-- The `n`-dimensional Fourier integral operator on `Fin n → ℝ`. -/
-noncomputable def fourierPiOp (n : ℕ) (f : (Fin n → ℝ) → ℂ) (ξ : Fin n → ℝ) : ℂ :=
+private noncomputable def fourierPiOp (n : ℕ) (f : (Fin n → ℝ) → ℂ) (ξ : Fin n → ℝ) : ℂ :=
   kernelOp volume
     (fun η x : Fin n → ℝ => ∏ i : Fin n, Complex.exp (↑(-2 * Real.pi * x i * η i) * I)) f ξ
 
@@ -1241,7 +1229,7 @@ private lemma fourierPiOp_succ_comp_piFinSuccAbove (n : ℕ) (f : (Fin (n + 1) �
   rw [hy0, hξ0]
   congr 1
 
-private lemma eLpNorm_fourierPiOp_succ {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+private lemma eLpNorm_fourierPiOp_succ {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) (n : ℕ)
     (ih : ∀ f : (Fin n → ℝ) → ℂ, Integrable f volume →
       eLpNorm (fourierPiOp n f) (ENNReal.ofReal q) volume ≤
@@ -1249,7 +1237,7 @@ private lemma eLpNorm_fourierPiOp_succ {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
     (f : (Fin (n + 1) → ℝ) → ℂ) (hf : Integrable f volume) :
     eLpNorm (fourierPiOp (n + 1) f) (ENNReal.ofReal q) volume ≤
       ENNReal.ofReal (becknerConst p ^ (n + 1)) * eLpNorm f (ENNReal.ofReal p) volume := by
-  have hp0 : 0 < p := by linarith
+  have hp0 : 0 < p := hpq.pos
   have hp_le_q : p ≤ q := hp2.trans (by
     have hinv := hpq.inv_add_inv_eq_one
     have hq0 : 0 < q := by linarith [hpq.symm.lt]
@@ -1276,7 +1264,7 @@ private lemma eLpNorm_fourierPiOp_succ {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
       have hEq : kernelOp volume K₁ g₁ = 𝓕 g₁ := by
         ext ξ₁; simp [kernelOp_apply, K₁, Real.fourier_real_eq_integral_exp_smul]
       rw [hEq]
-      exact eLpNorm_fourier_real_le_beckner hp1 hp2 hpq hg₁)
+      exact eLpNorm_fourier_real_le_beckner hp2 hpq hg₁)
     (fun g₂ hg₂ => by
       change eLpNorm (fourierPiOp n g₂) (ENNReal.ofReal q) volume ≤ _
       exact ih g₂ hg₂)
@@ -1305,13 +1293,13 @@ private lemma eLpNorm_fourierPiOp_succ {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
 
 /-- **Babenko-Beckner Inequality on `Fin n → ℝ`** ([Beckner1975], Theorem 1): proved by induction
 on `n` via `eLpNorm_kernelOp_prod_le` (Beckner's Lemma 2). -/
-theorem eLpNorm_fourierPiOp_le {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+private theorem eLpNorm_fourierPiOp_le {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) (n : ℕ) (f : (Fin n → ℝ) → ℂ) (hf : Integrable f volume) :
     eLpNorm (fourierPiOp n f) (ENNReal.ofReal q) volume ≤
       ENNReal.ofReal (becknerConst p ^ n) * eLpNorm f (ENNReal.ofReal p) volume := by
   induction n with
-  | zero => exact eLpNorm_fourierPiOp_zero (by linarith) (by linarith [hpq.symm.lt]) f
-  | succ n ih => exact eLpNorm_fourierPiOp_succ hp1 hp2 hpq n ih f hf
+  | zero => exact eLpNorm_fourierPiOp_zero (by linarith [hpq.lt]) (by linarith [hpq.symm.lt]) f
+  | succ n ih => exact eLpNorm_fourierPiOp_succ hp2 hpq n ih f hf
 
 private lemma fourier_euclidean_eq_fourierPiOp (n : ℕ) (f : EuclideanSpace ℝ (Fin n) → ℂ)
     (w : EuclideanSpace ℝ (Fin n)) :
@@ -1336,7 +1324,7 @@ private lemma fourier_euclidean_eq_fourierPiOp (n : ℕ) (f : EuclideanSpace ℝ
 
 /-- **Babenko-Beckner Sharp Hausdorff-Young Inequality on `EuclideanSpace ℝ (Fin n)`**
 ([Beckner1975], Theorem 1). -/
-theorem eLpNorm_fourier_euclidean_le_beckner {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+theorem eLpNorm_fourier_euclidean_le_beckner {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) (n : ℕ) (f : EuclideanSpace ℝ (Fin n) → ℂ)
     (hf : Integrable f volume) :
     eLpNorm (𝓕 f) (ENNReal.ofReal q) volume ≤
@@ -1355,14 +1343,14 @@ theorem eLpNorm_fourier_euclidean_le_beckner {p q : ℝ} (hp1 : 1 < p) (hp2 : p 
       (MeasurableEquiv.toLp 2 (Fin n → ℝ)).measurable).aestronglyMeasurable
   rw [hF_eq, eLpNorm_comp_measurePreserving hF_pi_meas hmp_of,
     ← eLpNorm_comp_measurePreserving hf.aestronglyMeasurable hmp_to]
-  exact eLpNorm_fourierPiOp_le hp1 hp2 hpq n _ hf_pi
+  exact eLpNorm_fourierPiOp_le hp2 hpq n _ hf_pi
 
 /-- **Babenko-Beckner Sharp Hausdorff-Young Inequality on `V`** ([Beckner1975], Theorem 1):
 for any finite-dimensional real inner product space `V`, `1 < p ≤ 2` with Hölder conjugate `q`,
 and integrable `f : V → ℂ`,
 `‖𝓕 f‖_{L^q(V)} ≤ (((p^(1/p)) / (q^(1/q)))^(1/2))^(finrank ℝ V) * ‖f‖_{L^p(V)}`. -/
 theorem eLpNorm_fourier_le_beckner {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
-    [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V] {p q : ℝ} (hp1 : 1 < p)
+    [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V] {p q : ℝ}
     (hp2 : p ≤ 2) (hpq : Real.HolderConjugate p q) (f : V → ℂ) (hf : Integrable f volume) :
     eLpNorm (𝓕 f) (ENNReal.ofReal q) volume ≤
       ENNReal.ofReal (becknerConst p ^ Module.finrank ℝ V) *
@@ -1380,7 +1368,7 @@ theorem eLpNorm_fourier_le_beckner {V : Type*} [NormedAddCommGroup V] [InnerProd
     (continuous_fourier_of_integrable hfA).aestronglyMeasurable
   rw [hF_eq, eLpNorm_comp_measurePreserving hFA_meas hmpB,
     ← eLpNorm_comp_measurePreserving hf.aestronglyMeasurable hmpA]
-  exact eLpNorm_fourier_euclidean_le_beckner hp1 hp2 hpq (Module.finrank ℝ V) (f ∘ A) hfA
+  exact eLpNorm_fourier_euclidean_le_beckner hp2 hpq (Module.finrank ℝ V) (f ∘ A) hfA
 
 end HigherDimBabenkoBeckner
 
@@ -1416,7 +1404,7 @@ private lemma schwartzFourierLpLM_apply (V : Type*) [NormedAddCommGroup V]
 /-- Continuous linear extension of the Fourier transform `L^p(V) →L[ℂ] L^q(V)` on any
 finite-dimensional real inner product space `V` for `1 < p ≤ 2` and Hölder conjugate `q`. -/
 noncomputable def becknerFourierNDCLM (V : Type*) [NormedAddCommGroup V] [InnerProductSpace ℝ V]
-    [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V] {p q : ℝ} (_hp1 : 1 < p)
+    [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V] {p q : ℝ}
     (_hp2 : p ≤ 2) (_hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)] :
     Lp ℂ (ENNReal.ofReal p) (volume : Measure V) →L[ℂ]
@@ -1425,15 +1413,15 @@ noncomputable def becknerFourierNDCLM (V : Type*) [NormedAddCommGroup V] [InnerP
     (SchwartzMap.toLpCLM ℂ ℂ (ENNReal.ofReal p) volume).toLinearMap
 
 /-- 1D specialization of `becknerFourierNDCLM` to `ℝ`. -/
-noncomputable abbrev becknerFourierCLM {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+noncomputable abbrev becknerFourierCLM {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)] :
     Lp ℂ (ENNReal.ofReal p) (volume : Measure ℝ) →L[ℂ]
       Lp ℂ (ENNReal.ofReal q) (volume : Measure ℝ) :=
-  becknerFourierNDCLM ℝ hp1 hp2 hpq
+  becknerFourierNDCLM ℝ hp2 hpq
 
 private lemma schwartzFourierLpLM_norm_le {V : Type*} [NormedAddCommGroup V]
     [InnerProductSpace ℝ V] [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V]
-    {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2) (hpq : Real.HolderConjugate p q)
+    {p q : ℝ} (hp2 : p ≤ 2) (hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)] (ψ : 𝓢(V, ℂ)) :
     ‖schwartzFourierLpLM V q ψ‖ ≤
       becknerConst p ^ Module.finrank ℝ V *
@@ -1444,48 +1432,48 @@ private lemma schwartzFourierLpLM_norm_le {V : Type*} [NormedAddCommGroup V]
   change ‖(𝓕 ψ : 𝓢(V, ℂ)).toLp (ENNReal.ofReal q) (volume : Measure V)‖ ≤
     becknerConst p ^ Module.finrank ℝ V * ‖ψ.toLp (ENNReal.ofReal p) (volume : Measure V)‖
   rw [SchwartzMap.norm_toLp, SchwartzMap.norm_toLp, SchwartzMap.fourier_coe]
-  have hbd := eLpNorm_fourier_le_beckner hp1 hp2 hpq (ψ : V → ℂ) ψ.integrable
+  have hbd := eLpNorm_fourier_le_beckner hp2 hpq (ψ : V → ℂ) ψ.integrable
   have hlt : ENNReal.ofReal (becknerConst p ^ Module.finrank ℝ V) *
       eLpNorm (ψ : V → ℂ) (ENNReal.ofReal p) volume ≠ ∞ :=
     ENNReal.mul_ne_top ENNReal.ofReal_ne_top
-      (ψ.memLp (ENNReal.ofReal p) (ENNReal.ofReal_pos.2 (by linarith)).ne' volume).eLpNorm_lt_top.ne
+      (ψ.memLp (ENNReal.ofReal p) (ENNReal.ofReal_pos.2 hpq.pos).ne' volume).eLpNorm_lt_top.ne
   have htoReal := ENNReal.toReal_mono hlt hbd
   rwa [ENNReal.toReal_mul, ENNReal.toReal_ofReal hC0] at htoReal
 
 /-- Operator norm bound for `becknerFourierNDCLM`:
 `‖becknerFourierNDCLM V‖ ≤ becknerConst p ^ finrank ℝ V`. -/
 theorem norm_becknerFourierNDCLM_le (V : Type*) [NormedAddCommGroup V] [InnerProductSpace ℝ V]
-    [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V] {p q : ℝ} (hp1 : 1 < p)
+    [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V] {p q : ℝ}
     (hp2 : p ≤ 2) (hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)] :
-    ‖becknerFourierNDCLM V hp1 hp2 hpq‖ ≤ becknerConst p ^ Module.finrank ℝ V := by
+    ‖becknerFourierNDCLM V hp2 hpq‖ ≤ becknerConst p ^ Module.finrank ℝ V := by
   unfold becknerFourierNDCLM
   exact (schwartzFourierLpLM V q).opNorm_extendOfNorm_le
     (e := (SchwartzMap.toLpCLM ℂ ℂ (ENNReal.ofReal p) volume).toLinearMap)
     (denseRange_toLpCLM_complex V) (pow_nonneg (becknerConst_nonneg p) _)
-    (schwartzFourierLpLM_norm_le hp1 hp2 hpq)
+    (schwartzFourierLpLM_norm_le hp2 hpq)
 
 /-- Operator norm bound for 1D `becknerFourierCLM`: `‖becknerFourierCLM‖ ≤ becknerConst p`. -/
-theorem norm_becknerFourierCLM_le {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+theorem norm_becknerFourierCLM_le {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)] :
-    ‖becknerFourierCLM hp1 hp2 hpq‖ ≤ becknerConst p := by
-  simpa using norm_becknerFourierNDCLM_le ℝ hp1 hp2 hpq
+    ‖becknerFourierCLM hp2 hpq‖ ≤ becknerConst p := by
+  simpa using norm_becknerFourierNDCLM_le ℝ hp2 hpq
 
 /-- `becknerFourierNDCLM` maps the `L^p` class of a Schwartz function `ψ` to `(𝓕 ψ).toLp`. -/
 theorem becknerFourierNDCLM_schwartz (V : Type*) [NormedAddCommGroup V] [InnerProductSpace ℝ V]
-    [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V] {p q : ℝ} (hp1 : 1 < p)
+    [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V] {p q : ℝ}
     (hp2 : p ≤ 2) (hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)] (ψ : 𝓢(V, ℂ)) :
-    becknerFourierNDCLM V hp1 hp2 hpq (ψ.toLp (ENNReal.ofReal p) volume) =
+    becknerFourierNDCLM V hp2 hpq (ψ.toLp (ENNReal.ofReal p) volume) =
       (𝓕 ψ).toLp (ENNReal.ofReal q) volume := by
-  have heq : becknerFourierNDCLM V hp1 hp2 hpq
+  have heq : becknerFourierNDCLM V hp2 hpq
       ((SchwartzMap.toLpCLM ℂ ℂ (ENNReal.ofReal p) volume).toLinearMap ψ) =
       schwartzFourierLpLM V q ψ := by
     unfold becknerFourierNDCLM
     exact (schwartzFourierLpLM V q).extendOfNorm_eq
       (e := (SchwartzMap.toLpCLM ℂ ℂ (ENNReal.ofReal p) volume).toLinearMap)
       (denseRange_toLpCLM_complex V)
-      ⟨becknerConst p ^ Module.finrank ℝ V, schwartzFourierLpLM_norm_le hp1 hp2 hpq⟩ ψ
+      ⟨becknerConst p ^ Module.finrank ℝ V, schwartzFourierLpLM_norm_le hp2 hpq⟩ ψ
   have h_toLp : (SchwartzMap.toLpCLM ℂ ℂ (ENNReal.ofReal p) (volume : Measure V)).toLinearMap ψ =
       ψ.toLp (ENNReal.ofReal p) volume := rfl
   rw [h_toLp, schwartzFourierLpLM_apply] at heq
@@ -1493,19 +1481,19 @@ theorem becknerFourierNDCLM_schwartz (V : Type*) [NormedAddCommGroup V] [InnerPr
 
 /-- `eLpNorm` form of `norm_becknerFourierNDCLM_le`. -/
 theorem eLpNorm_becknerFourierNDCLM_le (V : Type*) [NormedAddCommGroup V] [InnerProductSpace ℝ V]
-    [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V] {p q : ℝ} (hp1 : 1 < p)
+    [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V] {p q : ℝ}
     (hp2 : p ≤ 2) (hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)]
     (f : Lp ℂ (ENNReal.ofReal p) (volume : Measure V)) :
-    eLpNorm (becknerFourierNDCLM V hp1 hp2 hpq f : V → ℂ) (ENNReal.ofReal q) volume ≤
+    eLpNorm (becknerFourierNDCLM V hp2 hpq f : V → ℂ) (ENNReal.ofReal q) volume ≤
       ENNReal.ofReal (becknerConst p ^ Module.finrank ℝ V) *
         eLpNorm (f : V → ℂ) (ENNReal.ofReal p) volume := by
-  have hnorm : ‖becknerFourierNDCLM V hp1 hp2 hpq f‖ ≤
+  have hnorm : ‖becknerFourierNDCLM V hp2 hpq f‖ ≤
       becknerConst p ^ Module.finrank ℝ V * ‖f‖ :=
-    (becknerFourierNDCLM V hp1 hp2 hpq).le_opNorm f |>.trans
-      (mul_le_mul_of_nonneg_right (norm_becknerFourierNDCLM_le V hp1 hp2 hpq) (norm_nonneg f))
+    (becknerFourierNDCLM V hp2 hpq).le_opNorm f |>.trans
+      (mul_le_mul_of_nonneg_right (norm_becknerFourierNDCLM_le V hp2 hpq) (norm_nonneg f))
   rw [Lp.norm_def, Lp.norm_def] at hnorm
-  have htoReal : (eLpNorm (becknerFourierNDCLM V hp1 hp2 hpq f : V → ℂ)
+  have htoReal : (eLpNorm (becknerFourierNDCLM V hp2 hpq f : V → ℂ)
       (ENNReal.ofReal q) volume).toReal ≤
       (ENNReal.ofReal (becknerConst p ^ Module.finrank ℝ V) *
         eLpNorm (f : V → ℂ) (ENNReal.ofReal p) volume).toReal := by
@@ -1514,28 +1502,28 @@ theorem eLpNorm_becknerFourierNDCLM_le (V : Type*) [NormedAddCommGroup V] [Inner
     (ENNReal.mul_ne_top ENNReal.ofReal_ne_top (Lp.eLpNorm_lt_top _).ne)).1 htoReal
 
 /-- 1D `eLpNorm` bound for `becknerFourierCLM`. -/
-theorem eLpNorm_becknerFourierCLM_le {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+theorem eLpNorm_becknerFourierCLM_le {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)]
     (f : Lp ℂ (ENNReal.ofReal p) (volume : Measure ℝ)) :
-    eLpNorm (becknerFourierCLM hp1 hp2 hpq f : ℝ → ℂ) (ENNReal.ofReal q) volume ≤
+    eLpNorm (becknerFourierCLM hp2 hpq f : ℝ → ℂ) (ENNReal.ofReal q) volume ≤
       ENNReal.ofReal (becknerConst p) * eLpNorm (f : ℝ → ℂ) (ENNReal.ofReal p) volume := by
-  simpa using eLpNorm_becknerFourierNDCLM_le ℝ hp1 hp2 hpq f
+  simpa using eLpNorm_becknerFourierNDCLM_le ℝ hp2 hpq f
 
 /-- `becknerFourierNDCLM` agrees with the tempered-distribution Fourier transform on `L^p(V)`. -/
 theorem toTemperedDistribution_becknerFourierNDCLM (V : Type*) [NormedAddCommGroup V]
     [InnerProductSpace ℝ V] [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V]
-    {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2) (hpq : Real.HolderConjugate p q)
+    {p q : ℝ} (hp2 : p ≤ 2) (hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)]
     (f : Lp ℂ (ENNReal.ofReal p) (volume : Measure V)) :
-    Lp.toTemperedDistribution (becknerFourierNDCLM V hp1 hp2 hpq f) =
+    Lp.toTemperedDistribution (becknerFourierNDCLM V hp2 hpq f) =
       𝓕 (Lp.toTemperedDistribution f) := by
   let L₁ : Lp ℂ (ENNReal.ofReal p) (volume : Measure V) → 𝓢'(V, ℂ) :=
-    fun g => Lp.toTemperedDistribution (becknerFourierNDCLM V hp1 hp2 hpq g)
+    fun g => Lp.toTemperedDistribution (becknerFourierNDCLM V hp2 hpq g)
   let L₂ : Lp ℂ (ENNReal.ofReal p) (volume : Measure V) → 𝓢'(V, ℂ) :=
     fun g => 𝓕 (Lp.toTemperedDistribution g)
   have hL₁ : Continuous L₁ :=
     (Lp.toTemperedDistributionCLM ℂ (volume : Measure V) (ENNReal.ofReal q)).continuous.comp
-      (becknerFourierNDCLM V hp1 hp2 hpq).continuous
+      (becknerFourierNDCLM V hp2 hpq).continuous
   have hL₂ : Continuous L₂ :=
     (ContinuousFourier.continuous_fourier (E := 𝓢'(V, ℂ))).comp
       (Lp.toTemperedDistributionCLM ℂ (volume : Measure V) (ENNReal.ofReal p)).continuous
@@ -1545,7 +1533,7 @@ theorem toTemperedDistribution_becknerFourierNDCLM (V : Type*) [NormedAddCommGro
       have h_arg :
           ((SchwartzMap.toLpCLM ℂ ℂ (ENNReal.ofReal p) (volume : Measure V)).toLinearMap) ψ =
             ψ.toLp (ENNReal.ofReal p) volume := rfl
-      rw [h_arg, becknerFourierNDCLM_schwartz V hp1 hp2 hpq ψ,
+      rw [h_arg, becknerFourierNDCLM_schwartz V hp2 hpq ψ,
         Lp.toTemperedDistribution_toLp_eq, Lp.toTemperedDistribution_toLp_eq,
         TemperedDistribution.fourier_toTemperedDistributionCLM_eq])
   exact congrFun h_eq f
@@ -1620,13 +1608,13 @@ private lemma holderTriple_ofReal {p q : ℝ} (hp0 : 0 < p) (hq0 : 0 < q)
 /-- Compatibility of `becknerFourierNDCLM` with Mathlib's `L^1` Fourier transform on `L^1 ∩ L^p`. -/
 theorem becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_one (V : Type*)
     [NormedAddCommGroup V] [InnerProductSpace ℝ V] [FiniteDimensional ℝ V]
-    [MeasurableSpace V] [BorelSpace V] {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+    [MeasurableSpace V] [BorelSpace V] {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)]
     (f₁ : Lp ℂ 1 (volume : Measure V)) (fp : Lp ℂ (ENNReal.ofReal p) (volume : Measure V))
     (h_ae : (f₁ : V → ℂ) =ᵐ[volume] (fp : V → ℂ)) :
-    (becknerFourierNDCLM V hp1 hp2 hpq fp : V → ℂ) =ᵐ[volume]
+    (becknerFourierNDCLM V hp2 hpq fp : V → ℂ) =ᵐ[volume]
       (Real.Lp.fourierTransform f₁ : V → ℂ) := by
-  have hp0 : 0 < p := by linarith
+  have hp0 : 0 < p := hpq.pos
   have hq0 : 0 < q := by linarith [hpq.symm.lt]
   have hq1 : 1 ≤ ENNReal.ofReal q := by
     simpa only [ENNReal.ofReal_one] using
@@ -1635,17 +1623,17 @@ theorem becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_one (V : Type*)
     holderTriple_ofReal hp0 hq0 hpq
   have hF_loc : LocallyIntegrable (Real.Lp.fourierTransform f₁ : V → ℂ) volume :=
     (Real.Lp.fourierTransform f₁).continuous.locallyIntegrable
-  have hB_loc : LocallyIntegrable (becknerFourierNDCLM V hp1 hp2 hpq fp : V → ℂ) volume :=
+  have hB_loc : LocallyIntegrable (becknerFourierNDCLM V hp2 hpq fp : V → ℂ) volume :=
     (Lp.memLp _).locallyIntegrable hq1
   have hInt_B (ψ : 𝓢(V, ℂ)) :
-      Integrable (fun x : V => ψ x • (becknerFourierNDCLM V hp1 hp2 hpq fp : V → ℂ) x) volume :=
+      Integrable (fun x : V => ψ x • (becknerFourierNDCLM V hp2 hpq fp : V → ℂ) x) volume :=
     (ψ.memLp (ENNReal.ofReal p) (ENNReal.ofReal_pos.2 hp0).ne' volume).integrable_mul (Lp.memLp _)
   have hInt_F (ψ : 𝓢(V, ℂ)) :
       Integrable (fun x : V => ψ x • (Real.Lp.fourierTransform f₁ : V → ℂ) x) volume :=
     ψ.integrable.mul_bdd (Real.Lp.fourierTransform f₁).continuous.aestronglyMeasurable
       (Eventually.of_forall fun x => (Real.Lp.fourierTransform f₁).norm_coe_le_norm x)
   refine ae_eq_of_forall_schwartz_integral_eq hB_loc hF_loc hInt_B hInt_F fun ψ => ?_
-  have hL : ∫ x : V, ψ x • (becknerFourierNDCLM V hp1 hp2 hpq fp : V → ℂ) x =
+  have hL : ∫ x : V, ψ x • (becknerFourierNDCLM V hp2 hpq fp : V → ℂ) x =
       (Lp.toTemperedDistribution fp) (𝓕 ψ) := by
     rw [← Lp.toTemperedDistribution_apply, toTemperedDistribution_becknerFourierNDCLM,
       TemperedDistribution.fourier_apply]
@@ -1660,26 +1648,26 @@ theorem becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_one (V : Type*)
 `MeasureTheory.Lp.fourierTransformₗᵢ` on `L^2 ∩ L^p`. -/
 theorem becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_two (V : Type*)
     [NormedAddCommGroup V] [InnerProductSpace ℝ V] [FiniteDimensional ℝ V]
-    [MeasurableSpace V] [BorelSpace V] {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+    [MeasurableSpace V] [BorelSpace V] {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)]
     (f₂ : Lp ℂ 2 (volume : Measure V)) (fp : Lp ℂ (ENNReal.ofReal p) (volume : Measure V))
     (h_ae : (f₂ : V → ℂ) =ᵐ[volume] (fp : V → ℂ)) :
-    (becknerFourierNDCLM V hp1 hp2 hpq fp : V → ℂ) =ᵐ[volume]
+    (becknerFourierNDCLM V hp2 hpq fp : V → ℂ) =ᵐ[volume]
       ((MeasureTheory.Lp.fourierTransformₗᵢ V ℂ f₂ : Lp ℂ 2 (volume : Measure V)) : V → ℂ) := by
-  have hp0 : 0 < p := by linarith
+  have hp0 : 0 < p := hpq.pos
   have hq0 : 0 < q := by linarith [hpq.symm.lt]
   have hq1 : 1 ≤ ENNReal.ofReal q := by
     simpa only [ENNReal.ofReal_one] using
       ENNReal.ofReal_le_ofReal (by linarith [hpq.symm.lt] : 1 ≤ q)
   have : ENNReal.HolderTriple (ENNReal.ofReal p) (ENNReal.ofReal q) 1 :=
     holderTriple_ofReal hp0 hq0 hpq
-  have hB_loc : LocallyIntegrable (becknerFourierNDCLM V hp1 hp2 hpq fp : V → ℂ) volume :=
+  have hB_loc : LocallyIntegrable (becknerFourierNDCLM V hp2 hpq fp : V → ℂ) volume :=
     (Lp.memLp _).locallyIntegrable hq1
   have hF_loc : LocallyIntegrable
       ((MeasureTheory.Lp.fourierTransformₗᵢ V ℂ f₂ : Lp ℂ 2 (volume : Measure V)) : V → ℂ) volume :=
     (Lp.memLp _).locallyIntegrable (by norm_num)
   have hInt_B (ψ : 𝓢(V, ℂ)) :
-      Integrable (fun x : V => ψ x • (becknerFourierNDCLM V hp1 hp2 hpq fp : V → ℂ) x) volume :=
+      Integrable (fun x : V => ψ x • (becknerFourierNDCLM V hp2 hpq fp : V → ℂ) x) volume :=
     (ψ.memLp (ENNReal.ofReal p) (ENNReal.ofReal_pos.2 hp0).ne' volume).integrable_mul (Lp.memLp _)
   have hInt_F (ψ : 𝓢(V, ℂ)) :
       Integrable (fun x : V => ψ x •
@@ -1691,8 +1679,8 @@ theorem becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_two (V : Type*)
     ext g
     rw [Lp.toTemperedDistribution_apply, Lp.toTemperedDistribution_apply]
     exact integral_congr_ae (h_ae.mono fun x hx => by simp [hx])
-  calc ∫ x : V, ψ x • (becknerFourierNDCLM V hp1 hp2 hpq fp : V → ℂ) x
-    _ = (Lp.toTemperedDistribution (becknerFourierNDCLM V hp1 hp2 hpq fp)) ψ :=
+  calc ∫ x : V, ψ x • (becknerFourierNDCLM V hp2 hpq fp : V → ℂ) x
+    _ = (Lp.toTemperedDistribution (becknerFourierNDCLM V hp2 hpq fp)) ψ :=
         (Lp.toTemperedDistribution_apply _ ψ).symm
     _ = (𝓕 (Lp.toTemperedDistribution fp)) ψ := by
         rw [toTemperedDistribution_becknerFourierNDCLM]
@@ -1720,29 +1708,27 @@ private example (V : Type*) [NormedAddCommGroup V] [InnerProductSpace ℝ V]
     [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V]
     [Fact (1 ≤ ENNReal.ofReal 2)] (f : Lp ℂ 2 (volume : Measure V)) :
     becknerConst 2 ^ Module.finrank ℝ V = 1 ∧
-      ‖becknerFourierNDCLM V (p := 2) (q := 2) (by norm_num) le_rfl
+      ‖becknerFourierNDCLM V (p := 2) (q := 2) le_rfl
         Real.HolderConjugate.two_two
         ((memLp_ofReal_two f).toLp (f : V → ℂ))‖ = ‖f‖ := by
   let fp : Lp ℂ (ENNReal.ofReal 2) (volume : Measure V) :=
     (memLp_ofReal_two f).toLp (f : V → ℂ)
   have hae : (f : V → ℂ) =ᵐ[volume] (fp : V → ℂ) := (MemLp.coeFn_toLp (memLp_ofReal_two f)).symm
   refine ⟨by rw [becknerConst_two, one_pow], ?_⟩
-  have hF := becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_two V (by norm_num) le_rfl
+  have hF := becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_two V le_rfl
     Real.HolderConjugate.two_two f fp hae
-  have h_norm_fp : ‖fp‖ = ‖f‖ := by
-    rw [Lp.norm_def, Lp.norm_def, eLpNorm_congr_ae hae.symm, ENNReal.ofReal_ofNat 2]
   rw [Lp.norm_def, eLpNorm_congr_ae hF, ENNReal.ofReal_ofNat 2, ← Lp.norm_def]
   simp
 
 -- Gaussian saturation witness: `g(x) = exp(-π x^2)` achieves exact equality in 1D Babenko-Beckner
--- for every `1 < p ≤ 2`.
-private example {p q : ℝ} (hp1 : 1 < p) (_hp2 : p ≤ 2) (hpq : Real.HolderConjugate p q) :
+-- for every Hölder conjugate pair `(p, q)`.
+private example {p q : ℝ} (hpq : Real.HolderConjugate p q) :
     let g : ℝ → ℂ := fun x => Complex.exp (-↑Real.pi * ↑x ^ 2)
     eLpNorm (𝓕 g) (ENNReal.ofReal q) volume =
       ENNReal.ofReal (becknerConst p) * eLpNorm g (ENNReal.ofReal p) volume := by
   intro g
-  have hp0 : 0 < p := by linarith
-  have hq0 : 0 < q := by linarith [hpq.symm.lt]
+  have hp0 : 0 < p := hpq.pos
+  have hq0 : 0 < q := hpq.symm.pos
   have hF : 𝓕 g = g := by
     simpa [g] using fourier_gaussian_pi (b := 1) (by norm_num)
   have hnorm_r {r : ℝ} (hr0 : 0 < r) :
