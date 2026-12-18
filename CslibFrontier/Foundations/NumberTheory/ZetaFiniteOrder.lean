@@ -36,11 +36,16 @@ exponential growth bounds for `completedRiemannZeta₀` (`Λ₀`) and the entire
 
 ## References
 
-* [Hadamard1893], Part III, §§54–58 (pp. 210–215; citing §53 on p. 209), proving genus zero for
-  Riemann's `ξ` considered as a function of `x²` (order `≤ 1` in `s`) via theta-integral series;
-  the formalization here proves order `≤ 1` for Mathlib's `completedRiemannZeta₀` and
-  `DirichletCharacter.LFunctionTrivChar₁ 1` directly from the functional equation, first-order
-  Euler–Maclaurin continuation, and right-half-plane Stirling bounds.
+* [Hadamard1893], Part III, §§54–58 (pp. 210–215; citing Part II, §53 on p. 209), proving genus
+  zero for Riemann's entire function `ξ(x)` (`s = 1 / 2 + i x`, matching
+  `(1 + s * (s - 1) * completedRiemannZeta₀ s) / 2` everywhere on `ℂ`, and
+  `π ^ (-s / 2) * Complex.Gamma (s / 2 + 1) * DirichletCharacter.LFunctionTrivChar₁ 1 s` away
+  from negative even integers) considered as a function of `x²` (order `≤ 1` in `s`) via
+  theta-integral Taylor coefficients; here `completedRiemannZeta₀_order_one` and
+  `zeta_minus_pole_entire_growth` prove order `≤ 1` directly via functional equations,
+  first-order Euler–Maclaurin continuation, and right-half-plane Stirling bounds (without
+  constructing the genus-0 product factorization), while `norm_riemannZeta_le_of_re_pos` and
+  `completedRiemannZeta_ne_zero_of_one_lt_re` are derived results not in Hadamard §§53–58.
 * [Titchmarsh1986] for classical completed-zeta background.
 * Ported and adapted from
   [`ZetaFiniteOrder.lean`](https://github.com/AlexKontorovich/PrimeNumberTheoremAnd/blob/471f10c8164d59ed782680c5cd5d884e632e43c9/PrimeNumberTheoremAnd/Mathlib/NumberTheory/LSeries/ZetaFiniteOrder.lean)
@@ -96,7 +101,7 @@ theorem norm_riemannZeta_le_of_re_pos {s : ℂ} (hs : 0 < s.re) (hs1 : s ≠ 1) 
   exact (norm_sub_le ((1 : ℂ) + 1 / (s - 1)) (s * I₁)).trans (add_le_add h1 h2)
 
 private lemma norm_riemannZeta_le_two_add_two_norm {w : ℂ} (hw_re : (1 / 2 : ℝ) ≤ w.re)
-    (hw_sub : (1 : ℝ) ≤ ‖w - 1‖) : ‖riemannZeta w‖ ≤ 2 + 2 * ‖w‖ := by
+    (hw_sub : (1 : ℝ) ≤ ‖w - 1‖) : ‖riemannZeta w‖ ≤ 2 * (1 + ‖w‖) := by
   have hw_pos : 0 < w.re := by linarith
   have hw1 : w ≠ 1 := fun h => by subst h; norm_num at hw_sub
   have hζ := norm_riemannZeta_le_of_re_pos hw_pos hw1
@@ -246,9 +251,7 @@ theorem completedRiemannZeta₀_order_one :
   have hΛ : ‖completedRiemannZeta w‖ ≤
       2 * (1 + ‖w‖) * Real.exp (‖w‖ * Real.log (1 + ‖w‖)) := by
     rw [completedRiemannZeta_eq_mul_gammaℝ (by linarith), norm_mul]
-    have hζ : ‖riemannZeta w‖ ≤ 2 * (1 + ‖w‖) := by
-      linarith [norm_riemannZeta_le_two_add_two_norm hw_re hw_sub1]
-    exact mul_le_mul hζ
+    exact mul_le_mul (norm_riemannZeta_le_two_add_two_norm hw_re hw_sub1)
       (Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.gammaReal_bound_re_ge_zero
         (by linarith) hw_norm1)
       (norm_nonneg _) (by positivity)
@@ -288,26 +291,19 @@ theorem completedRiemannZeta₀_order_one :
 private lemma norm_cos_pi_half_mul_le_exp (w : ℂ) :
     ‖Complex.cos (Real.pi * w / 2)‖ ≤ Real.exp (2 * ‖w‖) := by
   let z : ℂ := Real.pi * w / 2
-  have hcos : ‖Complex.cos z‖ ≤ Real.exp |z.im| := by
-    have h1 : ‖Complex.exp (z * I)‖ ≤ Real.exp |z.im| := by
-      rw [Complex.norm_exp, Complex.mul_re, Complex.I_re, Complex.I_im]
-      exact Real.exp_le_exp.mpr (by simpa using neg_le_abs z.im)
-    have h2 : ‖Complex.exp (-z * I)‖ ≤ Real.exp |z.im| := by
-      rw [Complex.norm_exp, _root_.neg_mul, Complex.neg_re, Complex.mul_re, Complex.I_re,
-        Complex.I_im]
-      exact Real.exp_le_exp.mpr (by simpa using le_abs_self z.im)
-    rw [Complex.cos, norm_div, Complex.norm_ofNat]
-    have := (norm_add_le (Complex.exp (z * I)) (Complex.exp (-z * I))).trans (add_le_add h1 h2)
-    linarith
   have him : |z.im| ≤ 2 * ‖w‖ := by
-    have hnorm : ‖z‖ = (Real.pi / 2) * ‖w‖ := by
-      have hz_eq : z = ((Real.pi / 2 : ℝ) : ℂ) * w := by
-        dsimp [z]; push_cast; ring
-      rw [hz_eq, norm_mul, Complex.norm_real, Real.norm_eq_abs,
-        abs_of_pos (half_pos Real.pi_pos)]
-    have hpi : Real.pi / 2 ≤ 2 := by linarith [Real.pi_lt_four]
-    exact (Complex.abs_im_le_norm z).trans (hnorm ▸ mul_le_mul_of_nonneg_right hpi (norm_nonneg w))
-  exact hcos.trans (Real.exp_le_exp.mpr him)
+    have him_eq : z.im = Real.pi * w.im / 2 := by
+      simp only [z, Complex.div_ofNat_im, Complex.mul_im, Complex.ofReal_re, Complex.ofReal_im,
+        zero_mul, add_zero]
+    rw [him_eq, abs_div, abs_mul, abs_of_pos Real.pi_pos, abs_two]
+    nlinarith [Real.pi_lt_four, Complex.abs_im_le_norm w, abs_nonneg w.im, Real.pi_pos]
+  have hexp : ∀ u : ℂ, |u.im| ≤ 2 * ‖w‖ → ‖Complex.exp (u * I)‖ ≤ Real.exp (2 * ‖w‖) :=
+    fun u hu => by
+      rw [Complex.norm_exp, Complex.mul_re, Complex.I_re, Complex.I_im]
+      exact Real.exp_le_exp.mpr ((le_abs_self _).trans (by simpa [abs_neg] using hu))
+  rw [Complex.cos, norm_div, Complex.norm_ofNat]
+  linarith [norm_add_le (Complex.exp (z * I)) (Complex.exp (-z * I)),
+    hexp z him, hexp (-z) (by simpa using him)]
 
 private lemma norm_two_mul_pi_cpow_neg_le_one {w : ℂ} (hw : 0 ≤ w.re) :
     ‖(2 * (Real.pi : ℂ)) ^ (-w)‖ ≤ 1 := by
@@ -321,50 +317,34 @@ private lemma norm_mul_riemannZeta_reflected_le
       4 * (1 + ‖1 - z‖) ^ (2 : ℕ) *
         Real.exp (‖1 - z‖ * Real.log (1 + ‖1 - z‖) + 2 * ‖1 - z‖) := by
   let w : ℂ := 1 - z
-  have hw_re : (1 / 2 : ℝ) ≤ w.re := by
-    simp only [w, Complex.sub_re, Complex.one_re]; linarith
-  have hw_pos : 0 < w.re := by linarith
+  have hw_re : (1 / 2 : ℝ) ≤ w.re := by simp only [w, Complex.sub_re, Complex.one_re]; linarith
   have hw_norm1 : (1 : ℝ) ≤ ‖w‖ := by
     have := norm_sub_norm_le z (1 : ℂ); rw [norm_sub_rev, norm_one] at this; linarith
   have hw_sub1 : (1 : ℝ) ≤ ‖w - 1‖ := by
-    have : w - 1 = -z := by dsimp [w]; ring
-    rw [this, norm_neg]; linarith
+    rw [show w - 1 = -z by dsimp [w]; ring, norm_neg]; linarith
   have hw_ne_neg : ∀ n : ℕ, w ≠ -n := fun n hn => by
     have hre : w.re = -(n : ℝ) := by simpa using congrArg Complex.re hn
     linarith [Nat.cast_nonneg (α := ℝ) n]
   have hfe := riemannZeta_one_sub hw_ne_neg (fun h => by rw [h] at hw_sub1; norm_num at hw_sub1)
   rw [show 1 - w = z by dsimp [w]; ring] at hfe
-  have hz_sub : ‖z - 1‖ = ‖w‖ := by
-    rw [show z - 1 = -w by dsimp [w]; ring, norm_neg]
-  have hζw : ‖riemannZeta w‖ ≤ 2 * (1 + ‖w‖) := by
-    linarith [norm_riemannZeta_le_two_add_two_norm hw_re hw_sub1]
-  have hrest : ‖2 * (2 * (Real.pi : ℂ)) ^ (-w) * Complex.Gamma w *
-      Complex.cos (Real.pi * w / 2) * riemannZeta w‖ ≤
-      2 * 1 * Real.exp (‖w‖ * Real.log (1 + ‖w‖)) * Real.exp (2 * ‖w‖) *
-        (2 * (1 + ‖w‖)) := by
-    simp only [norm_mul, Complex.norm_ofNat]
-    gcongr
-    · exact norm_two_mul_pi_cpow_neg_le_one hw_pos.le
-    · exact Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.stirling_bound_re_ge_zero
-        hw_pos.le hw_norm1
-    · exact norm_cos_pi_half_mul_le_exp w
-  have hlin : ‖w‖ * (2 * 1 * Real.exp (‖w‖ * Real.log (1 + ‖w‖)) * Real.exp (2 * ‖w‖) *
-      (2 * (1 + ‖w‖))) ≤ 4 * (1 + ‖w‖) ^ (2 : ℕ) *
-      Real.exp (‖w‖ * Real.log (1 + ‖w‖) + 2 * ‖w‖) := by
-    calc
-      ‖w‖ * (2 * 1 * Real.exp (‖w‖ * Real.log (1 + ‖w‖)) * Real.exp (2 * ‖w‖) *
-          (2 * (1 + ‖w‖)))
-          = 4 * (‖w‖ * (1 + ‖w‖)) *
-              (Real.exp (‖w‖ * Real.log (1 + ‖w‖)) * Real.exp (2 * ‖w‖)) := by ring
-      _ ≤ 4 * ((1 + ‖w‖) * (1 + ‖w‖)) *
-              (Real.exp (‖w‖ * Real.log (1 + ‖w‖)) * Real.exp (2 * ‖w‖)) := by
-          gcongr
-          linarith
-      _ = 4 * (1 + ‖w‖) ^ (2 : ℕ) *
-              Real.exp (‖w‖ * Real.log (1 + ‖w‖) + 2 * ‖w‖) := by
-          rw [sq, Real.exp_add]
-  rw [norm_mul, hz_sub, hfe]
-  exact (mul_le_mul_of_nonneg_left hrest (norm_nonneg w)).trans hlin
+  calc
+    ‖(z - 1) * riemannZeta z‖
+        = ‖w‖ * (2 * ‖(2 * (Real.pi : ℂ)) ^ (-w)‖ * ‖Complex.Gamma w‖ *
+            ‖Complex.cos (Real.pi * w / 2)‖ * ‖riemannZeta w‖) := by
+          rw [norm_mul, show ‖z - 1‖ = ‖w‖ by rw [show z - 1 = -w by dsimp [w]; ring, norm_neg],
+            hfe]
+          simp only [norm_mul, Complex.norm_ofNat]
+    _ ≤ (1 + ‖w‖) * (2 * 1 * Real.exp (‖w‖ * Real.log (1 + ‖w‖)) * Real.exp (2 * ‖w‖) *
+          (2 * (1 + ‖w‖))) := by
+        gcongr
+        · linarith
+        · exact norm_two_mul_pi_cpow_neg_le_one (by linarith)
+        · exact Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.stirling_bound_re_ge_zero
+            (by linarith) hw_norm1
+        · exact norm_cos_pi_half_mul_le_exp w
+        · exact norm_riemannZeta_le_two_add_two_norm hw_re hw_sub1
+    _ = 4 * (1 + ‖w‖) ^ (2 : ℕ) * Real.exp (‖w‖ * Real.log (1 + ‖w‖) + 2 * ‖w‖) := by
+        rw [Real.exp_add]; ring
 
 /-- The entire extension `DirichletCharacter.LFunctionTrivChar₁ 1` of `(s - 1) ζ(s)` has order
 at most one: for every `ε > 0`, there exists `C > 0` such that
@@ -376,32 +356,26 @@ theorem zeta_minus_pole_entire_growth :
     (DirichletCharacter.differentiable_LFunctionTrivChar₁ 1).continuous ?_
   intro ε hε
   refine ⟨2 ^ (1 + ε) * (6 + 3 / ε), by positivity, fun z hz_large => ?_⟩
-  have hz_ne1 : z ≠ 1 := fun h => by subst h; norm_num at hz_large
-  rw [Cslib.NumberTheory.DeLaValleePoussinPNT.LFunctionTrivChar₁_apply_of_ne_one hz_ne1]
+  rw [Cslib.NumberTheory.DeLaValleePoussinPNT.LFunctionTrivChar₁_apply_of_ne_one
+    (fun h => by subst h; norm_num at hz_large)]
   by_cases hzr : (1 / 2 : ℝ) ≤ z.re
   · have hsub1 : (1 : ℝ) ≤ ‖z - 1‖ := by
-      have := norm_sub_norm_le z (1 : ℂ); rw [norm_one] at this; linarith
+      linarith [norm_sub_norm_le z (1 : ℂ), norm_one (α := ℂ)]
+    have hexp1 : (1 : ℝ) ≤ Real.exp (‖z‖ * Real.log (1 + ‖z‖) + 2 * ‖z‖) :=
+      Real.one_le_exp (add_nonneg (mul_nonneg (norm_nonneg z)
+        (Real.log_nonneg (by linarith [norm_nonneg z]))) (by positivity))
     have hmul : ‖(z - 1) * riemannZeta z‖ ≤
         4 * (1 + ‖z‖) ^ (2 : ℕ) * Real.exp (‖z‖ * Real.log (1 + ‖z‖) + 2 * ‖z‖) := by
-      have h1 : ‖z - 1‖ ≤ 1 + ‖z‖ := by linarith [norm_sub_le z (1 : ℂ), norm_one (α := ℂ)]
-      have h2 : ‖riemannZeta z‖ ≤ 2 * (1 + ‖z‖) := by
-        linarith [norm_riemannZeta_le_two_add_two_norm hzr hsub1]
-      have hexp1 : (1 : ℝ) ≤ Real.exp (‖z‖ * Real.log (1 + ‖z‖) + 2 * ‖z‖) :=
-        Real.one_le_exp_iff.mpr (add_nonneg (mul_nonneg (norm_nonneg z)
-          (Real.log_nonneg (by linarith [norm_nonneg z]))) (by positivity))
-      have hnorm_prod : ‖(z - 1) * riemannZeta z‖ ≤ 2 * (1 + ‖z‖) ^ (2 : ℕ) := by
-        calc
-          ‖(z - 1) * riemannZeta z‖ = ‖z - 1‖ * ‖riemannZeta z‖ := norm_mul _ _
-          _ ≤ (1 + ‖z‖) * (2 * (1 + ‖z‖)) := mul_le_mul h1 h2 (norm_nonneg _) (by positivity)
-          _ = 2 * (1 + ‖z‖) ^ (2 : ℕ) := by ring
-      nlinarith [sq_nonneg (1 + ‖z‖)]
+      rw [norm_mul]
+      nlinarith [norm_sub_le z (1 : ℂ), norm_one (α := ℂ),
+        norm_riemannZeta_le_two_add_two_norm hzr hsub1, norm_nonneg (z - 1),
+        norm_nonneg (riemannZeta z), sq_nonneg (1 + ‖z‖)]
     exact hmul.trans (by
       simpa only [show (4 + 2 : ℝ) = 6 by norm_num] using
         four_mul_sq_mul_exp_le_exp_rpow hε (d := 2) (by norm_num) z z (by linarith))
-  · have hw_norm_le : ‖1 - z‖ ≤ 1 + ‖z‖ := by
-      simpa only [norm_one] using norm_sub_le (1 : ℂ) z
-    exact (norm_mul_riemannZeta_reflected_le hz_large hzr).trans (by
-      simpa only [show (4 + 2 : ℝ) = 6 by norm_num] using
-        four_mul_sq_mul_exp_le_exp_rpow hε (d := 2) (by norm_num) (1 - z) z hw_norm_le)
+  · have hw_le : ‖1 - z‖ ≤ 1 + ‖z‖ := by simpa only [norm_one] using norm_sub_le (1 : ℂ) z
+    exact (norm_mul_riemannZeta_reflected_le hz_large hzr).trans
+      (by simpa only [show (4 + 2 : ℝ) = 6 by norm_num] using
+        four_mul_sq_mul_exp_le_exp_rpow hε (d := 2) (by norm_num) (1 - z) z hw_le)
 
 end Cslib.ForMathlib.NumberTheory
