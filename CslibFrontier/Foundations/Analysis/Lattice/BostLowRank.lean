@@ -15,20 +15,21 @@ import CslibFrontier.Foundations.Analysis.Lattice.TensorProductRankTwo
 import Mathlib.Analysis.Matrix.Spectrum
 
 /-!
-# Harder–Narasimhan attainment and Bost's low-rank tensor semistability
+# Attainment of `minNormalizedDet` and Bost's low-rank tensor semistability
 
 This module builds on `CslibFrontier.Foundations.Analysis.Lattice.TensorProduct` to establish
-Harder–Narasimhan canonical sublattice attainment, right-factor saturation transfer, binary
-cubic matrix-pencil discriminant bounds, and Bost's `(2, 2)` tensor-product semistability theorem
-(continuing with `(2, 3)` in `CslibFrontier.Foundations.Analysis.Lattice.BostTwoThree`):
+attainment of `minNormalizedDet` by a nonzero saturated sublattice, right-factor saturation
+transfer, binary cubic matrix-pencil discriminant bounds, and Bost's `(2, 2)` tensor-product
+semistability theorem (continuing with `(2, 3)` in
+`CslibFrontier.Foundations.Analysis.Lattice.BostTwoThree`):
 
 * **Scaling and saturation transfer:** scaling behavior of `tensorLattice`, together with
   right-factor saturation and quotient identifications for arbitrary-rank full-rank discrete left
   factors.
-* **Harder–Narasimhan attainment:** finiteness of sublattice determinants below any cutoff and
+* **Attainment of `minNormalizedDet`:** finiteness of sublattice determinants below any cutoff and
   existence of a nonzero saturated sublattice attaining `minNormalizedDet L`.
 * **Bost `(2, 2)` theorem (`Cslib.ForMathlib.ZLattice.bost_tensor_two_two`):** for arbitrary
-  discrete rank-2 lattices `L₁, L₂`, `nd_min(L₁) · nd_min(L₂) ≤ nd_min(L₁ ⊗ L₂)`, with equality
+  discrete rank-2 lattices `L₁, L₂`, `nd_min(L₁ ⊗ L₂) = nd_min(L₁) · nd_min(L₂)`, with equality
   `nd_min(L₁ ⊗ L₂) = nd(L₁ ⊗ L₂)` when both `L₁` and `L₂` are semistable.
 
 ## References
@@ -52,24 +53,6 @@ open scoped BigOperators Matrix Pointwise RealInnerProductSpace
 open ZLattice
 
 namespace Cslib.ForMathlib.ZLattice
-
-section Helpers
-
-variable {E E₁ E₂ : Type*}
-  [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
-  [NormedAddCommGroup E₁] [InnerProductSpace ℝ E₁]
-  [NormedAddCommGroup E₂] [InnerProductSpace ℝ E₂]
-
-private theorem eq_bot_of_finrank_eq_zero {L : Submodule ℤ E} [DiscreteTopology L]
-    (hL : finrank ℤ L = 0) : L = ⊥ := by
-  rw [eq_bot_iff]
-  intro x hx
-  let b := (Module.finBasis ℤ L).reindex (finCongr hL)
-  have hs := congrArg (fun z : L => (z : E)) (b.sum_repr ⟨x, hx⟩).symm
-  simp only [Finset.univ_eq_empty, Finset.sum_empty, ZeroMemClass.coe_zero] at hs
-  exact hs
-
-end Helpers
 
 section Scaling
 
@@ -127,7 +110,7 @@ section HNAttainment
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
 
 /-- Determinant of a rank-1 discrete submodule equals the norm of its generator. -/
-theorem latticeDet_finrank_eq_one_generator {M : Submodule ℤ E} [DiscreteTopology M]
+private theorem latticeDet_finrank_eq_one_generator {M : Submodule ℤ E} [DiscreteTopology M]
     (hM : finrank ℤ M = 1) :
     latticeDet M = ‖((Module.finBasis ℤ M).reindex (finCongr hM) 0 : E)‖ := by
   let bM := (Module.finBasis ℤ M).reindex (finCongr hM)
@@ -145,10 +128,11 @@ theorem latticeDet_finrank_eq_one_generator {M : Submodule ℤ E} [DiscreteTopol
 
 /-- In a rank-1 discrete submodule `K_L`, every rank-1 sublattice `K_U ≤ K_L` has determinant
 equal to `n * latticeDet K_L` for some positive natural `n`. -/
-theorem latticeDet_eq_nat_mul_of_finrank_eq_one {K_U K_L : Submodule ℤ E}
-    [DiscreteTopology K_U] [DiscreteTopology K_L]
+private theorem latticeDet_eq_nat_mul_of_finrank_eq_one {K_U K_L : Submodule ℤ E}
+    [DiscreteTopology K_L]
     (hKL : K_U ≤ K_L) (hU : finrank ℤ K_U = 1) (hL : finrank ℤ K_L = 1) :
     ∃ n : ℕ, 0 < n ∧ latticeDet K_U = (n : ℝ) * latticeDet K_L := by
+  have : DiscreteTopology K_U := DiscreteTopology.of_subset inferInstance hKL
   let bU := (Module.finBasis ℤ K_U).reindex (finCongr hU)
   let bL := (Module.finBasis ℤ K_L).reindex (finCongr hL)
   let c : ℤ := bL.repr ⟨(bU 0 : E), hKL (bU 0).property⟩ 0
@@ -163,7 +147,7 @@ theorem latticeDet_eq_nat_mul_of_finrank_eq_one {K_U K_L : Submodule ℤ E}
     Int.abs_eq_natAbs, Int.cast_natCast]
 
 /-- Quotient monotonicity along a shared rank-1 line `(ℝ ∙ v₀)`. -/
-theorem quotientLattice_inf_singleton_le {U L : Submodule ℤ E}
+private theorem quotientLattice_inf_singleton_le {U L : Submodule ℤ E}
     (hUL : U ≤ L) {v₀ : E} (hv₀U : v₀ ∈ U) :
     quotientLattice (U ⊓ (ℝ ∙ v₀).restrictScalars ℤ) U ≤
       quotientLattice (L ⊓ (ℝ ∙ v₀).restrictScalars ℤ) L := by
@@ -193,11 +177,12 @@ private theorem finite_mem_closedBall_ne_zero (L : Submodule ℤ E) [DiscreteTop
 
 private theorem latticeDet_bot_eq_one_gen (L : Submodule ℤ E) [DiscreteTopology L]
     (hL : finrank ℤ L = 0) : latticeDet L = 1 := by
-  rw [eq_bot_of_finrank_eq_zero hL, latticeDet_bot]
+  have hbot : L = ⊥ := by_contra fun h => (finrank_pos_of_ne_bot h).ne' hL
+  rw [hbot, latticeDet_bot]
 
 /-- Inductive factorization of `latticeDet U` for a rank-`(k + 1)` sublattice `U ≤ L` with
 `latticeDet U ≤ B`, relative to a minimal nonzero vector `v₀ ∈ U`. -/
-theorem latticeDet_mem_step_factor {k : ℕ} (L : Submodule ℤ E) [DiscreteTopology L] {B : ℝ}
+private theorem latticeDet_mem_step_factor {k : ℕ} (L : Submodule ℤ E) [DiscreteTopology L] {B : ℝ}
     {U : Submodule ℤ E} (hUL : U ≤ L) (hUrk : finrank ℤ U = k + 1) (hdB : latticeDet U ≤ B)
     {v₀ : E} (hv₀U : v₀ ∈ U) (hv₀0 : v₀ ≠ 0) :
     let K_L := L ⊓ (ℝ ∙ v₀).restrictScalars ℤ
@@ -220,9 +205,9 @@ theorem latticeDet_mem_step_factor {k : ℕ} (L : Submodule ℤ E) [DiscreteTopo
   have : DiscreteTopology Q_U := discreteTopology_quotientLattice (inf_le_left : K_U ≤ U)
   have hKU_sat : IsSaturated K_U U := isSaturated_inf U (ℝ ∙ v₀)
   have hrkQU : finrank ℤ Q_U = k := by
-    have hadd := finrank_span_add_quotientLattice hKU_sat.1
-    rw [← finrank_eq_finrank_span K_U, ← finrank_eq_finrank_span Q_U,
-      ← finrank_eq_finrank_span U, finrank_inf_singleton_eq_one U hv₀U hv₀0] at hadd
+    have hadd := finrank_add_quotientLattice hKU_sat.1
+    change finrank ℤ K_U + finrank ℤ Q_U = finrank ℤ U at hadd
+    rw [finrank_inf_singleton_eq_one U hv₀U hv₀0] at hadd
     omega
   have hdetU : latticeDet U = latticeDet K_U * latticeDet Q_U :=
     latticeDet_eq_mul_of_isSaturated hKU_sat
@@ -554,77 +539,70 @@ theorem tensorLattice_lTensor_isSaturated (L₁ : Submodule ℤ E₁) [DiscreteT
     exact Submodule.sum_mem _ fun i _ => tmul_mem_tensorLattice (b₁ i).property
       (hK₂.2 _ (lTensorCoord_mem_tensorLattice L₁ hw i) (lTensorCoord_mem_span L₁ K₂ hwW i))
   · let P₂perp : E₂ →ₗ[ℝ] E₂ := (Submodule.span ℝ (K₂ : Set E₂))ᗮ.starProjection
-    have hQeq : quotientLattice K₂ L₂ = L₂.map (P₂perp.restrictScalars ℤ) := rfl
-    refine le_antisymm ?_ (Submodule.span_le.mpr fun _ h => by
-      rw [hQeq] at h
-      obtain ⟨x, hx, _, ⟨y, hy, rfl⟩, rfl⟩ := h
-      exact ⟨x ⊗ₜ[ℝ] y, tmul_mem_tensorLattice hx hy, by
-        have hpr := tensorLattice_lTensor_proj_eq L₁ K₂ (x ⊗ₜ[ℝ] y)
-        rw [LinearMap.lTensor_tmul] at hpr
-        exact hpr⟩)
-    rintro _ ⟨w, hw, rfl⟩
-    have hpr := tensorLattice_lTensor_proj_eq L₁ K₂ w
-    change (Submodule.span ℝ (tensorLattice L₁ K₂ : Set (E₁ ⊗[ℝ] E₂)))ᗮ.starProjection w ∈
+    have hmap :
+        quotientLattice (tensorLattice L₁ K₂) (tensorLattice L₁ L₂) =
+          (tensorLattice L₁ L₂).map ((LinearMap.lTensor E₁ P₂perp).restrictScalars ℤ) := by
+      ext z
+      simp only [quotientLattice, Submodule.mem_map, LinearMap.coe_restrictScalars,
+        ContinuousLinearMap.coe_coe, tensorLattice_lTensor_proj_eq L₁ K₂, P₂perp]
+    rw [hmap]
+    change (tensorLattice L₁ L₂).map ((TensorProduct.map LinearMap.id P₂perp).restrictScalars ℤ) =
       tensorLattice L₁ (quotientLattice K₂ L₂)
-    rw [hpr]
-    conv_rhs => rw [tensorLattice_lTensor_decomp L₁ w]
-    rw [map_sum]
-    refine Submodule.sum_mem _ fun i _ => ?_
-    rw [LinearMap.lTensor_tmul]
-    exact tmul_mem_tensorLattice (b₁ i).property
-      (hQeq ▸ ⟨lTensorCoord (L₁ := L₁) i w, lTensorCoord_mem_tensorLattice L₁ hw i, rfl⟩)
+    rw [map_tensorLattice_eq, show L₁.map ((LinearMap.id : E₁ →ₗ[ℝ] E₁).restrictScalars ℤ) = L₁ from
+      L₁.map_id]
+    rfl
 
 /-- Bost filtration step on the right factor: if `K₂ ≤ L₂` is saturated and every nonzero
 sublattice of `L₁ ⊗ K₂` and `L₁ ⊗ (L₂ / K₂)` satisfies the slope bound for `(L₁, L₂)`, then so
 does `L₁ ⊗ L₂`. -/
 theorem bost_tensor_of_destabilizing_right (L₁ : Submodule ℤ E₁) [DiscreteTopology L₁]
-    [IsZLattice ℝ L₁] {K₂ L₂ : Submodule ℤ E₂} [DiscreteTopology L₂]
+    {K₂ L₂ : Submodule ℤ E₂} [DiscreteTopology L₂]
     (hK₂ : IsSaturated K₂ L₂)
-    (hK₂_nd : minNormalizedDet L₁ * minNormalizedDet L₂ ≤
+    (hK₂_nd : K₂ ≠ ⊥ → minNormalizedDet L₁ * minNormalizedDet L₂ ≤
       minNormalizedDet (tensorLattice L₁ K₂))
-    (hQ₂_nd : minNormalizedDet L₁ * minNormalizedDet L₂ ≤
-      minNormalizedDet (tensorLattice L₁ (quotientLattice K₂ L₂)))
-    (hbotK : K₂ ≠ ⊥) :
+    (hQ₂_nd : quotientLattice K₂ L₂ ≠ ⊥ → minNormalizedDet L₁ * minNormalizedDet L₂ ≤
+      minNormalizedDet (tensorLattice L₁ (quotientLattice K₂ L₂))) :
     minNormalizedDet L₁ * minNormalizedDet L₂ ≤ minNormalizedDet (tensorLattice L₁ L₂) := by
   by_cases hL₁0 : L₁ = ⊥
   · rw [hL₁0, tensorLattice_bot_left]
     simp only [minNormalizedDet_bot, zero_mul, le_refl]
+  by_cases hL₂0 : L₂ = ⊥
+  · rw [hL₂0, tensorLattice_bot_right]
+    simp only [minNormalizedDet_bot, mul_zero, le_refl]
+  let R₁ := restrictToSpan L₁
+  have : DiscreteTopology R₁ := discreteTopology_restrictToSpan L₁
+  have : IsZLattice ℝ R₁ := isZLattice_restrictToSpan L₁
+  have hres (M : Submodule ℤ E₂) [DiscreteTopology M] :
+      minNormalizedDet (tensorLattice R₁ M) = minNormalizedDet (tensorLattice L₁ M) := by
+    have : DiscreteTopology (tensorLattice R₁ M) := discreteTopology_tensorLattice R₁ M
+    let ι := (Submodule.span ℝ (L₁ : Set E₁)).subtypeₗᵢ.rTensor E₂
+    have hmap : (tensorLattice R₁ M).map (ι.toLinearMap.restrictScalars ℤ) =
+        tensorLattice L₁ M := by
+      change (tensorLattice R₁ M).map
+        ((TensorProduct.map (Submodule.span ℝ (L₁ : Set E₁)).subtype
+          LinearMap.id).restrictScalars ℤ) = _
+      rw [map_tensorLattice_eq, restrictToSpan_map,
+        show M.map ((LinearMap.id : E₂ →ₗ[ℝ] E₂).restrictScalars ℤ) = M from M.map_id]
+    rw [← minNormalizedDet_map_isometry ι (tensorLattice R₁ M), hmap]
   have : DiscreteTopology K₂ := DiscreteTopology.of_subset inferInstance hK₂.1
   have : DiscreteTopology (quotientLattice K₂ L₂) := discreteTopology_quotientLattice hK₂.1
-  have : DiscreteTopology (tensorLattice L₁ L₂) := discreteTopology_tensorLattice L₁ L₂
-  have : DiscreteTopology (tensorLattice L₁ K₂) := discreteTopology_tensorLattice L₁ K₂
-  have : DiscreteTopology (tensorLattice L₁ (quotientLattice K₂ L₂)) :=
-    discreteTopology_tensorLattice L₁ _
-  have hL₂0 : L₂ ≠ ⊥ := fun h => hbotK (le_bot_iff.mp (h ▸ hK₂.1))
-  have hTL := tensorLattice_ne_bot hL₁0 hL₂0
-  obtain ⟨hsat, hquot⟩ := tensorLattice_lTensor_isSaturated L₁ hK₂
-  exact le_minNormalizedDet_of_isSaturated_quotient hTL hsat
-    (fun _ => hK₂_nd) (fun _ => hquot ▸ hQ₂_nd)
-
-/-- Bost filtration step on the left factor by tensor-product symmetry. -/
-theorem bost_tensor_of_destabilizing_left {K₁ L₁ : Submodule ℤ E₁} [DiscreteTopology L₁]
-    (L₂ : Submodule ℤ E₂) [DiscreteTopology L₂] [IsZLattice ℝ L₂]
-    (hK₁ : IsSaturated K₁ L₁)
-    (hK₁_nd : minNormalizedDet L₁ * minNormalizedDet L₂ ≤
-      minNormalizedDet (tensorLattice K₁ L₂))
-    (hQ₁_nd : minNormalizedDet L₁ * minNormalizedDet L₂ ≤
-      minNormalizedDet (tensorLattice (quotientLattice K₁ L₁) L₂))
-    (hbotK : K₁ ≠ ⊥) :
-    minNormalizedDet L₁ * minNormalizedDet L₂ ≤ minNormalizedDet (tensorLattice L₁ L₂) := by
-  let c := (TensorProduct.commIsometry ℝ E₁ E₂).toLinearIsometry
-  have hcomm : ∀ (A : Submodule ℤ E₁) (B : Submodule ℤ E₂)
-      [DiscreteTopology A] [DiscreteTopology B],
-      minNormalizedDet (tensorLattice A B) = minNormalizedDet (tensorLattice B A) :=
-    fun A B _ _ => by
-    have : DiscreteTopology (tensorLattice A B) := discreteTopology_tensorLattice A B
-    rw [← minNormalizedDet_map_isometry c (tensorLattice A B),
-      map_tensorLattice_commIsometry A B]
-  have : DiscreteTopology K₁ := DiscreteTopology.of_subset inferInstance hK₁.1
-  have : DiscreteTopology (quotientLattice K₁ L₁) := discreteTopology_quotientLattice hK₁.1
-  rw [hcomm L₁ L₂, mul_comm]
-  rw [hcomm K₁ L₂, mul_comm (minNormalizedDet L₁)] at hK₁_nd
-  rw [hcomm (quotientLattice K₁ L₁) L₂, mul_comm (minNormalizedDet L₁)] at hQ₁_nd
-  exact bost_tensor_of_destabilizing_right L₂ hK₁ hK₁_nd hQ₁_nd hbotK
+  have : DiscreteTopology (tensorLattice R₁ L₂) := discreteTopology_tensorLattice R₁ L₂
+  have : DiscreteTopology (tensorLattice R₁ K₂) := discreteTopology_tensorLattice R₁ K₂
+  have : DiscreteTopology (tensorLattice R₁ (quotientLattice K₂ L₂)) :=
+    discreteTopology_tensorLattice R₁ _
+  have hR₁0 : R₁ ≠ ⊥ := fun h => hL₁0
+    (by rw [← restrictToSpan_map L₁, show restrictToSpan L₁ = ⊥ from h, Submodule.map_bot])
+  have hTL := tensorLattice_ne_bot hR₁0 hL₂0
+  obtain ⟨hsat, hquot⟩ := tensorLattice_lTensor_isSaturated R₁ hK₂
+  rw [← hres L₂, ← minNormalizedDet_restrictToSpan L₁]
+  refine le_minNormalizedDet_of_isSaturated_quotient hTL hsat (fun h1 => ?_) (fun hQ => ?_)
+  · have hK₂0 : K₂ ≠ ⊥ := fun h => h1 (by rw [h, tensorLattice_bot_right])
+    rw [hres K₂, minNormalizedDet_restrictToSpan L₁]
+    exact hK₂_nd hK₂0
+  · have hQ₂0 : quotientLattice K₂ L₂ ≠ ⊥ := fun h =>
+      hQ (by rw [hquot, h, tensorLattice_bot_right])
+    rw [hquot, hres (quotientLattice K₂ L₂), minNormalizedDet_restrictToSpan L₁]
+    exact hQ₂_nd hQ₂0
 
 /-- For a rank-1 discrete lattice `U`, `normalizedDet U = minimum U` and
 `minNormalizedDet U = normalizedDet U`. -/
@@ -670,14 +648,8 @@ private theorem bost_tensor_two_two_semistable
   · rw [hss₁, hss₂, ← hndT]
     refine le_normalizedDet_of_corank (tensorLattice L₁ L₂) hU hU0 (by omega) fun W hW hWrk => ?_
     rw [dualSubmodule_tensorLattice L₁ L₂] at hW
-    have hD₁_pos : 0 < finrank ℝ E₁ := by
-      have h1 := finrank_eq_finrank_span L₁
-      rw [hL₁, IsZLattice.span_top, finrank_top] at h1
-      omega
-    have hD₂_pos : 0 < finrank ℝ E₂ := by
-      have h1 := finrank_eq_finrank_span L₂
-      rw [hL₂, IsZLattice.span_top, finrank_top] at h1
-      omega
+    have hD₁_pos : 0 < finrank ℝ E₁ := by rw [← ZLattice.rank ℝ L₁, hL₁]; omega
+    have hD₂_pos : 0 < finrank ℝ E₂ := by rw [← ZLattice.rank ℝ L₂, hL₂]; omega
     have : Nontrivial E₁ := Module.nontrivial_of_finrank_pos hD₁_pos
     have : Nontrivial E₂ := Module.nontrivial_of_finrank_pos hD₂_pos
     let D₁ := LinearMap.BilinForm.dualSubmodule (innerₗ E₁) L₁
@@ -719,13 +691,14 @@ theorem minNormalizedDet_tensorLattice_restrictToSpan
 
 /-- **Bost `(2, 2)` tensor-product semistability theorem** ([Bost1994], [Bost2001], [Andre2011]):
 for arbitrary discrete rank-2 Euclidean lattices `L₁, L₂`,
-`nd_min(L₁) · nd_min(L₂) ≤ nd_min(L₁ ⊗ L₂)`. -/
+`nd_min(L₁ ⊗ L₂) = nd_min(L₁) · nd_min(L₂)`. -/
 theorem bost_tensor_two_two (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂)
     [DiscreteTopology L₁] [DiscreteTopology L₂]
     (hL₁ : finrank ℤ L₁ = 2) (hL₂ : finrank ℤ L₂ = 2) :
-    minNormalizedDet L₁ * minNormalizedDet L₂ ≤ minNormalizedDet (tensorLattice L₁ L₂) := by
+    minNormalizedDet (tensorLattice L₁ L₂) = minNormalizedDet L₁ * minNormalizedDet L₂ := by
   have hL₁0 : L₁ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₁; omega
   have hL₂0 : L₂ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₂; omega
+  refine le_antisymm (minNormalizedDet_tensorLattice_le hL₁0 hL₂0) ?_
   by_cases hss₁ : minNormalizedDet L₁ < normalizedDet L₁
   · exact (minNormalizedDet_tensorLattice_rank_two_of_lt L₁ L₂ hL₁ hL₂0 hss₁).ge
   · by_cases hss₂ : minNormalizedDet L₂ < normalizedDet L₂
@@ -757,13 +730,9 @@ theorem bost_tensor_two_two_of_semistable (L₁ : Submodule ℤ E₁) (L₂ : Su
     (hss₁ : minNormalizedDet L₁ = normalizedDet L₁)
     (hss₂ : minNormalizedDet L₂ = normalizedDet L₂) :
     minNormalizedDet (tensorLattice L₁ L₂) = normalizedDet (tensorLattice L₁ L₂) := by
-  have : DiscreteTopology (tensorLattice L₁ L₂) := discreteTopology_tensorLattice L₁ L₂
   have hL₁0 : L₁ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₁; omega
   have hL₂0 : L₂ ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL₂; omega
-  exact le_antisymm (minNormalizedDet_le_normalizedDet le_rfl (tensorLattice_ne_bot hL₁0 hL₂0))
-    (by
-      rw [normalizedDet_tensorLattice hL₁0 hL₂0, ← hss₁, ← hss₂]
-      exact bost_tensor_two_two L₁ L₂ hL₁ hL₂)
+  rw [bost_tensor_two_two L₁ L₂ hL₁ hL₂, hss₁, hss₂, normalizedDet_tensorLattice hL₁0 hL₂0]
 
 end SaturationAndTwoTwo
 
@@ -979,6 +948,16 @@ private theorem col2_zero_of_AA {A : Matrix (Fin 3) (Fin 3) ℝ} {σ : Fin 3 →
     ((Finset.single_le_sum (fun k _ => sq_nonneg (A k 2)) (Finset.mem_univ i)).trans_eq hA2)
     (sq_nonneg _)
 
+private theorem det_eq_zero_of_col_sum_sq_zero {M : Matrix (Fin 3) (Fin 3) ℝ} {k : Fin 3}
+    (hk : ∑ i, M i k ^ 2 = 0) : M.det = 0 := by
+  have hh := hadamard_det_fin_three M
+  have hzero : M.det ^ 2 ≤ 0 := by
+    rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2) with rfl | rfl | rfl
+    · simpa [hk] using hh
+    · simpa [hk] using hh
+    · simpa [hk] using hh
+  exact sq_eq_zero_iff.mp (le_antisymm hzero (sq_nonneg _))
+
 private theorem pencilB_sq_of_col2_zero {A B : Matrix (Fin 3) (Fin 3) ℝ} {σ : Fin 3 → ℝ}
     (hAA : Aᵀ * A = Matrix.diagonal σ) (hBB : Bᵀ * B = Matrix.diagonal (1 - σ))
     (hσ2 : σ 2 = 0) :
@@ -990,41 +969,18 @@ private theorem pencilB_sq_of_col2_zero {A B : Matrix (Fin 3) (Fin 3) ℝ} {σ :
     simpa only [Matrix.mul_apply, Matrix.transpose_apply, sq, Matrix.diagonal_apply_eq,
       Pi.sub_apply, Pi.one_apply, hσ2, sub_zero] using congrFun (congrFun hBB 2) 2
   have hA2 := col2_zero_of_AA hAA hσ2
-  have ha0 : pencilA A B = 0 := by
-    have hh := hadamard_det_fin_three A
-    simp only [hA2, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, Finset.sum_const_zero,
-      mul_zero] at hh
-    exact sq_eq_zero_iff.mp (le_antisymm hh (sq_nonneg _))
+  have ha0 : pencilA A B = 0 := det_eq_zero_of_col_sum_sq_zero (k := 2) (by simp [hA2])
+  have hkill (k : Fin 3) (hk : k ≠ 2) :
+      (Matrix.of fun i j => if j = k then B i j else A i j).det = 0 :=
+    det_eq_zero_of_col_sum_sq_zero (k := 2) (by simp [hk.symm, hA2])
   have hb_eq : pencilB A B = (Matrix.of fun i j => if j = 2 then B i j else A i j).det := by
-    simp only [pencilB, Fin.sum_univ_three, Fin.isValue]
-    have hk0 : (Matrix.of fun i j => if j = (0 : Fin 3) then B i j else A i j).det = 0 := by
-      let M0 : Matrix (Fin 3) (Fin 3) ℝ := Matrix.of fun i j => if j = 0 then B i j else A i j
-      have hh := hadamard_det_fin_three M0
-      simp only [M0, Matrix.of_apply, (by decide : (2 : Fin 3) ≠ 0), ↓reduceIte, hA2, ne_eq,
-        OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, Finset.sum_const_zero, mul_zero] at hh
-      exact sq_eq_zero_iff.mp (le_antisymm hh (sq_nonneg _))
-    have hk1 : (Matrix.of fun i j => if j = (1 : Fin 3) then B i j else A i j).det = 0 := by
-      let M1 : Matrix (Fin 3) (Fin 3) ℝ := Matrix.of fun i j => if j = 1 then B i j else A i j
-      have hh := hadamard_det_fin_three M1
-      simp only [M1, Matrix.of_apply, (by decide : (2 : Fin 3) ≠ 1), ↓reduceIte, hA2, ne_eq,
-        OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, Finset.sum_const_zero, mul_zero] at hh
-      exact sq_eq_zero_iff.mp (le_antisymm hh (sq_nonneg _))
-    linarith
+    simp only [pencilB, Fin.sum_univ_three, Fin.isValue,
+      hkill 0 (by decide), hkill 1 (by decide), zero_add]
   refine ⟨ha0, ?_⟩
   rw [hb_eq]
   have hh := hadamard_det_fin_three (Matrix.of fun i j => if j = (2 : Fin 3) then B i j else A i j)
   simpa only [Matrix.of_apply, (by decide : (0 : Fin 3) ≠ 2), (by decide : (1 : Fin 3) ≠ 2),
     ↓reduceIte, hAcol 0, hAcol 1, hBcol2, mul_one] using hh
-
-private theorem det_eq_zero_of_col_sum_sq_zero {M : Matrix (Fin 3) (Fin 3) ℝ} {k : Fin 3}
-    (hk : ∑ i, M i k ^ 2 = 0) : M.det = 0 := by
-  have hh := hadamard_det_fin_three M
-  have hzero : M.det ^ 2 ≤ 0 := by
-    rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2) with rfl | rfl | rfl
-    · simpa [hk] using hh
-    · simpa [hk] using hh
-    · simpa [hk] using hh
-  exact sq_eq_zero_iff.mp (le_antisymm hzero (sq_nonneg _))
 
 private theorem abs_discCubic_diag_col2_edge_side {A B : Matrix (Fin 3) (Fin 3) ℝ} {σ : Fin 3 → ℝ}
     (hAA : Aᵀ * A = Matrix.diagonal σ) (hBB : Bᵀ * B = Matrix.diagonal (1 - σ))
@@ -1351,9 +1307,8 @@ private theorem abs_discCubic_pencil_of_det_zero {A B : Matrix (Fin 3) (Fin 3) �
   rw [← abs_discCubic_mul_right_submatrix (A := A) (B := B) π hQ_sq]
   exact abs_discCubic_diag_zero_col2 hA₂_diag hB₂_diag hπ2
 
-/-- **Cauchy–Jacobi / binary-cubic pencil discriminant bound** used for Bost's `(2, 3)`
-rank-3 kernel bound: if `A, B ∈ M₃(ℝ)` satisfy `Aᵀ A + Bᵀ B = I₃`, then
-`|disc (det (x A + y B))| ≤ 1 / 2`. -/
+/-- **Binary-cubic matrix-pencil discriminant bound** used for Bost's `(2, 3)` rank-3 kernel
+bound: if `A, B ∈ M₃(ℝ)` satisfy `Aᵀ A + Bᵀ B = I₃`, then `|disc (det (x A + y B))| ≤ 1 / 2`. -/
 theorem abs_discCubic_pencil_le_half (A B : Matrix (Fin 3) (Fin 3) ℝ)
     (hAB : Aᵀ * A + Bᵀ * B = 1) :
     abs (discCubic (pencilA A B) (pencilB A B) (pencilC A B) (pencilD A B)) ≤ 1 / 2 := by
