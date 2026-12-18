@@ -8,8 +8,10 @@ module
 -- upstream: candidate (Mathlib, `Mathlib.Analysis.Complex.PhragmenLindelof`)
 
 public import CslibFrontier.Init
-public import Mathlib.Analysis.Complex.PhragmenLindelof
-import Mathlib.Analysis.Calculus.Deriv.Pow
+public import Mathlib.Analysis.Calculus.DiffContOnCl
+public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
+import Mathlib.Analysis.Calculus.FDeriv.Pow
+import Mathlib.Analysis.Complex.PhragmenLindelof
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -139,12 +141,8 @@ private theorem diffContOnCl_inv_add_pow_smul {E : Type*}
     pow_ne_zero k (norm_pos_iff.mp (hQ.trans_le (add_re_le_norm_add_ofReal hs)))
   have hcl : closure {s : ℂ | a < s.re ∧ s.re < b} ⊆ {s : ℂ | a ≤ s.re} :=
     closure_minimal (fun _ hs => hs.1.le) (isClosed_Ici.preimage Complex.continuous_re)
-  refine ⟨DifferentiableOn.smul (DifferentiableOn.inv
-      (((differentiableOn_id (s := {s : ℂ | a < s.re ∧ s.re < b})).add_const (Q : ℂ)).pow k)
-      fun s hs => hne s hs.1.le) hhol.differentiableOn,
-    ContinuousOn.smul (ContinuousOn.inv₀
-      (((continuous_id.add continuous_const).pow k).continuousOn)
-      fun s hs => hne s (hcl hs)) hhol.continuousOn⟩
+  exact (((differentiable_id.add_const (Q : ℂ)).pow k).diffContOnCl.inv
+    fun s hs => hne s (hcl hs)).smul hhol
 
 /-- Equal-exponent strip convexity bound in the shifted norm `‖s + Q‖ ^ k`: if `0 < a + Q`, `f`
 satisfies quadratic-exponential growth on `a < s.re < b`, and `‖f s‖ ≤ H * ‖s + Q‖ ^ k` on both
