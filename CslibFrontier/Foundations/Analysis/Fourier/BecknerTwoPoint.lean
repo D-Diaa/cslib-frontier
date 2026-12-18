@@ -48,7 +48,7 @@ This module formalizes Lemmas 1 and 2 of [Beckner1975] (p. 639):
 * **Minkowski's integral inequality** (`lintegral_rpow_lintegral_le_lintegral_lintegral_rpow`) and
   **product operator tensorization** ([Beckner1975], Lemma 2, p. 639,
   `lintegral_eLpNorm_rpow_le_eLpNorm_lintegral` and `eLpNorm_kernelOp_prod_le`): for
-  `1 ≤ p ≤ q`, the product of two `L^p → L^q` bounded integral kernel operators has operator norm
+  `0 < p ≤ q`, the product of two `L^p → L^q` bounded integral kernel operators has operator norm
   at most the product of their norms.
 
 ## Main definitions
@@ -61,7 +61,8 @@ This module formalizes Lemmas 1 and 2 of [Beckner1975] (p. 639):
 
 * `Cslib.ForMathlib.Analysis.Fourier.norm_add_mul_I_sqrt_twoPoint_le`: Beckner's complex two-point
   inequality ([Beckner1975], Lemma 1, eq. `[9]`).
-* `Cslib.ForMathlib.Analysis.Fourier.eLpNorm_twoPointOp_le`: the two-point operator `C` contracts
+* `Cslib.ForMathlib.Analysis.Fourier.eLpNorm_twoPointOp_le`: the two-point operator
+  `kernelOp bernoulliMeasure (twoPointKernel (I * √(p - 1)))` contracts
   `L^p → L^q` on `Bool` with uniform probability measure.
 * `Cslib.ForMathlib.Analysis.Fourier.lintegral_rpow_lintegral_le_lintegral_lintegral_rpow`:
   Minkowski's integral inequality for `ℝ≥0∞`-valued functions.
@@ -105,46 +106,35 @@ private theorem real_twoPoint_two_q {q : ℝ} (hq2 : 2 ≤ q) (y : ℝ) :
     ((|1 + (√(q - 1))⁻¹ * y| ^ q + |1 - (√(q - 1))⁻¹ * y| ^ q) / 2) ^ (2 / q) ≤ 1 + y ^ 2 := by
   set r := (√(q - 1))⁻¹
   let f : (Unit → Bool) → ℝ := fun x => if x () then 1 - y else 1 + y
-  have hf_false : f (fun _ => false) = 1 + y := rfl
-  have hf_true : f (fun _ => true) = 1 - y := rfl
-  have hnoise_false : Cslib.BitString.noiseOp r f (fun _ => false) = 1 + r * y := by
-    rw [Cslib.BitString.noiseOp_unit, Bool.not_false, hf_false, hf_true]; ring
-  have hnoise_true : Cslib.BitString.noiseOp r f (fun _ => true) = 1 - r * y := by
-    rw [Cslib.BitString.noiseOp_unit, Bool.not_true, hf_false, hf_true]; ring
-  have hhc := Cslib.BitString.lpNorm_noiseOp_le_lpNorm_two (ι := Unit) hq2
-    (inv_nonneg.2 (sqrt_nonneg _)) le_rfl f
-  have hsq := pow_le_pow_left₀ (Cslib.lpNorm_nonneg _ _) hhc 2
-  rw [Cslib.lpNorm_two_sq, Fintype.expect_unique_bool, hf_false, hf_true] at hsq
-  have hlhs : Cslib.lpNorm q (Cslib.BitString.noiseOp r f) ^ 2 =
-      ((|1 + r * y| ^ q + |1 - r * y| ^ q) / 2) ^ (2 / q) := by
-    rw [Cslib.lpNorm, Fintype.expect_unique_bool, hnoise_false, hnoise_true,
-      ← rpow_natCast (n := 2), ← rpow_mul (by positivity)]
-    congr 1; norm_num; ring
-  rw [hlhs] at hsq
-  exact hsq.trans_eq (by ring)
+  have hsq := pow_le_pow_left₀ (Cslib.lpNorm_nonneg _ _)
+    (Cslib.BitString.lpNorm_noiseOp_le_lpNorm_two (ι := Unit) hq2
+      (inv_nonneg.2 (sqrt_nonneg _)) le_rfl f) 2
+  rw [Cslib.lpNorm_two_sq, Fintype.expect_unique_bool, Cslib.lpNorm, Fintype.expect_unique_bool,
+    ← rpow_natCast (n := 2), ← rpow_mul (by positivity)] at hsq
+  simp only [Cslib.BitString.noiseOp_unit, Bool.not_false, Bool.not_true, f, Bool.false_eq_true,
+    ↓reduceIte, Nat.cast_ofNat] at hsq
+  have h1 : q⁻¹ * 2 = 2 / q := by ring
+  have h2 : (1 + r) / 2 * (1 + y) + (1 - r) / 2 * (1 - y) = 1 + r * y ∧
+      (1 + r) / 2 * (1 - y) + (1 - r) / 2 * (1 + y) = 1 - r * y := ⟨by ring, by ring⟩
+  dsimp only [r] at h2 ⊢
+  rw [h1, h2.1, h2.2] at hsq
+  linarith
 
-/-- Binary Minkowski inequality for averages (`1 ≤ r`):
-`(((a₁ + b₁) ^ r + (a₂ + b₂) ^ r) / 2) ^ (1 / r) ≤ ((a₁ ^ r + a₂ ^ r) / 2) ^ (1 / r) +
-((b₁ ^ r + b₂ ^ r) / 2) ^ (1 / r)`. -/
+/-- Binary Minkowski inequality for averages (`1 ≤ r`). -/
 private theorem minkowski_two_avg {r : ℝ} (a₁ a₂ b₁ b₂ : ℝ) (hr : 1 ≤ r) (ha₁ : 0 ≤ a₁)
     (ha₂ : 0 ≤ a₂) (hb₁ : 0 ≤ b₁) (hb₂ : 0 ≤ b₂) :
     (((a₁ + b₁) ^ r + (a₂ + b₂) ^ r) / 2) ^ (1 / r) ≤
       ((a₁ ^ r + a₂ ^ r) / 2) ^ (1 / r) + ((b₁ ^ r + b₂ ^ r) / 2) ^ (1 / r) := by
-  have hr0 : 0 < r := by linarith
-  let f : Fin 2 → ℝ := ![a₁, a₂]
-  let g : Fin 2 → ℝ := ![b₁, b₂]
-  have hmink := Real.Lp_add_le_of_nonneg (s := Finset.univ) (f := f) (g := g) hr
+  have hmink := Real.Lp_add_le_of_nonneg (s := Finset.univ) (f := ![a₁, a₂]) (g := ![b₁, b₂]) hr
     (fun i _ => by fin_cases i <;> assumption) (fun i _ => by fin_cases i <;> assumption)
-  simp only [Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one, f, g] at hmink
+  simp only [Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one] at hmink
+  have h2 : (0 : ℝ) ≤ 2⁻¹ := by norm_num
   rw [div_eq_mul_inv _ 2, div_eq_mul_inv _ 2, div_eq_mul_inv _ 2,
-    mul_rpow (by positivity) (by positivity),
-    mul_rpow (by positivity) (by positivity),
-    mul_rpow (by positivity) (by positivity), ← add_mul]
+    mul_rpow (by positivity) h2, mul_rpow (by positivity) h2, mul_rpow (by positivity) h2,
+    ← add_mul]
   exact mul_le_mul_of_nonneg_right hmink (by positivity)
 
-/-- Two-term reverse Minkowski inequality for `0 < θ ≤ 1`:
-`((a₁ ^ θ + a₂ ^ θ) / 2) ^ (1 / θ) + ((b₁ ^ θ + b₂ ^ θ) / 2) ^ (1 / θ) ≤
-(((a₁ + b₁) ^ θ + (a₂ + b₂) ^ θ) / 2) ^ (1 / θ)`. -/
+/-- Two-term reverse Minkowski inequality for `0 < θ ≤ 1`. -/
 private theorem reverse_minkowski_two_avg {θ : ℝ} (a₁ a₂ b₁ b₂ : ℝ) (hθ0 : 0 < θ) (hθ1 : θ ≤ 1)
     (ha₁ : 0 ≤ a₁) (ha₂ : 0 ≤ a₂) (hb₁ : 0 ≤ b₁) (hb₂ : 0 ≤ b₂) :
     ((a₁ ^ θ + a₂ ^ θ) / 2) ^ (1 / θ) + ((b₁ ^ θ + b₂ ^ θ) / 2) ^ (1 / θ) ≤
@@ -154,123 +144,40 @@ private theorem reverse_minkowski_two_avg {θ : ℝ} (a₁ a₂ b₁ b₂ : ℝ)
   have hA0 : 0 ≤ A := rpow_nonneg (by positivity) _
   have hB0 : 0 ≤ B := rpow_nonneg (by positivity) _
   rcases hA0.eq_or_lt with hAz | hAp
-  · rw [← hAz, zero_add]
-    exact rpow_le_rpow (by positivity)
-      (div_le_div_of_nonneg_right (add_le_add
-        (rpow_le_rpow hb₁ (le_add_of_nonneg_left ha₁) hθ0.le)
-        (rpow_le_rpow hb₂ (le_add_of_nonneg_left ha₂) hθ0.le)) zero_le_two) (by positivity)
+  · rw [← hAz, zero_add]; dsimp [B]; gcongr <;> linarith
   rcases hB0.eq_or_lt with hBz | hBp
-  · rw [← hBz, add_zero]
-    exact rpow_le_rpow (by positivity)
-      (div_le_div_of_nonneg_right (add_le_add
-        (rpow_le_rpow ha₁ (le_add_of_nonneg_right hb₁) hθ0.le)
-        (rpow_le_rpow ha₂ (le_add_of_nonneg_right hb₂) hθ0.le)) zero_le_two) (by positivity)
-  have hconc := (Real.concaveOn_rpow hθ0.le hθ1).2
-  have htA : 0 ≤ A / (A + B) := by positivity
-  have htB : 0 ≤ B / (A + B) := by positivity
-  have ht1 : A / (A + B) + B / (A + B) = 1 := by rw [← add_div, div_self (by positivity)]
-  have h1 := hconc (by positivity : (0 : ℝ) ≤ a₁ / A) (by positivity : (0 : ℝ) ≤ b₁ / B)
-    htA htB ht1
-  have h2 := hconc (by positivity : (0 : ℝ) ≤ a₂ / A) (by positivity : (0 : ℝ) ≤ b₂ / B)
-    htA htB ht1
-  have hsum : ((a₁ + b₁) / (A + B)) ^ θ + ((a₂ + b₂) / (A + B)) ^ θ ≥ 2 := by
-    have hs1 : A / (A + B) * (a₁ / A) + B / (A + B) * (b₁ / B) = (a₁ + b₁) / (A + B) := by
-      field_simp
-    have hs2 : A / (A + B) * (a₂ / A) + B / (A + B) * (b₂ / B) = (a₂ + b₂) / (A + B) := by
-      field_simp
-    dsimp only at h1 h2
-    simp only [smul_eq_mul] at h1 h2
-    rw [hs1] at h1
-    rw [hs2] at h2
-    have hA_pow : (a₁ / A) ^ θ + (a₂ / A) ^ θ = 2 := by
-      have hA_θ : A ^ θ = (a₁ ^ θ + a₂ ^ θ) / 2 := by
-        dsimp [A]
-        rw [← rpow_mul (by positivity), one_div_mul_cancel hθ0.ne', rpow_one]
-      have hA_ne : a₁ ^ θ + a₂ ^ θ ≠ 0 := by
-        intro h; have h0 : A ^ θ = 0 := by rw [hA_θ, h, zero_div]
-        linarith [rpow_pos_of_pos hAp θ, h0]
-      rw [div_rpow ha₁ hAp.le, div_rpow ha₂ hAp.le, ← add_div, hA_θ,
-        div_div_eq_mul_div, mul_div_cancel_left₀ _ hA_ne]
-    have hB_pow : (b₁ / B) ^ θ + (b₂ / B) ^ θ = 2 := by
-      have hB_θ : B ^ θ = (b₁ ^ θ + b₂ ^ θ) / 2 := by
-        dsimp [B]
-        rw [← rpow_mul (by positivity), one_div_mul_cancel hθ0.ne', rpow_one]
-      have hB_ne : b₁ ^ θ + b₂ ^ θ ≠ 0 := by
-        intro h; have h0 : B ^ θ = 0 := by rw [hB_θ, h, zero_div]
-        linarith [rpow_pos_of_pos hBp θ, h0]
-      rw [div_rpow hb₁ hBp.le, div_rpow hb₂ hBp.le, ← add_div, hB_θ,
-        div_div_eq_mul_div, mul_div_cancel_left₀ _ hB_ne]
-    calc (2 : ℝ) = A / (A + B) * 2 + B / (A + B) * 2 := by field_simp
-      _ = A / (A + B) * ((a₁ / A) ^ θ + (a₂ / A) ^ θ) +
-          B / (A + B) * ((b₁ / B) ^ θ + (b₂ / B) ^ θ) := by rw [hA_pow, hB_pow]
+  · rw [← hBz, add_zero]; dsimp [A]; gcongr <;> linarith
+  have hnorm {u₁ u₂ U : ℝ} (hu₁ : 0 ≤ u₁) (hu₂ : 0 ≤ u₂)
+      (hU : U = ((u₁ ^ θ + u₂ ^ θ) / 2) ^ (1 / θ)) (hUp : 0 < U) :
+      (u₁ / U) ^ θ + (u₂ / U) ^ θ = 2 := by
+    have hUθ : U ^ θ = (u₁ ^ θ + u₂ ^ θ) / 2 := by
+      rw [hU, ← rpow_mul (by positivity), one_div_mul_cancel hθ0.ne', rpow_one]
+    have hne : u₁ ^ θ + u₂ ^ θ ≠ 0 := fun h => by linarith [rpow_pos_of_pos hUp θ, hUθ]
+    rw [div_rpow hu₁ hUp.le, div_rpow hu₂ hUp.le, ← add_div, hUθ, div_div_eq_mul_div,
+      mul_div_cancel_left₀ _ hne]
+  have hstep (u v : ℝ) (hu : 0 ≤ u) (hv : 0 ≤ v) :
+      A / (A + B) * (u / A) ^ θ + B / (A + B) * (v / B) ^ θ ≤ ((u + v) / (A + B)) ^ θ := by
+    have h := (Real.concaveOn_rpow hθ0.le hθ1).2 (by positivity : (0 : ℝ) ≤ u / A)
+      (by positivity : (0 : ℝ) ≤ v / B) (by positivity : 0 ≤ A / (A + B))
+      (by positivity : 0 ≤ B / (A + B)) (by rw [← add_div, div_self (by positivity)])
+    simp only [smul_eq_mul] at h
+    have hs : A / (A + B) * (u / A) + B / (A + B) * (v / B) = (u + v) / (A + B) := by
+      field_simp [hAp.ne', hBp.ne', (add_pos hAp hBp).ne']
+    rwa [hs] at h
+  have h2 : (2 : ℝ) ≤ ((a₁ + b₁) ^ θ + (a₂ + b₂) ^ θ) / (A + B) ^ θ := by
+    rw [add_div, ← div_rpow (by positivity) (by positivity),
+      ← div_rpow (by positivity) (by positivity)]
+    have hA2 := hnorm ha₁ ha₂ rfl hAp
+    have hB2 := hnorm hb₁ hb₂ rfl hBp
+    have h1 := hstep a₁ b₁ ha₁ hb₁
+    have h2' := hstep a₂ b₂ ha₂ hb₂
+    calc (2 : ℝ) = A / (A + B) * ((a₁ / A) ^ θ + (a₂ / A) ^ θ) +
+          B / (A + B) * ((b₁ / B) ^ θ + (b₂ / B) ^ θ) := by rw [hA2, hB2]; field_simp
       _ ≤ _ := by linarith
   have hle : (A + B) ^ θ ≤ ((a₁ + b₁) ^ θ + (a₂ + b₂) ^ θ) / 2 := by
-    have hdiv : ((a₁ + b₁) ^ θ + (a₂ + b₂) ^ θ) / (A + B) ^ θ ≥ 2 := by
-      rwa [div_rpow (add_nonneg ha₁ hb₁) (by positivity),
-        div_rpow (add_nonneg ha₂ hb₂) (by positivity), ← add_div] at hsum
-    have hpos : 0 < (A + B) ^ θ := rpow_pos_of_pos (by positivity) _
-    rw [ge_iff_le, le_div_iff₀ hpos] at hdiv
-    linarith
+    rw [le_div_iff₀ (rpow_pos_of_pos (by positivity) _)] at h2; linarith
   have hpow := rpow_le_rpow (rpow_nonneg (by positivity) _) hle (by positivity : 0 ≤ 1 / θ)
   rwa [← rpow_mul (by positivity), mul_one_div_cancel hθ0.ne', rpow_one] at hpow
-
-/-- Upper bound for `‖1 ± I * (√(q - 1))⁻¹ * (x + I * y)‖` via `L^{q/2}` Minkowski and
-`real_twoPoint_two_q`. -/
-private theorem twoPoint_upper_sq_le {q : ℝ} (hq2 : 2 ≤ q) (x y : ℝ) :
-    ((‖(1 : ℂ) + I * ↑(√(q - 1))⁻¹ * (↑x + I * ↑y)‖ ^ q +
-        ‖(1 : ℂ) - I * ↑(√(q - 1))⁻¹ * (↑x + I * ↑y)‖ ^ q) / 2) ^ (2 / q) ≤
-      1 + y ^ 2 + (√(q - 1))⁻¹ ^ 2 * x ^ 2 := by
-  set r := (√(q - 1))⁻¹
-  have hq0 : 0 < q := by linarith
-  have hadd : ‖(1 : ℂ) + I * ↑r * (↑x + I * ↑y)‖ ^ 2 = (1 - r * y) ^ 2 + r ^ 2 * x ^ 2 := by
-    rw [Complex.sq_norm, Complex.normSq_apply]
-    simp [mul_add, add_mul, mul_assoc]; ring
-  have hsub : ‖(1 : ℂ) - I * ↑r * (↑x + I * ↑y)‖ ^ 2 = (1 + r * y) ^ 2 + r ^ 2 * x ^ 2 := by
-    rw [Complex.sq_norm, Complex.normSq_apply]
-    simp [mul_add, add_mul, mul_assoc]; ring
-  have hpow (z : ℂ) : ‖z‖ ^ q = (‖z‖ ^ 2) ^ (q / 2) := by
-    rw [← rpow_natCast (n := 2), ← rpow_mul (norm_nonneg z)]; ring_nf
-  rw [hpow, hpow, hadd, hsub]
-  have hq2_le : 1 ≤ q / 2 := by linarith
-  have hmink := minkowski_two_avg ((1 - r * y) ^ 2) ((1 + r * y) ^ 2) (r ^ 2 * x ^ 2)
-    (r ^ 2 * x ^ 2) hq2_le (sq_nonneg _) (sq_nonneg _) (by positivity) (by positivity)
-  rw [show 1 / (q / 2) = 2 / q by ring] at hmink
-  have hrhs1 : ((r ^ 2 * x ^ 2) ^ (q / 2) + (r ^ 2 * x ^ 2) ^ (q / 2)) / 2 =
-      (r ^ 2 * x ^ 2) ^ (q / 2) := by ring
-  have hrhs2 : ((r ^ 2 * x ^ 2) ^ (q / 2)) ^ (2 / q) = r ^ 2 * x ^ 2 := by
-    rw [← rpow_mul (by positivity), show (q / 2) * (2 / q) = 1 by field_simp, rpow_one]
-  have hlhs1 (t : ℝ) : (t ^ 2) ^ (q / 2) = |t| ^ q := by
-    rw [← sq_abs t, ← rpow_natCast (n := 2), ← rpow_mul (abs_nonneg t)]; ring_nf
-  rw [hlhs1, hlhs1, hrhs1, hrhs2, add_comm (|1 - r * y| ^ q)] at hmink
-  have h2q_bound := real_twoPoint_two_q hq2 y
-  dsimp only [r] at hmink ⊢
-  exact hmink.trans (by linarith)
-
-/-- Lower bound for `‖1 ± (x + I * y)‖` via `L^{p/2}` reverse Minkowski and
-`real_twoPoint_p_two`. -/
-private theorem twoPoint_lower_sq_le {p : ℝ} (hp1 : 1 ≤ p) (hp2 : p ≤ 2) (x y : ℝ) :
-    1 + (p - 1) * x ^ 2 + y ^ 2 ≤
-      ((‖(1 : ℂ) + (↑x + I * ↑y)‖ ^ p + ‖(1 : ℂ) - (↑x + I * ↑y)‖ ^ p) / 2) ^ (2 / p) := by
-  have hp0 : 0 < p := by linarith
-  have hadd : ‖(1 : ℂ) + (↑x + I * ↑y)‖ ^ 2 = (1 + x) ^ 2 + y ^ 2 := by
-    rw [Complex.sq_norm, Complex.normSq_apply]; simp; ring
-  have hsub : ‖(1 : ℂ) - (↑x + I * ↑y)‖ ^ 2 = (1 - x) ^ 2 + y ^ 2 := by
-    rw [Complex.sq_norm, Complex.normSq_apply]; simp; ring
-  have hpow (z : ℂ) : ‖z‖ ^ p = (‖z‖ ^ 2) ^ (p / 2) := by
-    rw [← rpow_natCast (n := 2), ← rpow_mul (norm_nonneg z)]; ring_nf
-  rw [hpow, hpow, hadd, hsub]
-  have hp2_pos : 0 < p / 2 := by linarith
-  have hp2_le : p / 2 ≤ 1 := by linarith
-  have hrev := reverse_minkowski_two_avg ((1 + x) ^ 2) ((1 - x) ^ 2) (y ^ 2) (y ^ 2)
-    hp2_pos hp2_le (sq_nonneg _) (sq_nonneg _) (sq_nonneg _) (sq_nonneg _)
-  rw [show 1 / (p / 2) = 2 / p by ring] at hrev
-  have hy1 : ((y ^ 2) ^ (p / 2) + (y ^ 2) ^ (p / 2)) / 2 = (y ^ 2) ^ (p / 2) := by ring
-  have hy2 : ((y ^ 2) ^ (p / 2)) ^ (2 / p) = y ^ 2 := by
-    rw [← rpow_mul (sq_nonneg y), show (p / 2) * (2 / p) = 1 by field_simp, rpow_one]
-  have hx1 (t : ℝ) : (t ^ 2) ^ (p / 2) = |t| ^ p := by
-    rw [← sq_abs t, ← rpow_natCast (n := 2), ← rpow_mul (abs_nonneg t)]; ring_nf
-  rw [hx1, hx1, hy1, hy2] at hrev
-  linarith [real_twoPoint_p_two hp1 hp2 x]
 
 /-- Normalized (`a = 1`) case of Beckner's complex two-point inequality ([Beckner1975],
 Lemma 1, eq. `[9]`). -/
@@ -280,36 +187,45 @@ private theorem norm_add_mul_I_sqrt_twoPoint_one {p q : ℝ} (hpq : Real.HolderC
         ‖(1 : ℂ) - (I * ↑(√(p - 1))) * b‖ ^ q) / 2) ^ (1 / q) ≤
       ((‖(1 : ℂ) + b‖ ^ p + ‖(1 : ℂ) - b‖ ^ p) / 2) ^ (1 / p) := by
   have hp1 : 1 < p := hpq.lt
-  have hq1 : 1 < q := hpq.symm.lt
-  have hq2 : 2 ≤ q := by
-    have hp_inv : (1 : ℝ) / 2 ≤ 1 / p := one_div_le_one_div_of_le (by positivity) hp2
-    have hinv : 1 / q = 1 - 1 / p := by
-      have h := hpq.inv_add_inv_eq_one
-      rw [← one_div, ← one_div] at h
-      linarith
-    have hq_inv : 1 / q ≤ (1 : ℝ) / 2 := by linarith
-    have hmul := (div_le_iff₀ (by positivity : 0 < q)).1 hq_inv
+  have hq2 : 2 ≤ q := by nlinarith [hpq.mul_eq_add]
+  have hconj : √(p - 1) = (√(q - 1))⁻¹ := eq_inv_of_mul_eq_one_left <| by
+    rw [← sqrt_mul (by linarith), show (p - 1) * (q - 1) = 1 by linarith [hpq.mul_eq_add], sqrt_one]
+  set r := √(p - 1)
+  have hsq_pow (s : ℝ) (z : ℂ) : ‖z‖ ^ s = (‖z‖ ^ 2) ^ (s / 2) := by
+    rw [← rpow_natCast (n := 2), ← rpow_mul (norm_nonneg z)]; ring_nf
+  have hconst (s c : ℝ) (hs : 0 < s) (hc : 0 ≤ c) :
+      ((c ^ (s / 2) + c ^ (s / 2)) / 2) ^ (2 / s) = c := by
+    rw [show (c ^ (s / 2) + c ^ (s / 2)) / 2 = c ^ (s / 2) by ring, ← rpow_mul hc,
+      show s / 2 * (2 / s) = 1 by field_simp, rpow_one]
+  have habs (s t : ℝ) : (t ^ 2) ^ (s / 2) = |t| ^ s := by
+    rw [← sq_abs t, ← rpow_natCast (n := 2), ← rpow_mul (abs_nonneg t)]; ring_nf
+  have hmink := minkowski_two_avg ((1 - r * b.im) ^ 2) ((1 + r * b.im) ^ 2) (r ^ 2 * b.re ^ 2)
+    (r ^ 2 * b.re ^ 2) (by linarith : 1 ≤ q / 2) (sq_nonneg _) (sq_nonneg _)
+    (by positivity) (by positivity)
+  rw [show 1 / (q / 2) = 2 / q by ring, hconst q _ hpq.symm.pos (by positivity),
+    habs, habs, add_comm (|1 - r * b.im| ^ q)] at hmink
+  have hup := hmink.trans <| add_le_add_left (show ((|1 + r * b.im| ^ q + |1 - r * b.im| ^ q) / 2) ^
+    (2 / q) ≤ 1 + b.im ^ 2 by rw [hconj]; exact real_twoPoint_two_q hq2 b.im) _
+  have hrev := reverse_minkowski_two_avg ((1 + b.re) ^ 2) ((1 - b.re) ^ 2) (b.im ^ 2) (b.im ^ 2)
+    (by linarith : 0 < p / 2) (by linarith) (sq_nonneg _) (sq_nonneg _)
+    (sq_nonneg _) (sq_nonneg _)
+  rw [show 1 / (p / 2) = 2 / p by ring, hconst p _ hpq.pos (sq_nonneg _), habs, habs] at hrev
+  have hlo := (add_le_add_left (real_twoPoint_p_two hp1.le hp2 b.re) _).trans hrev
+  have hnorm_eq :
+      ‖(1 : ℂ) + (I * ↑r) * b‖ ^ 2 = (1 - r * b.im) ^ 2 + r ^ 2 * b.re ^ 2 ∧
+      ‖(1 : ℂ) - (I * ↑r) * b‖ ^ 2 = (1 + r * b.im) ^ 2 + r ^ 2 * b.re ^ 2 ∧
+      ‖(1 : ℂ) + b‖ ^ 2 = (1 + b.re) ^ 2 + b.im ^ 2 ∧
+      ‖(1 : ℂ) - b‖ ^ 2 = (1 - b.re) ^ 2 + b.im ^ 2 := by
+    refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [Complex.sq_norm, Complex.normSq_apply] <;>
+      ring
+  have hsq : ((‖(1 : ℂ) + (I * ↑r) * b‖ ^ q + ‖(1 : ℂ) - (I * ↑r) * b‖ ^ q) / 2) ^ (2 / q) ≤
+      ((‖(1 : ℂ) + b‖ ^ p + ‖(1 : ℂ) - b‖ ^ p) / 2) ^ (2 / p) := by
+    rw [hsq_pow q, hsq_pow q, hsq_pow p, hsq_pow p, hnorm_eq.1, hnorm_eq.2.1,
+      hnorm_eq.2.2.1, hnorm_eq.2.2.2]
+    have hr2 : r ^ 2 = p - 1 := sq_sqrt (by linarith)
+    rw [hr2] at hup ⊢
     linarith
-  have hconj : √(p - 1) = (√(q - 1))⁻¹ := by
-    have hpq_eq : (p - 1) * (q - 1) = 1 := by linarith [hpq.mul_eq_add]
-    have hmul : √(p - 1) * √(q - 1) = 1 := by
-      rw [← sqrt_mul (by linarith), hpq_eq, sqrt_one]
-    exact eq_inv_of_mul_eq_one_left hmul
-  have hsq_rpow :
-      ((‖(1 : ℂ) + (I * ↑(√(p - 1))) * b‖ ^ q +
-          ‖(1 : ℂ) - (I * ↑(√(p - 1))) * b‖ ^ q) / 2) ^ (2 / q) ≤
-        ((‖(1 : ℂ) + b‖ ^ p + ‖(1 : ℂ) - b‖ ^ p) / 2) ^ (2 / p) := by
-    have hup := twoPoint_upper_sq_le hq2 b.re b.im
-    have hlo := twoPoint_lower_sq_le hp1.le hp2 b.re b.im
-    have hre_im : (↑b.re + I * ↑b.im : ℂ) = b := by
-      rw [mul_comm I]; exact Complex.re_add_im b
-    rw [hre_im] at hup hlo
-    rw [← hconj, sq_sqrt (by linarith)] at hup
-    linarith
-  have hp0 : 0 < p := by linarith
-  have hq0 : 0 < q := by linarith
-  have hhalf := rpow_le_rpow (rpow_nonneg (by positivity) _) hsq_rpow
-    (by positivity : (0 : ℝ) ≤ 1 / 2)
+  have hhalf := rpow_le_rpow (rpow_nonneg (by positivity) _) hsq (by norm_num : (0 : ℝ) ≤ 1 / 2)
   rwa [← rpow_mul (by positivity), ← rpow_mul (by positivity),
     show (2 / q) * (1 / 2) = 1 / q by ring, show (2 / p) * (1 / 2) = 1 / p by ring] at hhalf
 
@@ -322,46 +238,33 @@ theorem norm_add_mul_I_sqrt_twoPoint_le {p q : ℝ} (hpq : Real.HolderConjugate 
     (a b : ℂ) :
     ((‖a + (I * ↑(√(p - 1))) * b‖ ^ q + ‖a - (I * ↑(√(p - 1))) * b‖ ^ q) / 2) ^ (1 / q) ≤
       ((‖a + b‖ ^ p + ‖a - b‖ ^ p) / 2) ^ (1 / p) := by
-  have hp0 : 0 < p := by linarith [hpq.lt]
-  have hq0 : 0 < q := by linarith [hpq.symm.lt]
   by_cases ha : a = 0
   · subst ha
-    have hsqrt : √(p - 1) ≤ 1 := sqrt_le_one.2 (by linarith)
+    have hsimp (s t : ℝ) (hs : 0 < s) (ht : 0 ≤ t) : ((t ^ s + t ^ s) / 2) ^ (1 / s) = t := by
+      rw [show (t ^ s + t ^ s) / 2 = t ^ s by ring, ← rpow_mul ht,
+        mul_one_div_cancel hs.ne', rpow_one]
     simp only [zero_add, zero_sub, norm_neg, Complex.norm_mul, Complex.norm_I, one_mul,
-      Complex.norm_real, Real.norm_of_nonneg (sqrt_nonneg _)]
-    rw [show (‖b‖ ^ p + ‖b‖ ^ p) / 2 = ‖b‖ ^ p by ring,
-      show ((√(p - 1) * ‖b‖) ^ q + (√(p - 1) * ‖b‖) ^ q) / 2 =
-        (√(p - 1) * ‖b‖) ^ q by ring,
-      ← rpow_mul (by positivity), mul_one_div_cancel hq0.ne', rpow_one,
-      ← rpow_mul (norm_nonneg b), mul_one_div_cancel hp0.ne', rpow_one]
-    exact mul_le_of_le_one_left (norm_nonneg b) hsqrt
-  · have hscale := norm_add_mul_I_sqrt_twoPoint_one hpq hp2 (b / a)
-    have hmul := mul_le_mul_of_nonneg_left hscale (norm_nonneg a)
-    have ha_pos : 0 ≤ ‖a‖ := norm_nonneg a
-    have factor_pow (r : ℝ) (hr : 0 < r) (u : ℂ) :
+      Complex.norm_real, Real.norm_of_nonneg (sqrt_nonneg _),
+      hsimp q _ hpq.symm.pos (mul_nonneg (sqrt_nonneg _) (norm_nonneg _)),
+      hsimp p _ hpq.pos (norm_nonneg _)]
+    exact mul_le_of_le_one_left (norm_nonneg b) (sqrt_le_one.2 (by linarith [hpq.lt]))
+  · have factor (r : ℝ) (hr : 0 < r) (u : ℂ) :
         ‖a‖ * ((‖1 + u‖ ^ r + ‖1 - u‖ ^ r) / 2) ^ (1 / r) =
           ((‖a + a * u‖ ^ r + ‖a - a * u‖ ^ r) / 2) ^ (1 / r) := by
-      have ha_eq : ‖a‖ = (‖a‖ ^ r) ^ (1 / r) := by
-        rw [← rpow_mul ha_pos, mul_one_div_cancel hr.ne', rpow_one]
-      conv_lhs => rw [ha_eq]
-      rw [← mul_rpow (by positivity) (by positivity)]
-      congr 1
-      have hm (w : ℂ) : ‖a‖ ^ r * ‖w‖ ^ r = ‖a * w‖ ^ r := by
-        rw [← mul_rpow ha_pos (norm_nonneg w), Complex.norm_mul]
-      rw [← mul_div_assoc, mul_add, hm, hm, show a * (1 + u) = a + a * u by ring,
-        show a * (1 - u) = a - a * u by ring]
-    rw [factor_pow q hq0 ((I * ↑(√(p - 1))) * (b / a)), factor_pow p hp0 (b / a)] at hmul
-    have h1 : a + a * ((I * ↑(√(p - 1))) * (b / a)) = a + (I * ↑(√(p - 1))) * b := by
-      field_simp
-    have h2 : a - a * ((I * ↑(√(p - 1))) * (b / a)) = a - (I * ↑(√(p - 1))) * b := by
-      field_simp
-    have h3 : a + a * (b / a) = a + b := by field_simp
-    have h4 : a - a * (b / a) = a - b := by field_simp
-    rwa [h1, h2, h3, h4] at hmul
+      conv_lhs => rw [show ‖a‖ = (‖a‖ ^ r) ^ (1 / r) by
+        rw [← rpow_mul (norm_nonneg a), mul_one_div_cancel hr.ne', rpow_one]]
+      have ha0 := norm_nonneg a
+      rw [← mul_rpow (rpow_nonneg ha0 _) (by positivity), ← mul_div_assoc, mul_add,
+        ← mul_rpow ha0 (norm_nonneg _), ← mul_rpow ha0 (norm_nonneg _),
+        ← Complex.norm_mul, ← Complex.norm_mul,
+        show a * (1 + u) = a + a * u by ring, show a * (1 - u) = a - a * u by ring]
+    have hmul := mul_le_mul_of_nonneg_left (norm_add_mul_I_sqrt_twoPoint_one hpq hp2 (b / a))
+      (norm_nonneg a)
+    rw [factor q hpq.symm.pos, factor p hpq.pos] at hmul
+    rwa [show a * ((I * ↑(√(p - 1))) * (b / a)) = (I * ↑(√(p - 1))) * b by field_simp,
+      show a * (b / a) = b by field_simp] at hmul
 
 end TwoPoint
-
-/-! ### Two-point Bernoulli kernel operator -/
 
 section KernelOp
 
@@ -462,38 +365,6 @@ end KernelOp
 
 section Tensorization
 
-/-- Finiteness helper for bounded finite-support integrands in Minkowski's integral inequality. -/
-private theorem lintegral_rpow_lt_top_of_bounded {α β : Type*}
-    [MeasurableSpace α] [MeasurableSpace β] {μ : Measure α} {ν : Measure β}
-    {r : ℝ} (hr0 : 0 < r) {F : α → β → ℝ≥0∞} {A : Set α} {B : Set β}
-    (hA_meas : MeasurableSet A) (hB_meas : MeasurableSet B) (hA : μ A < ⊤) (hB : ν B < ⊤)
-    {C : ℝ≥0∞} (hC : C < ⊤)
-    (hbound : ∀ x y, F x y ≤ (A ×ˢ B).indicator (fun _ => C) (x, y)) :
-    ∫⁻ y, (∫⁻ x, F x y ∂μ) ^ r ∂ν < ⊤ := by
-  let G : β → ℝ≥0∞ := fun y => ∫⁻ x, F x y ∂μ
-  have hG_bd : ∀ y, G y ≤ B.indicator (fun _ => C * μ A) y := fun y => by
-    classical
-    by_cases hy : y ∈ B
-    · simp only [Set.indicator_of_mem hy]
-      calc G y ≤ ∫⁻ x, A.indicator (fun _ => C) x ∂μ := lintegral_mono fun x => by
-            by_cases hx : x ∈ A
-            · simpa [hx, hy] using hbound x y
-            · simpa [hx, hy] using hbound x y
-        _ = C * μ A := by rw [lintegral_indicator hA_meas, setLIntegral_const]
-    · simp only [Set.indicator_of_notMem hy]
-      calc G y ≤ ∫⁻ _, 0 ∂μ := lintegral_mono fun x => by simpa [hy] using hbound x y
-        _ = 0 := lintegral_zero
-  have hB_pow : ∫⁻ y, (B.indicator (fun _ => C * μ A) y) ^ r ∂ν = (C * μ A) ^ r * ν B := by
-    classical
-    have hind : (fun y => B.indicator (fun _ => C * μ A) y ^ r) =
-        B.indicator (fun _ => (C * μ A) ^ r) := by
-      ext y; by_cases hy : y ∈ B <;> simp [hy, ENNReal.zero_rpow_of_pos hr0]
-    rw [hind, lintegral_indicator hB_meas, setLIntegral_const]
-  calc ∫⁻ y, G y ^ r ∂ν ≤ ∫⁻ y, (B.indicator (fun _ => C * μ A) y) ^ r ∂ν :=
-        lintegral_mono fun y => ENNReal.rpow_le_rpow (hG_bd y) hr0.le
-    _ = (C * μ A) ^ r * ν B := hB_pow
-    _ < ⊤ := by finiteness
-
 /-- Truncated finite-measure case of Minkowski's integral inequality (`1 < r`). -/
 private theorem lintegral_rpow_lintegral_le_bounded {α β : Type*}
     [MeasurableSpace α] [MeasurableSpace β] {μ : Measure α} {ν : Measure β}
@@ -503,64 +374,55 @@ private theorem lintegral_rpow_lintegral_le_bounded {α β : Type*}
     (hbound : ∀ x y, F x y ≤ (A ×ˢ B).indicator (fun _ => C) (x, y)) :
     (∫⁻ y, (∫⁻ x, F x y ∂μ) ^ r ∂ν) ^ (1 / r) ≤
       ∫⁻ x, (∫⁻ y, F x y ^ r ∂ν) ^ (1 / r) ∂μ := by
+  classical
   have hr0 : 0 < r := zero_lt_one.trans hr
-  have hrm1 : 0 ≤ r - 1 := sub_nonneg.2 hr.le
-  set s := Real.conjExponent r
-  have hs : r.HolderConjugate s := Real.HolderConjugate.conjExponent hr
+  have hs : r.HolderConjugate (Real.conjExponent r) := .conjExponent hr
   set G : β → ℝ≥0∞ := fun y => ∫⁻ x, F x y ∂μ
   set I : ℝ≥0∞ := ∫⁻ y, G y ^ r ∂ν
   have hG_meas : Measurable G := hF.lintegral_prod_left
-  have hI_lt_top : I < ⊤ := lintegral_rpow_lt_top_of_bounded hr0 hA_meas hB_meas hA hB hC hbound
+  have hI_lt_top : I < ⊤ := by
+    have hG_bd (y : β) : G y ^ r ≤ B.indicator (fun _ => (C * μ A) ^ r) y := by
+      by_cases hy : y ∈ B
+      · rw [Set.indicator_of_mem hy]
+        refine ENNReal.rpow_le_rpow ((lintegral_mono fun x =>
+          (hbound x y).trans_eq (show (A ×ˢ B).indicator (fun _ => C) (x, y) =
+            A.indicator (fun _ => C) x by by_cases hx : x ∈ A <;> simp [hx, hy])).trans_eq ?_)
+          hr0.le
+        rw [lintegral_indicator hA_meas, setLIntegral_const]
+      · rw [Set.indicator_of_notMem hy,
+          show G y = 0 from le_antisymm ((lintegral_mono fun x => by
+            simpa [hy] using hbound x y).trans_eq lintegral_zero) bot_le,
+          ENNReal.zero_rpow_of_pos hr0]
+    exact (lintegral_mono hG_bd).trans_lt <| by
+      rw [lintegral_indicator hB_meas, setLIntegral_const]; finiteness
   rcases eq_or_ne I 0 with hI0 | hI0
-  · rw [hI0, ENNReal.zero_rpow_of_pos (one_div_pos.2 hr0)]; simp
-  have hHolder : I ≤ (∫⁻ x, (∫⁻ y, F x y ^ r ∂ν) ^ (1 / r) ∂μ) * I ^ (1 / s) := by
-    have hG_pow (y : β) : G y ^ r = G y * G y ^ (r - 1) := by
-      nth_rw 2 [← ENNReal.rpow_one (G y)]
-      rw [← ENNReal.rpow_add_of_nonneg _ _ zero_le_one hrm1, add_sub_cancel]
-    have hprod_meas : Measurable (fun p : α × β => F p.1 p.2 * G p.2 ^ (r - 1)) :=
+  · simp [hI0, hr0]
+  have hHolder : I ≤ (∫⁻ x, (∫⁻ y, F x y ^ r ∂ν) ^ (1 / r) ∂μ) * I ^ (1 / Real.conjExponent r) := by
+    have hpm : Measurable fun p : α × β => F p.1 p.2 * G p.2 ^ (r - 1) :=
       hF.mul ((hG_meas.comp measurable_snd).pow_const _)
-    have h_step1 : I = ∫⁻ x, ∫⁻ y, F x y * G y ^ (r - 1) ∂ν ∂μ := by
-      calc I = ∫⁻ y, (∫⁻ x, F x y ∂μ) * G y ^ (r - 1) ∂ν :=
-            lintegral_congr fun y => hG_pow y
-        _ = ∫⁻ y, ∫⁻ x, F x y * G y ^ (r - 1) ∂μ ∂ν := by
-            refine lintegral_congr fun y => ?_
-            have hFy : Measurable (fun x => F x y) :=
-              hF.comp (measurable_id.prodMk measurable_const)
-            exact (lintegral_mul_const (G y ^ (r - 1)) hFy).symm
-        _ = ∫⁻ x, ∫⁻ y, F x y * G y ^ (r - 1) ∂ν ∂μ := by
-            have heq1 : (∫⁻ y, ∫⁻ x, F x y * G y ^ (r - 1) ∂μ ∂ν) =
-                ∫⁻ p : α × β, F p.1 p.2 * G p.2 ^ (r - 1) ∂(μ.prod ν) :=
-              (lintegral_prod_symm' (fun p : α × β => F p.1 p.2 * G p.2 ^ (r - 1))
-                hprod_meas).symm
-            have heq2 : (∫⁻ p : α × β, F p.1 p.2 * G p.2 ^ (r - 1) ∂(μ.prod ν)) =
-                ∫⁻ x, ∫⁻ y, F x y * G y ^ (r - 1) ∂ν ∂μ :=
-              lintegral_prod _ hprod_meas.aemeasurable
-            exact heq1.trans heq2
-    have h_step2 : ∀ x, ∫⁻ y, F x y * G y ^ (r - 1) ∂ν ≤
-        (∫⁻ y, F x y ^ r ∂ν) ^ (1 / r) * I ^ (1 / s) := fun x => by
-      have hFx : AEMeasurable (fun y => F x y) ν :=
-        (hF.comp (measurable_const.prodMk measurable_id)).aemeasurable
-      have hH := ENNReal.lintegral_mul_le_Lp_mul_Lq ν hs hFx
-        (hG_meas.pow_const (r - 1)).aemeasurable
-      refine hH.trans_eq ?_
-      have heq : ∫⁻ y, (G y ^ (r - 1)) ^ s ∂ν = I := by
-        refine lintegral_congr fun y => ?_
-        rw [← ENNReal.rpow_mul, hs.sub_one_mul_conj]
-      rw [heq]
-    have hR_meas : Measurable fun x => (∫⁻ y, F x y ^ r ∂ν) ^ (1 / r) :=
-      ((hF.pow_const r).lintegral_prod_right).pow_const _
-    calc I = ∫⁻ x, ∫⁻ y, F x y * G y ^ (r - 1) ∂ν ∂μ := h_step1
-      _ ≤ ∫⁻ x, (∫⁻ y, F x y ^ r ∂ν) ^ (1 / r) * I ^ (1 / s) ∂μ := lintegral_mono h_step2
-      _ = (∫⁻ x, (∫⁻ y, F x y ^ r ∂ν) ^ (1 / r) ∂μ) * I ^ (1 / s) :=
-          lintegral_mul_const _ hR_meas
-  have hI_eq : I = I ^ (1 / r) * I ^ (1 / s) := by
-    rw [← ENNReal.rpow_add _ _ hI0 hI_lt_top.ne, one_div, one_div, hs.inv_add_inv_eq_one,
-      ENNReal.rpow_one]
-  have hs0 : (0 : ℝ) < 1 / s := hs.symm.one_div_pos
-  have hIs_ne0 : I ^ (1 / s) ≠ 0 := by simp [hI0, hI_lt_top.ne]
-  have hIs_neTop : I ^ (1 / s) ≠ ⊤ := (ENNReal.rpow_lt_top_of_nonneg hs0.le hI_lt_top.ne).ne
-  conv_lhs at hHolder => rw [hI_eq]
-  exact (ENNReal.mul_le_mul_iff_left hIs_ne0 hIs_neTop).1 hHolder
+    calc I = ∫⁻ y, ∫⁻ x, F x y * G y ^ (r - 1) ∂μ ∂ν := lintegral_congr fun y => by
+          rw [lintegral_mul_const _ (show Measurable (fun x => F x y) from
+            hF.comp (measurable_id.prodMk measurable_const))]
+          change G y ^ r = G y * G y ^ (r - 1)
+          conv_rhs => enter [1]; rw [← ENNReal.rpow_one (G y)]
+          rw [← ENNReal.rpow_add_of_nonneg _ _ zero_le_one (sub_nonneg.2 hr.le), add_sub_cancel]
+      _ = ∫⁻ x, ∫⁻ y, F x y * G y ^ (r - 1) ∂ν ∂μ :=
+          (lintegral_prod_symm' _ hpm).symm.trans (lintegral_prod _ hpm.aemeasurable)
+      _ ≤ ∫⁻ x, (∫⁻ y, F x y ^ r ∂ν) ^ (1 / r) * I ^ (1 / Real.conjExponent r) ∂μ :=
+          lintegral_mono fun x => (ENNReal.lintegral_mul_le_Lp_mul_Lq ν hs
+            (hF.comp (measurable_const.prodMk measurable_id)).aemeasurable
+            (hG_meas.pow_const _).aemeasurable).trans_eq <| by
+              congr 2; refine lintegral_congr fun y => ?_
+              rw [← ENNReal.rpow_mul, hs.sub_one_mul_conj]
+      _ = _ := lintegral_mul_const _ (((hF.pow_const r).lintegral_prod_right).pow_const _)
+  have hIs0 : I ^ (1 / Real.conjExponent r) ≠ 0 := by simp [hI0, hI_lt_top.ne]
+  have hIsT : I ^ (1 / Real.conjExponent r) ≠ ⊤ :=
+    (ENNReal.rpow_lt_top_of_nonneg hs.symm.one_div_pos.le hI_lt_top.ne).ne
+  conv_lhs at hHolder =>
+    rw [show I = I ^ (1 / r) * I ^ (1 / Real.conjExponent r) by
+      rw [← ENNReal.rpow_add _ _ hI0 hI_lt_top.ne, one_div, one_div, hs.inv_add_inv_eq_one,
+        ENNReal.rpow_one]]
+  exact (ENNReal.mul_le_mul_iff_left hIs0 hIsT).1 hHolder
 
 private theorem spanning_trunc_sup {α β : Type*} [MeasurableSpace α] [MeasurableSpace β]
     (μ : Measure α) (ν : Measure β) [SigmaFinite μ] [SigmaFinite ν] (F : α → β → ℝ≥0∞)
@@ -568,86 +430,24 @@ private theorem spanning_trunc_sup {α β : Type*} [MeasurableSpace α] [Measura
     ⨆ n : ℕ, ((spanningSets μ n ×ˢ spanningSets ν n).indicator
       (fun p => min (F p.1 p.2) (n : ℝ≥0∞)) (x, y)) = F x y := by
   classical
-  refine le_antisymm (iSup_le fun n => by
-    by_cases h : (x, y) ∈ spanningSets μ n ×ˢ spanningSets ν n
-    · simp [Set.indicator_of_mem h]
-    · simp [Set.indicator_of_notMem h]) ?_
+  refine le_antisymm (iSup_le fun n =>
+    (Set.indicator_le_self' (fun _ _ => bot_le) (x, y)).trans (min_le_left _ _)) ?_
   obtain ⟨n₁, hn₁⟩ := Set.mem_iUnion.1 (iUnion_spanningSets μ ▸ Set.mem_univ x)
   obtain ⟨n₂, hn₂⟩ := Set.mem_iUnion.1 (iUnion_spanningSets ν ▸ Set.mem_univ y)
-  have hiSup_min : F x y ≤ ⨆ k : ℕ, min (F x y) (k : ℝ≥0∞) := by
-    rcases eq_or_ne (F x y) ⊤ with htop | hntop
-    · rw [htop]; refine le_iSup_iff.2 fun b hb => ?_
-      by_contra hlt
-      obtain ⟨k, hk⟩ := ENNReal.exists_nat_gt (lt_top_iff_ne_top.1 (lt_of_not_ge hlt))
-      exact not_le_of_gt hk (by simpa using hb k)
-    · obtain ⟨k, hk⟩ := ENNReal.exists_nat_gt hntop
-      exact le_iSup_of_le k (min_eq_left hk.le).ge
-  refine hiSup_min.trans (iSup_le fun k => ?_)
+  refine le_iSup_iff.2 fun b hb => ?_
+  by_contra hlt
+  obtain ⟨k, hk⟩ := ENNReal.exists_nat_gt
+    (lt_top_iff_ne_top.1 <| (lt_of_not_ge hlt).trans_le le_top)
   set n := max k (max n₁ n₂)
-  have hxn : x ∈ spanningSets μ n := monotone_spanningSets μ
-    (le_trans (le_max_left n₁ n₂) (le_max_right k (max n₁ n₂))) hn₁
-  have hyn : y ∈ spanningSets ν n := monotone_spanningSets ν
-    (le_trans (le_max_right n₁ n₂) (le_max_right k (max n₁ n₂))) hn₂
-  refine le_iSup_of_le n ?_
-  rw [Set.indicator_of_mem (Set.mk_mem_prod hxn hyn)]
-  exact min_le_min_left _ (Nat.cast_le.2 (le_max_left k (max n₁ n₂)))
-
-/-- Measurable case of Minkowski's integral inequality (`1 < r`). -/
-private theorem lintegral_rpow_lintegral_le_measurable {α β : Type*}
-    [MeasurableSpace α] [MeasurableSpace β] {μ : Measure α} {ν : Measure β}
-    [SigmaFinite μ] [SigmaFinite ν] {r : ℝ} (hr1 : 1 < r) {Fm : α → β → ℝ≥0∞}
-    (hFm : Measurable (Function.uncurry Fm)) :
-    (∫⁻ y, (∫⁻ x, Fm x y ∂μ) ^ r ∂ν) ^ (1 / r) ≤
-      ∫⁻ x, (∫⁻ y, Fm x y ^ r ∂ν) ^ (1 / r) ∂μ := by
-  let Fn : ℕ → α → β → ℝ≥0∞ := fun n x y =>
-    (spanningSets μ n ×ˢ spanningSets ν n).indicator (fun p => min (Fm p.1 p.2) (n : ℝ≥0∞)) (x, y)
-  have hFn_meas (n : ℕ) : Measurable (Function.uncurry (Fn n)) :=
-    (hFm.min measurable_const).indicator
-      ((measurableSet_spanningSets μ n).prod (measurableSet_spanningSets ν n))
-  have hFn_mono : Monotone Fn := fun m n hmn x y => by
-    classical
-    by_cases h : (x, y) ∈ spanningSets μ m ×ˢ spanningSets ν m
-    · have h' : (x, y) ∈ spanningSets μ n ×ˢ spanningSets ν n :=
-        ⟨monotone_spanningSets μ hmn h.1, monotone_spanningSets ν hmn h.2⟩
-      simp only [Fn, Set.indicator_of_mem h, Set.indicator_of_mem h']
-      exact min_le_min_left _ (Nat.cast_le.2 hmn)
-    · simp [Fn, Set.indicator_of_notMem h]
-  have hr0 : 0 < r := zero_lt_one.trans hr1
-  set RHS := ∫⁻ x, (∫⁻ y, Fm x y ^ r ∂ν) ^ (1 / r) ∂μ
-  have h_bd (n : ℕ) : (∫⁻ y, (∫⁻ x, Fn n x y ∂μ) ^ r ∂ν) ^ (1 / r) ≤ RHS := by
-    refine (lintegral_rpow_lintegral_le_bounded hr1 (hFn_meas n) (measurableSet_spanningSets μ n)
-      (measurableSet_spanningSets ν n) (measure_spanningSets_lt_top μ n)
-      (measure_spanningSets_lt_top ν n) (ENNReal.natCast_lt_top n) (fun x y =>
-        Set.indicator_le_indicator (min_le_right (Fm x y) (n : ℝ≥0∞)))).trans ?_
-    refine lintegral_mono fun x => ENNReal.rpow_le_rpow
-      (lintegral_mono fun y => ENNReal.rpow_le_rpow ?_ hr0.le) (by positivity)
-    exact (le_iSup (fun k => Fn k x y) n).trans_eq (spanning_trunc_sup μ ν Fm x y)
-  have hGn_rpow (y : β) : (∫⁻ x, Fm x y ∂μ) ^ r = ⨆ n, (∫⁻ x, Fn n x y ∂μ) ^ r := by
-    have hGn : ∫⁻ x, Fm x y ∂μ = ⨆ n, ∫⁻ x, Fn n x y ∂μ := by
-      have hFn_y (n : ℕ) : Measurable (fun x => Fn n x y) :=
-        (hFn_meas n).comp (measurable_id.prodMk measurable_const)
-      rw [← lintegral_iSup hFn_y (fun m n h x => hFn_mono h x y)]
-      exact lintegral_congr fun x => (spanning_trunc_sup μ ν Fm x y).symm
-    rw [hGn]
-    refine le_antisymm ?_ (iSup_le fun n =>
-      ENNReal.rpow_le_rpow (le_iSup (fun k => ∫⁻ x, Fn k x y ∂μ) n) hr0.le)
-    have hsup : ⨆ n, ∫⁻ x, Fn n x y ∂μ ≤ (⨆ n, (∫⁻ x, Fn n x y ∂μ) ^ r) ^ (1 / r) :=
-      iSup_le fun n => by
-        have h := ENNReal.rpow_le_rpow (le_iSup (fun k => (∫⁻ x, Fn k x y ∂μ) ^ r) n)
-          (by positivity : 0 ≤ 1 / r)
-        rwa [← ENNReal.rpow_mul, mul_one_div_cancel hr0.ne', ENNReal.rpow_one] at h
-    have h := ENNReal.rpow_le_rpow hsup hr0.le
-    rwa [← ENNReal.rpow_mul, one_div_mul_cancel hr0.ne', ENNReal.rpow_one] at h
-  have hI_sup : ∫⁻ y, (∫⁻ x, Fm x y ∂μ) ^ r ∂ν = ⨆ n, ∫⁻ y, (∫⁻ x, Fn n x y ∂μ) ^ r ∂ν := by
-    simp_rw [hGn_rpow]
-    exact lintegral_iSup (fun n => ((hFn_meas n).lintegral_prod_left).pow_const r)
-      fun m n h y => ENNReal.rpow_le_rpow (lintegral_mono fun x => hFn_mono h x y) hr0.le
-  rw [hI_sup]
-  have hle_rhs : ⨆ n, ∫⁻ y, (∫⁻ x, Fn n x y ∂μ) ^ r ∂ν ≤ RHS ^ r := iSup_le fun n => by
-    have h := ENNReal.rpow_le_rpow (h_bd n) hr0.le
-    rwa [← ENNReal.rpow_mul, one_div_mul_cancel hr0.ne', ENNReal.rpow_one] at h
-  have h := ENNReal.rpow_le_rpow hle_rhs (by positivity : 0 ≤ 1 / r)
-  rwa [← ENNReal.rpow_mul, mul_one_div_cancel hr0.ne', ENNReal.rpow_one] at h
+  have hbn := hb n
+  have hmem : (x, y) ∈ spanningSets μ n ×ˢ spanningSets ν n :=
+    ⟨monotone_spanningSets μ (le_trans (le_max_left _ _) (le_max_right _ _)) hn₁,
+      monotone_spanningSets ν (le_trans (le_max_right _ _) (le_max_right _ _)) hn₂⟩
+  rw [Set.indicator_of_mem hmem] at hbn
+  rcases le_or_gt (F x y) (n : ℝ≥0∞) with hFn | hFn
+  · exact hlt ((min_eq_left hFn ▸ hbn))
+  · exact not_le_of_gt (hk.trans_le (Nat.cast_le.2 (le_max_left _ _)))
+      (min_eq_right hFn.le ▸ hbn)
 
 /-- **Minkowski's integral inequality** for `ℝ≥0∞`-valued functions: for `1 ≤ r` and `σ`-finite
 measures `μ` and `ν`,
@@ -658,30 +458,55 @@ theorem lintegral_rpow_lintegral_le_lintegral_lintegral_rpow {α β : Type*}
     (hF : AEMeasurable (Function.uncurry F) (μ.prod ν)) :
     (∫⁻ y, (∫⁻ x, F x y ∂μ) ^ r ∂ν) ^ (1 / r) ≤
       ∫⁻ x, (∫⁻ y, F x y ^ r ∂ν) ^ (1 / r) ∂μ := by
+  classical
   rcases hr.eq_or_lt with rfl | hr1
-  · rw [one_div, inv_one, ENNReal.rpow_one]
-    simp_rw [ENNReal.rpow_one]
-    exact ((lintegral_prod_symm (Function.uncurry F) hF).symm.trans
-      (lintegral_prod (Function.uncurry F) hF)).le
-  have hF_ae : Function.uncurry F =ᵐ[μ.prod ν] hF.mk (Function.uncurry F) := hF.ae_eq_mk
-  set Fm : α → β → ℝ≥0∞ := fun x y => hF.mk (Function.uncurry F) (x, y)
-  have h_mk := lintegral_rpow_lintegral_le_measurable (μ := μ) (ν := ν) hr1 (Fm := Fm)
-    hF.measurable_mk
-  have hswap : (fun p : β × α => Function.uncurry F p.swap) =ᵐ[ν.prod μ]
-      fun p => hF.mk (Function.uncurry F) p.swap :=
-    hF_ae.comp_tendsto
-      (Measure.measurePreserving_swap (μ := ν) (ν := μ)).quasiMeasurePreserving.tendsto_ae
+  · simp only [one_div, inv_one, ENNReal.rpow_one]
+    exact ((lintegral_prod_symm _ hF).symm.trans (lintegral_prod _ hF)).le
+  have hr0 : 0 < r := zero_lt_one.trans hr1
+  let Fm : α → β → ℝ≥0∞ := fun x y => hF.mk (Function.uncurry F) (x, y)
   have hLHS : ∫⁻ y, (∫⁻ x, F x y ∂μ) ^ r ∂ν = ∫⁻ y, (∫⁻ x, Fm x y ∂μ) ^ r ∂ν := by
-    refine lintegral_congr_ae ?_
-    filter_upwards [Measure.ae_ae_of_ae_prod hswap] with y hy
-    congr 1; exact lintegral_congr_ae hy
+    have hsw : (fun p : β × α => Function.uncurry F p.swap) =ᵐ[ν.prod μ]
+        fun p => hF.mk (Function.uncurry F) p.swap :=
+      hF.ae_eq_mk.comp_tendsto
+        (Measure.measurePreserving_swap (μ := ν) (ν := μ)).quasiMeasurePreserving.tendsto_ae
+    refine lintegral_congr_ae <| (Measure.ae_ae_of_ae_prod hsw).mono fun y hy =>
+      congrArg (· ^ r) (lintegral_congr_ae hy)
   have hRHS : ∫⁻ x, (∫⁻ y, F x y ^ r ∂ν) ^ (1 / r) ∂μ =
-      ∫⁻ x, (∫⁻ y, Fm x y ^ r ∂ν) ^ (1 / r) ∂μ := by
-    refine lintegral_congr_ae ?_
-    filter_upwards [Measure.ae_ae_of_ae_prod hF_ae] with x hx
-    congr 1; exact lintegral_congr_ae (hx.mono fun y hy => by
-      dsimp only [Function.uncurry] at hy; simp [Fm, hy])
-  rwa [← hLHS, ← hRHS] at h_mk
+      ∫⁻ x, (∫⁻ y, Fm x y ^ r ∂ν) ^ (1 / r) ∂μ :=
+    lintegral_congr_ae <| (Measure.ae_ae_of_ae_prod hF.ae_eq_mk).mono fun x hx =>
+      congrArg (· ^ (1 / r)) (lintegral_congr_ae <| hx.mono fun y hy => congrArg (· ^ r) hy)
+  rw [hLHS, hRHS]
+  let Fn : ℕ → α → β → ℝ≥0∞ := fun n x y =>
+    (spanningSets μ n ×ˢ spanningSets ν n).indicator (fun p => min (Fm p.1 p.2) (n : ℝ≥0∞)) (x, y)
+  have hFn_m (n : ℕ) : Measurable (Function.uncurry (Fn n)) :=
+    (hF.measurable_mk.min measurable_const).indicator
+      ((measurableSet_spanningSets μ n).prod (measurableSet_spanningSets ν n))
+  have hFn_mono : Monotone Fn := fun m n hmn x y => by
+    by_cases h : (x, y) ∈ spanningSets μ m ×ˢ spanningSets ν m
+    · simp only [Fn, Set.indicator_of_mem h, Set.indicator_of_mem
+        (show (x, y) ∈ spanningSets μ n ×ˢ spanningSets ν n from
+          ⟨monotone_spanningSets μ hmn h.1, monotone_spanningSets ν hmn h.2⟩)]
+      exact min_le_min_left _ (Nat.cast_le.2 hmn)
+    · simp [Fn, Set.indicator_of_notMem h]
+  have hsup (y : β) : (∫⁻ x, Fm x y ∂μ) ^ r = ⨆ n, (∫⁻ x, Fn n x y ∂μ) ^ r := by
+    have hm (n : ℕ) : Measurable (fun x => Fn n x y) :=
+      (hFn_m n).comp (measurable_id.prodMk measurable_const)
+    rw [show ∫⁻ x, Fm x y ∂μ = ⨆ n, ∫⁻ x, Fn n x y ∂μ by
+      rw [← lintegral_iSup hm (fun _ _ h x => hFn_mono h x y)]
+      exact lintegral_congr fun x => (spanning_trunc_sup μ ν Fm x y).symm]
+    exact (ENNReal.orderIsoRpow r hr0).map_iSup _
+  simp_rw [hsup]
+  rw [lintegral_iSup (fun n => (hFn_m n).lintegral_prod_left.pow_const r)
+    (fun _ _ h y => ENNReal.rpow_le_rpow (lintegral_mono (hFn_mono h · y)) hr0.le)]
+  change (ENNReal.orderIsoRpow (1 / r) (one_div_pos.2 hr0)) _ ≤ _
+  rw [map_iSup]
+  refine iSup_le fun n => (lintegral_rpow_lintegral_le_bounded hr1 (hFn_m n)
+    (measurableSet_spanningSets μ n) (measurableSet_spanningSets ν n)
+    (measure_spanningSets_lt_top μ n) (measure_spanningSets_lt_top ν n)
+    (ENNReal.natCast_lt_top n) fun x y => Set.indicator_le_indicator (min_le_right _ _)).trans ?_
+  refine lintegral_mono fun x => ENNReal.rpow_le_rpow (lintegral_mono fun y =>
+    ENNReal.rpow_le_rpow ((le_iSup (Fn · x y) n).trans_eq (spanning_trunc_sup μ ν Fm x y))
+      hr0.le) (by positivity)
 
 /-- Iterated `eLpNorm` commutation inequality for `0 < p ≤ q`:
 `(∫⁻ y, eLpNorm (G · y) p μ ^ q ∂ν) ^ (1 / q) ≤ (∫⁻ x, eLpNorm (G x ·) q ν ^ p ∂μ) ^ (1 / p)`. -/
@@ -740,144 +565,40 @@ private theorem aestronglyMeasurable_kernelOp_snd {α₁ α₂ β₂ : Type*}
     (hK₂.comp_quasiMeasurePreserving hq1).mul (hf.comp_quasiMeasurePreserving hq2)
   exact hm.integral_prod_right'
 
-private theorem aestronglyMeasurable_kernelOp_prod {α₁ α₂ β₁ β₂ : Type*}
-    [MeasurableSpace α₁] [MeasurableSpace α₂] [MeasurableSpace β₁] [MeasurableSpace β₂]
-    {μ₁ : Measure α₁} {μ₂ : Measure α₂} {ν₁ : Measure β₁} {ν₂ : Measure β₂}
-    [SFinite μ₁] [SFinite μ₂]
-    {K₁ : β₁ → α₁ → ℂ} {K₂ : β₂ → α₂ → ℂ} {f : α₁ × α₂ → ℂ}
-    (hK₁ : AEStronglyMeasurable (Function.uncurry K₁) (ν₁.prod μ₁))
-    (hK₂ : AEStronglyMeasurable (Function.uncurry K₂) (ν₂.prod μ₂))
-    (hf : AEStronglyMeasurable f (μ₁.prod μ₂)) :
-    AEStronglyMeasurable
-      (kernelOp (μ₁.prod μ₂) (fun (y : β₁ × β₂) (x : α₁ × α₂) => K₁ y.1 x.1 * K₂ y.2 x.2) f)
-      (ν₁.prod ν₂) := by
-  have hq1 : QuasiMeasurePreserving
-      (Prod.map (Prod.fst : β₁ × β₂ → β₁) (Prod.fst : α₁ × α₂ → α₁))
-      ((ν₁.prod ν₂).prod (μ₁.prod μ₂)) (ν₁.prod μ₁) :=
-    Measure.quasiMeasurePreserving_fst.prodMap Measure.quasiMeasurePreserving_fst
-  have hq2 : QuasiMeasurePreserving
-      (Prod.map (Prod.snd : β₁ × β₂ → β₂) (Prod.snd : α₁ × α₂ → α₂))
-      ((ν₁.prod ν₂).prod (μ₁.prod μ₂)) (ν₂.prod μ₂) :=
-    Measure.quasiMeasurePreserving_snd.prodMap Measure.quasiMeasurePreserving_snd
-  have hm : AEStronglyMeasurable
-      (fun p : (β₁ × β₂) × (α₁ × α₂) => (K₁ p.1.1 p.2.1 * K₂ p.1.2 p.2.2) * f p.2)
-      ((ν₁.prod ν₂).prod (μ₁.prod μ₂)) :=
-    ((hK₁.comp_quasiMeasurePreserving hq1).mul
-      (hK₂.comp_quasiMeasurePreserving hq2)).mul (hf.comp_quasiMeasurePreserving
-        Measure.quasiMeasurePreserving_snd)
-  exact hm.integral_prod_right'
-
-private theorem eLpNorm_kernelOp_prod_eq_lintegral {β₁ β₂ : Type*}
-    [MeasurableSpace β₁] [MeasurableSpace β₂] {ν₁ : Measure β₁} {ν₂ : Measure β₂}
-    [SigmaFinite ν₁] [SigmaFinite ν₂] {q : ℝ} (hq0 : 0 < q) {Tprod : β₁ × β₂ → ℂ}
-    (hTprod_meas : AEStronglyMeasurable Tprod (ν₁.prod ν₂)) :
-    eLpNorm Tprod (ENNReal.ofReal q) (ν₁.prod ν₂) =
-      (∫⁻ y₂, eLpNorm (fun y₁ => Tprod (y₁, y₂)) (ENNReal.ofReal q) ν₁ ^ q ∂ν₂) ^ (1 / q) := by
-  rw [eLpNorm_eq_lintegral_rpow_eNorm_toReal (ENNReal.ofReal_pos.2 hq0).ne'
-    ENNReal.ofReal_ne_top hTprod_meas, ENNReal.toReal_ofReal hq0.le]
+private theorem eLpNorm_prod_eq_lintegral_snd {α β : Type*}
+    [MeasurableSpace α] [MeasurableSpace β] {μ : Measure α} {ν : Measure β}
+    [SigmaFinite ν] {r : ℝ} (hr0 : 0 < r) {g : α × β → ℂ}
+    (hg : AEStronglyMeasurable g (μ.prod ν)) :
+    eLpNorm g (ENNReal.ofReal r) (μ.prod ν) =
+      (∫⁻ a, eLpNorm (fun b => g (a, b)) (ENNReal.ofReal r) ν ^ r ∂μ) ^ (1 / r) := by
+  have hr : ENNReal.ofReal r ≠ 0 := (ENNReal.ofReal_pos.2 hr0).ne'
+  rw [eLpNorm_eq_lintegral_rpow_eNorm_toReal hr ENNReal.ofReal_ne_top hg,
+    ENNReal.toReal_ofReal hr0.le, lintegral_prod _ (hg.eNorm.pow_const r)]
   congr 1
-  rw [lintegral_prod_symm _ (hTprod_meas.eNorm.pow_const q)]
-  refine lintegral_congr_ae ?_
-  filter_upwards [hTprod_meas.prodMk_right] with y₂ hy₂
-  rw [eLpNorm_eq_lintegral_rpow_eNorm_toReal (ENNReal.ofReal_pos.2 hq0).ne'
-    ENNReal.ofReal_ne_top hy₂, ENNReal.toReal_ofReal hq0.le,
-    ← ENNReal.rpow_mul, one_div_mul_cancel hq0.ne', ENNReal.rpow_one]
+  refine lintegral_congr_ae <| hg.prodMk_left.mono fun a ha => ?_
+  dsimp only
+  rw [eLpNorm_eq_lintegral_rpow_eNorm_toReal hr ENNReal.ofReal_ne_top ha,
+    ENNReal.toReal_ofReal hr0.le, ← ENNReal.rpow_mul, one_div_mul_cancel hr0.ne', ENNReal.rpow_one]
 
-private theorem eLpNorm_kernelOp_prod_left_le {α₁ α₂ β₁ β₂ : Type*}
-    [MeasurableSpace α₁] [MeasurableSpace α₂] [MeasurableSpace β₁] [MeasurableSpace β₂]
-    {μ₁ : Measure α₁} {μ₂ : Measure α₂} {ν₁ : Measure β₁} {ν₂ : Measure β₂}
-    [SigmaFinite μ₁] [SigmaFinite μ₂] [SigmaFinite ν₁] [SigmaFinite ν₂]
-    {p q : ℝ} (hp0 : 0 < p) (hq0 : 0 < q) (C₁ : ℝ≥0∞)
-    {K₁ : β₁ → α₁ → ℂ} {K₂ : β₂ → α₂ → ℂ}
-    (hK₁ : AEStronglyMeasurable (Function.uncurry K₁) (ν₁.prod μ₁))
-    (hK₂ : AEStronglyMeasurable (Function.uncurry K₂) (ν₂.prod μ₂))
-    (hT₁ : ∀ g₁ : α₁ → ℂ, Integrable g₁ μ₁ →
-      eLpNorm (kernelOp μ₁ K₁ g₁) (ENNReal.ofReal q) ν₁ ≤ C₁ * eLpNorm g₁ (ENNReal.ofReal p) μ₁)
-    {f : α₁ × α₂ → ℂ} (hf : AEStronglyMeasurable f (μ₁.prod μ₂))
-    (hFubini : ∀ᵐ (y : β₁ × β₂) ∂(ν₁.prod ν₂),
-      Integrable (fun x => (K₁ y.1 x.1 * K₂ y.2 x.2) * f x) (μ₁.prod μ₂))
-    (hInt₁ : ∀ᵐ y₂ ∂ν₂,
-      Integrable (fun x₁ => kernelOp μ₂ K₂ (fun x₂ => f (x₁, x₂)) y₂) μ₁) :
-    eLpNorm (kernelOp (μ₁.prod μ₂)
-        (fun (y : β₁ × β₂) (x : α₁ × α₂) => K₁ y.1 x.1 * K₂ y.2 x.2) f)
-        (ENNReal.ofReal q) (ν₁.prod ν₂) ≤
-      C₁ * (∫⁻ y₂, eLpNorm (fun x₁ => kernelOp μ₂ K₂ (fun x₂ => f (x₁, x₂)) y₂)
-        (ENNReal.ofReal p) μ₁ ^ q ∂ν₂) ^ (1 / q) := by
-  let Tprod : β₁ × β₂ → ℂ :=
-    kernelOp (μ₁.prod μ₂) (fun (y : β₁ × β₂) (x : α₁ × α₂) => K₁ y.1 x.1 * K₂ y.2 x.2) f
-  let H : α₁ → β₂ → ℂ := fun x₁ y₂ => kernelOp μ₂ K₂ (fun x₂ => f (x₁, x₂)) y₂
-  have hTprod_meas := aestronglyMeasurable_kernelOp_prod hK₁ hK₂ hf
-  have hH_meas := aestronglyMeasurable_kernelOp_snd hK₂ hf
-  have hswap : ∀ᵐ p : β₂ × β₁ ∂(ν₂.prod ν₁),
-      Integrable (fun x => (K₁ p.2 x.1 * K₂ p.1 x.2) * f x) (μ₁.prod μ₂) :=
-    (Measure.measurePreserving_swap (μ := ν₂) (ν := ν₁)).quasiMeasurePreserving.tendsto_ae hFubini
-  have hFub_ae : ∀ᵐ y₂ ∂ν₂, ∀ᵐ y₁ ∂ν₁, Tprod (y₁, y₂) = kernelOp μ₁ K₁ (fun x₁ => H x₁ y₂) y₁ := by
-    filter_upwards [Measure.ae_ae_of_ae_prod hswap] with y₂ hy₂
-    filter_upwards [hy₂] with y₁ hy₁
-    dsimp only [Tprod, H, kernelOp]
-    rw [integral_prod _ hy₁]
-    congr 1; ext x₁
-    rw [← integral_const_mul]
-    congr 1; ext x₂; ring
-  have hHp_ae : (fun y₂ => eLpNorm (fun x₁ => H x₁ y₂) (ENNReal.ofReal p) μ₁ ^ q) =ᵐ[ν₂]
-      fun y₂ => (∫⁻ x₁, ‖H x₁ y₂‖ₑ ^ p ∂μ₁) ^ (q / p) := by
-    filter_upwards [hH_meas.prodMk_right] with y₂ hy₂
-    dsimp only [Function.uncurry] at hy₂
-    rw [eLpNorm_eq_lintegral_rpow_eNorm_toReal (ENNReal.ofReal_pos.2 hp0).ne'
-      ENNReal.ofReal_ne_top hy₂, ENNReal.toReal_ofReal hp0.le, ← ENNReal.rpow_mul,
-      show 1 / p * q = q / p by ring]
-  have hHp_meas :
-      AEMeasurable (fun y₂ => eLpNorm (fun x₁ => H x₁ y₂) (ENNReal.ofReal p) μ₁ ^ q) ν₂ :=
-    ((hH_meas.eNorm.pow_const p).lintegral_prod_left.pow_const (q / p)).congr hHp_ae.symm
-  rw [eLpNorm_kernelOp_prod_eq_lintegral hq0 hTprod_meas]
-  calc (∫⁻ y₂, eLpNorm (fun y₁ => Tprod (y₁, y₂)) (ENNReal.ofReal q) ν₁ ^ q ∂ν₂) ^ (1 / q)
-      ≤ (∫⁻ y₂, C₁ ^ q * eLpNorm (fun x₁ => H x₁ y₂) (ENNReal.ofReal p) μ₁ ^ q ∂ν₂) ^ (1 / q) := by
+private theorem lintegral_rpow_op_le {α β γ : Type*}
+    [MeasurableSpace α] [MeasurableSpace β] [MeasurableSpace γ]
+    {μ : Measure α} {ν : Measure β} {κ : Measure γ}
+    {p q r : ℝ} (hr0 : 0 < r) (C : ℝ≥0∞) {K : β → α → ℂ}
+    (hT : ∀ g : α → ℂ, Integrable g μ →
+      eLpNorm (kernelOp μ K g) (ENNReal.ofReal q) ν ≤ C * eLpNorm g (ENNReal.ofReal p) μ)
+    {L : γ → β → ℂ} {R : γ → α → ℂ}
+    (hEq : ∀ᵐ c ∂κ, L c =ᵐ[ν] kernelOp μ K (R c)) (hInt : ∀ᵐ c ∂κ, Integrable (R c) μ)
+    (hRm : AEMeasurable (fun c => eLpNorm (R c) (ENNReal.ofReal p) μ ^ r) κ) :
+    (∫⁻ c, eLpNorm (L c) (ENNReal.ofReal q) ν ^ r ∂κ) ^ (1 / r) ≤
+      C * (∫⁻ c, eLpNorm (R c) (ENNReal.ofReal p) μ ^ r ∂κ) ^ (1 / r) := by
+  calc _ ≤ (∫⁻ c, C ^ r * eLpNorm (R c) (ENNReal.ofReal p) μ ^ r ∂κ) ^ (1 / r) := by
         refine ENNReal.rpow_le_rpow (lintegral_mono_ae ?_) (by positivity)
-        filter_upwards [hFub_ae, hInt₁] with y₂ hy₂ hiy₂
-        rw [eLpNorm_congr_ae hy₂, ← ENNReal.mul_rpow_of_nonneg _ _ hq0.le]
-        exact ENNReal.rpow_le_rpow (hT₁ _ hiy₂) hq0.le
-    _ = C₁ * (∫⁻ y₂, eLpNorm (fun x₁ => H x₁ y₂) (ENNReal.ofReal p) μ₁ ^ q ∂ν₂) ^ (1 / q) := by
-        rw [lintegral_const_mul'' (C₁ ^ q) hHp_meas, ENNReal.mul_rpow_of_nonneg _ _ (by positivity),
-          ← ENNReal.rpow_mul, mul_one_div_cancel hq0.ne', ENNReal.rpow_one]
-
-private theorem eLpNorm_kernelOp_prod_right_le {α₁ α₂ β₂ : Type*}
-    [MeasurableSpace α₁] [MeasurableSpace α₂] [MeasurableSpace β₂]
-    {μ₁ : Measure α₁} {μ₂ : Measure α₂} {ν₂ : Measure β₂} [SigmaFinite μ₂]
-    {p q : ℝ} (hp0 : 0 < p) (C₂ : ℝ≥0∞) {K₂ : β₂ → α₂ → ℂ}
-    (hT₂ : ∀ g₂ : α₂ → ℂ, Integrable g₂ μ₂ →
-      eLpNorm (kernelOp μ₂ K₂ g₂) (ENNReal.ofReal q) ν₂ ≤ C₂ * eLpNorm g₂ (ENNReal.ofReal p) μ₂)
-    {f : α₁ × α₂ → ℂ} (hf : AEStronglyMeasurable f (μ₁.prod μ₂))
-    (hInt₂ : ∀ᵐ x₁ ∂μ₁, Integrable (fun x₂ => f (x₁, x₂)) μ₂) :
-    (∫⁻ x₁, eLpNorm (fun y₂ => kernelOp μ₂ K₂ (fun x₂ => f (x₁, x₂)) y₂)
-        (ENNReal.ofReal q) ν₂ ^ p ∂μ₁) ^ (1 / p) ≤
-      C₂ * eLpNorm f (ENNReal.ofReal p) (μ₁.prod μ₂) := by
-  have hfp_ae : (fun x₁ => eLpNorm (fun x₂ => f (x₁, x₂)) (ENNReal.ofReal p) μ₂ ^ p) =ᵐ[μ₁]
-      fun x₁ => ∫⁻ x₂, ‖f (x₁, x₂)‖ₑ ^ p ∂μ₂ := by
-    filter_upwards [hf.prodMk_left] with x₁ hx₁
-    rw [eLpNorm_eq_lintegral_rpow_eNorm_toReal (ENNReal.ofReal_pos.2 hp0).ne'
-      ENNReal.ofReal_ne_top hx₁, ENNReal.toReal_ofReal hp0.le,
-      ← ENNReal.rpow_mul, one_div_mul_cancel hp0.ne', ENNReal.rpow_one]
-  have hfp_meas :
-      AEMeasurable (fun x₁ => eLpNorm (fun x₂ => f (x₁, x₂)) (ENNReal.ofReal p) μ₂ ^ p) μ₁ :=
-    ((hf.eNorm.pow_const p).lintegral_prod_right).congr hfp_ae.symm
-  calc (∫⁻ x₁, eLpNorm (fun y₂ => kernelOp μ₂ K₂ (fun x₂ => f (x₁, x₂)) y₂)
-          (ENNReal.ofReal q) ν₂ ^ p ∂μ₁) ^ (1 / p)
-      ≤ (∫⁻ x₁, C₂ ^ p * eLpNorm (fun x₂ => f (x₁, x₂))
-          (ENNReal.ofReal p) μ₂ ^ p ∂μ₁) ^ (1 / p) := by
-        refine ENNReal.rpow_le_rpow (lintegral_mono_ae ?_) (by positivity)
-        filter_upwards [hInt₂] with x₁ hx₁
-        rw [← ENNReal.mul_rpow_of_nonneg _ _ hp0.le]
-        exact ENNReal.rpow_le_rpow (hT₂ _ hx₁) hp0.le
-    _ = C₂ * (∫⁻ x₁, eLpNorm (fun x₂ => f (x₁, x₂)) (ENNReal.ofReal p) μ₂ ^ p ∂μ₁) ^ (1 / p) := by
-        rw [lintegral_const_mul'' (C₂ ^ p) hfp_meas, ENNReal.mul_rpow_of_nonneg _ _ (by positivity),
-          ← ENNReal.rpow_mul, mul_one_div_cancel hp0.ne', ENNReal.rpow_one]
-    _ = C₂ * eLpNorm f (ENNReal.ofReal p) (μ₁.prod μ₂) := by
-        congr 1
-        rw [eLpNorm_eq_lintegral_rpow_eNorm_toReal (ENNReal.ofReal_pos.2 hp0).ne'
-          ENNReal.ofReal_ne_top hf, ENNReal.toReal_ofReal hp0.le]
-        congr 1
-        rw [lintegral_congr_ae hfp_ae]
-        exact (lintegral_prod _ (hf.eNorm.pow_const p)).symm
+        filter_upwards [hEq, hInt] with c hc hi
+        rw [eLpNorm_congr_ae hc, ← ENNReal.mul_rpow_of_nonneg _ _ hr0.le]
+        exact ENNReal.rpow_le_rpow (hT _ hi) hr0.le
+    _ = _ := by
+        rw [lintegral_const_mul'' _ hRm, ENNReal.mul_rpow_of_nonneg _ _ (by positivity),
+          ← ENNReal.rpow_mul, mul_one_div_cancel hr0.ne', ENNReal.rpow_one]
 
 /-- **Product operator tensorization** ([Beckner1975], Lemma 2, p. 639): if integral kernel
 operators with kernels `K₁` and `K₂` have `L^p → L^q` bounds `C₁` and `C₂` with `0 < p ≤ q`,
@@ -904,19 +625,58 @@ theorem eLpNorm_kernelOp_prod_le {α₁ α₂ β₁ β₂ : Type*}
     eLpNorm (kernelOp (μ₁.prod μ₂) (fun y x => K₁ y.1 x.1 * K₂ y.2 x.2) f)
         (ENNReal.ofReal q) (ν₁.prod ν₂) ≤
       (C₁ * C₂) * eLpNorm f (ENNReal.ofReal p) (μ₁.prod μ₂) := by
-  have hq0 : 0 < q := lt_of_lt_of_le hp0 hpq
-  have h1 := eLpNorm_kernelOp_prod_left_le hp0 hq0 C₁ hK₁ hK₂ hT₁ hf hFubini hInt₁
-  have h2 := lintegral_eLpNorm_rpow_le_eLpNorm_lintegral hp0 hpq
-    (aestronglyMeasurable_kernelOp_snd hK₂ hf)
-  have h3 := eLpNorm_kernelOp_prod_right_le hp0 C₂ hT₂ hf hInt₂
-  calc eLpNorm (kernelOp (μ₁.prod μ₂) (fun y x => K₁ y.1 x.1 * K₂ y.2 x.2) f)
-        (ENNReal.ofReal q) (ν₁.prod ν₂)
-      ≤ C₁ * (∫⁻ y₂, eLpNorm (fun x₁ => kernelOp μ₂ K₂ (fun x₂ => f (x₁, x₂)) y₂)
-          (ENNReal.ofReal p) μ₁ ^ q ∂ν₂) ^ (1 / q) := h1
-    _ ≤ C₁ * (∫⁻ x₁, eLpNorm (fun y₂ => kernelOp μ₂ K₂ (fun x₂ => f (x₁, x₂)) y₂)
-          (ENNReal.ofReal q) ν₂ ^ p ∂μ₁) ^ (1 / p) := by gcongr
-    _ ≤ C₁ * (C₂ * eLpNorm f (ENNReal.ofReal p) (μ₁.prod μ₂)) := by gcongr
-    _ = (C₁ * C₂) * eLpNorm f (ENNReal.ofReal p) (μ₁.prod μ₂) := by rw [mul_assoc]
+  have hq0 : 0 < q := hp0.trans_le hpq
+  let Tprod := kernelOp (μ₁.prod μ₂) (fun (y : β₁ × β₂) (x : α₁ × α₂) => K₁ y.1 x.1 * K₂ y.2 x.2) f
+  let H : α₁ → β₂ → ℂ := fun x₁ y₂ => kernelOp μ₂ K₂ (fun x₂ => f (x₁, x₂)) y₂
+  have hT_m : AEStronglyMeasurable Tprod (ν₁.prod ν₂) :=
+    (((hK₁.comp_quasiMeasurePreserving (Measure.quasiMeasurePreserving_fst.prodMap
+        Measure.quasiMeasurePreserving_fst)).mul
+      (hK₂.comp_quasiMeasurePreserving (Measure.quasiMeasurePreserving_snd.prodMap
+        Measure.quasiMeasurePreserving_snd))).mul
+      (hf.comp_quasiMeasurePreserving Measure.quasiMeasurePreserving_snd)).integral_prod_right'
+  have hH_m := aestronglyMeasurable_kernelOp_snd hK₂ hf
+  have hsw_mp := Measure.measurePreserving_swap (μ := ν₂) (ν := ν₁)
+  have hFub_ae : ∀ᵐ y₂ ∂ν₂, (fun y₁ => Tprod (y₁, y₂)) =ᵐ[ν₁] kernelOp μ₁ K₁ (fun x₁ => H x₁ y₂) :=
+    (Measure.ae_ae_of_ae_prod (hsw_mp.quasiMeasurePreserving.tendsto_ae hFubini)).mono fun y₂ h =>
+      h.mono fun y₁ hy => by
+        dsimp only [Tprod, H, kernelOp]
+        rw [integral_prod _ (by simpa using hy)]
+        congr 1
+        ext x₁
+        rw [← integral_const_mul]
+        congr 1
+        ext x₂
+        ring
+  have hHp_m : AEMeasurable (fun y₂ => eLpNorm (fun x₁ => H x₁ y₂) (ENNReal.ofReal p) μ₁ ^ q) ν₂ :=
+    ((hH_m.eNorm.pow_const p).lintegral_prod_left.pow_const (q / p)).congr <|
+      hH_m.prodMk_right.mono fun y₂ hy => by
+        dsimp only [Function.uncurry] at hy ⊢
+        rw [eLpNorm_eq_lintegral_rpow_eNorm_toReal (ENNReal.ofReal_pos.2 hp0).ne'
+          ENNReal.ofReal_ne_top hy, ENNReal.toReal_ofReal hp0.le, ← ENNReal.rpow_mul,
+          show 1 / p * q = q / p by ring]
+  have hfp_m : AEMeasurable (fun x₁ => eLpNorm (fun x₂ => f (x₁, x₂)) (ENNReal.ofReal p) μ₂ ^ p)
+      μ₁ := ((hf.eNorm.pow_const p).lintegral_prod_right).congr <|
+    hf.prodMk_left.mono fun x₁ hx => by
+      dsimp only
+      rw [eLpNorm_eq_lintegral_rpow_eNorm_toReal (ENNReal.ofReal_pos.2 hp0).ne'
+        ENNReal.ofReal_ne_top hx, ENNReal.toReal_ofReal hp0.le, ← ENNReal.rpow_mul,
+        one_div_mul_cancel hp0.ne', ENNReal.rpow_one]
+  calc eLpNorm Tprod (ENNReal.ofReal q) (ν₁.prod ν₂)
+      = eLpNorm (Tprod ∘ Prod.swap) (ENNReal.ofReal q) (ν₂.prod ν₁) :=
+        (eLpNorm_comp_measurePreserving hT_m hsw_mp).symm
+    _ = (∫⁻ y₂, eLpNorm (fun y₁ => Tprod (y₁, y₂)) (ENNReal.ofReal q) ν₁ ^ q ∂ν₂) ^ (1 / q) :=
+        eLpNorm_prod_eq_lintegral_snd hq0 (hT_m.comp_measurePreserving hsw_mp)
+    _ ≤ C₁ * (∫⁻ y₂, eLpNorm (fun x₁ => H x₁ y₂) (ENNReal.ofReal p) μ₁ ^ q ∂ν₂) ^ (1 / q) :=
+        lintegral_rpow_op_le hq0 C₁ hT₁ hFub_ae hInt₁ hHp_m
+    _ ≤ C₁ * (∫⁻ x₁, eLpNorm (fun y₂ => H x₁ y₂) (ENNReal.ofReal q) ν₂ ^ p ∂μ₁) ^ (1 / p) := by
+        gcongr
+        exact lintegral_eLpNorm_rpow_le_eLpNorm_lintegral hp0 hpq hH_m
+    _ ≤ C₁ * (C₂ * (∫⁻ x₁, eLpNorm (fun x₂ => f (x₁, x₂)) (ENNReal.ofReal p) μ₂ ^ p ∂μ₁) ^
+          (1 / p)) := by
+        gcongr
+        exact lintegral_rpow_op_le hp0 C₂ hT₂ (.of_forall fun _ => .rfl) hInt₂ hfp_m
+    _ = (C₁ * C₂) * eLpNorm f (ENNReal.ofReal p) (μ₁.prod μ₂) := by
+        rw [← eLpNorm_prod_eq_lintegral_snd hp0 hf, mul_assoc]
 
 end Tensorization
 
