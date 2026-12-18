@@ -1379,6 +1379,16 @@ Advances in Cryptology — EUROCRYPT '92, Lecture Notes in Computer Science 658,
 The primary text was not inspected, and no theorem number is claimed.
 `CslibFrontier/Crypto/Protocols/UC/Constructions/UCAdaptiveOTPChannel` formalizes an original library construction of an erasing Diffie–Hellman one-time-pad channel in this repository's call-bounded snapshot adaptive UC model rather than a cited theorem of this paper.
 
+<a id="beckner1975"></a>
+## beckner1975
+
+William Beckner.
+"Inequalities in Fourier Analysis on $R^n$."
+*Proceedings of the National Academy of Sciences* 72(2), 638–641, February 1975 (bibliography key `Beckner1975`).
+DOI: [10.1073/pnas.72.2.638](https://doi.org/10.1073/pnas.72.2.638).
+Checked firsthand on 2026-12-18 UTC against the published PNAS PDF (pp. 638–641, SHA-256 `799d119dbd5f124abe454322485b11675de401cb9e3601cbee7187b9e561e464`): Theorem 1 (p. 638, eqs. [5]–[6], sharp Hausdorff–Young inequality on $R^n$ with optimal constant $A_p = [p^{1/p} / p'^{1/p'}]^{1/2}$ for $1 < p \le 2$ and $1/p + 1/p' = 1$), Theorem 2 (p. 638, eqs. [7]–[8], contraction of the Mehler kernel operator $T_\omega : L^p(d\mu) \to L^{p'}(d\mu)$ for $\omega = i \sqrt{p - 1}$), Lemma 1 (p. 639, eq. [9], complex two-point inequality on two-point Bernoulli space), and Lemma 2 (p. 639, tensorization of product kernel operators $T_1 T_2$ from $L^p$ to $L^q$ for $p \le q$).
+Cited in [BecknerTwoPoint.lean](../CslibFrontier/Foundations/Analysis/Fourier/BecknerTwoPoint.lean), [MehlerHermite.lean](../CslibFrontier/Foundations/Analysis/Fourier/MehlerHermite.lean), and [BabenkoBeckner.lean](../CslibFrontier/Foundations/Analysis/Fourier/BabenkoBeckner.lean) for Lemma 1 (`norm_add_mul_I_sqrt_twoPoint_le`), Lemma 2 (`eLpNorm_kernelOp_prod_le`), Theorem 2 (`eLpNorm_mehlerOp_le`), and Theorem 1 (`eLpNorm_fourier_real_le_beckner`, `eLpNorm_fourier_euclidean_le_beckner`, `eLpNorm_fourier_le_beckner`).
+
 <a id="beeckenmittmannsaxena2013"></a>
 ## beeckenmittmannsaxena2013
 

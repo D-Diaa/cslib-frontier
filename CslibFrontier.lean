@@ -3831,6 +3831,7 @@ public import CslibFrontier.Languages.Electrical.VNACalibration
 public import CslibFrontier.Foundations.Data.Finsupp.Interval
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.PatersonZwick.ThetaGap
 public import CslibFrontier.Logics.Propositional.Resolution.SpaceWidth
+public import CslibFrontier.Foundations.Analysis.Fourier.MehlerHermite
 public import CslibFrontier.DataStructure.PriorityQueue.FibonacciHeap.MinPQ
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.AndreevApproxMajority
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Efficient.Concrete
@@ -12287,6 +12288,7 @@ public import CslibFrontier.Algorithms.WordRAM.Refuter4n.RunCode
 public import CslibFrontier.Crypto.Protocols.UC.Quantum.QPT.Reply
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredCount
 public import CslibFrontier.MachineLearning.UniformLearning.CIKK.Learner
+public import CslibFrontier.Foundations.Analysis.Fourier.BecknerTwoPoint
 public import CslibFrontier.Computability.Complexity.Classes.IP.Reduction
 public import CslibFrontier.Languages.Probabilistic.UntilBad.ChooseTwo
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.Menus
@@ -16338,6 +16340,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.AnyEnd
 public import CslibFrontier.Foundations.Probability.Gaussian.OffMedian
 public import CslibFrontier.Probability.Entropy.BitString
 public import CslibFrontier.Foundations.Data.List.WordsLe
+public import CslibFrontier.Foundations.Analysis.Fourier.BabenkoBeckner
 public import CslibFrontier.Computability.Communication.Lifting.DagLifting.TseitinLowerBounds
 public import CslibFrontier.Foundations.Combinatorics.LineCode.Menu.Collision
 public import CslibFrontier.Computability.Languages.EqualitySet
