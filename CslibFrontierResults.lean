@@ -506,6 +506,7 @@ import CslibFrontierResults.Entries.TriangleSupportDensity
 import CslibFrontierResults.Entries.LupanovRectifier
 import CslibFrontierResults.Entries.IrregularMooreBound
 import CslibFrontierResults.Entries.OperatorScalingDecision
+import CslibFrontierResults.Entries.RosserSchoenfeld
 import CslibFrontierResults.Entries.SupplierPairValue
 import CslibFrontierResults.Entries.CBCMAC
 import CslibFrontierResults.Entries.InvertingOntoFunctionsPaddable
