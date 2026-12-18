@@ -29,6 +29,6 @@ Umbrella module re-exporting:
 ## References
 
 * [Perron1908], §4–§5 (pp. 114–131).
-* Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (Apache-2.0, commit
-  `471f10c8164d59ed782680c5cd5d884e632e43c9`).
+* Adapted from `PrimeNumberTheoremAnd` (commit
+  `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0).
 -/

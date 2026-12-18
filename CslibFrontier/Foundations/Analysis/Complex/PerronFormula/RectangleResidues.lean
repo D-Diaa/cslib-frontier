@@ -34,11 +34,11 @@ Cauchy's simple-pole residue theorem on rectangles (both for a single pole and f
 simple poles of a meromorphic function), and truncated vertical contour shifting through a simple
 pole.
 
-Adapted from `PrimeNumberTheoremAnd/ResidueCalcOnRectangles.lean` and the general contour-shift
-lemmas of `PrimeNumberTheoremAnd/PerronFormula.lean` in
-`AlexKontorovich/PrimeNumberTheoremAnd` (Apache-2.0, commit
-`471f10c8164d59ed782680c5cd5d884e632e43c9`), using Mathlib's `DifferentiableOn ℂ` directly and
-replacing square-shrinking scaffolding with direct evaluation via `residueTheoremInRectangle`.
+Adapted from `ResidueCalcOnRectangles.lean` and the general contour-shift lemmas of
+`PerronFormula.lean` in `PrimeNumberTheoremAnd` (commit
+`471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0), using Mathlib's `DifferentiableOn ℂ`
+directly and replacing square-shrinking scaffolding with direct evaluation via
+`residueTheoremInRectangle`.
 
 ## Main definitions
 
@@ -116,7 +116,7 @@ theorem VIntegral_symm : VIntegral f x y₁ y₂ = -VIntegral f x y₂ y₁ := b
 
 /-- Cauchy-Goursat theorem on rectangles: if `f` is complex-differentiable on a domain containing
 `Rectangle z w`, its rectangle integral vanishes. -/
-theorem rectangleIntegral_eq_zero_of_differentiableOn [CompleteSpace E] {U : Set ℂ}
+theorem rectangleIntegral_eq_zero_of_differentiableOn {U : Set ℂ}
     (hf : DifferentiableOn ℂ f U) (hU : Rectangle z w ⊆ U) :
     RectangleIntegral f z w = 0 :=
   Complex.integral_boundary_rect_eq_zero_of_differentiableOn f z w (hf.mono hU)
@@ -472,29 +472,25 @@ private theorem integral_congr_codiscreteWithin_path {f g : ℂ → ℂ} {R : Se
 private theorem rectangleIntegral'_toMeromorphicNFOn_eq {f : ℂ → ℂ} {z w : ℂ}
     (hf : MeromorphicOn f (Rectangle z w)) :
     RectangleIntegral' f z w = RectangleIntegral' (toMeromorphicNFOn f (Rectangle z w)) z w := by
-  let R := Rectangle z w
-  have heq : {s : ℂ | f s = toMeromorphicNFOn f R s} ∈ Filter.codiscreteWithin R := by
-    simpa [Filter.EventuallyEq, Filter.Eventually] using toMeromorphicNFOn_eqOn_codiscrete hf
-  have hhor (c : ℝ) {a b : ℝ} (hm : MapsTo (fun x : ℝ => (x : ℂ) + c * I) [[a, b]] R) :
-      HIntegral f a b c = HIntegral (toMeromorphicNFOn f R) a b c :=
+  have heq := toMeromorphicNFOn_eqOn_codiscrete hf
+  have hsub := rectangleBorder_subset_rectangle z w
+  have hhor (c : ℝ)
+      (hm : MapsTo (fun x : ℝ => (x : ℂ) + c * I) [[z.re, w.re]] (RectangleBorder z w)) :
+      HIntegral f z.re w.re c = HIntegral (toMeromorphicNFOn f (Rectangle z w)) z.re w.re c :=
     integral_congr_codiscreteWithin_path heq
       (fun x _ => (Complex.ofRealCLM.analyticAt x).add analyticAt_const)
-      (fun x _ => by simpa [add_comm] using affinePath_not_eventuallyConst (c * I) one_ne_zero x) hm
-  have hver (c : ℝ) {a b : ℝ} (hm : MapsTo (fun y : ℝ => (c : ℂ) + y * I) [[a, b]] R) :
-      VIntegral f c a b = VIntegral (toMeromorphicNFOn f R) c a b := by
-    unfold VIntegral; simp only [smul_eq_mul]; congr 1
-    exact integral_congr_codiscreteWithin_path heq
+      (fun x _ => by simpa [add_comm] using affinePath_not_eventuallyConst (c * I) one_ne_zero x)
+      (hm.mono_right hsub)
+  have hver (c : ℝ)
+      (hm : MapsTo (fun y : ℝ => (c : ℂ) + y * I) [[z.im, w.im]] (RectangleBorder z w)) :
+      VIntegral f c z.im w.im = VIntegral (toMeromorphicNFOn f (Rectangle z w)) c z.im w.im :=
+    congrArg (I • ·) <| integral_congr_codiscreteWithin_path heq
       (fun y _ => analyticAt_const.add ((Complex.ofRealCLM.analyticAt y).mul analyticAt_const))
-      (fun y _ => affinePath_not_eventuallyConst c Complex.I_ne_zero y) hm
+      (fun y _ => affinePath_not_eventuallyConst c Complex.I_ne_zero y) (hm.mono_right hsub)
   unfold RectangleIntegral' RectangleIntegral
-  rw [hhor z.im ((mapsTo_rectangleBorder_left_im z w).mono_right
-      (rectangleBorder_subset_rectangle z w)),
-    hhor w.im ((mapsTo_rectangleBorder_right_im z w).mono_right
-      (rectangleBorder_subset_rectangle z w)),
-    hver w.re ((mapsTo_rectangleBorder_right_re z w).mono_right
-      (rectangleBorder_subset_rectangle z w)),
-    hver z.re ((mapsTo_rectangleBorder_left_re z w).mono_right
-      (rectangleBorder_subset_rectangle z w))]
+  rw [hhor z.im (mapsTo_rectangleBorder_left_im z w),
+    hhor w.im (mapsTo_rectangleBorder_right_im z w),
+    hver w.re (mapsTo_rectangleBorder_right_re z w), hver z.re (mapsTo_rectangleBorder_left_re z w)]
 
 private theorem meromorphicOrderAt_eq_neg_one_of_simplePole {f : ℂ → ℂ} {U : Set ℂ} {p : ℂ}
     (hpU : p ∈ U) (hsimple : HasSimplePolesOn f U) (hneg : meromorphicOrderAt f p < 0) :
@@ -531,27 +527,29 @@ private theorem sub_principalPart_analyticAt {f : ℂ → ℂ} {polesFin : Finse
   have : AnalyticAt ℂ (fun z : ℂ => residue f p / (z - p)) x := by fun_prop (disch := exact hxp)
   simpa using this
 
+private theorem meromorphicOn_principalPart (f : ℂ → ℂ) (polesFin : Finset ℂ) (U : Set ℂ) :
+    MeromorphicOn (fun s => ∑ p ∈ polesFin, residue f p / (s - p)) U := fun _ _ =>
+  MeromorphicAt.fun_sum fun _ _ =>
+    analyticAt_const.meromorphicAt.div (analyticAt_id.sub analyticAt_const).meromorphicAt
+
 private theorem meromorphicOrderAt_sub_principalPart_nonneg {f : ℂ → ℂ} {polesFin : Finset ℂ}
     {p : ℂ} (hpFin : p ∈ polesFin) (hmero : MeromorphicAt f p)
     (hord : meromorphicOrderAt f p = -1) :
     0 ≤ meromorphicOrderAt (f - fun s => ∑ q ∈ polesFin, residue f q / (s - q)) p := by
-  have hcore := simplePole_sub_residue_isBigO_one hmero hord
-  let rest : ℂ → ℂ := fun z => ∑ q ∈ polesFin.erase p, residue f q / (z - q)
-  have hrestCont : ContinuousAt rest p := tendsto_finsetSum _ fun q hq => by
-    have hpq : p - q ≠ 0 := sub_ne_zero.mpr (Finset.mem_erase.mp hq).1.symm
-    exact continuousAt_const.div (continuousAt_id.sub continuousAt_const) hpq
+  have hrestCont : ContinuousAt (fun z => ∑ q ∈ polesFin.erase p, residue f q / (z - q)) p :=
+    tendsto_finsetSum _ fun q hq => continuousAt_const.div (continuousAt_id.sub continuousAt_const)
+      (sub_ne_zero.mpr (Finset.mem_erase.mp hq).1.symm)
   have hbig : (f - fun s => ∑ q ∈ polesFin, residue f q / (s - q)) =O[𝓝[≠] p] (1 : ℂ → ℂ) := by
-    refine (hcore.sub ((hrestCont.norm.isBoundedUnder_le.isBigO_one ℂ).mono inf_le_left)).congr'
+    refine ((simplePole_sub_residue_isBigO_one hmero hord).sub
+      ((hrestCont.norm.isBoundedUnder_le.isBigO_one ℂ).mono inf_le_left)).congr'
       (Eventually.of_forall fun z => ?_) .rfl
-    dsimp [rest]
+    simp only [Pi.sub_apply]
     rw [← Finset.add_sum_erase polesFin (fun q => residue f q / (z - q)) hpFin]
-    simp [sub_eq_add_neg, add_assoc, add_comm]
+    ring
   by_contra hneg
-  have htop : Filter.Tendsto (fun z => ‖(f - fun s => ∑ q ∈ polesFin, residue f q / (s - q)) z‖)
-      (𝓝[≠] p) Filter.atTop :=
-    tendsto_norm_atTop_iff_cobounded.2
-      (tendsto_cobounded_of_meromorphicOrderAt_neg (not_le.mp hneg))
-  exact Filter.not_isBoundedUnder_of_tendsto_atTop htop hbig.isBoundedUnder_le
+  exact Filter.not_isBoundedUnder_of_tendsto_atTop
+    (tendsto_norm_atTop_iff_cobounded.2 (tendsto_cobounded_of_meromorphicOrderAt_neg
+      (not_le.mp hneg))) hbig.isBoundedUnder_le
 
 private theorem holoPart_differentiableOn {f : ℂ → ℂ} {z w : ℂ}
     (hf : MeromorphicOn f (Rectangle z w)) (hsimple : HasSimplePolesOn f (Rectangle z w))
@@ -565,25 +563,27 @@ private theorem holoPart_differentiableOn {f : ℂ → ℂ} {z w : ℂ}
   let P : ℂ → ℂ := fun s => ∑ p ∈ hfin.toFinset, residue fNF p / (s - p)
   have hfNF : MeromorphicOn fNF R :=
     (meromorphicNFOn_toMeromorphicNFOn (f := f) (U := R)).meromorphicOn
-  have hP : MeromorphicOn P R := fun _ _ => MeromorphicAt.fun_sum fun p _ =>
-    analyticAt_const.meromorphicAt.div (analyticAt_id.sub analyticAt_const).meromorphicAt
   intro x hx
   have hnonneg : 0 ≤ meromorphicOrderAt (fNF - P) x := by
     have hordEq : meromorphicOrderAt fNF x = meromorphicOrderAt f x :=
       meromorphicOrderAt_toMeromorphicNFOn hf hx
     by_cases hxp : x ∈ R ∩ {u | meromorphicOrderAt f u < 0}
-    · have hpFin : x ∈ hfin.toFinset := hfin.mem_toFinset.mpr hxp
-      have hord : meromorphicOrderAt fNF x = -1 :=
-        hordEq.trans (meromorphicOrderAt_eq_neg_one_of_simplePole hx hsimple hxp.2)
-      exact meromorphicOrderAt_sub_principalPart_nonneg hpFin (hfNF x hx) hord
+    · exact meromorphicOrderAt_sub_principalPart_nonneg (hfin.mem_toFinset.mpr hxp) (hfNF x hx)
+        (hordEq.trans (meromorphicOrderAt_eq_neg_one_of_simplePole hx hsimple hxp.2))
     · refine (sub_principalPart_analyticAt
         (meromorphicNFOn_toMeromorphicNFOn (f := f) (U := R) hx)
         (fun h => hxp (hfin.mem_toFinset.mp h)) ?_).meromorphicOrderAt_nonneg
       exact hordEq ▸ le_of_not_gt fun hxneg => hxp ⟨hx, hxneg⟩
-  have hnf := meromorphicNFOn_toMeromorphicNFOn (f := fNF - P) (U := R) hx
-  have hord := meromorphicOrderAt_toMeromorphicNFOn (f := fNF - P) (U := R) (hfNF.sub hP) hx
-  exact (hnf.meromorphicOrderAt_nonneg_iff_analyticAt.1
-    (hord.symm ▸ hnonneg)).differentiableAt.differentiableWithinAt
+  have hord := meromorphicOrderAt_toMeromorphicNFOn (f := fNF - P) (U := R)
+    (hfNF.sub (meromorphicOn_principalPart fNF hfin.toFinset R)) hx
+  exact ((meromorphicNFOn_toMeromorphicNFOn (f := fNF - P) (U := R)
+    hx).meromorphicOrderAt_nonneg_iff_analyticAt.1
+      (hord.symm ▸ hnonneg)).differentiableAt.differentiableWithinAt
+
+private theorem invSub_continuousOn {c p : ℂ} {S : Set ℂ} (hp : p ∉ S) :
+    ContinuousOn (fun s : ℂ => c / (s - p)) S := fun _ hs =>
+  (continuousAt_const.div (continuousAt_id.sub continuousAt_const)
+    (sub_ne_zero.mpr (ne_of_mem_of_not_mem hs hp))).continuousWithinAt
 
 /-- Cauchy's residue theorem on a positively oriented rectangle for a meromorphic function whose
 poles on the rectangle are finite, avoid the boundary, and are at most simple. -/
@@ -603,60 +603,48 @@ theorem residueTheoremOnRectangleWithSimplePoles {f : ℂ → ℂ} {z w : ℂ}
   have hholo : DifferentiableOn ℂ holo R := holoPart_differentiableOn hf hsimple hfin
   have hPdisj : Disjoint (RectangleBorder z w) (polesFin : Set ℂ) :=
     Disjoint.mono_right (by rw [hfin.coe_toFinset]; exact Set.inter_subset_right) hborder
-  have hPborder : RectangleBorderIntegrable P z w :=
-    rectangleBorderIntegrable_of_continuousOn <| continuousOn_finsetSum _ fun p hp s hs => by
-      have hsp : s - p ≠ 0 := sub_ne_zero.mpr fun h => Set.disjoint_right.mp hPdisj hp (h ▸ hs)
-      exact (continuousAt_const.div (continuousAt_id.sub continuousAt_const)
-        hsp).continuousWithinAt
+  have hPborder : RectangleBorderIntegrable P z w := rectangleBorderIntegrable_of_continuousOn <|
+    continuousOn_finsetSum _ fun p hp => invSub_continuousOn (Set.disjoint_right.mp hPdisj hp)
   have hholoBorder : RectangleBorderIntegrable holo z w :=
     rectangleBorderIntegrable_of_continuousOn
       (hholo.continuousOn.mono (rectangleBorder_subset_rectangle z w))
   have hfNFeq : Set.EqOn fNF (holo + P) (RectangleBorder z w) := fun s hs => by
     have hsR : s ∈ R := rectangleBorder_subset_rectangle z w hs
-    have hsnp : s ∉ polesFin := fun h => Set.disjoint_right.mp hPdisj h hs
-    have hnonneg : 0 ≤ meromorphicOrderAt fNF s := by
-      rw [meromorphicOrderAt_toMeromorphicNFOn hf hsR]
-      exact le_of_not_gt fun hlt => Set.disjoint_right.mp hborder hlt hs
-    have hAn : AnalyticAt ℂ (fNF - P) s :=
-      sub_principalPart_analyticAt
-        (meromorphicNFOn_toMeromorphicNFOn (f := f) (U := R) hsR) hsnp hnonneg
-    have hfNFm : MeromorphicOn fNF R :=
-      (meromorphicNFOn_toMeromorphicNFOn (f := f) (U := R)).meromorphicOn
-    have hPm : MeromorphicOn P R := fun _ _ => MeromorphicAt.fun_sum fun p _ =>
-      analyticAt_const.meromorphicAt.div (analyticAt_id.sub analyticAt_const).meromorphicAt
+    have hAn : AnalyticAt ℂ (fNF - P) s := sub_principalPart_analyticAt
+      (meromorphicNFOn_toMeromorphicNFOn (f := f) (U := R) hsR)
+      (fun h => Set.disjoint_right.mp hPdisj h hs)
+      (meromorphicOrderAt_toMeromorphicNFOn hf hsR ▸
+        le_of_not_gt fun hlt => Set.disjoint_right.mp hborder hlt hs)
     have hsubEq : holo s = (fNF - P) s := by
       dsimp [holo]
-      rw [toMeromorphicNFOn_eq_toMeromorphicNFAt (hfNFm.sub hPm) hsR]
+      rw [toMeromorphicNFOn_eq_toMeromorphicNFAt
+        ((meromorphicNFOn_toMeromorphicNFOn (f := f) (U := R)).meromorphicOn.sub
+          (meromorphicOn_principalPart fNF polesFin R)) hsR]
       exact congr_fun (toMeromorphicNFAt_eq_self.2 hAn.meromorphicNFAt) s
     simp [hsubEq]
   have hPint : RectangleIntegral' P z w = ∑ p ∈ polesFin, residue fNF p := by
     rw [rectangleIntegral'_finset_sum polesFin (fun p s => residue fNF p / (s - p)) fun p hp =>
-      rectangleBorderIntegrable_of_continuousOn fun s hs => by
-        have hsp : s - p ≠ 0 := sub_ne_zero.mpr fun h => Set.disjoint_right.mp hPdisj hp (h ▸ hs)
-        exact (continuousAt_const.div (continuousAt_id.sub continuousAt_const)
-          hsp).continuousWithinAt]
+      rectangleBorderIntegrable_of_continuousOn
+        (invSub_continuousOn (Set.disjoint_right.mp hPdisj hp))]
     refine Finset.sum_congr rfl fun p hp => residueTheoremInRectangle hzre hzim ?_
     exact rectangle_mem_nhds_of_interior hzre hzim (hfin.mem_toFinset.mp hp).1
       fun h => Set.disjoint_right.mp hPdisj hp h
   have hresEq : sumResiduesIn f (R ∩ {u | meromorphicOrderAt f u < 0}) =
-      sumResiduesIn fNF (R ∩ {u | meromorphicOrderAt f u < 0}) :=
-    tsum_congr fun p =>
-      (residue_toMeromorphicNFOn_eq_residue p.property.1 hf hsimple p.property.2).symm
-  have hsumEq : (∑ p ∈ polesFin, residue fNF p) =
-      sumResiduesIn fNF (R ∩ {u | meromorphicOrderAt f u < 0}) := by
+      ∑ p ∈ polesFin, residue fNF p := by
     rw [sumResiduesIn, show (R ∩ {u | meromorphicOrderAt f u < 0} : Set ℂ) = polesFin from
       hfin.coe_toFinset.symm, tsum_fintype, ← Finset.sum_coe_sort polesFin]
-    rfl
+    exact Finset.sum_congr rfl fun p _ =>
+      (residue_toMeromorphicNFOn_eq_residue (hfin.mem_toFinset.mp p.property).1 hf hsimple
+        (hfin.mem_toFinset.mp p.property).2).symm
   calc
     RectangleIntegral' f z w = RectangleIntegral' fNF z w :=
       rectangleIntegral'_toMeromorphicNFOn_eq hf
     _ = RectangleIntegral' holo z w + RectangleIntegral' P z w := by
         rw [rectangleIntegral'_congr hfNFeq, RectangleIntegral',
           rectangleBorderIntegrable_add hholoBorder hPborder, smul_add]
-    _ = sumResiduesIn fNF (R ∩ {u | meromorphicOrderAt f u < 0}) := by
+    _ = sumResiduesIn f (R ∩ {u | meromorphicOrderAt f u < 0}) := by
         rw [RectangleIntegral', rectangleIntegral_eq_zero_of_differentiableOn hholo subset_rfl,
-          smul_zero, zero_add, hPint, hsumEq]
-    _ = sumResiduesIn f (R ∩ {u | meromorphicOrderAt f u < 0}) := hresEq.symm
+          smul_zero, zero_add, hPint, ← hresEq]
 
 end SimplePoles
 

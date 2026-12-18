@@ -19,9 +19,9 @@ Geometry of the boundary `RectangleBorder z w` of Mathlib's axis-parallel comple
 `Complex.Rectangle z w = [[z.re, w.re]] ×ℂ [[z.im, w.im]]`: membership, boundary-to-interior
 neighborhood criteria, and segment `MapsTo` lemmas for the four oriented sides.
 
-Adapted from `PrimeNumberTheoremAnd/Rectangle.lean` in
-`AlexKontorovich/PrimeNumberTheoremAnd` (Apache-2.0, commit
-`471f10c8164d59ed782680c5cd5d884e632e43c9`), dropping lemmas already present in Mathlib
+Adapted from `Rectangle.lean` in `PrimeNumberTheoremAnd`
+(commit `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0), dropping lemmas already present in
+Mathlib
 (`Complex.rectangle_eq_convexHull`, `Complex.Convex.rectangle_subset`, `Set.left_notMem_uIoo`,
 `Set.right_notMem_uIoo`).
 

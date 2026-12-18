@@ -29,12 +29,11 @@ Formalization of Perron's vertical contour integral formula for the smoothed Ces
   and `s = -1` (residue `-x⁻¹`) gives
   `(2 * π * I)⁻¹ • ∫_{(σ)} x ^ s / (s * (s + 1)) ds = 1 - 1 / x` (`Perron.formulaGtOne`).
 
-Adapted from `PrimeNumberTheoremAnd/PerronFormula.lean` in
-`AlexKontorovich/PrimeNumberTheoremAnd` (Apache-2.0, commit
-`471f10c8164d59ed782680c5cd5d884e632e43c9`). Pointwise `r ^ 2 + t ^ 2` denominator bounds and
-`Mathlib.Analysis.SpecialFunctions.ImproperIntegrals` replace `Uniformly.lean`, duplicate
-right/left vertical bound proofs, and `Square`-shrinking residue helpers, giving explicit constants
-`π * x ^ σ` (right) and `x ^ σ` (left) and extending the zero-value regime to `x = 1`.
+Adapted from `PerronFormula.lean` in `PrimeNumberTheoremAnd` (commit
+`471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0). Pointwise `r ^ 2 + t ^ 2` denominator
+bounds and `Mathlib.Analysis.SpecialFunctions.ImproperIntegrals` replace `Uniformly.lean`,
+duplicate right/left vertical bound proofs, and `Square`-shrinking residue helpers, giving explicit
+constants `π * x ^ σ` (right) and `x ^ σ` (left) and extending the zero-value regime to `x = 1`.
 
 ## Main definitions
 
