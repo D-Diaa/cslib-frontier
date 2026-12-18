@@ -19,11 +19,9 @@ public import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.SmithNormalForm
 import CslibFrontier.Probability.PMF.ToMeasure
 import CslibFrontier.Probability.PMF.Uniform
-import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.ZMod.Units
 import Mathlib.MeasureTheory.Constructions.Pi
-import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -39,7 +37,7 @@ Formalizes Section 4.1 (Definition 4.2 and Lemma 4.3, pp. 13–14) of
    `vecGcd` computes the coordinatewise nonnegative gcd of `a' : Fin n → ZMod q`. Under a uniform
    choice of `a'`, the non-coprime bad event `{a' | ¬ Nat.Coprime (vecGcd a') q}` has probability
    at most `∑ p ∈ q.primeFactors, (p : ℝ)⁻¹ ^ n` (`badVec_prob_le_primeFactors`), bounded for
-   `2 ≤ n` by `(2 : ℝ) ^ (-(n : ℤ) + 2)` via integral comparison
+   `2 ≤ n` by `(2 : ℝ) ^ (-(n : ℤ) + 2)` via elementary Bernoulli telescoping
    (`sum_primeFactors_inv_pow_le`).
 2. **Modular column extension (`exists_unitDet_firstCol_eq`):**
    Whenever `1 ≤ n` and `Nat.Coprime (vecGcd a') q`, `a'` extends to the leftmost column of an
@@ -224,28 +222,20 @@ private theorem card_filter_dvd_vecGcd {n q p : ℕ} [NeZero q] (hp : p.Prime) (
     (Finset.univ.filter fun a : Fin n → ZMod q => p ∣ vecGcd a).card = (q / p) ^ n := by
   let S := Finset.univ.filter fun a : Fin n → ZMod q => p ∣ vecGcd a
   have hmul : p * (q / p) = q := Nat.mul_div_cancel' hpq
-  let fwd : S → (Fin n → Fin (q / p)) := fun a i =>
-    ⟨(a.val i).val / p, Nat.div_lt_of_lt_mul (by rw [hmul]; exact ZMod.val_lt _)⟩
-  let bwd : (Fin n → Fin (q / p)) → S := fun k =>
-    ⟨fun i => ((p * (k i).val : ℕ) : ZMod q), Finset.mem_filter.mpr ⟨Finset.mem_univ _, by
-      refine (dvd_vecGcd_iff _).mpr fun i => ?_
-      have hlt : p * (k i).val < q := by
-        calc p * (k i).val < p * (q / p) := Nat.mul_lt_mul_of_pos_left (k i).isLt hp.pos
-          _ = q := hmul
-      rw [ZMod.val_natCast_of_lt hlt]
-      exact dvd_mul_right p _⟩⟩
-  have heq : S ≃ (Fin n → Fin (q / p)) :=
-    { toFun := fwd
-      invFun := bwd
+  have hlt_mul {k : Fin (q / p)} : p * k.val < q :=
+    (Nat.mul_lt_mul_of_pos_left k.isLt hp.pos).trans_eq hmul
+  let heq : S ≃ (Fin n → Fin (q / p)) :=
+    { toFun := fun a i =>
+        ⟨(a.val i).val / p, Nat.div_lt_of_lt_mul ((ZMod.val_lt _).trans_eq hmul.symm)⟩
+      invFun := fun k => ⟨fun i => ((p * (k i).val : ℕ) : ZMod q), Finset.mem_filter.mpr
+        ⟨Finset.mem_univ _, (dvd_vecGcd_iff _).mpr fun i => by
+          rw [ZMod.val_natCast_of_lt hlt_mul]; exact dvd_mul_right p _⟩⟩
       left_inv := fun a => Subtype.ext (funext fun i => by
-        have hmem := (Finset.mem_filter.mp a.property).2
-        have hdvd : p ∣ (a.val i).val := (dvd_vecGcd_iff a.val).mp hmem i
-        simp only [bwd, fwd, Nat.mul_div_cancel' hdvd, ZMod.natCast_zmod_val])
+        have hdvd := (dvd_vecGcd_iff a.val).mp (Finset.mem_filter.mp a.property).2 i
+        simp [Nat.mul_div_cancel' hdvd])
       right_inv := fun k => funext fun i => Fin.ext (by
-        have hlt : p * (k i).val < q := by
-          calc p * (k i).val < p * (q / p) := Nat.mul_lt_mul_of_pos_left (k i).isLt hp.pos
-            _ = q := hmul
-        simp only [fwd, bwd, ZMod.val_natCast_of_lt hlt, Nat.mul_div_cancel_left _ hp.pos]) }
+        simp only []
+        rw [ZMod.val_natCast_of_lt hlt_mul, Nat.mul_div_cancel_left _ hp.pos]) }
   rw [← Fintype.card_coe, Fintype.card_congr heq, Fintype.card_fun, Fintype.card_fin,
     Fintype.card_fin]
 
@@ -259,138 +249,92 @@ theorem badVec_prob_le_primeFactors (n q : ℕ) [NeZero q] :
   let S_bad : Finset (Fin n → ZMod q) :=
     Finset.univ.filter fun a => ¬ Nat.Coprime (vecGcd a) q
   have hsub : S_bad ⊆ q.primeFactors.biUnion fun p =>
-      Finset.univ.filter fun a : Fin n → ZMod q => p ∣ vecGcd a := by
-    intro a ha
+      Finset.univ.filter fun a : Fin n → ZMod q => p ∣ vecGcd a := fun a ha => by
     obtain ⟨p, hp, hpa⟩ := (not_coprime_vecGcd_iff a).mp (Finset.mem_filter.mp ha).2
     exact Finset.mem_biUnion.mpr ⟨p, hp, Finset.mem_filter.mpr ⟨Finset.mem_univ _, hpa⟩⟩
-  have hcard_le : (S_bad.card : ℝ) ≤
-      ∑ p ∈ q.primeFactors, ((q / p : ℕ) : ℝ) ^ n := by
+  have hcard_le : (S_bad.card : ℝ) ≤ ∑ p ∈ q.primeFactors, ((q / p : ℕ) : ℝ) ^ n := by
     calc (S_bad.card : ℝ)
         ≤ ((q.primeFactors.biUnion fun p =>
-              Finset.univ.filter fun a : Fin n → ZMod q => p ∣ vecGcd a).card : ℝ) := by
-            exact_mod_cast Finset.card_le_card hsub
+              Finset.univ.filter fun a : Fin n → ZMod q => p ∣ vecGcd a).card : ℝ) :=
+            by exact_mod_cast Finset.card_le_card hsub
       _ ≤ (∑ p ∈ q.primeFactors,
-            (Finset.univ.filter fun a : Fin n → ZMod q => p ∣ vecGcd a).card : ℝ) := by
-            exact_mod_cast Finset.card_biUnion_le
-      _ = ∑ p ∈ q.primeFactors, ((q / p : ℕ) : ℝ) ^ n := by
-            refine Finset.sum_congr rfl fun p hp => ?_
+            (Finset.univ.filter fun a : Fin n → ZMod q => p ∣ vecGcd a).card : ℝ) :=
+            by exact_mod_cast Finset.card_biUnion_le
+      _ = ∑ p ∈ q.primeFactors, ((q / p : ℕ) : ℝ) ^ n := Finset.sum_congr rfl fun p hp => by
             obtain ⟨hp_prime, hpq, _⟩ := Nat.mem_primeFactors.mp hp
-            rw [card_filter_dvd_vecGcd hp_prime hpq]
-            push_cast
-            rfl
+            rw [card_filter_dvd_vecGcd hp_prime hpq]; push_cast; rfl
   have hprob : ((PMF.uniformOfFintype (Fin n → ZMod q)).toOuterMeasure
       {a : Fin n → ZMod q | ¬ Nat.Coprime (vecGcd a) q}).toReal =
       (S_bad.card : ℝ) / (q : ℝ) ^ n := by
     rw [PMF.toOuterMeasure_apply, tsum_fintype,
       ENNReal.toReal_sum (fun _ _ => ne_top_of_le_ne_top (PMF.apply_ne_top _ _)
         (Set.indicator_le_self _ _ _))]
-    simp only [Set.indicator_apply, Set.mem_ofPred_eq, apply_ite ENNReal.toReal,
-      ENNReal.toReal_zero, PMF.uniformOfFintype_apply, Fintype.card_fun, Fintype.card_fin,
-      ZMod.card, ENNReal.toReal_inv, Nat.cast_pow,
-      ← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul]
-    simp [S_bad, div_eq_mul_inv]
+    have hite (a : Fin n → ZMod q) :
+        ({a | ¬ Nat.Coprime (vecGcd a) q}.indicator
+          (PMF.uniformOfFintype (Fin n → ZMod q)) a).toReal =
+          if a ∈ S_bad then ((q : ℝ) ^ n)⁻¹ else 0 := by
+      by_cases ha : ¬ Nat.Coprime (vecGcd a) q <;>
+        simp [S_bad, ha, PMF.uniformOfFintype_apply, ZMod.card]
+    simp_rw [hite, Finset.sum_ite_mem, Finset.univ_inter, Finset.sum_const, nsmul_eq_mul,
+      div_eq_mul_inv]
   rw [hprob, div_le_iff₀ (pow_pos (Nat.cast_pos.mpr (NeZero.pos q)) n)]
   refine hcard_le.trans_eq ?_
   rw [Finset.sum_mul]
   refine Finset.sum_congr rfl fun p hp => ?_
   obtain ⟨hp_prime, hpq, _⟩ := Nat.mem_primeFactors.mp hp
-  have hpR : (p : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hp_prime.ne_zero
-  rw [← mul_pow, inv_mul_eq_div, Nat.cast_div hpq hpR]
+  rw [← mul_pow, inv_mul_eq_div, Nat.cast_div hpq (Nat.cast_ne_zero.mpr hp_prime.ne_zero)]
 
-private theorem sum_Icc_three_inv_pow_le (n M : ℕ) (hn : 2 ≤ n) :
+/-- Harmonic-type `p`-series tail bound over `Icc 3 M` for `2 ≤ n`. -/
+theorem sum_Icc_three_inv_pow_le (n M : ℕ) (hn : 2 ≤ n) :
     ∑ k ∈ Finset.Icc 3 M, (k : ℝ)⁻¹ ^ n ≤ (2 : ℝ) ^ (1 - (n : ℤ)) := by
   rcases lt_or_ge M 3 with hM | hM
-  · rw [Finset.Icc_eq_empty (by omega), Finset.sum_empty]
-    positivity
-  have hbound (k : ℕ) (hk : k ∈ Finset.Icc 3 M) :
-      (k : ℝ)⁻¹ ^ n ≤ ∫ x in ((k - 1 : ℕ) : ℝ)..(k : ℝ), x ^ (-(n : ℤ)) := by
-    have hk3 : 3 ≤ k := (Finset.mem_Icc.mp hk).1
-    have hhi : ((k - 1 : ℕ) : ℝ) ≤ (k : ℝ) := by exact_mod_cast (by omega : k - 1 ≤ k)
-    have hlo : (2 : ℝ) ≤ ((k - 1 : ℕ) : ℝ) := by exact_mod_cast (by omega : 2 ≤ k - 1)
-    have hmono : ∀ x ∈ Set.Icc ((k - 1 : ℕ) : ℝ) (k : ℝ),
-        (k : ℝ)⁻¹ ^ n ≤ x ^ (-(n : ℤ)) := fun x hx => by
-      have hx_pos : 0 < x := lt_of_lt_of_le (by positivity) (hlo.trans hx.1)
-      rw [_root_.zpow_neg, zpow_natCast, inv_pow]
-      exact inv_anti₀ (pow_pos hx_pos _) (pow_le_pow_left₀ hx_pos.le hx.2 _)
-    have h0not : (0 : ℝ) ∉ Set.uIcc ((k - 1 : ℕ) : ℝ) (k : ℝ) := by
-      rw [Set.uIcc_of_le hhi]
-      intro h0
-      linarith [h0.1]
-    have hint : IntervalIntegrable (fun x : ℝ => x ^ (-(n : ℤ))) volume
-        ((k - 1 : ℕ) : ℝ) (k : ℝ) :=
-      intervalIntegral.intervalIntegrable_zpow (Or.inr h0not)
-    have hconst : (k : ℝ)⁻¹ ^ n = ∫ _ in ((k - 1 : ℕ) : ℝ)..(k : ℝ), ((k : ℝ)⁻¹ ^ n) := by
-      simp only [intervalIntegral.integral_const, smul_eq_mul]
-      have hlen : (k : ℝ) - ((k - 1 : ℕ) : ℝ) = 1 := by
-        have hk1 : (k : ℝ) = ((k - 1 : ℕ) : ℝ) + 1 := by exact_mod_cast (by omega : k = k - 1 + 1)
-        linarith
-      rw [hlen, one_mul]
-    rw [hconst]
-    exact intervalIntegral.integral_mono_on hhi intervalIntegrable_const hint hmono
-  have hsum_int :
-      (∑ k ∈ Finset.Icc 3 M, ∫ x in ((k - 1 : ℕ) : ℝ)..(k : ℝ), x ^ (-(n : ℤ))) =
-        ∫ x in (2 : ℝ)..(M : ℝ), x ^ (-(n : ℤ)) := by
-    let g : ℕ → ℝ := fun k => (k : ℝ)
-    have hreindex : (Finset.Icc 3 M) = (Finset.Ico 2 M).image (· + 1) := by
-      ext k
-      simp only [Finset.mem_Icc, Finset.mem_image, Finset.mem_Ico]
-      constructor
-      · rintro ⟨h1, h2⟩
-        exact ⟨k - 1, ⟨by omega, by omega⟩, by omega⟩
-      · rintro ⟨a, ⟨h1, h2⟩, rfl⟩
-        omega
-    rw [hreindex, Finset.sum_image fun _ _ _ _ => Nat.succ.inj]
-    have heq : (∑ a ∈ Finset.Ico 2 M, ∫ x in ((a + 1 - 1 : ℕ) : ℝ)..((a + 1 : ℕ) : ℝ),
-          x ^ (-(n : ℤ))) =
-        ∑ a ∈ Finset.Ico 2 M, ∫ x in g a..g (a + 1), x ^ (-(n : ℤ)) := by
-      refine Finset.sum_congr rfl fun a _ => ?_
-      simp [g]
-    rw [heq]
-    have h2M : 2 ≤ M := by omega
-    have hadj := intervalIntegral.sum_integral_adjacent_intervals_Ico h2M
-      (f := fun x : ℝ => x ^ (-(n : ℤ))) (μ := volume) fun a ha => by
-        refine intervalIntegral.intervalIntegrable_zpow (Or.inr ?_)
-        have hhi : g a ≤ g (a + 1) := by
-          dsimp only [g]
-          exact_mod_cast Nat.le_succ a
-        have ha2 : (2 : ℝ) ≤ g a := by
-          dsimp only [g]
-          exact_mod_cast ha.1
-        rw [Set.uIcc_of_le hhi]
-        intro h0
-        linarith [h0.1]
-    simpa [g] using hadj
-  have h2M_le : (2 : ℝ) ≤ (M : ℝ) := by exact_mod_cast (by omega : 2 ≤ M)
-  have h0notM : (0 : ℝ) ∉ Set.uIcc (2 : ℝ) (M : ℝ) := by
-    rw [Set.uIcc_of_le h2M_le]
-    intro h0
-    linarith [h0.1]
-  have hne : -(n : ℤ) ≠ -1 := by
-    intro heq
-    have : n = 1 := by omega
-    omega
-  have hint_eval := integral_zpow (a := (2 : ℝ)) (b := (M : ℝ)) (n := -(n : ℤ))
-    (Or.inr ⟨hne, h0notM⟩)
-  have halg :
-      ((M : ℝ) ^ (-(n : ℤ) + 1) - (2 : ℝ) ^ (-(n : ℤ) + 1)) / (((-(n : ℤ) : ℤ) : ℝ) + 1) =
-        ((2 : ℝ) ^ (1 - (n : ℤ)) - (M : ℝ) ^ (1 - (n : ℤ))) / ((n : ℝ) - 1) := by
-    rw [show (-(n : ℤ) + 1 : ℤ) = 1 - (n : ℤ) by ring]
-    have hden : (((-(n : ℤ) : ℤ) : ℝ) + 1) = -((n : ℝ) - 1) := by push_cast; ring
-    rw [hden, div_neg]
-    ring
-  have hn1_gt : (1 : ℝ) < (n : ℝ) := by exact_mod_cast (by omega : 1 < n)
-  have hn2 : (2 : ℝ) ≤ (n : ℝ) := by exact_mod_cast hn
+  · rw [Finset.Icc_eq_empty (by omega), Finset.sum_empty]; positivity
+  let r := n - 1
+  have hr1 : 1 ≤ r := by omega
+  let f : ℕ → ℝ := fun j => ((j + 2 : ℕ) : ℝ)⁻¹ ^ r
+  have hterm (j : ℕ) : ((j + 3 : ℕ) : ℝ)⁻¹ ^ n ≤ f j - f (j + 1) := by
+    have hjp : (0 : ℝ) < ((j + 2 : ℕ) : ℝ) := by positivity
+    have hj3p : (0 : ℝ) < ((j + 3 : ℕ) : ℝ) := by positivity
+    have hbern := one_add_mul_le_pow
+      (le_trans (by norm_num : (-2 : ℝ) ≤ 0) (inv_nonneg.mpr hjp.le)) r
+    have h1add : 1 + ((j + 2 : ℕ) : ℝ)⁻¹ = ((j + 3 : ℕ) : ℝ) / ((j + 2 : ℕ) : ℝ) := by
+      rw [show ((j + 3 : ℕ) : ℝ) = ((j + 2 : ℕ) : ℝ) + 1 by push_cast; ring]
+      field_simp [hjp.ne']
+    have hmul : ((j + 3 : ℕ) : ℝ)⁻¹ ^ r * (1 + (r : ℝ) * ((j + 3 : ℕ) : ℝ)⁻¹) ≤
+        ((j + 3 : ℕ) : ℝ)⁻¹ ^ r * (((j + 3 : ℕ) : ℝ) / ((j + 2 : ℕ) : ℝ)) ^ r := by
+      refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+      calc 1 + (r : ℝ) * ((j + 3 : ℕ) : ℝ)⁻¹
+          ≤ 1 + (r : ℝ) * ((j + 2 : ℕ) : ℝ)⁻¹ := by
+              gcongr
+              norm_num
+        _ ≤ (1 + ((j + 2 : ℕ) : ℝ)⁻¹) ^ r := hbern
+        _ = (((j + 3 : ℕ) : ℝ) / ((j + 2 : ℕ) : ℝ)) ^ r := by rw [h1add]
+    have hpow : ((j + 3 : ℕ) : ℝ)⁻¹ ^ r * (((j + 3 : ℕ) : ℝ) / ((j + 2 : ℕ) : ℝ)) ^ r =
+        f j := by
+      rw [div_pow, mul_div_assoc', ← mul_pow, inv_mul_cancel₀ hj3p.ne', one_pow, one_div, ← inv_pow]
+    have hlhs : ((j + 3 : ℕ) : ℝ)⁻¹ ^ r * (1 + (r : ℝ) * ((j + 3 : ℕ) : ℝ)⁻¹) =
+        f (j + 1) + (r : ℝ) * ((j + 3 : ℕ) : ℝ)⁻¹ ^ n := by
+      rw [mul_add, mul_one, show n = r + 1 by omega, pow_succ]
+      simp only [f, show j + 1 + 2 = j + 3 by omega]
+      ring
+    have hr_le : ((j + 3 : ℕ) : ℝ)⁻¹ ^ n ≤ (r : ℝ) * ((j + 3 : ℕ) : ℝ)⁻¹ ^ n :=
+      le_mul_of_one_le_left (by positivity) (by exact_mod_cast hr1)
+    linarith [hmul, hpow, hlhs]
+  have himg : Finset.Icc 3 M = (Finset.range (M - 2)).image (· + 3) := by
+    ext k
+    simp only [Finset.mem_Icc, Finset.mem_image, Finset.mem_range]
+    exact ⟨fun ⟨h1, h2⟩ => ⟨k - 3, by omega, by omega⟩, fun ⟨j, hj, hk⟩ => by omega⟩
   calc ∑ k ∈ Finset.Icc 3 M, (k : ℝ)⁻¹ ^ n
-      ≤ ∑ k ∈ Finset.Icc 3 M, ∫ x in ((k - 1 : ℕ) : ℝ)..(k : ℝ), x ^ (-(n : ℤ)) :=
-        Finset.sum_le_sum hbound
-    _ = ∫ x in (2 : ℝ)..(M : ℝ), x ^ (-(n : ℤ)) := hsum_int
-    _ = ((2 : ℝ) ^ (1 - (n : ℤ)) - (M : ℝ) ^ (1 - (n : ℤ))) / ((n : ℝ) - 1) :=
-        hint_eval.trans halg
-    _ ≤ (2 : ℝ) ^ (1 - (n : ℤ)) / ((n : ℝ) - 1) := by
-        have hm0 : (0 : ℝ) ≤ (M : ℝ) ^ (1 - (n : ℤ)) := by positivity
-        gcongr
-        linarith
-    _ ≤ (2 : ℝ) ^ (1 - (n : ℤ)) := div_le_self (by positivity) (by linarith [hn2])
+      = ∑ j ∈ Finset.range (M - 2), ((j + 3 : ℕ) : ℝ)⁻¹ ^ n := by
+          rw [himg, Finset.sum_image fun _ _ _ _ => by omega]
+    _ ≤ ∑ j ∈ Finset.range (M - 2), (f j - f (j + 1)) := Finset.sum_le_sum fun j _ => hterm j
+    _ = f 0 - f (M - 2) := Finset.sum_range_sub' f (M - 2)
+    _ ≤ f 0 := sub_le_self _ (by dsimp [f]; positivity)
+    _ = (2 : ℝ) ^ (1 - (n : ℤ)) := by
+          rw [show f 0 = ((2 : ℝ) ^ r)⁻¹ by simp [f, inv_pow], ← zpow_natCast,
+            ← _root_.zpow_neg]
+          congr 1
+          omega
 
 /-- Elementary tail bound for `2 ≤ n`: `∑ p ∈ q.primeFactors, (p : ℝ)⁻¹ ^ n ≤ 2 ^ (-n + 2)`
 ([BrakerskiLangloisPeikertRegevStehle2013], p. 14). -/
@@ -837,20 +781,25 @@ private theorem uniformOfFintype_prod_apply_secret {k q : ℕ} [NeZero q]
     pow_succ, Nat.cast_mul]
   rw [ENNReal.mul_inv (Or.inr (ENNReal.natCast_ne_top _)) (Or.inl (ENNReal.natCast_ne_top _))]
 
-private theorem singleTransform_unif {k q : ℕ} [NeZero q]
+private lemma measurable_singleTransform {k q : ℕ} [NeZero q]
+    (U : Matrix (Fin (k + 1)) (Fin (k + 1)) (ZMod q)) (s₀ : ZMod q) :
+    Measurable fun ((d, (a, b)) : ZMod q × ((Fin k → ZMod q) × UnitAddCircle)) =>
+      (U *ᵥ Fin.cons d a, b + zmodToCircle q (s₀ * d)) :=
+  ((measurable_of_countable fun x : ZMod q × (Fin k → ZMod q) => U *ᵥ Fin.cons x.fst x.snd).comp
+    (measurable_fst.prodMk (measurable_fst.comp measurable_snd))).prodMk
+    ((measurable_snd.comp measurable_snd).add
+      ((measurable_of_countable fun d : ZMod q => zmodToCircle q (s₀ * d)).comp measurable_fst))
+
+/-- Single-sample uniform pushforward under invertible `U`. -/
+lemma singleTransform_unif {k q : ℕ} [NeZero q]
     (U : Matrix (Fin (k + 1)) (Fin (k + 1)) (ZMod q)) (hU : IsUnit U.det) (s₀ : ZMod q) :
     ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod (unifTorusMeasure k q)).map
-      (fun p : ZMod q × ((Fin k → ZMod q) × UnitAddCircle) =>
-        (U *ᵥ Fin.cons p.fst p.snd.1, p.snd.2 + zmodToCircle q (s₀ * p.fst))) =
+      (fun ((d, (a, b)) : ZMod q × ((Fin k → ZMod q) × UnitAddCircle)) =>
+        (U *ᵥ Fin.cons d a, b + zmodToCircle q (s₀ * d))) =
       unifTorusMeasure (k + 1) q := by
   have _ := isProbabilityMeasure_volume_unitAddCircle
   have _ := isProbabilityMeasure_unifTorusMeasure (n := k) (q := q)
-  have hm : Measurable fun p : ZMod q × ((Fin k → ZMod q) × UnitAddCircle) =>
-      (U *ᵥ Fin.cons p.fst p.snd.1, p.snd.2 + zmodToCircle q (s₀ * p.fst)) :=
-    ((measurable_of_countable fun x : ZMod q × (Fin k → ZMod q) => U *ᵥ Fin.cons x.fst x.snd).comp
-      (measurable_fst.prodMk (measurable_fst.comp measurable_snd))).prodMk
-      ((measurable_snd.comp measurable_snd).add
-        ((measurable_of_countable fun d : ZMod q => zmodToCircle q (s₀ * d)).comp measurable_fst))
+  have hm := measurable_singleTransform U s₀
   ext s hs
   rw [Measure.map_apply hm hs, Measure.prod_apply (hm hs),
     PMF.lintegral_toMeasure _ (measurable_measure_prodMk_left (hm hs)), tsum_fintype]
@@ -861,12 +810,11 @@ private theorem singleTransform_unif {k q : ℕ} [NeZero q]
           (volume : Measure UnitAddCircle) {b | (U *ᵥ Fin.cons d a, b) ∈ s} := by
     have hm_slice : MeasurableSet {p : (Fin k → ZMod q) × UnitAddCircle |
         (U *ᵥ Fin.cons d p.fst, p.snd + zmodToCircle q (s₀ * d)) ∈ s} :=
-      hm hs |>.preimage (measurable_const.prodMk measurable_id)
+      (hm hs).preimage (measurable_const.prodMk measurable_id)
     rw [unifTorusMeasure, Measure.prod_apply hm_slice,
       PMF.lintegral_toMeasure _ (measurable_measure_prodMk_left hm_slice), tsum_fintype]
-    refine Finset.sum_congr rfl fun a _ => congrArg _ ?_
-    exact measure_preimage_add_right (volume : Measure UnitAddCircle)
-      (zmodToCircle q (s₀ * d)) {b | (U *ᵥ Fin.cons d a, b) ∈ s}
+    exact Finset.sum_congr rfl fun a _ => congrArg _ (measure_preimage_add_right
+      (volume : Measure UnitAddCircle) (zmodToCircle q (s₀ * d)) {b | (U *ᵥ Fin.cons d a, b) ∈ s})
   calc ∑ d : ZMod q, (PMF.uniformOfFintype (ZMod q)) d *
         (unifTorusMeasure k q) {p : (Fin k → ZMod q) × UnitAddCircle |
           (U *ᵥ Fin.cons d p.fst, p.snd + zmodToCircle q (s₀ * d)) ∈ s}
@@ -878,41 +826,39 @@ private theorem singleTransform_unif {k q : ℕ} [NeZero q]
         exact Finset.sum_congr rfl fun a _ => (mul_assoc _ _ _).symm
     _ = ∑ p : ZMod q × (Fin k → ZMod q),
         ((PMF.uniformOfFintype (ZMod q)) p.fst * (PMF.uniformOfFintype (Fin k → ZMod q)) p.snd) *
-          (volume : Measure UnitAddCircle) {b | (consMulEquiv U hU p, b) ∈ s} := by
-        exact (Fintype.sum_prod_type fun p : ZMod q × (Fin k → ZMod q) =>
+          (volume : Measure UnitAddCircle) {b | (consMulEquiv U hU p, b) ∈ s} :=
+        (Fintype.sum_prod_type fun p : ZMod q × (Fin k → ZMod q) =>
           ((PMF.uniformOfFintype (ZMod q)) p.fst * (PMF.uniformOfFintype (Fin k → ZMod q)) p.snd) *
             (volume : Measure UnitAddCircle) {b | (consMulEquiv U hU p, b) ∈ s}).symm
     _ = ∑ a' : Fin (k + 1) → ZMod q, (PMF.uniformOfFintype (Fin (k + 1) → ZMod q)) a' *
-        (volume : Measure UnitAddCircle) {b | (a', b) ∈ s} := by
-        refine Fintype.sum_equiv (consMulEquiv U hU) _ _ fun p => ?_
-        rw [uniformOfFintype_prod_apply_cons U hU p]
+        (volume : Measure UnitAddCircle) {b | (a', b) ∈ s} :=
+        Fintype.sum_equiv (consMulEquiv U hU) _ _ fun p => by
+          rw [uniformOfFintype_prod_apply_cons U hU p]
     _ = unifTorusMeasure (k + 1) q s := by
         rw [unifTorusMeasure, Measure.prod_apply hs,
           PMF.lintegral_toMeasure _ (measurable_measure_prodMk_left hs), tsum_fintype]
         rfl
 
-private theorem singleTransform_real {k q : ℕ} [NeZero q]
+/-- Single-sample LWE pushforward under invertible `U` sending secret `s` to `s'`. -/
+lemma singleTransform_real {k q : ℕ} [NeZero q]
     (U : Matrix (Fin (k + 1)) (Fin (k + 1)) (ZMod q)) (hU : IsUnit U.det)
     (φ : Measure UnitAddCircle) [IsProbabilityMeasure φ] (s₀ : ZMod q) (s : Fin k → ZMod q)
     (s' : Fin (k + 1) → ZMod q) (hs' : Uᵀ *ᵥ s' = Fin.cons s₀ s) :
     ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod (torusLWELaw q s φ)).map
-      (fun p : ZMod q × ((Fin k → ZMod q) × UnitAddCircle) =>
-        (U *ᵥ Fin.cons p.fst p.snd.1, p.snd.2 + zmodToCircle q (s₀ * p.fst))) =
+      (fun ((d, (a, b)) : ZMod q × ((Fin k → ZMod q) × UnitAddCircle)) =>
+        (U *ᵥ Fin.cons d a, b + zmodToCircle q (s₀ * d))) =
       torusLWELaw q s' φ := by
-  have hm : Measurable fun p : ZMod q × ((Fin k → ZMod q) × UnitAddCircle) =>
-      (U *ᵥ Fin.cons p.fst p.snd.1, p.snd.2 + zmodToCircle q (s₀ * p.fst)) :=
-    ((measurable_of_countable fun x : ZMod q × (Fin k → ZMod q) => U *ᵥ Fin.cons x.fst x.snd).comp
-      (measurable_fst.prodMk (measurable_fst.comp measurable_snd))).prodMk
-      ((measurable_snd.comp measurable_snd).add
-        ((measurable_of_countable fun d : ZMod q => zmodToCircle q (s₀ * d)).comp measurable_fst))
+  have hm := measurable_singleTransform U s₀
   have hdot (d : ZMod q) (a : Fin k → ZMod q) :
       zmodToCircle q (a ⬝ᵥ s) + zmodToCircle q (s₀ * d) =
         zmodToCircle q ((U *ᵥ Fin.cons d a) ⬝ᵥ s') := by
     rw [← map_add]
     congr 1
-    have heq : (U *ᵥ Fin.cons d a) ⬝ᵥ s' = (Fin.cons d a) ⬝ᵥ (Uᵀ *ᵥ s') := by
-      rw [Matrix.dotProduct_mulVec, Matrix.vecMul_transpose]
-    rw [heq, hs']
+    have hheq : (U *ᵥ Fin.cons d a) ⬝ᵥ s' = (Fin.cons d a) ⬝ᵥ (Uᵀ *ᵥ s') := by
+      simp only [dotProduct, Matrix.mulVec, Matrix.transpose_apply, Finset.mul_sum, Finset.sum_mul]
+      rw [Finset.sum_comm]
+      exact Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun i _ => by ring
+    rw [hheq, hs']
     simp only [dotProduct, Fin.sum_univ_succ, Fin.cons_zero, Fin.cons_succ]
     ring
   ext S hS
@@ -923,9 +869,9 @@ private theorem singleTransform_real {k q : ℕ} [NeZero q]
           (U *ᵥ Fin.cons d p.fst, p.snd + zmodToCircle q (s₀ * d)) ∈ S} =
         ∑ a : Fin k → ZMod q, (PMF.uniformOfFintype (Fin k → ZMod q)) a *
           φ {e | (U *ᵥ Fin.cons d a, zmodToCircle q ((U *ᵥ Fin.cons d a) ⬝ᵥ s') + e) ∈ S} := by
-    let Tset : Set ((Fin k → ZMod q) × UnitAddCircle) :=
-      {p | (U *ᵥ Fin.cons d p.fst, p.snd + zmodToCircle q (s₀ * d)) ∈ S}
-    have hT : MeasurableSet Tset := hm hS |>.preimage (measurable_const.prodMk measurable_id)
+    let Tset := {p : (Fin k → ZMod q) × UnitAddCircle |
+      (U *ᵥ Fin.cons d p.fst, p.snd + zmodToCircle q (s₀ * d)) ∈ S}
+    have hT : MeasurableSet Tset := (hm hS).preimage (measurable_const.prodMk measurable_id)
     rw [torusLWELaw, Measure.map_apply (measurable_torusLWE_map q s) hT,
       Measure.prod_apply ((measurable_torusLWE_map q s) hT),
       PMF.lintegral_toMeasure _ (measurable_measure_prodMk_left ((measurable_torusLWE_map q s) hT)),
@@ -940,21 +886,19 @@ private theorem singleTransform_real {k q : ℕ} [NeZero q]
           (U *ᵥ Fin.cons d p.fst, p.snd + zmodToCircle q (s₀ * d)) ∈ S}
       = ∑ d : ZMod q, ∑ a : Fin k → ZMod q,
           ((PMF.uniformOfFintype (ZMod q)) d * (PMF.uniformOfFintype (Fin k → ZMod q)) a) *
-            φ {e | (U *ᵥ Fin.cons d a, zmodToCircle q ((U *ᵥ Fin.cons d a) ⬝ᵥ s') + e) ∈ S} := by
-        refine Finset.sum_congr rfl fun d _ => ?_
-        rw [hrow d, Finset.mul_sum]
-        exact Finset.sum_congr rfl fun a _ => (mul_assoc _ _ _).symm
+            φ {e | (U *ᵥ Fin.cons d a, zmodToCircle q ((U *ᵥ Fin.cons d a) ⬝ᵥ s') + e) ∈ S} :=
+        Finset.sum_congr rfl fun d _ => by
+          rw [hrow d, Finset.mul_sum]; exact Finset.sum_congr rfl fun a _ => (mul_assoc _ _ _).symm
     _ = ∑ p : ZMod q × (Fin k → ZMod q),
         ((PMF.uniformOfFintype (ZMod q)) p.fst * (PMF.uniformOfFintype (Fin k → ZMod q)) p.snd) *
-          φ {e | (consMulEquiv U hU p, zmodToCircle q (consMulEquiv U hU p ⬝ᵥ s') + e) ∈ S} := by
-        exact (Fintype.sum_prod_type fun p : ZMod q × (Fin k → ZMod q) =>
+          φ {e | (consMulEquiv U hU p, zmodToCircle q (consMulEquiv U hU p ⬝ᵥ s') + e) ∈ S} :=
+        (Fintype.sum_prod_type fun p : ZMod q × (Fin k → ZMod q) =>
           ((PMF.uniformOfFintype (ZMod q)) p.fst * (PMF.uniformOfFintype (Fin k → ZMod q)) p.snd) *
-            φ {e | (consMulEquiv U hU p,
-              zmodToCircle q (consMulEquiv U hU p ⬝ᵥ s') + e) ∈ S}).symm
+            φ {e | (consMulEquiv U hU p, zmodToCircle q (consMulEquiv U hU p ⬝ᵥ s') + e) ∈ S}).symm
     _ = ∑ a' : Fin (k + 1) → ZMod q, (PMF.uniformOfFintype (Fin (k + 1) → ZMod q)) a' *
-        φ {e | (a', zmodToCircle q (a' ⬝ᵥ s') + e) ∈ S} := by
-        refine Fintype.sum_equiv (consMulEquiv U hU) _ _ fun p => ?_
-        rw [uniformOfFintype_prod_apply_cons U hU p]
+        φ {e | (a', zmodToCircle q (a' ⬝ᵥ s') + e) ∈ S} :=
+        Fintype.sum_equiv (consMulEquiv U hU) _ _ fun p => by
+          rw [uniformOfFintype_prod_apply_cons U hU p]
     _ = torusLWELaw q s' φ S := by
         rw [torusLWELaw, Measure.map_apply (measurable_torusLWE_map q s') hS,
           Measure.prod_apply ((measurable_torusLWE_map q s') hS),
@@ -1037,6 +981,51 @@ private theorem bind_redKernel_eq_sum {k m q : ℕ} [NeZero q]
   rw [Measure.map_apply hm2 hS, Measure.prod_apply_symm (hm2 hS)]
   rfl
 
+private theorem map_firstErrorlessTransform_pi {k m q : ℕ} [NeZero q]
+    (a' : Fin (k + 1) → ZMod q) (U : Matrix (Fin (k + 1)) (Fin (k + 1)) (ZMod q))
+    (s₀ : ZMod q)
+    (ν : Measure ((Fin k → ZMod q) × UnitAddCircle)) [IsProbabilityMeasure ν]
+    (ν' : Measure ((Fin (k + 1) → ZMod q) × UnitAddCircle)) [IsProbabilityMeasure ν']
+    (hsingle : ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod ν).map
+        (fun p : ZMod q × ((Fin k → ZMod q) × UnitAddCircle) =>
+          (U *ᵥ Fin.cons p.fst p.snd.1, p.snd.2 + zmodToCircle q (s₀ * p.fst))) = ν') :
+    (((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod
+        (Measure.pi fun _ : Fin m => ν)).map
+      fun p => firstErrorlessTransform U a' s₀ p.fst p.snd) =
+      (Measure.dirac (a', zmodToCircle q s₀)).prod (Measure.pi fun _ : Fin m => ν') := by
+  let f : Fin m → ZMod q × ((Fin k → ZMod q) × UnitAddCircle) →
+      (Fin (k + 1) → ZMod q) × UnitAddCircle :=
+    fun _ (d, (a, b)) => (U *ᵥ Fin.cons d a, b + zmodToCircle q (s₀ * d))
+  have hf (i : Fin m) : Measurable (f i) := measurable_singleTransform U s₀
+  have hpi := pi_prod_map_apply (fun _ : Fin m => (PMF.uniformOfFintype (ZMod q)).toMeasure)
+    (fun _ : Fin m => ν) f hf
+  simp_rw [pi_uniform_eq] at hpi
+  have hm_pi : Measurable fun p : (Fin m → ZMod q) ×
+      (Fin m → (Fin k → ZMod q) × UnitAddCircle) => fun i => f i (p.fst i, p.snd i) :=
+    measurable_pi_iff.mpr fun i => by
+      have h1 : Measurable fun p : (Fin m → ZMod q) ×
+          (Fin m → (Fin k → ZMod q) × UnitAddCircle) => p.fst i :=
+        (measurable_pi_apply i).comp measurable_fst
+      have h2 : Measurable fun p : (Fin m → ZMod q) ×
+          (Fin m → (Fin k → ZMod q) × UnitAddCircle) => p.snd i :=
+        (measurable_pi_apply i).comp measurable_snd
+      exact (hf i).comp (h1.prodMk h2)
+  have hmap_comp :
+      (((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod
+        (Measure.pi fun _ : Fin m => ν)).map
+        fun p => ((a', zmodToCircle q s₀), fun i => f i (p.fst i, p.snd i))) =
+        ((((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod
+          (Measure.pi fun _ : Fin m => ν)).map
+          fun p i => f i (p.fst i, p.snd i))).map (fun y => ((a', zmodToCircle q s₀), y)) :=
+    (Measure.map_map (measurable_const.prodMk measurable_id) hm_pi).symm
+  change (((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod
+    (Measure.pi fun _ : Fin m => ν)).map
+    fun p => ((a', zmodToCircle q s₀), fun i => f i (p.fst i, p.snd i))) = _
+  rw [hmap_comp, hpi, show (Measure.pi fun i : Fin m =>
+      ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod ν).map (f i)) =
+      Measure.pi fun _ : Fin m => ν' from congrArg Measure.pi (funext fun _ => hsingle),
+    Measure.dirac_prod]
+
 /-- **Lemma 4.3 (Uniform case conditioned on coprime `a'`)**: pushing `lweUnif k m q` through
 `firstErrorlessRedKernel U a'` gives `firstErrorlessUnifAt m q a'` identically. -/
 theorem firstErrorless_cond_unif_eq {k m q : ℕ} [NeZero q]
@@ -1045,47 +1034,18 @@ theorem firstErrorless_cond_unif_eq {k m q : ℕ} [NeZero q]
     (lweUnif k m q).bind (firstErrorlessRedKernel U a') = firstErrorlessUnifAt m q a' := by
   have _ := isProbabilityMeasure_volume_unitAddCircle
   have _ := isProbabilityMeasure_unifTorusMeasure (n := k) (q := q)
+  have _ := isProbabilityMeasure_unifTorusMeasure (n := k + 1) (q := q)
   rw [bind_redKernel_eq_sum]
-  let ν := Measure.pi fun _ : Fin m => unifTorusMeasure (k + 1) q
   have hterm (s₀ : ZMod q) :
       (((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod (lweUnif k m q)).map
         fun p => firstErrorlessTransform U a' s₀ p.fst p.snd) =
-      (Measure.dirac (a', zmodToCircle q s₀)).prod ν := by
-    let f : Fin m → ZMod q × ((Fin k → ZMod q) × UnitAddCircle) →
-        (Fin (k + 1) → ZMod q) × UnitAddCircle :=
-      fun _ p => (U *ᵥ Fin.cons p.fst p.snd.1, p.snd.2 + zmodToCircle q (s₀ * p.fst))
-    have hf (i : Fin m) : Measurable (f i) :=
-      ((measurable_of_countable fun x : ZMod q × (Fin k → ZMod q) => U *ᵥ Fin.cons x.fst x.snd).comp
-        (measurable_fst.prodMk (measurable_fst.comp measurable_snd))).prodMk
-        ((measurable_snd.comp measurable_snd).add
-          ((measurable_of_countable fun d : ZMod q => zmodToCircle q (s₀ * d)).comp measurable_fst))
-    have hpi := pi_prod_map_apply (fun _ : Fin m => (PMF.uniformOfFintype (ZMod q)).toMeasure)
-      (fun _ : Fin m => unifTorusMeasure k q) f hf
-    simp_rw [pi_uniform_eq] at hpi
-    have hm_pi : Measurable fun p : (Fin m → ZMod q) ×
-        (Fin m → (Fin k → ZMod q) × UnitAddCircle) => fun i => f i (p.fst i, p.snd i) :=
-      Measurable.of_eval fun i => (hf i).comp
-        (((measurable_pi_apply i).comp measurable_fst).prodMk
-          ((measurable_pi_apply i).comp measurable_snd))
-    have hmap_comp :
-        (((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod
-          (Measure.pi fun _ : Fin m => unifTorusMeasure k q)).map
-          fun p => ((a', zmodToCircle q s₀), fun i => f i (p.fst i, p.snd i))) =
-          ((((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod
-            (Measure.pi fun _ : Fin m => unifTorusMeasure k q)).map
-            fun p i => f i (p.fst i, p.snd i))).map (fun y => ((a', zmodToCircle q s₀), y)) :=
-      (Measure.map_map (measurable_const.prodMk measurable_id) hm_pi).symm
-    change (((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod (lweUnif k m q)).map
-      fun p => ((a', zmodToCircle q s₀), fun i => f i (p.fst i, p.snd i))) = _
-    unfold lweUnif
-    rw [hmap_comp, hpi, show (Measure.pi fun i : Fin m =>
-        ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod (unifTorusMeasure k q)).map (f i)) = ν from
-        congrArg Measure.pi (funext fun _ => singleTransform_unif U hU s₀),
-      Measure.dirac_prod]
+      (Measure.dirac (a', zmodToCircle q s₀)).prod
+        (Measure.pi fun _ : Fin m => unifTorusMeasure (k + 1) q) :=
+    map_firstErrorlessTransform_pi a' U s₀ (unifTorusMeasure k q)
+      (unifTorusMeasure (k + 1) q) (singleTransform_unif U hU s₀)
   simp_rw [hterm]
   ext S hS
-  rw [finset_sum_measure_apply]
-  rw [firstErrorlessUnifAt, Measure.prod_apply hS,
+  rw [finset_sum_measure_apply, firstErrorlessUnifAt, Measure.prod_apply hS,
     lintegral_map (measurable_measure_prodMk_left hS) (measurable_of_countable _),
     PMF.lintegral_toMeasure _ (measurable_of_countable _), tsum_fintype]
   refine Finset.sum_congr rfl fun s₀ _ => ?_
@@ -1108,18 +1068,12 @@ theorem firstErrorless_cond_real_eq {k m q : ℕ} [NeZero q]
         (Measure.pi fun _ : Fin m => torusLWELaw q s' φ) :=
     Measure.measurable_of_measurable_coe _ fun _ _ => measurable_of_countable _
   ext S hS
-  rw [Measure.bind_apply hS (measurable_firstErrorlessRedKernel U a').aemeasurable,
-    lweRealAvg]
-  have hbind_eq :
-      (∫⁻ xs, firstErrorlessRedKernel U a' xs S ∂
-        ((PMF.uniformOfFintype (Fin k → ZMod q)).toMeasure.bind fun s =>
-          Measure.pi fun _ : Fin m => torusLWELaw q s φ)) =
-        ∫⁻ s, ∫⁻ xs, firstErrorlessRedKernel U a' xs S ∂
-          (Measure.pi fun _ : Fin m => torusLWELaw q s φ) ∂
-          (PMF.uniformOfFintype (Fin k → ZMod q)).toMeasure :=
-    Measure.lintegral_bind hm_bind.aemeasurable
-      ((Measure.measurable_coe hS).comp (measurable_firstErrorlessRedKernel U a')).aemeasurable
-  rw [hbind_eq, PMF.lintegral_toMeasure _ (measurable_of_countable _), tsum_fintype]
+  have hm_coe : Measurable fun xs : Fin m → (Fin k → ZMod q) × UnitAddCircle =>
+      firstErrorlessRedKernel U a' xs S :=
+    (Measure.measurable_coe hS).comp (measurable_firstErrorlessRedKernel U a')
+  rw [Measure.bind_apply hS (measurable_firstErrorlessRedKernel U a').aemeasurable, lweRealAvg,
+    Measure.lintegral_bind hm_bind.aemeasurable hm_coe.aemeasurable,
+    PMF.lintegral_toMeasure _ (measurable_of_countable _), tsum_fintype]
   have hinner (s : Fin k → ZMod q) :
       ∫⁻ xs, firstErrorlessRedKernel U a' xs S ∂(Measure.pi fun _ : Fin m => torusLWELaw q s φ) =
         ∑ s₀ : ZMod q, (PMF.uniformOfFintype (ZMod q)) s₀ *
@@ -1127,8 +1081,8 @@ theorem firstErrorless_cond_real_eq {k m q : ℕ} [NeZero q]
             (Measure.pi fun _ : Fin m => torusLWELaw q (secretEquiv U hU (s₀, s)) φ)) S := by
     have hb := congrArg (fun ν => ν S)
       (bind_redKernel_eq_sum (Measure.pi fun _ : Fin m => torusLWELaw q s φ) U a')
-    rw [Measure.bind_apply hS (measurable_firstErrorlessRedKernel U a').aemeasurable] at hb
-    rw [finset_sum_measure_apply] at hb
+    rw [Measure.bind_apply hS (measurable_firstErrorlessRedKernel U a').aemeasurable,
+      finset_sum_measure_apply] at hb
     rw [hb]
     refine Finset.sum_congr rfl fun s₀ _ => ?_
     rw [smul_apply, smul_eq_mul]
@@ -1138,44 +1092,8 @@ theorem firstErrorless_cond_real_eq {k m q : ℕ} [NeZero q]
     have hadot : a' ⬝ᵥ s' = s₀ := by
       have ha' : a' = Uᵀ 0 := funext fun i => (hcol i).symm
       rw [ha', show Uᵀ 0 ⬝ᵥ s' = (Uᵀ *ᵥ s') 0 from rfl, hs'_eq, Fin.cons_zero]
-    let f : Fin m → ZMod q × ((Fin k → ZMod q) × UnitAddCircle) →
-        (Fin (k + 1) → ZMod q) × UnitAddCircle :=
-      fun _ p => (U *ᵥ Fin.cons p.fst p.snd.1, p.snd.2 + zmodToCircle q (s₀ * p.fst))
-    have hf (i : Fin m) : Measurable (f i) :=
-      ((measurable_of_countable fun x : ZMod q × (Fin k → ZMod q) => U *ᵥ Fin.cons x.fst x.snd).comp
-        (measurable_fst.prodMk (measurable_fst.comp measurable_snd))).prodMk
-        ((measurable_snd.comp measurable_snd).add
-          ((measurable_of_countable fun d : ZMod q => zmodToCircle q (s₀ * d)).comp measurable_fst))
-    have hpi := pi_prod_map_apply (fun _ : Fin m => (PMF.uniformOfFintype (ZMod q)).toMeasure)
-      (fun _ : Fin m => torusLWELaw q s φ) f hf
-    simp_rw [pi_uniform_eq] at hpi
-    have hm_pi : Measurable fun p : (Fin m → ZMod q) ×
-        (Fin m → (Fin k → ZMod q) × UnitAddCircle) => fun i => f i (p.fst i, p.snd i) :=
-      Measurable.of_eval fun i => (hf i).comp
-        (((measurable_pi_apply i).comp measurable_fst).prodMk
-          ((measurable_pi_apply i).comp measurable_snd))
-    have hmap_eq : (((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod
-          (Measure.pi fun _ : Fin m => torusLWELaw q s φ)).map
-        fun p => firstErrorlessTransform U a' s₀ p.fst p.snd) =
-        (Measure.dirac (a', zmodToCircle q s₀)).prod
-          (Measure.pi fun _ : Fin m => torusLWELaw q s' φ) := by
-      have hcomp : (((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod
-            (Measure.pi fun _ : Fin m => torusLWELaw q s φ)).map
-          fun p => ((a', zmodToCircle q s₀), fun i => f i (p.fst i, p.snd i))) =
-          ((((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod
-            (Measure.pi fun _ : Fin m => torusLWELaw q s φ)).map
-              fun p i => f i (p.fst i, p.snd i))).map
-            (fun y => ((a', zmodToCircle q s₀), y)) :=
-        (Measure.map_map (measurable_const.prodMk measurable_id) hm_pi).symm
-      change (((PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod
-          (Measure.pi fun _ : Fin m => torusLWELaw q s φ)).map
-        fun p => ((a', zmodToCircle q s₀), fun i => f i (p.fst i, p.snd i))) = _
-      rw [hcomp, hpi, show (Measure.pi fun i : Fin m =>
-          ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod (torusLWELaw q s φ)).map (f i)) =
-          Measure.pi fun _ : Fin m => torusLWELaw q s' φ from
-          congrArg Measure.pi (funext fun _ => singleTransform_real U hU φ s₀ s s' hs'_eq),
-        Measure.dirac_prod]
-    rw [hmap_eq, hadot]
+    rw [map_firstErrorlessTransform_pi a' U s₀ (torusLWELaw q s φ) (torusLWELaw q s' φ)
+      (singleTransform_real U hU φ s₀ s s' hs'_eq), hadot]
   simp_rw [hinner, Finset.mul_sum, ← mul_assoc]
   rw [Finset.sum_comm, ← Fintype.sum_prod_type']
   have hequiv :
@@ -1185,13 +1103,14 @@ theorem firstErrorless_cond_real_eq {k m q : ℕ} [NeZero q]
             (Measure.pi fun _ : Fin m => torusLWELaw q (secretEquiv U hU p) φ)) S) =
       ∑ s' : Fin (k + 1) → ZMod q, (PMF.uniformOfFintype (Fin (k + 1) → ZMod q)) s' *
         ((Measure.dirac (a', zmodToCircle q (a' ⬝ᵥ s'))).prod
-          (Measure.pi fun _ : Fin m => torusLWELaw q s' φ)) S := by
-    refine Fintype.sum_equiv (secretEquiv U hU) _ _ fun p => ?_
-    rw [uniformOfFintype_prod_apply_secret U hU p]
+          (Measure.pi fun _ : Fin m => torusLWELaw q s' φ)) S :=
+    Fintype.sum_equiv (secretEquiv U hU) _ _ fun p => by
+      rw [uniformOfFintype_prod_apply_secret U hU p]
   rw [hequiv, firstErrorlessRealAvgAt, Measure.bind_apply hS hm_real.aemeasurable,
     PMF.lintegral_toMeasure _ (measurable_of_countable _), tsum_fintype]
 
-private theorem firstErrorlessUnif_eq_sum {k m q : ℕ} [NeZero q] :
+/-- Decomposition of `firstErrorlessUnif` by uniform conditioning on the first `a'`. -/
+theorem firstErrorlessUnif_eq_sum {k m q : ℕ} [NeZero q] :
     firstErrorlessUnif (k + 1) m q =
       ∑ a' : Fin (k + 1) → ZMod q,
         (PMF.uniformOfFintype (Fin (k + 1) → ZMod q)) a' • firstErrorlessUnifAt m q a' := by
@@ -1213,7 +1132,8 @@ private theorem firstErrorlessUnif_eq_sum {k m q : ℕ} [NeZero q] :
     lintegral_map (measurable_measure_prodMk_left hS) (measurable_of_countable _),
     PMF.lintegral_toMeasure _ (measurable_of_countable _), tsum_fintype]
 
-private theorem firstErrorlessRealAvg_eq_sum {k m q : ℕ} [NeZero q] (φ : Measure UnitAddCircle)
+/-- Decomposition of `firstErrorlessRealAvg` by uniform conditioning on the first `a'`. -/
+theorem firstErrorlessRealAvg_eq_sum {k m q : ℕ} [NeZero q] (φ : Measure UnitAddCircle)
     [IsProbabilityMeasure φ] :
     firstErrorlessRealAvg (k + 1) m q φ =
       ∑ a' : Fin (k + 1) → ZMod q,
@@ -1488,6 +1408,49 @@ private theorem integral_bind_redKernel {k m q : ℕ} [NeZero q]
   (integral_bind_redKernel_lhs μ U a' hA_meas hA_bd).trans
     (integral_bind_redKernel_rhs μ U a' hA_meas hA_bd).symm
 
+/-- Expectation decomposition of `firstErrorlessReduceDist Ufn A` over probability measure
+`μ`. -/
+lemma firstErrorlessReduceDist_integral {k m q : ℕ} [NeZero q]
+    (Ufn : ∀ a' : Fin (k + 1) → ZMod q, Nat.Coprime (vecGcd a') q →
+      Matrix (Fin (k + 1)) (Fin (k + 1)) (ZMod q))
+    (μ : Measure (Fin m → (Fin k → ZMod q) × UnitAddCircle)) [IsProbabilityMeasure μ]
+    {A : ((Fin (k + 1) → ZMod q) × UnitAddCircle) ×
+      (Fin m → (Fin (k + 1) → ZMod q) × UnitAddCircle) → ℝ}
+    (hA_meas : Measurable A) (hA_bd : ∀ y, A y ∈ Set.Icc 0 1) :
+    ∫ xs, firstErrorlessReduceDist Ufn A xs ∂μ =
+      ∑ a' : Fin (k + 1) → ZMod q,
+        ((PMF.uniformOfFintype (Fin (k + 1) → ZMod q)) a').toReal *
+          if h : Nat.Coprime (vecGcd a') q then
+            ∫ y, A y ∂(μ.bind (firstErrorlessRedKernel (Ufn a' h) a'))
+          else 0 := by
+  let w : (Fin (k + 1) → ZMod q) → ℝ := fun a' =>
+    ((PMF.uniformOfFintype (Fin (k + 1) → ZMod q)) a').toReal
+  have hint_term (a' : Fin (k + 1) → ZMod q) :
+      Integrable (fun xs => w a' * if h : Nat.Coprime (vecGcd a') q then
+        ∫ y, A y ∂(firstErrorlessRedKernel (Ufn a' h) a' xs) else 0) μ := by
+    by_cases h : Nat.Coprime (vecGcd a') q
+    · simp only [dite_eq_left h]
+      refine Integrable.of_bound ((measurable_const.mul
+        (measurable_integral_redKernel _ _ hA_meas hA_bd)).aestronglyMeasurable) (w a')
+        (.of_forall fun xs => ?_)
+      have _ := isProbabilityMeasure_firstErrorlessRedKernel (Ufn a' h) a' xs
+      have hi : (∫ y, A y ∂(firstErrorlessRedKernel (Ufn a' h) a' xs)) ∈ Set.Icc 0 1 :=
+        ⟨integral_nonneg fun y => (hA_bd y).1, (integral_mono_of_nonneg
+          (.of_forall fun y => (hA_bd y).1) (integrable_const 1)
+          (.of_forall fun y => (hA_bd y).2)).trans_eq (by simp)⟩
+      rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg ENNReal.toReal_nonneg, abs_of_nonneg hi.1]
+      exact mul_le_of_le_one_right ENNReal.toReal_nonneg hi.2
+    · simp only [dite_eq_right h, mul_zero]
+      exact integrable_zero _ ℝ μ
+  change (∫ xs, ∑ a', w a' * (if h : Nat.Coprime (vecGcd a') q then
+    ∫ y, A y ∂(firstErrorlessRedKernel (Ufn a' h) a' xs) else 0) ∂μ) = _
+  rw [integral_finsetSum Finset.univ fun a' _ => hint_term a']
+  refine Finset.sum_congr rfl fun a' _ => ?_
+  by_cases h : Nat.Coprime (vecGcd a') q
+  · simp only [dite_eq_left h]
+    rw [integral_const_mul, integral_bind_redKernel μ (Ufn a' h) a' hA_meas hA_bd]
+  · simp only [dite_eq_right h, mul_zero, integral_zero]
+
 /-- **Lemma 4.3** ([BrakerskiLangloisPeikertRegevStehle2013], pp. 13–14): reduction from
 `k`-dimensional LWE to `(k + 1)`-dimensional first-is-errorless LWE loses distinguishing advantage
 at most
@@ -1506,69 +1469,29 @@ theorem firstErrorless_advantage_le {k m q : ℕ} [NeZero q]
       |∫ xs, firstErrorlessReduceDist Ufn A xs ∂(lweRealAvg k m q φ) -
           ∫ xs, firstErrorlessReduceDist Ufn A xs ∂(lweUnif k m q)| +
         ∑ p ∈ q.primeFactors, (p : ℝ)⁻¹ ^ (k + 1) := by
-  have _ : IsProbabilityMeasure (lweRealAvg k m q φ) := by
-    unfold lweRealAvg
-    have hm : Measurable fun s : Fin k → ZMod q =>
-        Measure.pi fun _ : Fin m => torusLWELaw q s φ :=
+  have _ : IsProbabilityMeasure (lweRealAvg k m q φ) := ⟨by
+    have hm : Measurable fun s : Fin k → ZMod q => Measure.pi fun _ : Fin m => torusLWELaw q s φ :=
       Measure.measurable_of_measurable_coe _ fun _ _ => measurable_of_countable _
-    constructor
-    rw [Measure.bind_apply MeasurableSet.univ hm.aemeasurable]
-    simp
+    rw [lweRealAvg, Measure.bind_apply MeasurableSet.univ hm.aemeasurable]; simp⟩
   let w : (Fin (k + 1) → ZMod q) → ℝ := fun a' =>
     ((PMF.uniformOfFintype (Fin (k + 1) → ZMod q)) a').toReal
-  have int_bd (μ : Measure (Fin m → (Fin k → ZMod q) × UnitAddCircle))
-      [IsProbabilityMeasure μ] :
-      ∫ xs, firstErrorlessReduceDist Ufn A xs ∂μ =
-        ∑ a' : Fin (k + 1) → ZMod q, w a' *
-          if h : Nat.Coprime (vecGcd a') q then
-            ∫ y, A y ∂(μ.bind (firstErrorlessRedKernel (Ufn a' h) a'))
-          else 0 := by
-    have hint_term (a' : Fin (k + 1) → ZMod q) :
-        Integrable (fun xs => w a' * if h : Nat.Coprime (vecGcd a') q then
-          ∫ y, A y ∂(firstErrorlessRedKernel (Ufn a' h) a' xs) else 0) μ := by
-      by_cases h : Nat.Coprime (vecGcd a') q
-      · simp only [dite_eq_left h]
-        refine Integrable.of_bound
-          ((measurable_const.mul
-            (measurable_integral_redKernel _ _ hA_meas hA_bd)).aestronglyMeasurable)
-          (w a') (.of_forall fun xs => ?_)
-        have _ := isProbabilityMeasure_firstErrorlessRedKernel (Ufn a' h) a' xs
-        have hi : (∫ y, A y ∂(firstErrorlessRedKernel (Ufn a' h) a' xs)) ∈ Set.Icc 0 1 :=
-          ⟨integral_nonneg fun y => (hA_bd y).1,
-            (integral_mono_of_nonneg (.of_forall fun y => (hA_bd y).1) (integrable_const 1)
-              (.of_forall fun y => (hA_bd y).2)).trans_eq (by simp)⟩
-        rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg ENNReal.toReal_nonneg, abs_of_nonneg hi.1]
-        exact mul_le_of_le_one_right ENNReal.toReal_nonneg hi.2
-      · simp only [dite_eq_right h, mul_zero]
-        exact integrable_zero _ _ _
-    change (∫ xs, ∑ a', w a' * (if h : Nat.Coprime (vecGcd a') q then
-      ∫ y, A y ∂(firstErrorlessRedKernel (Ufn a' h) a' xs) else 0) ∂μ) = _
-    rw [integral_finsetSum Finset.univ fun a' _ => hint_term a']
-    refine Finset.sum_congr rfl fun a' _ => ?_
-    by_cases h : Nat.Coprime (vecGcd a') q
-    · simp only [dite_eq_left h, integral_const_mul]
-      exact congrArg (w a' * ·) (integral_bind_redKernel μ (Ufn a' h) a' hA_meas hA_bd)
-    · simp only [dite_eq_right h, mul_zero, integral_zero]
-  have hr_eq :
-      ∫ y, A y ∂(firstErrorlessRealAvg (k + 1) m q φ) =
-        ∑ a' : Fin (k + 1) → ZMod q, w a' *
-          ∫ y, A y ∂(firstErrorlessRealAvgAt m q φ a') := by
+  have hA_int (ρ : Measure _) [IsFiniteMeasure ρ] : Integrable A ρ :=
+    Integrable.of_bound hA_meas.aestronglyMeasurable 1 (.of_forall fun y => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (hA_bd y).1]; exact (hA_bd y).2)
+  have hA_Icc (ρ : Measure _) [IsProbabilityMeasure ρ] : (∫ y, A y ∂ρ) ∈ Set.Icc 0 1 :=
+    ⟨integral_nonneg fun y => (hA_bd y).1, (integral_mono_of_nonneg
+      (.of_forall fun y => (hA_bd y).1) (integrable_const 1)
+      (.of_forall fun y => (hA_bd y).2)).trans_eq (by simp)⟩
+  have hr_eq : ∫ y, A y ∂(firstErrorlessRealAvg (k + 1) m q φ) =
+      ∑ a', w a' * ∫ y, A y ∂(firstErrorlessRealAvgAt m q φ a') := by
     rw [firstErrorlessRealAvg_eq_sum φ]
-    exact integral_finsetSum_smul_measure Finset.univ _ (fun a' _ => PMF.apply_ne_top _ _) _
-      fun a' _ => by
-        have _ := isProbabilityMeasure_firstErrorlessRealAvgAt m q φ a'
-        exact Integrable.of_bound hA_meas.aestronglyMeasurable 1 (.of_forall fun y => by
-          rw [Real.norm_eq_abs, abs_of_nonneg (hA_bd y).1]; exact (hA_bd y).2)
-  have hu_eq :
-      ∫ y, A y ∂(firstErrorlessUnif (k + 1) m q) =
-        ∑ a' : Fin (k + 1) → ZMod q, w a' *
-          ∫ y, A y ∂(firstErrorlessUnifAt m q a') := by
+    exact integral_finsetSum_smul_measure _ _ (fun _ _ => PMF.apply_ne_top _ _) _ fun a' _ => by
+      have _ := isProbabilityMeasure_firstErrorlessRealAvgAt m q φ a'; exact hA_int _
+  have hu_eq : ∫ y, A y ∂(firstErrorlessUnif (k + 1) m q) =
+      ∑ a', w a' * ∫ y, A y ∂(firstErrorlessUnifAt m q a') := by
     rw [firstErrorlessUnif_eq_sum]
-    exact integral_finsetSum_smul_measure Finset.univ _ (fun a' _ => PMF.apply_ne_top _ _) _
-      fun a' _ => by
-        have _ := isProbabilityMeasure_firstErrorlessUnifAt m q a'
-        exact Integrable.of_bound hA_meas.aestronglyMeasurable 1 (.of_forall fun y => by
-          rw [Real.norm_eq_abs, abs_of_nonneg (hA_bd y).1]; exact (hA_bd y).2)
+    exact integral_finsetSum_smul_measure _ _ (fun _ _ => PMF.apply_ne_top _ _) _ fun a' _ => by
+      have _ := isProbabilityMeasure_firstErrorlessUnifAt m q a'; exact hA_int _
   have hdiff_split :
       (∫ y, A y ∂(firstErrorlessRealAvg (k + 1) m q φ) -
           ∫ y, A y ∂(firstErrorlessUnif (k + 1) m q)) =
@@ -1577,7 +1500,8 @@ theorem firstErrorless_advantage_le {k m q : ℕ} [NeZero q]
           ∑ a' : Fin (k + 1) → ZMod q, if Nat.Coprime (vecGcd a') q then 0 else
             w a' * (∫ y, A y ∂(firstErrorlessRealAvgAt m q φ a') -
               ∫ y, A y ∂(firstErrorlessUnifAt m q a')) := by
-    rw [hr_eq, hu_eq, int_bd (lweRealAvg k m q φ), int_bd (lweUnif k m q),
+    rw [hr_eq, hu_eq, firstErrorlessReduceDist_integral Ufn _ hA_meas hA_bd,
+      firstErrorlessReduceDist_integral Ufn _ hA_meas hA_bd,
       ← Finset.sum_sub_distrib, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
     refine Finset.sum_congr rfl fun a' _ => ?_
     by_cases h : Nat.Coprime (vecGcd a') q
@@ -1585,47 +1509,36 @@ theorem firstErrorless_advantage_le {k m q : ℕ} [NeZero q]
       rw [firstErrorless_cond_real_eq a' (Ufn a' h) (hU_unit a' h) (hU_col a' h) φ,
         firstErrorless_cond_unif_eq a' (Ufn a' h) (hU_unit a' h)]
       ring
-    · simp only [dite_eq_right h, ite_eq_right h]
-      ring
-  have hbad_abs (a' : Fin (k + 1) → ZMod q) :
-      |∫ y, A y ∂(firstErrorlessRealAvgAt m q φ a') -
-          ∫ y, A y ∂(firstErrorlessUnifAt m q a')| ≤ 1 := by
-    have _ := isProbabilityMeasure_firstErrorlessRealAvgAt m q φ a'
-    have _ := isProbabilityMeasure_firstErrorlessUnifAt m q a'
-    have hi1 : (∫ y, A y ∂(firstErrorlessRealAvgAt m q φ a')) ∈ Set.Icc 0 1 :=
-      ⟨integral_nonneg fun y => (hA_bd y).1,
-        (integral_mono_of_nonneg (.of_forall fun y => (hA_bd y).1) (integrable_const 1)
-          (.of_forall fun y => (hA_bd y).2)).trans_eq (by simp)⟩
-    have hi2 : (∫ y, A y ∂(firstErrorlessUnifAt m q a')) ∈ Set.Icc 0 1 :=
-      ⟨integral_nonneg fun y => (hA_bd y).1,
-        (integral_mono_of_nonneg (.of_forall fun y => (hA_bd y).1) (integrable_const 1)
-          (.of_forall fun y => (hA_bd y).2)).trans_eq (by simp)⟩
-    rw [abs_le]
-    constructor <;> linarith [hi1.1, hi1.2, hi2.1, hi2.2]
+    · simp [h]; ring
   have hbad_sum :
       |∑ a' : Fin (k + 1) → ZMod q, if Nat.Coprime (vecGcd a') q then 0 else
           w a' * (∫ y, A y ∂(firstErrorlessRealAvgAt m q φ a') -
             ∫ y, A y ∂(firstErrorlessUnifAt m q a'))| ≤
         ∑ p ∈ q.primeFactors, (p : ℝ)⁻¹ ^ (k + 1) := by
     calc |∑ a', _|
-        ≤ ∑ a' : Fin (k + 1) → ZMod q, |if Nat.Coprime (vecGcd a') q then 0 else
-            w a' * (∫ y, A y ∂(firstErrorlessRealAvgAt m q φ a') -
+        ≤ ∑ a', |if Nat.Coprime (vecGcd a') q then 0 else w a' *
+            (∫ y, A y ∂(firstErrorlessRealAvgAt m q φ a') -
               ∫ y, A y ∂(firstErrorlessUnifAt m q a'))| := Finset.abs_sum_le_sum_abs _ _
-      _ ≤ ∑ a' : Fin (k + 1) → ZMod q,
-            if ¬ Nat.Coprime (vecGcd a') q then w a' else 0 := by
+      _ ≤ ∑ a', if ¬ Nat.Coprime (vecGcd a') q then w a' else 0 := by
           refine Finset.sum_le_sum fun a' _ => ?_
           by_cases h : Nat.Coprime (vecGcd a') q
           · simp [h]
-          · simp only [h, ↓reduceIte, not_false_eq_true, abs_mul]
+          · have _ := isProbabilityMeasure_firstErrorlessRealAvgAt m q φ a'
+            have _ := isProbabilityMeasure_firstErrorlessUnifAt m q a'
+            have h1 := hA_Icc (firstErrorlessRealAvgAt m q φ a')
+            have h2 := hA_Icc (firstErrorlessUnifAt m q a')
+            have hbd : |∫ y, A y ∂(firstErrorlessRealAvgAt m q φ a') -
+                ∫ y, A y ∂(firstErrorlessUnifAt m q a')| ≤ 1 :=
+              abs_le.mpr ⟨by linarith [h1.1, h2.2], by linarith [h1.2, h2.1]⟩
+            simp only [h, ↓reduceIte, not_false_eq_true, abs_mul]
             rw [abs_of_nonneg ENNReal.toReal_nonneg]
-            exact mul_le_of_le_one_right ENNReal.toReal_nonneg (hbad_abs a')
+            exact mul_le_of_le_one_right ENNReal.toReal_nonneg hbd
       _ = ((PMF.uniformOfFintype (Fin (k + 1) → ZMod q)).toOuterMeasure
             {a' | ¬ Nat.Coprime (vecGcd a') q}).toReal := by
-          rw [PMF.toOuterMeasure_apply_fintype,
-            ENNReal.toReal_sum (fun a' _ =>
-              ne_top_of_le_ne_top (PMF.apply_ne_top _ _) (Set.indicator_le_self _ _ _))]
-          refine Finset.sum_congr rfl fun a' _ => ?_
-          by_cases h : ¬ Nat.Coprime (vecGcd a') q <;> simp [h, w]
+          rw [PMF.toOuterMeasure_apply_fintype, ENNReal.toReal_sum (fun a' _ =>
+            ne_top_of_le_ne_top (PMF.apply_ne_top _ _) (Set.indicator_le_self _ _ _))]
+          exact Finset.sum_congr rfl fun a' _ => by
+            by_cases h : ¬ Nat.Coprime (vecGcd a') q <;> simp [h, w]
       _ ≤ ∑ p ∈ q.primeFactors, (p : ℝ)⁻¹ ^ (k + 1) := badVec_prob_le_primeFactors (k + 1) q
   rw [hdiff_split]
   exact (abs_add_le _ _).trans (add_le_add le_rfl hbad_sum)

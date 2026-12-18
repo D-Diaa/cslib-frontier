@@ -167,39 +167,39 @@ private theorem norm_toEuclideanLin_transpose_le {m r : ℕ} (A : Matrix (Fin m)
 
 /-- If every singular value of `A : Matrix (Fin m) (Fin r) ℝ` is at most `ξ` (`0 ≤ ξ`), then
 `ξ ^ 2 • 1 - A * Aᵀ` is positive semidefinite. -/
+private lemma dotProduct_sub_mul_transpose_eq {m r : ℕ} (A : Matrix (Fin m) (Fin r) ℝ)
+    (ξ : ℝ) (x : EuclideanSpace ℝ (Fin m)) :
+    star x.ofLp ⬝ᵥ (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - A * Aᵀ) *ᵥ x.ofLp =
+      ξ ^ 2 * ‖x‖ ^ 2 - ‖(Matrix.toEuclideanLin Aᵀ) x‖ ^ 2 := by
+  have hnormx : ‖x‖ ^ 2 = x.ofLp ⬝ᵥ x.ofLp := by
+    rw [← real_inner_self_eq_norm_sq, EuclideanSpace.inner_eq_star_dotProduct, star_trivial]
+  have hnormy : ‖(Matrix.toEuclideanLin Aᵀ) x‖ ^ 2 = (Aᵀ *ᵥ x.ofLp) ⬝ᵥ (Aᵀ *ᵥ x.ofLp) := by
+    rw [← real_inner_self_eq_norm_sq, EuclideanSpace.inner_eq_star_dotProduct, star_trivial]; rfl
+  rw [star_trivial, Matrix.sub_mulVec, dotProduct_sub, Matrix.smul_mulVec,
+    Matrix.one_mulVec, dotProduct_smul, smul_eq_mul, ← Matrix.mulVec_mulVec,
+    Matrix.dotProduct_mulVec, ← Matrix.mulVec_transpose, hnormx, hnormy]
+
+/-- If every singular value of `A` is at most `ξ` (`0 ≤ ξ`), then `ξ ^ 2 • 1 - A * Aᵀ` is positive
+semidefinite. -/
 theorem posSemidef_sub_mul_transpose_of_singularValues_le {m r : ℕ} (A : Matrix (Fin m) (Fin r) ℝ)
     {ξ : ℝ} (hξ : 0 ≤ ξ)
     (hsv : ∀ k : Fin (Fintype.card (Fin r)), Cslib.ForMathlib.Matrix.singularValues A k ≤ ξ) :
     (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - A * Aᵀ).PosSemidef := by
-  have hA : ∀ v, ‖(Matrix.toEuclideanLin A) v‖ ≤ ξ * ‖v‖ :=
-    (norm_toEuclideanLin_le_iff_singularValues_le A hξ).mpr hsv
-  have hAT : ∀ x, ‖(Matrix.toEuclideanLin Aᵀ) x‖ ≤ ξ * ‖x‖ :=
-    norm_toEuclideanLin_transpose_le A hξ hA
+  have hAT := norm_toEuclideanLin_transpose_le A hξ
+    ((norm_toEuclideanLin_le_iff_singularValues_le A hξ).mpr hsv)
   have hHerm : (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - A * Aᵀ).IsHermitian := by
     have h1 : (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ)).IsHermitian := by
-      ext i j
-      simp [Matrix.one_apply, eq_comm]
+      ext i j; simp [Matrix.one_apply, eq_comm]
     have h2 : (A * Aᵀ).IsHermitian := by
       simpa [Matrix.conjTranspose_eq_transpose_of_trivial] using
         Matrix.isHermitian_mul_conjTranspose_self A
     exact h1.sub h2
   refine Matrix.PosSemidef.of_dotProduct_mulVec_nonneg hHerm fun x => ?_
   let xv : EuclideanSpace ℝ (Fin m) := WithLp.toLp 2 x
-  have hquad : star x ⬝ᵥ (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - A * Aᵀ) *ᵥ x =
-      ξ ^ 2 * ‖xv‖ ^ 2 - ‖(Matrix.toEuclideanLin Aᵀ) xv‖ ^ 2 := by
-    have hnormx : ‖xv‖ ^ 2 = x ⬝ᵥ x := by
-      rw [← real_inner_self_eq_norm_sq, EuclideanSpace.inner_eq_star_dotProduct, star_trivial]
-    have hnormy : ‖(Matrix.toEuclideanLin Aᵀ) xv‖ ^ 2 = (Aᵀ *ᵥ x) ⬝ᵥ (Aᵀ *ᵥ x) := by
-      rw [← real_inner_self_eq_norm_sq, EuclideanSpace.inner_eq_star_dotProduct, star_trivial]
-      rfl
-    rw [star_trivial, Matrix.sub_mulVec, dotProduct_sub, Matrix.smul_mulVec,
-      Matrix.one_mulVec, dotProduct_smul, smul_eq_mul, ← Matrix.mulVec_mulVec,
-      Matrix.dotProduct_mulVec, ← Matrix.mulVec_transpose, hnormx, hnormy]
-  rw [hquad, sub_nonneg]
-  have hle : ‖(Matrix.toEuclideanLin Aᵀ) xv‖ ≤ ξ * ‖xv‖ := hAT xv
-  have hsq_le : ‖(Matrix.toEuclideanLin Aᵀ) xv‖ ^ 2 ≤ (ξ * ‖xv‖) ^ 2 := by
-    nlinarith [norm_nonneg ((Matrix.toEuclideanLin Aᵀ) xv), mul_nonneg hξ (norm_nonneg xv)]
-  simpa [mul_pow] using hsq_le
+  rw [show star x ⬝ᵥ _ = star xv.ofLp ⬝ᵥ _ from rfl, dotProduct_sub_mul_transpose_eq, sub_nonneg]
+  have hsq : ‖(Matrix.toEuclideanLin Aᵀ) xv‖ ^ 2 ≤ (ξ * ‖xv‖) ^ 2 := by
+    nlinarith [hAT xv, norm_nonneg ((Matrix.toEuclideanLin Aᵀ) xv), mul_nonneg hξ (norm_nonneg xv)]
+  simpa [mul_pow] using hsq
 
 /-- Conversely, if `ξ ^ 2 • 1 - A * Aᵀ` is positive semidefinite and `0 ≤ ξ`, then every singular
 value of `A` is at most `ξ`. -/
@@ -207,24 +207,12 @@ theorem singularValues_le_of_posSemidef_sub_mul_transpose {m r : ℕ} (A : Matri
     {ξ : ℝ} (hξ : 0 ≤ ξ)
     (hpsd : (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - A * Aᵀ).PosSemidef) :
     ∀ k : Fin (Fintype.card (Fin r)), Cslib.ForMathlib.Matrix.singularValues A k ≤ ξ := by
-  have hAT : ∀ x : EuclideanSpace ℝ (Fin m), ‖(Matrix.toEuclideanLin Aᵀ) x‖ ≤ ξ * ‖x‖ := by
-    intro x
+  have hAT : ∀ x : EuclideanSpace ℝ (Fin m), ‖(Matrix.toEuclideanLin Aᵀ) x‖ ≤ ξ * ‖x‖ := fun x => by
     have h0 := hpsd.dotProduct_mulVec_nonneg x.ofLp
-    have hquad : star x.ofLp ⬝ᵥ (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - A * Aᵀ) *ᵥ x.ofLp =
-        ξ ^ 2 * ‖x‖ ^ 2 - ‖(Matrix.toEuclideanLin Aᵀ) x‖ ^ 2 := by
-      have hnormx : ‖x‖ ^ 2 = x.ofLp ⬝ᵥ x.ofLp := by
-        rw [← real_inner_self_eq_norm_sq, EuclideanSpace.inner_eq_star_dotProduct, star_trivial]
-      have hnormy : ‖(Matrix.toEuclideanLin Aᵀ) x‖ ^ 2 = (Aᵀ *ᵥ x.ofLp) ⬝ᵥ (Aᵀ *ᵥ x.ofLp) := by
-        rw [← real_inner_self_eq_norm_sq, EuclideanSpace.inner_eq_star_dotProduct, star_trivial]
-        rfl
-      rw [star_trivial, Matrix.sub_mulVec, dotProduct_sub, Matrix.smul_mulVec,
-        Matrix.one_mulVec, dotProduct_smul, smul_eq_mul, ← Matrix.mulVec_mulVec,
-        Matrix.dotProduct_mulVec, ← Matrix.mulVec_transpose, hnormx, hnormy]
-    rw [hquad, sub_nonneg] at h0
+    rw [dotProduct_sub_mul_transpose_eq, sub_nonneg] at h0
     nlinarith [norm_nonneg ((Matrix.toEuclideanLin Aᵀ) x), mul_nonneg hξ (norm_nonneg x)]
   refine (norm_toEuclideanLin_le_iff_singularValues_le A hξ).mp fun v => ?_
-  have := norm_toEuclideanLin_transpose_le Aᵀ hξ hAT v
-  simpa [Matrix.transpose_transpose] using this
+  simpa [Matrix.transpose_transpose] using norm_toEuclideanLin_transpose_le Aᵀ hξ hAT v
 
 /-- **Definition 4.5** equivalence: `IsQualityBasis z ξ U` (`0 ≤ ξ`) holds iff `IsUnit U.det`,
 columns `1..m-1` of `U` are orthogonal to `z`, and `ξ ^ 2 • 1 - U' * U'ᵀ` is positive
@@ -332,77 +320,52 @@ private theorem binaryCoreMatrix_det (m k : ℕ) : (binaryCoreMatrix m k).det = 
   refine Finset.prod_eq_one fun i _ => ?_
   simp [binaryCoreMatrix]
 
-private theorem binaryCoreMatrix_rowSum_le (m k : ℕ) (i : Fin m) :
-    ∑ j : Fin m, |castRealMat (binaryCoreMatrix m k) i j| ≤ 2 := by
-  have hle : ∀ j : Fin m, |castRealMat (binaryCoreMatrix m k) i j| ≤
-      (if j = i then (1 : ℝ) else 0) + (if j.val = i.val + 1 then 1 else 0) := by
-    intro j
-    dsimp only [castRealMat, Matrix.map_apply, binaryCoreMatrix]
-    by_cases h1 : i = j <;> by_cases h2 : i.val + 1 = j.val ∧ j.val < k
-    · omega
-    · subst h1; simp
-    · have hne : j ≠ i := fun h => h1 h.symm
-      simp only [h1, h2.1, h2.2, hne, and_self, ↓reduceIte, zero_add, Int.cast_neg,
-        Int.cast_one, abs_neg, abs_one, le_refl]
-    · have hne : j ≠ i := fun h => h1 h.symm
-      simp only [h1, h2, ↓reduceIte, add_zero, zero_add, Int.cast_zero, abs_zero, hne]
-      split_ifs <;> norm_num
-  calc ∑ j : Fin m, |castRealMat (binaryCoreMatrix m k) i j|
-      ≤ ∑ j : Fin m, ((if j = i then (1 : ℝ) else 0) + (if j.val = i.val + 1 then 1 else 0)) :=
-        Finset.sum_le_sum fun j _ => hle j
-    _ = (∑ j : Fin m, if j = i then (1 : ℝ) else 0) +
-          (∑ j : Fin m, if j.val = i.val + 1 then (1 : ℝ) else 0) := Finset.sum_add_distrib
+private theorem binaryCoreMatrix_abs_le (m k : ℕ) (i j : Fin m) :
+    |castRealMat (binaryCoreMatrix m k) i j| ≤
+      (if i = j then (1 : ℝ) else 0) + (if i.val + 1 = j.val then 1 else 0) := by
+  dsimp only [castRealMat, Matrix.map_apply, binaryCoreMatrix]
+  by_cases h1 : i = j <;> by_cases h2 : i.val + 1 = j.val ∧ j.val < k
+  · omega
+  · subst h1; simp
+  · simp [h1, h2.1, h2.2]
+  · simp only [h1, h2, ↓reduceIte, add_zero, zero_add, Int.cast_zero, abs_zero]
+    split_ifs <;> norm_num
+
+private lemma sum_ite_one_le {α : Type*} [Fintype α] (P : α → Prop) [DecidablePred P]
+    (huniq : ∀ a b, P a → P b → a = b) :
+    ∑ a : α, (if P a then (1 : ℝ) else 0) ≤ 1 := by
+  by_cases h : ∃ a, P a
+  · obtain ⟨a, ha⟩ := h
+    rw [Finset.sum_eq_single a
+      (fun b _ hb => ite_eq_right_iff.mpr fun hpb => False.elim (hb (huniq b a hpb ha)))
+      (by simp)]
+    simp [ha]
+  · simp_all
+
+private lemma binaryCoreMatrix_axisSum_le (m : ℕ) {x₀ : Fin m} (P : Fin m → Prop)
+    [DecidablePred P] {α : Fin m → ℝ}
+    (habs : ∀ x : Fin m, α x ≤ (if x = x₀ then (1 : ℝ) else 0) + (if P x then 1 else 0))
+    (huniq : ∀ a b, P a → P b → a = b) :
+    ∑ x : Fin m, α x ≤ 2 := by
+  calc ∑ x : Fin m, α x
+      ≤ ∑ x : Fin m, ((if x = x₀ then (1 : ℝ) else 0) + (if P x then 1 else 0)) :=
+        Finset.sum_le_sum fun x _ => habs x
     _ ≤ 1 + 1 := by
-        gcongr
-        · simp
-        · by_cases hlt : i.val + 1 < m
-          · rw [Finset.sum_eq_single ⟨i.val + 1, hlt⟩]
-            · simp
-            · intro j _ hj
-              have : j.val ≠ i.val + 1 := fun heq => hj (Fin.ext heq)
-              simp [this]
-            · simp
-          · rw [Finset.sum_eq_zero]
-            · norm_num
-            · intro j _
-              have : j.val ≠ i.val + 1 := by have := j.isLt; omega
-              simp [this]
+        rw [Finset.sum_add_distrib]
+        exact add_le_add (by simp) (sum_ite_one_le P huniq)
     _ = 2 := by norm_num
 
+private theorem binaryCoreMatrix_rowSum_le (m k : ℕ) (i : Fin m) :
+    ∑ j : Fin m, |castRealMat (binaryCoreMatrix m k) i j| ≤ 2 :=
+  binaryCoreMatrix_axisSum_le m (x₀ := i) (fun j : Fin m => i.val + 1 = j.val)
+    (fun j => by simpa only [eq_comm] using binaryCoreMatrix_abs_le m k i j)
+    (fun _ _ ha hb => Fin.ext (by omega))
+
 private theorem binaryCoreMatrix_colSum_le (m k : ℕ) (j : Fin m) :
-    ∑ i : Fin m, |castRealMat (binaryCoreMatrix m k) i j| ≤ 2 := by
-  have hle : ∀ i : Fin m, |castRealMat (binaryCoreMatrix m k) i j| ≤
-      (if i = j then (1 : ℝ) else 0) + (if i.val + 1 = j.val then 1 else 0) := by
-    intro i
-    dsimp only [castRealMat, Matrix.map_apply, binaryCoreMatrix]
-    by_cases h1 : i = j <;> by_cases h2 : i.val + 1 = j.val ∧ j.val < k
-    · omega
-    · subst h1; simp
-    · simp only [h1, h2.1, h2.2, and_self, ↓reduceIte, zero_add, Int.cast_neg,
-        Int.cast_one, abs_neg, abs_one, le_refl]
-    · simp only [h1, h2, ↓reduceIte, add_zero, zero_add, Int.cast_zero, abs_zero]
-      split_ifs <;> norm_num
-  calc ∑ i : Fin m, |castRealMat (binaryCoreMatrix m k) i j|
-      ≤ ∑ i : Fin m, ((if i = j then (1 : ℝ) else 0) + (if i.val + 1 = j.val then 1 else 0)) :=
-        Finset.sum_le_sum fun i _ => hle i
-    _ = (∑ i : Fin m, if i = j then (1 : ℝ) else 0) +
-          (∑ i : Fin m, if i.val + 1 = j.val then (1 : ℝ) else 0) := Finset.sum_add_distrib
-    _ ≤ 1 + 1 := by
-        gcongr
-        · simp
-        · by_cases hj0 : 0 < j.val
-          · rw [Finset.sum_eq_single ⟨j.val - 1, by have := j.isLt; omega⟩]
-            · simp [show j.val - 1 + 1 = j.val by omega]
-            · intro i _ hi
-              have : i.val + 1 ≠ j.val := fun heq => hi (Fin.ext (by dsimp; omega))
-              simp [this]
-            · simp
-          · rw [Finset.sum_eq_zero]
-            · norm_num
-            · intro i _
-              have : i.val + 1 ≠ j.val := by omega
-              simp [this]
-    _ = 2 := by norm_num
+    ∑ i : Fin m, |castRealMat (binaryCoreMatrix m k) i j| ≤ 2 :=
+  binaryCoreMatrix_axisSum_le m (x₀ := j) (fun i : Fin m => i.val + 1 = j.val)
+    (fun i => binaryCoreMatrix_abs_le m k i j)
+    (fun _ _ ha hb => Fin.ext (by omega))
 
 open scoped Matrix.Norms.L2Operator in
 private theorem binaryCoreMatrix_opNorm_le (m k : ℕ) :
@@ -423,39 +386,27 @@ private theorem binary_orth_dropFirstCol {m : ℕ} (z : Fin m → ℤ)
   let π := binaryPivotPerm z
   let B := binaryCoreMatrix m k
   let j1 : Fin m := ⟨j.val + 1, by have := j.isLt; omega⟩
-  have hj_pos : 0 < j1.val := Nat.succ_pos j.val
-  have heq : (∑ i : Fin m, z i * dropFirstCol U i j) = ∑ i' : Fin m, z (π i') * B i' j1 := by
-    refine Fintype.sum_equiv π.symm _ _ fun i => ?_
-    dsimp only [U, dropFirstCol, B, π, j1]
-    simp
-  rw [heq]
+  rw [show (∑ i : Fin m, z i * dropFirstCol U i j) = ∑ i' : Fin m, z (π i') * B i' j1 from
+    Fintype.sum_equiv π.symm _ _ fun i => by simp [U, dropFirstCol, B, π, j1]]
   rcases lt_or_ge j1.val k with hj_lt | hj_ge
-  · let prev : Fin m := ⟨j1.val - 1, by omega⟩
-    have hj_prev : prev.val < k := by dsimp [prev]; omega
-    have hz1 : z (π prev) = 1 := (binaryPivotPerm_apply z hz prev).1 hj_prev
-    have hz2 : z (π j1) = 1 := (binaryPivotPerm_apply z hz j1).1 hj_lt
-    have hne_prev : prev ≠ j1 := fun h => by
-      have := congrArg Fin.val h; dsimp [prev] at this; omega
-    have hsub (i' : Fin m) (hi1 : i' ≠ j1) (hi2 : i' ≠ prev) : B i' j1 = 0 := by
-      have hlt : ¬ (i'.val + 1 = j1.val ∧ j1.val < k) := fun h =>
-        hi2 (Fin.ext (by dsimp [prev]; omega))
-      simp [B, binaryCoreMatrix, hi1, hlt]
+  · have hj1_pos : 1 ≤ j1.val := by dsimp [j1]; omega
+    let prev : Fin m := ⟨j1.val - 1, by have := j1.isLt; omega⟩
+    have hne : prev ≠ j1 := Fin.ne_of_val_ne (by dsimp [prev, j1]; omega)
     rw [← Finset.add_sum_erase _ _ (Finset.mem_univ j1), Finset.sum_eq_single prev]
-    · simp [B, binaryCoreMatrix, hj_lt, hz1, hz2, prev, show j1.val - 1 + 1 = j1.val by omega,
-        hne_prev]
-    · intro i' hi'_erase hi2
-      rw [hsub i' (Finset.mem_erase.mp hi'_erase).1 hi2, mul_zero]
-    · intro hmem
-      exact absurd (Finset.mem_erase.mpr ⟨hne_prev, Finset.mem_univ prev⟩) hmem
-  · have hsub (i' : Fin m) (hi1 : i' ≠ j1) : B i' j1 = 0 := by
-      have hnot : ¬ (i'.val + 1 = j1.val ∧ j1.val < k) := fun h => by omega
-      simp [B, binaryCoreMatrix, hi1, hnot]
-    rw [Finset.sum_eq_single j1]
-    · have hz0 : z (π j1) = 0 := (binaryPivotPerm_apply z hz j1).2 hj_ge
-      simp [B, binaryCoreMatrix, hz0]
-    · intro i' _ hi1
-      rw [hsub i' hi1, mul_zero]
-    · exact fun h => absurd (Finset.mem_univ _) h
+    · simp only [B, binaryCoreMatrix, hj_lt, prev, show j1.val - 1 + 1 = j1.val by omega, hne,
+        ↓reduceIte, and_self]
+      rw [(binaryPivotPerm_apply z hz prev).1 (by dsimp [prev]; omega),
+        (binaryPivotPerm_apply z hz j1).1 hj_lt]
+      norm_num
+    · intro i' hi' h2
+      simp [B, binaryCoreMatrix, (Finset.mem_erase.mp hi').1,
+        show ¬ (i'.val + 1 = j1.val ∧ j1.val < k) from
+          fun h => h2 (Fin.ext (by dsimp [prev]; omega))]
+    · exact fun h => absurd (Finset.mem_erase.mpr ⟨hne, Finset.mem_univ prev⟩) h
+  · rw [Finset.sum_eq_single j1 _ fun h => absurd (Finset.mem_univ _) h]
+    · rw [(binaryPivotPerm_apply z hz j1).2 hj_ge, zero_mul]
+    · intro i' _ h1
+      simp [B, binaryCoreMatrix, h1, show ¬ (i'.val + 1 = j1.val ∧ j1.val < k) by omega]
 
 open scoped Matrix.Norms.L2Operator in
 private theorem binary_singularValues_dropFirstCol {m : ℕ} (z : Fin m → ℤ) (k : ℕ) :
@@ -468,51 +419,28 @@ private theorem binary_singularValues_dropFirstCol {m : ℕ} (z : Fin m → ℤ)
   intro π B U
   refine (norm_toEuclideanLin_le_iff_singularValues_le _ (by norm_num : (0 : ℝ) ≤ 2)).mp ?_
   rcases m with _ | m'
-  · intro v
-    have hv0 : Matrix.toEuclideanLin (castRealMat (dropFirstCol U)) v = 0 := by
-      ext i; exact Fin.elim0 i
-    rw [hv0, norm_zero]
-    positivity
+  · exact fun v => by rw [Subsingleton.elim (Matrix.toEuclideanLin _ v) 0, norm_zero]; positivity
   · intro v
     let w : EuclideanSpace ℝ (Fin (m' + 1)) := WithLp.toLp 2 fun i : Fin (m' + 1) =>
       if h : i.val = 0 then 0 else v ⟨i.val - 1, by have := i.isLt; omega⟩
-    have hw_norm : ‖w‖ = ‖v‖ := by
-      have hsq : ‖w‖ ^ 2 = ‖v‖ ^ 2 := by
-        rw [EuclideanSpace.norm_sq_eq, EuclideanSpace.norm_sq_eq, Fin.sum_univ_succ]
-        simp only [w, Fin.val_zero, ↓reduceDIte, norm_zero, ne_eq, OfNat.ofNat_ne_zero,
-          not_false_eq_true, zero_pow, zero_add]
-        refine Finset.sum_congr rfl fun j _ => ?_
-        simp
-      exact (sq_eq_sq₀ (norm_nonneg w) (norm_nonneg v)).mp hsq
+    have hw_norm : ‖w‖ = ‖v‖ := (sq_eq_sq₀ (norm_nonneg w) (norm_nonneg v)).mp (by
+      rw [EuclideanSpace.norm_sq_eq, EuclideanSpace.norm_sq_eq, Fin.sum_univ_succ]; simp [w])
     have hmul : (Matrix.toEuclideanLin (castRealMat (dropFirstCol U))) v =
         (Matrix.toEuclideanLin (castRealMat U)) w := by
       ext i
       change (castRealMat (dropFirstCol U) *ᵥ v.ofLp) i = (castRealMat U *ᵥ w.ofLp) i
-      simp only [Matrix.mulVec, dotProduct]
-      rw [Fin.sum_univ_succ]
-      simp only [w, Fin.val_zero, ↓reduceDIte, mul_zero, zero_add]
-      refine Finset.sum_congr rfl fun j _ => ?_
-      dsimp only [castRealMat, Matrix.map_apply, dropFirstCol, w]
-      have hsucc : (⟨j.val + 1, by have := j.isLt; omega⟩ : Fin (m' + 1)) = j.succ :=
-        Fin.ext (by simp)
-      rw [hsucc]
-      simp
-    have hU_norm : ‖(Matrix.toEuclideanLin (castRealMat U)) w‖ =
-        ‖(Matrix.toEuclideanLin (castRealMat B)) w‖ := by
-      have hsq : ‖(Matrix.toEuclideanLin (castRealMat U)) w‖ ^ 2 =
-          ‖(Matrix.toEuclideanLin (castRealMat B)) w‖ ^ 2 := by
-        rw [EuclideanSpace.norm_sq_eq, EuclideanSpace.norm_sq_eq]
-        refine Fintype.sum_equiv π.symm _ _ fun i => ?_
-        congr 1
-      exact (sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _)).mp hsq
-    have hB_le : ‖(Matrix.toEuclideanLin (castRealMat B)) w‖ ≤ 2 * ‖w‖ := by
-      have heq : Matrix.toEuclideanLin (castRealMat B) w =
-          WithLp.toLp 2 (castRealMat B *ᵥ w.ofLp) := rfl
-      rw [heq]
-      exact (Matrix.l2_opNorm_mulVec (castRealMat B) w.ofLp).trans
-        (mul_le_mul_of_nonneg_right (binaryCoreMatrix_opNorm_le (m' + 1) k) (norm_nonneg w))
-    rw [hmul, hU_norm, ← hw_norm]
-    exact hB_le
+      simp only [Matrix.mulVec, dotProduct, Fin.sum_univ_succ, w, Fin.val_zero, ↓reduceDIte,
+        mul_zero, zero_add]
+      exact Finset.sum_congr rfl fun j _ => by
+        simp only [castRealMat, dropFirstCol, Matrix.map_apply, Fin.val_succ, Nat.add_eq_zero_iff,
+          one_ne_zero, and_false, ↓reduceDIte, add_tsub_cancel_right]; rfl
+    rw [hmul, show ‖(Matrix.toEuclideanLin (castRealMat U)) w‖ =
+        ‖(Matrix.toEuclideanLin (castRealMat B)) w‖ from (sq_eq_sq₀ (norm_nonneg _)
+          (norm_nonneg _)).mp (by
+          rw [EuclideanSpace.norm_sq_eq, EuclideanSpace.norm_sq_eq]
+          exact Fintype.sum_equiv π.symm _ _ fun _ => rfl), ← hw_norm]
+    exact (Matrix.l2_opNorm_mulVec _ w.ofLp).trans
+      (mul_le_mul_of_nonneg_right (binaryCoreMatrix_opNorm_le _ _) (norm_nonneg w))
 
 /-- **Claim 4.6** ([BrakerskiLangloisPeikertRegevStehle2013], p. 14): every binary vector
 `z : Fin m → ℤ` (`z i ∈ {0, 1}`) has basis quality `ξ = 2`. -/
@@ -588,7 +516,8 @@ theorem smoothingParameter_gridLattice_1D_le_of_div (m q : ℕ) [NeZero m] [NeZe
   refine h1.trans (div_le_div_of_nonneg_right (Real.sqrt_le_sqrt ?_) (Nat.cast_nonneg q))
   exact div_le_div_of_nonneg_right hlog Real.pi_pos.le
 
-private def finOneIsometry : EuclideanSpace ℝ (Fin 1) ≃ₗᵢ[ℝ] ℝ where
+/-- Coordinate linear isometry `EuclideanSpace ℝ (Fin 1) ≃ₗᵢ[ℝ] ℝ`. -/
+def finOneIsometry : EuclideanSpace ℝ (Fin 1) ≃ₗᵢ[ℝ] ℝ where
   toFun x := x 0
   invFun r := WithLp.toLp 2 fun _ => r
   left_inv x := by ext i; fin_cases i; rfl
@@ -607,7 +536,8 @@ private lemma finOneIsometry_apply (x : EuclideanSpace ℝ (Fin 1)) : finOneIsom
 
 private lemma finOneIsometry_symm_apply (r : ℝ) (i : Fin 1) : (finOneIsometry.symm r) i = r := rfl
 
-private lemma isAddFundamentalDomain_finOne :
+/-- Fundamental domain `(0, 1]` for the 1D integer lattice `intLattice 1`. -/
+lemma isAddFundamentalDomain_finOne :
     IsAddFundamentalDomain
       ↥(Cslib.Crypto.SIS.MR07.intLattice (1 : Matrix (Fin 1) (Fin 1) ℤ)).toAddSubgroup.op
       (finOneIsometry ⁻¹' Set.Ioc (0 : ℝ) 1) volume := by
@@ -648,7 +578,7 @@ private lemma isAddFundamentalDomain_finOne :
     have heq0 : x₂.ofLp 0 + g₂.val.unop.ofLp 0 = x₁.ofLp 0 + g₁.val.unop.ofLp 0 :=
       congrArg (fun v : EuclideanSpace ℝ (Fin 1) => v.ofLp 0) hx_eq
     have hdiff : ((|k₁ 0 - k₂ 0| : ℤ) : ℝ) < 1 := by
-      push_cast; rw [abs_lt]
+      rw [Int.cast_abs, abs_lt, Int.cast_sub]
       constructor <;> linarith [hx₁'.left, hx₁'.right, hx₂'.left, hx₂'.right]
     have hlt_z : |k₁ 0 - k₂ 0| < (1 : ℤ) := by exact_mod_cast hdiff
     have hk_eq : k₁ 0 = k₂ 0 := by
@@ -685,7 +615,9 @@ private lemma isProb_unitAddCircle : IsProbabilityMeasure (volume : Measure Unit
   rw [AddCircle.volume_eq_smul_haarAddCircle, smul_apply, smul_eq_mul, ENNReal.ofReal_one,
     one_mul, measure_univ]
 
-private lemma finOneIsometry_map_gaussianWeight (α : ℝ) :
+/-- Pushing the 1D Euclidean Gaussian weight density through `finOneIsometry` gives the
+1D Gaussian weight density on `ℝ`. -/
+lemma finOneIsometry_map_gaussianWeight (α : ℝ) :
     Measure.map finOneIsometry (volume.withDensity fun x : EuclideanSpace ℝ (Fin 1) =>
         ENNReal.ofReal (gaussianWeight α (x - 0) /
           α ^ Module.finrank ℝ (EuclideanSpace ℝ (Fin 1)))) =
@@ -718,88 +650,82 @@ private lemma finOneIsometry_map_restrict :
     Measure.restrict_apply hS, ← Set.preimage_inter]
   exact hmp.measure_preimage (hS.inter measurableSet_Ioc).nullMeasurableSet
 
-private theorem tvDist_torusGaussian_volume_le {α ε : ℝ} (hα : 0 < α) (hε : 0 < ε)
+/-- Total variation distance between `torusGaussian α` and Haar `volume` on `UnitAddCircle` is
+at most `ε` whenever `smoothingParameter (intLattice 1) ε ≤ α`. -/
+theorem tvDist_torusGaussian_volume_le {α ε : ℝ} (hα : 0 < α) (hε : 0 < ε)
     (hη : ZLattice.smoothingParameter
       (Cslib.Crypto.SIS.MR07.intLattice (1 : Matrix (Fin 1) (Fin 1) ℤ)) ε ≤ α) :
     tvDist (torusGaussian α) (volume : Measure UnitAddCircle) ≤ ε := by
   have _ : Fact ((0 : ℝ) < 1) := ⟨zero_lt_one⟩
   let L₁ := Cslib.Crypto.SIS.MR07.intLattice (1 : Matrix (Fin 1) (Fin 1) ℤ)
-  let F : Set (EuclideanSpace ℝ (Fin 1)) := finOneIsometry ⁻¹' Set.Ioc 0 1
   have _ := Cslib.Crypto.SIS.MR07.isZLattice_intLattice (n := 1) (B := 1) (by simp)
   have _ := Cslib.Crypto.SIS.MR07.discreteTopology_intLattice (n := 1)
     (1 : Matrix (Fin 1) (Fin 1) ℤ)
-  let mkU : EuclideanSpace ℝ (Fin 1) →+ UnitAddCircle :=
-    (QuotientAddGroup.mk' (AddSubgroup.zmultiples (1 : ℝ))).comp
-      finOneIsometry.toAddEquiv.toAddMonoidHom
   let q_lift : (EuclideanSpace ℝ (Fin 1) ⧸ L₁.toAddSubgroup) → UnitAddCircle :=
-    QuotientAddGroup.lift L₁.toAddSubgroup mkU fun x hx => by
-      rw [Submodule.mem_toAddSubgroup, Cslib.Crypto.SIS.MR07.mem_intLattice_iff] at hx
-      obtain ⟨k, hk⟩ := hx
-      refine (QuotientAddGroup.eq_zero_iff _).mpr ?_
-      change finOneIsometry x ∈ AddSubgroup.zmultiples (1 : ℝ)
-      have hx0 : finOneIsometry x = (k 0 : ℝ) := by
-        rw [finOneIsometry_apply, hk]; simp [Matrix.one_mulVec]
-      rw [hx0]
-      exact ⟨k 0, by simp⟩
-  have hq_meas : Measurable q_lift :=
-    QuotientAddGroup.measurable_from_quotient.mpr
-      (QuotientAddGroup.continuous_mk.measurable.comp finOneIsometry.continuous.measurable)
-  have hbound := ZLattice.tvDist_gaussian_shift_quotient_le_of_smoothingParameter_le
-    L₁ α hα 0 isAddFundamentalDomain_finOne ε hε hη
-  have htorus_eq : torusGaussian α =
-      Measure.map (QuotientAddGroup.mk : ℝ → UnitAddCircle)
-        (volume.withDensity fun r : ℝ => ENNReal.ofReal (gaussianWeight α r / α)) := by
+    QuotientAddGroup.lift L₁.toAddSubgroup
+      ((QuotientAddGroup.mk' (AddSubgroup.zmultiples (1 : ℝ))).comp
+        finOneIsometry.toAddEquiv.toAddMonoidHom) fun x hx => by
+      obtain ⟨k, hk⟩ := (Cslib.Crypto.SIS.MR07.mem_intLattice_iff
+        (1 : Matrix (Fin 1) (Fin 1) ℤ) x).mp hx
+      refine (QuotientAddGroup.eq_zero_iff _).mpr ⟨k 0, ?_⟩
+      have hcoe : finOneIsometry.toAddEquiv.toAddMonoidHom x = finOneIsometry x := rfl
+      rw [hcoe, finOneIsometry_apply, hk]
+      simp [zsmul_eq_mul, Matrix.one_mulVec]
+  have hq_meas : Measurable q_lift := QuotientAddGroup.measurable_from_quotient.mpr
+    (QuotientAddGroup.continuous_mk.measurable.comp finOneIsometry.continuous.measurable)
+  have htorus_eq : torusGaussian α = Measure.map (QuotientAddGroup.mk : ℝ → UnitAddCircle)
+      (volume.withDensity fun r : ℝ => ENNReal.ofReal (gaussianWeight α r / α)) := by
     rw [torusGaussian]
     congr 1
     have hinner := ProbabilityTheory.gaussianWeight_withDensity_map_inner (E := ℝ) α hα (1 : ℝ)
-    have hid : (fun x : ℝ => inner ℝ (1 : ℝ) x) = id := funext fun x => mul_one x
-    rw [hid, Measure.map_id, Module.finrank_self, pow_one] at hinner
+    rw [show (fun x : ℝ => inner ℝ (1 : ℝ) x) = id from funext fun x => mul_one x,
+      Measure.map_id, Module.finrank_self, pow_one] at hinner
     simpa [norm_one, one_mul, mul_one] using hinner.symm
-  have hcomp : q_lift ∘ QuotientAddGroup.mk =
-      (QuotientAddGroup.mk : ℝ → UnitAddCircle) ∘ finOneIsometry := rfl
   have hmap1 : Measure.map q_lift (Measure.map QuotientAddGroup.mk (volume.withDensity fun x =>
       ENNReal.ofReal (gaussianWeight α (x - 0) /
         α ^ Module.finrank ℝ (EuclideanSpace ℝ (Fin 1))))) = torusGaussian α := by
-    rw [Measure.map_map hq_meas QuotientAddGroup.measurable_coe, hcomp,
+    rw [Measure.map_map hq_meas QuotientAddGroup.measurable_coe,
+      show q_lift ∘ QuotientAddGroup.mk = (QuotientAddGroup.mk : ℝ → UnitAddCircle) ∘
+        finOneIsometry from rfl,
       ← Measure.map_map QuotientAddGroup.continuous_mk.measurable
         finOneIsometry.continuous.measurable,
       finOneIsometry_map_gaussianWeight α, ← htorus_eq]
   have hcov : ZLattice.covolume L₁ volume = 1 := by
-    rw [Cslib.Crypto.SIS.MR07.covolume_intLattice (by simp)]
-    simp
+    rw [Cslib.Crypto.SIS.MR07.covolume_intLattice (by simp)]; simp
   have hmap2 : Measure.map q_lift ((ENNReal.ofReal (ZLattice.covolume L₁ volume))⁻¹ •
-      Measure.map QuotientAddGroup.mk (volume.restrict F)) = (volume : Measure UnitAddCircle) := by
+      Measure.map QuotientAddGroup.mk (volume.restrict (finOneIsometry ⁻¹' Set.Ioc 0 1))) =
+      (volume : Measure UnitAddCircle) := by
     rw [hcov, ENNReal.ofReal_one, inv_one, one_smul,
-      Measure.map_map hq_meas QuotientAddGroup.measurable_coe, hcomp,
+      Measure.map_map hq_meas QuotientAddGroup.measurable_coe,
+      show q_lift ∘ QuotientAddGroup.mk = (QuotientAddGroup.mk : ℝ → UnitAddCircle) ∘
+        finOneIsometry from rfl,
       ← Measure.map_map QuotientAddGroup.continuous_mk.measurable
         finOneIsometry.continuous.measurable,
       finOneIsometry_map_restrict, map_mk_restrict_Ioc_eq_volume]
-  have hq_coe : Measurable (QuotientAddGroup.mk :
-      EuclideanSpace ℝ (Fin 1) → EuclideanSpace ℝ (Fin 1) ⧸ L₁.toAddSubgroup) :=
-    QuotientAddGroup.measurable_coe
   have _ : IsProbabilityMeasure (Measure.map (QuotientAddGroup.mk :
       EuclideanSpace ℝ (Fin 1) → EuclideanSpace ℝ (Fin 1) ⧸ L₁.toAddSubgroup)
-      (volume.withDensity fun x =>
-        ENNReal.ofReal (gaussianWeight α (x - 0) /
-          α ^ Module.finrank ℝ (EuclideanSpace ℝ (Fin 1))))) :=
-    (Measure.isProbabilityMeasure_map_iff hq_coe.aemeasurable).mpr (by
-      simpa only [sub_zero] using ProbabilityTheory.isProbabilityMeasure_gaussianWeight
-        (E := EuclideanSpace ℝ (Fin 1)) α hα)
+      (volume.withDensity fun x => ENNReal.ofReal (gaussianWeight α (x - 0) /
+        α ^ Module.finrank ℝ (EuclideanSpace ℝ (Fin 1))))) :=
+    (Measure.isProbabilityMeasure_map_iff QuotientAddGroup.measurable_coe.aemeasurable).mpr
+      (by simpa only [sub_zero] using
+        ProbabilityTheory.isProbabilityMeasure_gaussianWeight (E := EuclideanSpace ℝ (Fin 1)) α hα)
   have _ : IsProbabilityMeasure ((ENNReal.ofReal (ZLattice.covolume L₁ volume))⁻¹ •
       Measure.map (QuotientAddGroup.mk :
         EuclideanSpace ℝ (Fin 1) → EuclideanSpace ℝ (Fin 1) ⧸ L₁.toAddSubgroup)
-        (volume.restrict F)) := by
+        (volume.restrict (finOneIsometry ⁻¹' Set.Ioc 0 1))) := by
     rw [hcov, ENNReal.ofReal_one, inv_one, one_smul]
-    refine ⟨?_⟩
-    rw [Measure.map_apply hq_coe MeasurableSet.univ, Set.preimage_univ,
-      ← Set.preimage_univ (f := finOneIsometry),
+    exact ⟨by rw [Measure.map_apply QuotientAddGroup.measurable_coe MeasurableSet.univ,
+      Set.preimage_univ, ← Set.preimage_univ (f := finOneIsometry),
       ← Measure.map_apply finOneIsometry.continuous.measurable MeasurableSet.univ,
       finOneIsometry_map_restrict, Measure.restrict_apply MeasurableSet.univ, Set.univ_inter,
-      Real.volume_Ioc, sub_zero, ENNReal.ofReal_one]
+      Real.volume_Ioc, sub_zero, ENNReal.ofReal_one]⟩
   rw [← hmap1, ← hmap2]
-  exact (Cslib.ForMathlib.MeasureTheory.tvDist_map_le _ _ hq_meas).trans hbound
+  exact (Cslib.ForMathlib.MeasureTheory.tvDist_map_le _ _ hq_meas).trans
+    (ZLattice.tvDist_gaussian_shift_quotient_le_of_smoothingParameter_le
+      L₁ α hα 0 isAddFundamentalDomain_finOne ε hε hη)
 
-private lemma unifZMod_add_Ioc_slice (q : ℕ) [NeZero q] (a : ZMod q)
+/-- Lebesgue measure of the `a`-th sub-interval `(a/q, (a+1)/q]` slice under `(a + r) / q`. -/
+lemma unifZMod_add_Ioc_slice (q : ℕ) [NeZero q] (a : ZMod q)
     {S : Set ℝ} (hS : MeasurableSet S) :
     (volume.restrict (Set.Ioc (0 : ℝ) 1)) {r : ℝ | ((a.val : ℝ) + r) / (q : ℝ) ∈ S} =
       ENNReal.ofReal (q : ℝ) *
@@ -826,68 +752,55 @@ private lemma unifZMod_add_Ioc_slice (q : ℕ) [NeZero q] (a : ZMod q)
     ← hset, hpre, measure_preimage_add volume (a.val : ℝ),
     Real.volume_preimage_mul_left (inv_ne_zero hq_pos.ne'), inv_inv, abs_of_pos hq_pos]
 
-private lemma unifZMod_add_Ioc_partition (q : ℕ) [NeZero q] (S : Set ℝ)
+/-- Partition of `volume (S ∩ (0, 1])` into `q` equal-width sub-intervals `(a/q, (a+1)/q]`. -/
+lemma unifZMod_add_Ioc_partition (q : ℕ) [NeZero q] (S : Set ℝ)
     (hS : MeasurableSet S) :
     (∑ a : ZMod q, volume (S ∩ Set.Ioc ((a.val : ℝ) / (q : ℝ)) (((a.val : ℝ) + 1) / (q : ℝ)))) =
       volume (S ∩ Set.Ioc (0 : ℝ) 1) := by
   have hq_pos : (0 : ℝ) < (q : ℝ) := Nat.cast_pos.mpr (NeZero.pos q)
   have hpart : (S ∩ Set.Ioc (0 : ℝ) 1) =
       ⋃ a : ZMod q, S ∩ Set.Ioc ((a.val : ℝ) / (q : ℝ)) (((a.val : ℝ) + 1) / (q : ℝ)) := by
-    ext y
-    simp only [Set.mem_inter_iff, Set.mem_iUnion, Set.mem_Ioc]
+    ext y; simp only [Set.mem_inter_iff, Set.mem_iUnion, Set.mem_Ioc]
     constructor
     · rintro ⟨hyS, hy0, hy1⟩
       let k : ℤ := ⌈y * (q : ℝ)⌉ - 1
-      have hk0 : 0 ≤ k := by
-        have : 1 ≤ ⌈y * (q : ℝ)⌉ := Int.ceil_pos.mpr (mul_pos hy0 hq_pos)
-        omega
+      have hk0 : 0 ≤ k := by have := Int.ceil_pos.mpr (mul_pos hy0 hq_pos); omega
       have hkq : k < (q : ℤ) := by
-        have hle_q : y * (q : ℝ) ≤ (q : ℤ) :=
-          (mul_le_of_le_one_left hq_pos.le hy1).trans_eq (by norm_cast)
-        have : ⌈y * (q : ℝ)⌉ ≤ (q : ℤ) := Int.ceil_le.mpr hle_q
+        have := Int.ceil_le.mpr ((mul_le_of_le_one_left hq_pos.le hy1).trans_eq (by norm_cast))
         omega
       let a : ZMod q := (k.toNat : ZMod q)
-      have ha_val : a.val = k.toNat := ZMod.val_natCast_of_lt (by omega)
       have ha_cast : (a.val : ℝ) = (k : ℝ) := by
-        rw [ha_val]; exact_mod_cast Int.toNat_of_nonneg hk0
-      refine ⟨a, hyS, ?_, ?_⟩
-      · rw [ha_cast, div_lt_iff₀ hq_pos]
-        by_contra hle
-        have : ⌈y * (q : ℝ)⌉ ≤ k := Int.ceil_le.mpr (not_lt.mp hle)
-        omega
-      · rw [ha_cast, le_div_iff₀ hq_pos]
-        have hceil := Int.le_ceil (y * (q : ℝ))
-        have : (k : ℝ) + 1 = (⌈y * (q : ℝ)⌉ : ℝ) := by dsimp [k]; push_cast; ring
-        linarith
+        rw [ZMod.val_natCast_of_lt (by omega)]; exact_mod_cast Int.toNat_of_nonneg hk0
+      refine ⟨a, hyS, (div_lt_iff₀ hq_pos).mpr ?_, (le_div_iff₀ hq_pos).mpr ?_⟩
+      · by_contra hle; exact absurd (Int.ceil_le.mpr (ha_cast ▸ not_lt.mp hle)) (by omega)
+      · have hceil := Int.le_ceil (y * (q : ℝ))
+        rw [ha_cast, show (k : ℝ) + 1 = (⌈y * (q : ℝ)⌉ : ℝ) by dsimp [k]; rw [Int.cast_sub]; simp]
+        exact hceil
     · rintro ⟨a, hyS, hy_lo, hy_hi⟩
-      have ha0 : (0 : ℝ) ≤ (a.val : ℝ) / (q : ℝ) := div_nonneg (Nat.cast_nonneg _) hq_pos.le
-      have ha1 : ((a.val : ℝ) + 1) / (q : ℝ) ≤ 1 :=
-        div_le_one_of_le₀ (by exact_mod_cast a.val_lt) hq_pos.le
-      exact ⟨hyS, ha0.trans_lt hy_lo, hy_hi.trans ha1⟩
+      exact ⟨hyS, (div_nonneg (Nat.cast_nonneg _) hq_pos.le).trans_lt hy_lo,
+        hy_hi.trans (div_le_one_of_le₀ (by exact_mod_cast a.val_lt) hq_pos.le)⟩
   have hdisj : Pairwise (Function.onFun Disjoint fun a : ZMod q =>
-      S ∩ Set.Ioc ((a.val : ℝ) / (q : ℝ)) (((a.val : ℝ) + 1) / (q : ℝ))) := by
-    intro a b hab
-    refine Set.disjoint_left.mpr fun y hy1 hy2 => hab ?_
-    have hlt1 : (a.val : ℝ) < (b.val : ℝ) + 1 := by
-      have := (div_lt_div_iff_of_pos_right hq_pos).mp (hy1.right.left.trans_le hy2.right.right)
-      linarith
-    have hlt2 : (b.val : ℝ) < (a.val : ℝ) + 1 := by
-      have := (div_lt_div_iff_of_pos_right hq_pos).mp (hy2.right.left.trans_le hy1.right.right)
-      linarith
-    have h1' : (a.val : ℤ) < (b.val : ℤ) + 1 := by exact_mod_cast hlt1
-    have h2' : (b.val : ℤ) < (a.val : ℤ) + 1 := by exact_mod_cast hlt2
-    exact ZMod.val_injective q (by omega)
+      S ∩ Set.Ioc ((a.val : ℝ) / (q : ℝ)) (((a.val : ℝ) + 1) / (q : ℝ))) := fun a b hab =>
+    Set.disjoint_left.mpr fun y hy1 hy2 => hab (ZMod.val_injective q (by
+      have h1 : (a.val : ℝ) < (b.val : ℝ) + 1 := by
+        linarith [(div_lt_div_iff_of_pos_right hq_pos).mp (hy1.2.1.trans_le hy2.2.2)]
+      have h2 : (b.val : ℝ) < (a.val : ℝ) + 1 := by
+        linarith [(div_lt_div_iff_of_pos_right hq_pos).mp (hy2.2.1.trans_le hy1.2.2)]
+      have h1' : (a.val : ℤ) < (b.val : ℤ) + 1 := by exact_mod_cast h1
+      have h2' : (b.val : ℤ) < (a.val : ℤ) + 1 := by exact_mod_cast h2
+      omega))
   rw [hpart, measure_iUnion hdisj fun a => hS.inter measurableSet_Ioc, tsum_fintype]
 
-private theorem unifZMod_add_div_eq_volume (q : ℕ) [NeZero q] :
+/-- Adding a scaled fundamental-domain uniform element to `zmodToCircle q` on `ZMod q` yields Haar
+`volume` on `UnitAddCircle`. -/
+lemma unifZMod_add_div_eq_volume (q : ℕ) [NeZero q] :
     ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod (volume : Measure UnitAddCircle)).map
         (fun p : ZMod q × UnitAddCircle =>
           zmodToCircle q p.fst +
             ((((AddCircle.equivIoc (1 : ℝ) 0 p.snd : ℝ) / (q : ℝ)) : ℝ) : UnitAddCircle)) =
       (volume : Measure UnitAddCircle) := by
   have _ : Fact ((0 : ℝ) < 1) := ⟨zero_lt_one⟩
-  let eqvIoc := AddCircle.equivIoc (1 : ℝ) 0
-  let eqvIocR : UnitAddCircle → ℝ := fun x => (eqvIoc x : ℝ)
+  let eqvIocR : UnitAddCircle → ℝ := fun x => (AddCircle.equivIoc (1 : ℝ) 0 x : ℝ)
   have heqvR_meas : Measurable eqvIocR :=
     measurable_subtypeVal.comp (AddCircle.measurableEquivIoc 1 0).measurable
   let g_unif : ZMod q × ℝ → ℝ := fun p => ((p.fst.val : ℝ) + p.snd) / (q : ℝ)
@@ -901,29 +814,26 @@ private theorem unifZMod_add_div_eq_volume (q : ℕ) [NeZero q] :
     rw [Measure.map_apply hg_meas hS, Measure.prod_apply (hg_meas hS),
       PMF.lintegral_toMeasure _ (measurable_of_countable _), tsum_fintype,
       Measure.restrict_apply hS]
-    have hmul (a : ZMod q) :
-        (PMF.uniformOfFintype (ZMod q)) a *
-            (volume.restrict (Set.Ioc (0 : ℝ) 1)) {r : ℝ | ((a.val : ℝ) + r) / (q : ℝ) ∈ S} =
-          volume (S ∩ Set.Ioc ((a.val : ℝ) / (q : ℝ)) (((a.val : ℝ) + 1) / (q : ℝ))) := by
+    have hmul (a : ZMod q) : (PMF.uniformOfFintype (ZMod q)) a *
+        (volume.restrict (Set.Ioc (0 : ℝ) 1)) {r : ℝ | ((a.val : ℝ) + r) / (q : ℝ) ∈ S} =
+        volume (S ∩ Set.Ioc ((a.val : ℝ) / (q : ℝ)) (((a.val : ℝ) + 1) / (q : ℝ))) := by
       rw [unifZMod_add_Ioc_slice q a hS, ← mul_assoc, PMF.uniformOfFintype_apply, ZMod.card,
         ← ENNReal.ofReal_natCast q,
         ENNReal.inv_mul_cancel (by simp [NeZero.ne q]) ENNReal.ofReal_ne_top, one_mul]
-    have hset (a : ZMod q) :
+    have hm_sl (a : ZMod q) :
         Prod.mk a ⁻¹' (g_unif ⁻¹' S) = {r : ℝ | ((a.val : ℝ) + r) / (q : ℝ) ∈ S} := rfl
-    simp_rw [hset, hmul]
+    simp_rw [hm_sl, hmul]
     exact unifZMod_add_Ioc_partition q S hS
-  have he : Measure.map (AddCircle.measurableEquivIoc (1 : ℝ) 0) (volume : Measure UnitAddCircle) =
-      Measure.comap Subtype.val volume :=
-    (AddCircle.measurePreserving_equivIoc (1 : ℝ) (a := 0)).map_eq
   have hmap_eqv : Measure.map eqvIocR (volume : Measure UnitAddCircle) =
       volume.restrict (Set.Ioc (0 : ℝ) 1) := by
-    have h1 : Measure.map eqvIocR (volume : Measure UnitAddCircle) =
-        Measure.map Subtype.val (Measure.map (AddCircle.measurableEquivIoc (1 : ℝ) 0)
-          (volume : Measure UnitAddCircle)) := by
-      rw [Measure.map_map measurable_subtypeVal (AddCircle.measurableEquivIoc 1 0).measurable]
-      rfl
-    rw [h1, he, (MeasurableEmbedding.subtypeVal measurableSet_Ioc).map_comap volume,
-      Subtype.range_coe, zero_add]
+    rw [show eqvIocR = Subtype.val ∘ AddCircle.measurableEquivIoc (1 : ℝ) 0 from rfl,
+      (Measure.map_map (μ := (volume : Measure UnitAddCircle)) measurable_subtypeVal
+        (AddCircle.measurableEquivIoc 1 0).measurable).symm,
+      show (AddCircle.measurableEquivIoc (1 : ℝ) 0 :
+          UnitAddCircle → Set.Ioc (0 : ℝ) (0 + 1)) = AddCircle.equivIoc (1 : ℝ) 0 from rfl,
+      (AddCircle.measurePreserving_equivIoc (1 : ℝ) (a := 0)).map_eq,
+      (MeasurableEmbedding.subtypeVal measurableSet_Ioc).map_comap volume, Subtype.range_coe,
+      zero_add]
   have hm_prod : Measurable fun p : ZMod q × UnitAddCircle => (p.fst, eqvIocR p.snd) :=
     measurable_fst.prodMk (heqvR_meas.comp measurable_snd)
   have hmap_prod :
@@ -934,16 +844,16 @@ private theorem unifZMod_add_div_eq_volume (q : ℕ) [NeZero q] :
       Measure.map_prod_map _ _ measurable_id heqvR_meas, Measure.map_id]
     rfl
   calc ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod (volume : Measure UnitAddCircle)).map
-        (fun p : ZMod q × UnitAddCircle =>
-          zmodToCircle q p.fst +
-            ((((eqvIoc p.snd : ℝ) / (q : ℝ)) : ℝ) : UnitAddCircle))
+        (fun p : ZMod q × UnitAddCircle => zmodToCircle q p.fst +
+          ((((AddCircle.equivIoc (1 : ℝ) 0 p.snd : ℝ) / (q : ℝ)) : ℝ) : UnitAddCircle))
       = Measure.map (QuotientAddGroup.mk : ℝ → UnitAddCircle) (Measure.map g_unif
           (((PMF.uniformOfFintype (ZMod q)).toMeasure.prod (volume : Measure UnitAddCircle)).map
             (fun p => (p.fst, eqvIocR p.snd)))) := by
         rw [Measure.map_map QuotientAddGroup.continuous_mk.measurable hg_meas,
           Measure.map_map (QuotientAddGroup.continuous_mk.measurable.comp hg_meas) hm_prod]
-        congr 1; ext p; dsimp only [Function.comp_def, g_unif, eqvIocR]
-        rw [add_div, QuotientAddGroup.mk_add]
+        congr 1
+        ext p
+        simp only [g_unif, eqvIocR, add_div, zmodToCircle, AddMonoidHom.coe_mk, ZeroHom.coe_mk]
         rfl
     _ = (volume : Measure UnitAddCircle) := by
         rw [hmap_prod, h_sub_pres, map_mk_restrict_Ioc_eq_volume]
@@ -956,32 +866,25 @@ private lemma zmodAddTorusGaussian_decomp (q : ℕ) [NeZero q] (a : ZMod q) (u :
         ((((eqvIoc (u : UnitAddCircle) : ℝ) / (q : ℝ)) : ℝ) : UnitAddCircle) := by
   have _ : Fact ((0 : ℝ) < 1) := ⟨zero_lt_one⟩
   intro eqvIoc shift
-  let r : ℝ := u - (⌈u⌉ - 1 : ℤ)
-  have hr_mem : r ∈ Set.Ioc (0 : ℝ) 1 := by
-    have h1 : ((⌈u⌉ - 1 : ℤ) : ℝ) < u := by
-      by_contra hle; exact absurd (Int.ceil_le.mpr (not_lt.mp hle)) (by omega)
-    have h2 : u ≤ (⌈u⌉ : ℝ) := Int.le_ceil u
-    dsimp [r] at *
-    push_cast at h1 ⊢
-    exact ⟨by linarith, by linarith⟩
+  let r : ℝ := u - ((⌈u⌉ : ℝ) - 1)
+  have hr_mem : r ∈ Set.Ioc (0 : ℝ) 1 :=
+    ⟨sub_pos.mpr (by linarith [Int.ceil_lt_add_one u]),
+      sub_le_iff_le_add'.mpr (by linarith [Int.le_ceil u])⟩
   have hr_eq : ((eqvIoc (u : UnitAddCircle) : ℝ)) = r := by
     have hu : (u : UnitAddCircle) = (r : UnitAddCircle) := by
-      rw [QuotientAddGroup.eq]
-      rw [show -u + r = -((⌈u⌉ - 1 : ℤ) : ℝ) by dsimp [r]; ring]
+      rw [QuotientAddGroup.eq, show -u + r = -((⌈u⌉ - 1 : ℤ) : ℝ) by simp [r]; ring]
       exact AddSubgroup.neg_mem _ ⟨⌈u⌉ - 1, by simp⟩
-    rw [hu]
-    exact AddCircle.equivIoc_coe_of_mem (by simpa using hr_mem)
+    rw [hu]; exact AddCircle.equivIoc_coe_of_mem (by simpa using hr_mem)
   have hsplit : ((u / (q : ℝ) : ℝ) : UnitAddCircle) =
       zmodToCircle q (shift u) + ((r / (q : ℝ) : ℝ) : UnitAddCircle) := by
-    have hu_eq : u / (q : ℝ) = ((⌈u⌉ - 1 : ℤ) : ℝ) / (q : ℝ) + r / (q : ℝ) := by
-      dsimp [r]; ring
-    rw [hu_eq, QuotientAddGroup.mk_add]
-    congr 1
-    simpa [shift] using (zmodToCircle_intCast q (⌈u⌉ - 1)).symm
-  rw [map_add, hr_eq, hsplit]
-  abel
+    rw [show u / (q : ℝ) = ((⌈u⌉ - 1 : ℤ) : ℝ) / (q : ℝ) + r / (q : ℝ) by simp [r]; ring,
+      QuotientAddGroup.mk_add]
+    congr 1; simpa [shift] using (zmodToCircle_intCast q (⌈u⌉ - 1)).symm
+  rw [map_add, hr_eq, hsplit]; abel
 
-private lemma zmodAddTorusGaussian_law_eq (q : ℕ) [NeZero q] {α : ℝ} :
+/-- Distributional decomposition relating `zmodToCircle q a + torusGaussian α` to
+`zmodToCircle q a + torusGaussian (q * α) / q`. -/
+lemma zmodAddTorusGaussian_law_eq (q : ℕ) [NeZero q] {α : ℝ} :
     let eqvIoc := AddCircle.equivIoc (1 : ℝ) 0
     let Ψ : ZMod q × UnitAddCircle → UnitAddCircle := fun p =>
       zmodToCircle q p.fst + ((((eqvIoc p.snd : ℝ) / (q : ℝ)) : ℝ) : UnitAddCircle)
@@ -994,35 +897,27 @@ private lemma zmodAddTorusGaussian_law_eq (q : ℕ) [NeZero q] {α : ℝ} :
   let shift (u : ℝ) : ZMod q := ((⌈u⌉ - 1 : ℤ) : ZMod q)
   have hshift_meas : Measurable shift :=
     (measurable_of_countable fun k : ℤ => ((k - 1 : ℤ) : ZMod q)).comp Int.measurable_ceil
-  have hΨ_meas : Measurable Ψ := by
-    refine ((measurable_of_countable (zmodToCircle q)).comp measurable_fst).add ?_
-    refine QuotientAddGroup.continuous_mk.measurable.comp ?_
-    exact (((measurable_subtypeVal.comp
-      (AddCircle.measurableEquivIoc 1 0).measurable).comp measurable_snd).div_const _)
-  have hscale :
-      Measure.map (fun x : ℝ => (q : ℝ) * x)
-          (gaussianReal 0 (α ^ 2 / (2 * Real.pi)).toNNReal) =
-        gaussianReal 0 (((q : ℝ) * α) ^ 2 / (2 * Real.pi)).toNNReal := by
-    rw [ProbabilityTheory.gaussianReal_map_const_mul, mul_zero]
-    congr 1; ext
-    simp only [NNReal.coe_mul, NNReal.coe_mk, Real.coe_toNNReal']
-    rw [mul_pow, mul_div_assoc, max_eq_left (by positivity), max_eq_left (by positivity)]
-  have hm1 : Measurable fun p : ZMod q × UnitAddCircle => zmodToCircle q p.fst + p.snd :=
-    ((measurable_of_countable (zmodToCircle q)).comp measurable_fst).add measurable_snd
-  have hm2 : Measurable fun p : ZMod q × ℝ =>
-      (p.fst, ((p.snd / (q : ℝ) : ℝ) : UnitAddCircle)) :=
-    measurable_fst.prodMk (QuotientAddGroup.continuous_mk.measurable.comp
-      (measurable_snd.div_const _))
+  have hΨ_meas : Measurable Ψ :=
+    ((measurable_of_countable (zmodToCircle q)).comp measurable_fst).add
+      (QuotientAddGroup.continuous_mk.measurable.comp
+        (((measurable_subtypeVal.comp (AddCircle.measurableEquivIoc 1 0).measurable).comp
+          measurable_snd).div_const _))
   have hq_div_meas : Measurable fun u : ℝ => ((u / (q : ℝ) : ℝ) : UnitAddCircle) :=
     QuotientAddGroup.continuous_mk.measurable.comp (measurable_id.div_const _)
   have htorus_div : Measure.map (fun u : ℝ => ((u / (q : ℝ) : ℝ) : UnitAddCircle))
       (gaussianReal 0 (((q : ℝ) * α) ^ 2 / (2 * Real.pi)).toNNReal) = torusGaussian α := by
-    rw [← hscale, Measure.map_map hq_div_meas (measurable_const_mul (q : ℝ))]
-    have hcomp :
-        ((fun u : ℝ => ((u / (q : ℝ) : ℝ) : UnitAddCircle)) ∘ fun x : ℝ => (q : ℝ) * x) =
-          (QuotientAddGroup.mk : ℝ → UnitAddCircle) := by
-      ext x; dsimp only [Function.comp_def]; rw [mul_div_cancel_left₀ _ hq_pos.ne']
-    rw [hcomp, torusGaussian]
+    have hscale : Measure.map (fun x : ℝ => (q : ℝ) * x)
+        (gaussianReal 0 (α ^ 2 / (2 * Real.pi)).toNNReal) =
+        gaussianReal 0 (((q : ℝ) * α) ^ 2 / (2 * Real.pi)).toNNReal := by
+      rw [ProbabilityTheory.gaussianReal_map_const_mul, mul_zero]
+      congr 1
+      ext
+      simp only [NNReal.coe_mul, NNReal.coe_mk, Real.coe_toNNReal']
+      rw [mul_pow, mul_div_assoc, max_eq_left (by positivity), max_eq_left (by positivity)]
+    rw [← hscale, Measure.map_map hq_div_meas (measurable_const_mul (q : ℝ)),
+      show ((fun u : ℝ => ((u / (q : ℝ) : ℝ) : UnitAddCircle)) ∘ fun x : ℝ => (q : ℝ) * x) =
+        QuotientAddGroup.mk from funext fun x => by simp [mul_div_cancel_left₀ _ hq_pos.ne'],
+      torusGaussian]
   have hprod : ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod (torusGaussian α)) =
       ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod
         (gaussianReal 0 (((q : ℝ) * α) ^ 2 / (2 * Real.pi)).toNNReal)).map
@@ -1030,14 +925,6 @@ private lemma zmodAddTorusGaussian_law_eq (q : ℕ) [NeZero q] {α : ℝ} :
     rw [← Measure.map_id (μ := (PMF.uniformOfFintype (ZMod q)).toMeasure), ← htorus_div,
       Measure.map_prod_map _ _ measurable_id hq_div_meas, Measure.map_id]
     rfl
-  have h_lhs :
-      ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod (torusGaussian α)).map
-          (fun p => zmodToCircle q p.fst + p.snd) =
-        ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod
-            (gaussianReal 0 (((q : ℝ) * α) ^ 2 / (2 * Real.pi)).toNNReal)).map
-          (fun p : ZMod q × ℝ =>
-            zmodToCircle q p.fst + ((p.snd / (q : ℝ) : ℝ) : UnitAddCircle)) := by
-    rw [hprod, Measure.map_map hm1 hm2]; rfl
   have hm_mid : Measurable fun p : ZMod q × ℝ => (p.fst + shift p.snd, (p.snd : UnitAddCircle)) :=
     ((measurable_of_countable fun p : ZMod q × ZMod q => p.fst + p.snd).comp
       (measurable_fst.prodMk (hshift_meas.comp measurable_snd))).prodMk
@@ -1057,8 +944,20 @@ private lemma zmodAddTorusGaussian_law_eq (q : ℕ) [NeZero q] {α : ℝ} :
     refine Finset.sum_equiv (Equiv.addRight (shift u)) (fun _ => by simp) fun a _ => ?_
     by_cases hmem : (a + shift u, (u : UnitAddCircle)) ∈ S <;>
       simp [Set.indicator, hmem, PMF.uniformOfFintype_apply]
-  rw [h_lhs, ← hmid, Measure.map_map hΨ_meas hm_mid]
-  congr 1; ext p; exact zmodAddTorusGaussian_decomp q p.fst p.snd
+  have hm1 : Measurable fun p : ZMod q × UnitAddCircle => zmodToCircle q p.fst + p.snd :=
+    ((measurable_of_countable (zmodToCircle q)).comp measurable_fst).add measurable_snd
+  have hm2 : Measurable fun p : ZMod q × ℝ =>
+      (p.fst, ((p.snd / (q : ℝ) : ℝ) : UnitAddCircle)) :=
+    measurable_fst.prodMk (QuotientAddGroup.continuous_mk.measurable.comp
+      (measurable_snd.div_const _))
+  rw [show ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod (torusGaussian α)).map
+      (fun p => zmodToCircle q p.fst + p.snd) =
+      ((PMF.uniformOfFintype (ZMod q)).toMeasure.prod
+        (gaussianReal 0 (((q : ℝ) * α) ^ 2 / (2 * Real.pi)).toNNReal)).map
+        (fun p : ZMod q × ℝ => zmodToCircle q p.fst + ((p.snd / (q : ℝ) : ℝ) : UnitAddCircle)) by
+      rw [hprod, Measure.map_map hm1 hm2]; rfl,
+    ← hmid, Measure.map_map hΨ_meas hm_mid]
+  exact congrArg (Measure.map · _) (funext fun p => zmodAddTorusGaussian_decomp q p.fst p.snd)
 
 /-- **Lemma 2.6 (1D mod-`q` torus case)** ([BrakerskiLangloisPeikertRegevStehle2013], p. 7): adding
 `torusGaussian α` to `zmodToCircle q` applied to a uniform element of `ZMod q` is within total
@@ -1222,6 +1121,77 @@ theorem gaussianWeight_complete_square {E : Type*} [NormedAddCommGroup E]
   rw [ht2]
   ring
 
+/-- Peikert's discrete-Gaussian convolution pointwise lower bound around arbitrary center `c : E`
+when `smoothingParameter L ε ≤ s`. -/
+theorem peikert_sample_lower_bound_center {E : Type*} [NormedAddCommGroup E]
+    [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
+    (L : Submodule ℤ E) [DiscreteTopology ↥L] [IsZLattice ℝ L]
+    {r s t ε : ℝ} (hr : 0 < r) (hs : 0 < s) (ht : 0 < t) (ht2 : t ^ 2 = r ^ 2 + s ^ 2)
+    (hε : 0 < ε) (hη : ZLattice.smoothingParameter L ε ≤ s) (c : E) (z : ↥L) :
+    ENNReal.ofReal (ZLattice.covolume L volume / (t ^ Module.finrank ℝ E * (1 + ε)) *
+        gaussianWeight t ((z : E) - c)) ≤
+      ∫⁻ x : E, (ZLattice.discreteGaussian L s hs (c + x)) z *
+        ENNReal.ofReal (gaussianWeight r x / r ^ Module.finrank ℝ E) ∂volume := by
+  let d := Module.finrank ℝ E
+  let u : ℝ := r * s / t
+  have hu : 0 < u := div_pos (mul_pos hr hs) ht
+  have hcov_nonneg : 0 ≤ ZLattice.covolume L volume := (ZLattice.covolume_pos L volume).le
+  have hε1 : (0 : ℝ) < 1 + ε := by linarith
+  let c_s : ℝ := (s ^ d / ZLattice.covolume L volume) * (1 + ε)
+  have hpt (x : E) :
+      ENNReal.ofReal (ZLattice.covolume L volume / (r ^ d * s ^ d * (1 + ε)) *
+          gaussianWeight t ((z : E) - c)) *
+        ENNReal.ofReal (gaussianWeight u (x - (r ^ 2 / t ^ 2) • ((z : E) - c))) ≤
+      (ZLattice.discreteGaussian L s hs (c + x)) z *
+        ENNReal.ofReal (gaussianWeight r x / r ^ d) := by
+    have hmass_bd :=
+      (ZLattice.gaussianMass_mem_Icc_of_smoothingParameter_le L s hs ε hε hη (c + x)).2
+    have hmass_pos := ZLattice.gaussianMass_pos L s hs (c + x)
+    have hdiv1 : 0 ≤ gaussianWeight s ((z : E) - (c + x)) / ZLattice.gaussianMass L s (c + x) :=
+      div_nonneg (ProbabilityTheory.gaussianWeight_pos s _).le hmass_pos.le
+    have hdiv2 : 0 ≤ gaussianWeight r x / r ^ d :=
+      div_nonneg (ProbabilityTheory.gaussianWeight_pos r x).le (pow_nonneg hr.le d)
+    rw [ZLattice.discreteGaussian_apply, ← ENNReal.ofReal_div_of_pos hmass_pos,
+      ← ENNReal.ofReal_mul hdiv1, ← ENNReal.ofReal_mul (mul_nonneg
+        (div_nonneg hcov_nonneg (by positivity)) (ProbabilityTheory.gaussianWeight_pos t _).le)]
+    refine ENNReal.ofReal_le_ofReal (le_of_eq_of_le ?_ (mul_le_mul_of_nonneg_right
+      (div_le_div_of_nonneg_left (ProbabilityTheory.gaussianWeight_pos s _).le hmass_pos hmass_bd)
+      hdiv2))
+    rw [show (z : E) - (c + x) = ((z : E) - c) - x by abel, div_mul_div_comm,
+      gaussianWeight_complete_square hr hs ht ht2 ((z : E) - c) x]
+    dsimp only [c_s, u, d]
+    field_simp
+  have hint_u :
+      ∫⁻ x : E,
+          ENNReal.ofReal (gaussianWeight u (x - (r ^ 2 / t ^ 2) • ((z : E) - c))) ∂volume =
+        ENNReal.ofReal (u ^ d) := by
+    have hg_int :
+        Integrable (fun x : E => gaussianWeight u (x - (r ^ 2 / t ^ 2) • ((z : E) - c)))
+          volume := by
+      simpa only [Function.comp_def, Complex.reCLM_apply, Complex.ofReal_re] using
+        Complex.reCLM.integrable_comp
+          ((ProbabilityTheory.integrable_gaussianWeight u hu).comp_sub_right _)
+    rw [← ofReal_integral_eq_lintegral_ofReal hg_int (Filter.Eventually.of_forall fun _ =>
+        (ProbabilityTheory.gaussianWeight_pos u _).le),
+      integral_sub_right_eq_self (gaussianWeight u) _,
+      ProbabilityTheory.integral_gaussianWeight u hu]
+  have h_const : ENNReal.ofReal (ZLattice.covolume L volume / (t ^ d * (1 + ε)) *
+      gaussianWeight t ((z : E) - c)) =
+      ENNReal.ofReal (ZLattice.covolume L volume / (r ^ d * s ^ d * (1 + ε)) *
+        gaussianWeight t ((z : E) - c)) * ENNReal.ofReal (u ^ d) := by
+    rw [← ENNReal.ofReal_mul (mul_nonneg (div_nonneg hcov_nonneg (by positivity))
+      (ProbabilityTheory.gaussianWeight_pos t _).le)]
+    congr 1
+    dsimp only [u]
+    rw [div_pow, mul_pow]
+    field_simp
+  have hm_u : Measurable fun x : E =>
+      ENNReal.ofReal (gaussianWeight u (x - (r ^ 2 / t ^ 2) • ((z : E) - c))) :=
+    ENNReal.measurable_ofReal.comp
+      ((ProbabilityTheory.continuous_gaussianWeight u).measurable.comp (measurable_id.sub_const _))
+  rw [h_const, ← hint_u, ← lintegral_const_mul _ hm_u]
+  exact lintegral_mono hpt
+
 private theorem peikert_sample_lower_bound {E : Type*} [NormedAddCommGroup E]
     [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
     (L : Submodule ℤ E) [DiscreteTopology ↥L] [IsZLattice ℝ L]
@@ -1229,78 +1199,25 @@ private theorem peikert_sample_lower_bound {E : Type*} [NormedAddCommGroup E]
     (hε : 0 < ε) (hη : ZLattice.smoothingParameter L ε ≤ s) (z : ↥L) :
     ENNReal.ofReal (ZLattice.covolume L volume / (t ^ Module.finrank ℝ E * (1 + ε)) *
         gaussianWeight t (z : E)) ≤ peikertSampleMeasure L r s hs {z} := by
-  let d := Module.finrank ℝ E
-  let u := r * s / t
-  have hu : 0 < u := div_pos (mul_pos hr hs) ht
-  have hcov_pos : 0 < ZLattice.covolume L volume := ZLattice.covolume_pos L volume
-  have hcov_nonneg : 0 ≤ ZLattice.covolume L volume := hcov_pos.le
-  have hε1 : (0 : ℝ) < 1 + ε := by linarith
   have hbind : peikertSampleMeasure L r s hs {z} =
-      ∫⁻ x : E, (ZLattice.discreteGaussian L s hs x) z *
-        ENNReal.ofReal (gaussianWeight r x / r ^ d) ∂volume := by
+      ∫⁻ x : E, (ZLattice.discreteGaussian L s hs (0 + x)) z *
+        ENNReal.ofReal (gaussianWeight r x / r ^ Module.finrank ℝ E) ∂volume := by
     rw [peikertSampleMeasure, Measure.bind_apply (measurableSet_singleton z)
       (measurable_discreteGaussian_toMeasure L s hs).aemeasurable]
-    simp_rw [PMF.toMeasure_apply_singleton _ z (measurableSet_singleton z)]
+    simp_rw [PMF.toMeasure_apply_singleton _ z (measurableSet_singleton z), zero_add]
     have hmeas_w : Measurable fun x : E => (ZLattice.discreteGaussian L s hs x) z := by
       simp only [ZLattice.discreteGaussian_apply]
       exact (ENNReal.measurable_ofReal.comp
         ((ProbabilityTheory.continuous_gaussianWeight s).measurable.comp
           (measurable_const.sub measurable_id))).div (measurable_gaussianMass L s hs)
-    have hmeas_dens : Measurable fun x : E => ENNReal.ofReal (gaussianWeight r x / r ^ d) :=
+    have hmeas_dens : Measurable fun x : E =>
+        ENNReal.ofReal (gaussianWeight r x / r ^ Module.finrank ℝ E) :=
       ENNReal.measurable_ofReal.comp
         ((ProbabilityTheory.continuous_gaussianWeight r).measurable.div_const _)
     rw [lintegral_withDensity_eq_lintegral_mul volume hmeas_dens hmeas_w]
     exact lintegral_congr_ae (Filter.Eventually.of_forall fun x => mul_comm _ _)
-  let c_s : ℝ := (s ^ d / ZLattice.covolume L volume) * (1 + ε)
-  have hpt (x : E) :
-      ENNReal.ofReal (ZLattice.covolume L volume / (r ^ d * s ^ d * (1 + ε)) *
-          gaussianWeight t (z : E)) *
-        ENNReal.ofReal (gaussianWeight u (x - (r ^ 2 / t ^ 2) • (z : E))) ≤
-      (ZLattice.discreteGaussian L s hs x) z * ENNReal.ofReal (gaussianWeight r x / r ^ d) := by
-    have hmass_bd := (ZLattice.gaussianMass_mem_Icc_of_smoothingParameter_le L s hs ε hε hη x).2
-    have hmass_pos := ZLattice.gaussianMass_pos L s hs x
-    have hdiv1 : 0 ≤ gaussianWeight s ((z : E) - x) / ZLattice.gaussianMass L s x :=
-      div_nonneg (ProbabilityTheory.gaussianWeight_pos s _).le hmass_pos.le
-    have hdiv2 : 0 ≤ gaussianWeight r x / r ^ d :=
-      div_nonneg (ProbabilityTheory.gaussianWeight_pos r x).le (pow_nonneg hr.le d)
-    rw [ZLattice.discreteGaussian_apply, ← ENNReal.ofReal_div_of_pos hmass_pos,
-      ← ENNReal.ofReal_mul hdiv1,
-      ← ENNReal.ofReal_mul (mul_nonneg (div_nonneg hcov_nonneg (by positivity))
-        (ProbabilityTheory.gaussianWeight_pos t _).le)]
-    refine ENNReal.ofReal_le_ofReal ?_
-    have hdiv_le : gaussianWeight s ((z : E) - x) / c_s ≤
-        gaussianWeight s ((z : E) - x) / ZLattice.gaussianMass L s x :=
-      div_le_div_of_nonneg_left (ProbabilityTheory.gaussianWeight_pos s _).le hmass_pos hmass_bd
-    have hmul_le := mul_le_mul_of_nonneg_right hdiv_le hdiv2
-    refine le_of_eq_of_le ?_ hmul_le
-    rw [div_mul_div_comm, gaussianWeight_complete_square hr hs ht ht2 (z : E) x]
-    dsimp only [c_s, u]; field_simp
-  have hint_u : ∫⁻ x : E, ENNReal.ofReal (gaussianWeight u (x - (r ^ 2 / t ^ 2) • (z : E)))
-      ∂volume = ENNReal.ofReal (u ^ d) := by
-    have hg_int : Integrable (fun x : E => gaussianWeight u (x - (r ^ 2 / t ^ 2) • (z : E)))
-        volume := by
-      simpa only [Function.comp_def, Complex.reCLM_apply, Complex.ofReal_re] using
-        Complex.reCLM.integrable_comp
-          ((ProbabilityTheory.integrable_gaussianWeight u hu).comp_sub_right
-            ((r ^ 2 / t ^ 2) • (z : E)))
-    rw [← ofReal_integral_eq_lintegral_ofReal hg_int (Filter.Eventually.of_forall fun _ =>
-      (ProbabilityTheory.gaussianWeight_pos u _).le)]
-    congr 1
-    rw [integral_sub_right_eq_self (gaussianWeight u) ((r ^ 2 / t ^ 2) • (z : E)),
-      ProbabilityTheory.integral_gaussianWeight u hu]
-  have h_const : ENNReal.ofReal (ZLattice.covolume L volume / (t ^ d * (1 + ε)) *
-      gaussianWeight t (z : E)) =
-      ENNReal.ofReal (ZLattice.covolume L volume / (r ^ d * s ^ d * (1 + ε)) *
-          gaussianWeight t (z : E)) * ENNReal.ofReal (u ^ d) := by
-    rw [← ENNReal.ofReal_mul (mul_nonneg (div_nonneg hcov_nonneg (by positivity))
-      (ProbabilityTheory.gaussianWeight_pos t _).le)]
-    congr 1; dsimp only [u]; rw [div_pow, mul_pow]; field_simp
-  have hmeas_u : Measurable fun x : E =>
-      ENNReal.ofReal (gaussianWeight u (x - (r ^ 2 / t ^ 2) • (z : E))) :=
-    ENNReal.measurable_ofReal.comp
-      ((ProbabilityTheory.continuous_gaussianWeight u).measurable.comp (measurable_id.sub_const _))
-  rw [hbind, h_const, ← hint_u, ← lintegral_const_mul _ hmeas_u]
-  exact lintegral_mono hpt
+  simpa only [sub_zero, hbind] using
+    peikert_sample_lower_bound_center L hr hs ht ht2 hε hη 0 z
 
 private theorem peikert_sample_pointwise_le {E : Type*} [NormedAddCommGroup E]
     [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
@@ -1423,30 +1340,23 @@ private lemma gaussianVec_ellipsoid_step1 {m : ℕ}
     Matrix.PosSemidef.one.smul hc
   have hS2 : (c • (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - U' * U'ᵀ)).PosSemidef :=
     (posSemidef_sub_mul_transpose_of_singularValues_le U' hξ.le hsv).smul hc
-  have hm_u : Measurable (fun x : Fin (m - 1) → ℝ => U' *ᵥ x) := by fun_prop
-  have hm_prod : Measurable (Prod.map (fun x : Fin (m - 1) → ℝ => U' *ᵥ x)
-      (id : (Fin m → ℝ) → (Fin m → ℝ))) :=
-    hm_u.prodMap measurable_id
-  have hcomp : (fun p : (Fin (m - 1) → ℝ) × (Fin m → ℝ) => U' *ᵥ p.fst + p.snd) =
-      (fun q : (Fin m → ℝ) × (Fin m → ℝ) => q.fst + q.snd) ∘
-        Prod.map (fun x : Fin (m - 1) → ℝ => U' *ᵥ x) id := rfl
+  have hpsd_u : (U' * (c • (1 : Matrix (Fin (m - 1)) (Fin (m - 1)) ℝ)) * U'ᵀ).PosSemidef := by
+    rw [Matrix.mul_smul, Matrix.mul_one, Matrix.smul_mul]
+    exact (Matrix.posSemidef_self_mul_conjTranspose U').smul hc
   have hmap_prod :
       ((gaussianVec (c • (1 : Matrix (Fin (m - 1)) (Fin (m - 1)) ℝ))).prod
           (gaussianVec (c • (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - U' * U'ᵀ)))).map
           (Prod.map (fun x : Fin (m - 1) → ℝ => U' *ᵥ x) id) =
         (gaussianVec (U' * (c • (1 : Matrix (Fin (m - 1)) (Fin (m - 1)) ℝ)) * U'ᵀ)).prod
           (gaussianVec (c • (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - U' * U'ᵀ))) := by
-    conv_rhs =>
-      rw [← ProbabilityTheory.gaussianVec_map hS1 U',
-        ← Measure.map_id
-          (μ := gaussianVec (c • (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - U' * U'ᵀ))),
-        Measure.map_prod_map _ _ hm_u measurable_id]
-  have hpsd_u : (U' * (c • (1 : Matrix (Fin (m - 1)) (Fin (m - 1)) ℝ)) * U'ᵀ).PosSemidef := by
-    rw [Matrix.mul_smul, Matrix.mul_one, Matrix.smul_mul]
-    exact (Matrix.posSemidef_self_mul_conjTranspose U').smul hc
-  have hm_add : Measurable fun q : (Fin m → ℝ) × (Fin m → ℝ) => q.fst + q.snd :=
-    measurable_fst.add measurable_snd
-  rw [hcomp, ← Measure.map_map hm_add hm_prod, hmap_prod,
+    rw [← Measure.map_prod_map (μa := gaussianVec _) (μc := gaussianVec _)
+        (f := fun x : Fin (m - 1) → ℝ => U' *ᵥ x) (g := id) (hf := by fun_prop)
+        (hg := measurable_id),
+      ProbabilityTheory.gaussianVec_map hS1 U', Measure.map_id]
+  rw [show (fun p : (Fin (m - 1) → ℝ) × (Fin m → ℝ) => U' *ᵥ p.fst + p.snd) =
+        (fun q : (Fin m → ℝ) × (Fin m → ℝ) => q.fst + q.snd) ∘
+          Prod.map (fun x : Fin (m - 1) → ℝ => U' *ᵥ x) id from rfl,
+    ← Measure.map_map (by fun_prop) (by fun_prop), hmap_prod,
     ProbabilityTheory.gaussianVec_add hpsd_u hS2]
   congr 1
   rw [Matrix.mul_smul, Matrix.mul_one, Matrix.smul_mul, ← smul_add, add_sub_cancel, smul_smul]
@@ -1464,23 +1374,17 @@ private lemma gaussianVec_ellipsoid_step2 {m : ℕ} {ξ α : ℝ} (hξ : 0 < ξ)
   rw [ProbabilityTheory.gaussianWeight_withDensity_eq_map_stdGaussian
       (E := EuclideanSpace ℝ (Fin m)) (ξ * α) (mul_pos hξ hα),
     ← ProbabilityTheory.map_pi_eq_stdGaussian, ← ProbabilityTheory.gaussianVec_one,
-    Measure.map_map (by fun_prop) (by fun_prop)]
-  have hcomp0 : ((fun x : EuclideanSpace ℝ (Fin m) => σ' • x) ∘
-      (WithLp.toLp 2 : (Fin m → ℝ) → EuclideanSpace ℝ (Fin m))) =
-      fun x : Fin m → ℝ => σ' • (WithLp.toLp 2 x : EuclideanSpace ℝ (Fin m)) := rfl
-  have hcomp_s : (fun x : Fin m → ℝ => σ' • (WithLp.toLp 2 x : EuclideanSpace ℝ (Fin m))) =
-      (WithLp.toLp 2 : (Fin m → ℝ) → EuclideanSpace ℝ (Fin m)) ∘
-        fun x : Fin m → ℝ => (σ' • (1 : Matrix (Fin m) (Fin m) ℝ)) *ᵥ x := by
-    ext x i
-    simp [Matrix.smul_mulVec, Matrix.one_mulVec, smul_eq_mul]
-  rw [hcomp0, hcomp_s, ← Measure.map_map (by fun_prop) (by fun_prop),
+    Measure.map_map (by fun_prop) (by fun_prop),
+    show ((fun x : EuclideanSpace ℝ (Fin m) => σ' • x) ∘
+        (WithLp.toLp 2 : (Fin m → ℝ) → EuclideanSpace ℝ (Fin m))) =
+        (WithLp.toLp 2 : (Fin m → ℝ) → EuclideanSpace ℝ (Fin m)) ∘
+          fun x : Fin m → ℝ => (σ' • (1 : Matrix (Fin m) (Fin m) ℝ)) *ᵥ x from funext fun x => by
+        ext i; simp [Matrix.smul_mulVec, Matrix.one_mulVec, smul_eq_mul],
+    ← Measure.map_map (by fun_prop) (by fun_prop),
     ProbabilityTheory.gaussianVec_map Matrix.PosSemidef.one]
-  congr 2
-  rw [Matrix.smul_mul, Matrix.transpose_smul, Matrix.transpose_one, Matrix.mul_smul,
+  congr 2; rw [Matrix.smul_mul, Matrix.transpose_smul, Matrix.transpose_one, Matrix.mul_smul,
     Matrix.mul_one, Matrix.one_mul, smul_smul]
-  congr 1
-  dsimp only [σ']
-  rw [← sq, div_pow, Real.sq_sqrt (by positivity)]
+  congr 1; dsimp only [σ']; rw [← sq, div_pow, Real.sq_sqrt (by positivity)]
 
 /-- Splitting isotropic continuous Gaussian noise of parameter `ξ * α` on
 `EuclideanSpace ℝ (Fin m)` into `U' *ᵥ g' + f` where `g'` is i.i.d. `ν_α` on `Fin (m - 1)` and `f`
