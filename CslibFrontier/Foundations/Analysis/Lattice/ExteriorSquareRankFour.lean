@@ -32,13 +32,26 @@ rank `2 ≤ a ≤ 4`, building on the `4 × 4` Klein-involution and cross-tensor
 
 ## References
 
-* J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994] and *Algebraic leaves of
-  algebraic foliations over number fields* [Bost2001].
-* Y. André, *On nef and semistable Hermitian lattices, and their behaviour under tensor
-  product* [Andre2011].
-* É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013].
+In slope coordinates `μ(L) = -log (nd L)` and `μ_max(L) = -log (nd_min L)`, the lossless inequality
+`nd_min(L)^2 ≤ nd_min(∧² L)` (i.e. `μ_max(∧² L) ≤ 2 μ_max(L)`) for `2 ≤ rk L ≤ 4` answers
+[Andre2011] §3.5 Question (1) (p. 638) over `ℤ` in those ranks and improves [GaudronRemond2013]
+Théorème 7.1 (p. 585) by eliminating the `(1 / 2) log (a (a - 1))` error term; the rank-4
+Klein-involution / cross-tensor proof is self-contained here (using `bost_tensor_two_two` from
+`BostLowRank`) and is not directly proved in the four cited papers:
 
-Note: topic-level citations; internal locators not inspected locally.
+* Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor product*
+  [Andre2011], *Tohoku Math. J.* (2) 63(4): §3.1 (p. 636, `Alt^p Ē` inner product) and §3.5
+  Question (1) (p. 638, whether alternate powers of a semistable Hermitian lattice are semistable).
+* É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013],
+  *Israel J. Math.* 195: §2.7 (p. 572, `μ̂(∧^ℓ E) = ℓ μ̂(E)`) and §7 Théorème 7.1 (p. 585, general
+  bound `μ̂_max(∧^ℓ E) ≤ ℓ μ̂_max(E) + (1 / 2) log(n! / (n - ℓ)!)`).
+* J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994], published *Invent. Math.* 118(2)
+  GDZ scan: §2.1 Proposition 2.2 (p. 237, eq. (2.3)) and §2.3 (pp. 238–239, `SL(N)_ℤ`-invariant
+  polynomial background; does not prove exterior-square semistability).
+* J.-B. Bost, *Algebraic leaves of algebraic foliations over number fields* [Bost2001], published
+  *Publ. Math. IHÉS* 93 (Numdam PDF): §4.1.1 eq. (4.2) and Lemma 4.2(i) eq. (4.4) (pp. 195–196) and
+  §4.1.4 Propositions 4.5–4.6 (pp. 199–201, duality and filtered slope inequalities; does not prove
+  the rank-`≤ 4` `∧²` bound).
 -/
 
 public section
@@ -1400,9 +1413,11 @@ section UnifiedLowRank
 
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E]
 
-/-- Unconditional exterior-square slope semistability for ranks `2 ≤ a ≤ 4`
-([Bost1994], [Bost2001], [Andre2011], [GaudronRemond2013]):
-`nd_min(L)^2 ≤ nd_min(∧² L)`. -/
+/-- Unconditional exterior-square slope semistability for ranks `2 ≤ a ≤ 4`:
+`nd_min(L)^2 ≤ nd_min(∧² L)` (equivalently `μ_max(∧² L) ≤ 2 μ_max(L)`, removing the
+`(1 / 2) log (a (a - 1))` error term of [GaudronRemond2013] §7 Théorème 7.1 (p. 585), and answering
+[Andre2011] §3.5 Question (1) (p. 638) for `∧²` over `ℤ` in ranks `2 ≤ a ≤ 4`; self-contained proof
+in this module and `ExteriorSquareKlein`). -/
 theorem minNormalizedDet_sq_le_wedge2Lattice {a : ℕ} (ha2 : 2 ≤ a) (ha4 : a ≤ 4)
     (e : OrthonormalBasis (Fin a) ℝ E) (L : Submodule ℤ E)
     [DiscreteTopology L] [IsZLattice ℝ L] :

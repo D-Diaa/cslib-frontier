@@ -21,9 +21,10 @@ import CslibFrontier.Foundations.Analysis.Lattice.TensorProduct
 This module constructs the exterior-square lattice `Cslib.ForMathlib.ZLattice.wedge2Lattice e L`
 inside the Euclidean space `Cslib.ForMathlib.ZLattice.Wedge2Space a` indexed by strictly
 increasing pairs `(i, j)` in colexicographic order (`Cslib.ForMathlib.ZLattice.UpperPairs a`),
-and proves the classical low-rank exterior-square
-slope semistability theorem for `2 ≤ rk L ≤ 4` ([Bost1994], [Bost2001], [Andre2011],
-[GaudronRemond2013]):
+and begins the proof of exterior-square slope semistability for `2 ≤ rk L ≤ 4` (ranks `2` and `3`
+here; rank `4` in `ExteriorSquareKlein` and `ExteriorSquareRankFour`), answering [Andre2011] §3.5
+Question (1) (p. 638) for `∧²` over `ℤ` in those ranks and removing the
+logarithmic loss of [GaudronRemond2013] Théorème 7.1 (p. 585):
 
 1. **Lattice structure, determinant, and duality:** for an `a`-dimensional Euclidean space `E` with
    orthonormal basis `e` and a full-rank discrete lattice `L ≤ E`, `wedge2Lattice e L` is a
@@ -54,13 +55,21 @@ slope semistability theorem for `2 ≤ rk L ≤ 4` ([Bost1994], [Bost2001], [And
 
 ## References
 
-* J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994] and *Algebraic leaves of
-  algebraic foliations over number fields* [Bost2001].
-* Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor
-  product* [Andre2011].
-* É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013].
-
-Note: topic-level citations; internal locators not inspected locally.
+* Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor product*
+  [Andre2011], *Tohoku Math. J.* (2) 63(4): §3.1 (p. 636, `Alt^p Ē` Hermitian inner product
+  `⟨v₁ ∧ ⋯ ∧ v_p, w₁ ∧ ⋯ ∧ w_p⟩ = det(⟨vᵢ, w_j⟩)`) and §3.5 Question (1) (p. 638, asking whether
+  alternate powers of a semistable Hermitian lattice are semistable).
+* É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013],
+  *Israel J. Math.* 195: §2.7 (p. 572, orthonormal-basis metric on `∧^ℓ E`, `μ̂(∧^ℓ E) = ℓ μ̂(E)`,
+  and `det(∧^ℓ u) = (det u)^binom(n - 1, ℓ - 1)`) and §7 Théorème 7.1 (p. 585,
+  `ℓ μ̂(E) ≤ μ̂_max(∧^ℓ E) ≤ ℓ μ̂_max(E) + (1 / 2) log(n! / (n - ℓ)!)`).
+* J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994], published *Invent. Math.* 118(2)
+  GDZ scan: §2.1 Proposition 2.2 (p. 237, eq. (2.3)) and §2.3 (pp. 238–239, arithmetic
+  `SL(N)_ℤ`-invariant-polynomial background; does not treat exterior-square semistability).
+* J.-B. Bost, *Algebraic leaves of algebraic foliations over number fields* [Bost2001], published
+  *Publ. Math. IHÉS* 93 (Numdam PDF): §4.1.1 (pp. 194–196, fn. 11 canonical Hermitian structure on
+  `Λ^k Ē`, eq. (4.2) slope duality `μ̂_max(Ē) = -μ̂_min(Ēˇ)`, and Lemma 4.2(i) eq. (4.4) degree
+  additivity along saturated filtrations; does not prove the rank-`≤ 4` `∧²` bound).
 -/
 
 public section

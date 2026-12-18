@@ -38,13 +38,22 @@ rank-4 exterior-square slope semistability proof:
 
 ## References
 
-* J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994] and *Algebraic leaves of
-  algebraic foliations over number fields* [Bost2001].
-* Y. André, *On nef and semistable Hermitian lattices, and their behaviour under tensor
-  product* [Andre2011].
-* É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013].
+The explicit `4 × 4` Klein-involution, Plücker-quadric decomposability, Hadamard `kleinB`-Gram
+bound, and cross-tensor projection `wedgeCross_decomp` below are self-contained and are not stated
+in the four cited papers, which provide the ambient exterior-power and arithmetic-GIT framework:
 
-Note: topic-level citations; internal locators not inspected locally.
+* J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994], published *Invent. Math.* 118(2)
+  GDZ scan: §2.1 Proposition 2.2 (p. 237, eq. (2.3)) and §2.3 (pp. 238–239, `SL(N)_ℤ`-invariant
+  polynomial bounds; background for the `SL(4)_ℤ`-invariant Plücker/Klein quadratic form).
+* J.-B. Bost, *Algebraic leaves of algebraic foliations over number fields* [Bost2001], published
+  *Publ. Math. IHÉS* 93 (Numdam PDF): §4.1.1 (pp. 194–196, fn. 11 and Lemma 4.2(i) eq. (4.4),
+  canonical Hermitian exterior-power structure and saturated-filtration degree additivity).
+* Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor product*
+  [Andre2011], *Tohoku Math. J.* (2) 63(4): §3.1 (p. 636, `Alt^p Ē` inner product) and §3.5
+  Question (1) (p. 638, alternate-power semistability question).
+* É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013],
+  *Israel J. Math.* 195: §2.7 (p. 572, `∧^ℓ E` metric and slope identity) and §7 Théorème 7.1
+  (p. 585, general logarithmic-loss exterior-power bound).
 -/
 
 public section
