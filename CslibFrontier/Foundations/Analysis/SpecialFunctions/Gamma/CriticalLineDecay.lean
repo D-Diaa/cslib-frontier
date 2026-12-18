@@ -5,7 +5,7 @@ Authors: PrimeNumberTheoremAnd contributors, Abdulrahman Diaa
 -/
 
 module
--- upstream: candidate (Mathlib, `Mathlib/Analysis/SpecialFunctions/Gamma/Basic.lean`)
+-- upstream: candidate (Mathlib, `Mathlib/Analysis/SpecialFunctions/Gamma/Beta.lean`)
 
 public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.Gamma.Basic
@@ -20,9 +20,9 @@ exponential decay bound in the imaginary part `τ`.
 
 ## Main results
 
-* `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.gamma_half_vertical_norm_sq`:
+* `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.half_vertical_norm_sq`:
   `‖Complex.Gamma (1 / 2 + τ * I)‖ ^ 2 = Real.pi / Real.cosh (Real.pi * τ)` ([DLMF], §5.4.4).
-* `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.gamma_half_vertical_norm_le_exp`:
+* `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.half_vertical_norm_le_exp`:
   `‖Complex.Gamma (1 / 2 + τ * I)‖ ≤ Real.sqrt (2 * Real.pi) * Real.exp (-(Real.pi * |τ| / 2))`.
 
 ## References
@@ -51,7 +51,7 @@ private lemma sin_pi_half_add_mul_I (τ : ℝ) :
     Complex.sin_mul_I, Complex.ofReal_cosh]
 
 /-- Exact critical-line identity: `‖Γ(1 / 2 + iτ)‖² = π / cosh(πτ)` ([DLMF], §5.4.4). -/
-theorem gamma_half_vertical_norm_sq (τ : ℝ) :
+theorem half_vertical_norm_sq (τ : ℝ) :
     ‖Complex.Gamma (1 / 2 + (τ : ℂ) * I)‖ ^ 2 = Real.pi / Real.cosh (Real.pi * τ) := by
   let z : ℂ := 1 / 2 + (τ : ℂ) * I
   have hconj : (starRingEnd ℂ) z = 1 - z := by
@@ -72,7 +72,7 @@ theorem gamma_half_vertical_norm_sq (τ : ℝ) :
   exact Complex.ofReal_injective hcomplex
 
 /-- Critical-line Gamma decay: `‖Γ(1 / 2 + iτ)‖ ≤ √(2π) exp(-π|τ| / 2)`. -/
-theorem gamma_half_vertical_norm_le_exp (τ : ℝ) :
+theorem half_vertical_norm_le_exp (τ : ℝ) :
     ‖Complex.Gamma (1 / 2 + (τ : ℂ) * I)‖ ≤
       Real.sqrt (2 * Real.pi) * Real.exp (-(Real.pi * |τ| / 2)) := by
   refine (sq_le_sq₀ (norm_nonneg _) (by positivity)).mp ?_
@@ -88,7 +88,7 @@ theorem gamma_half_vertical_norm_le_exp (τ : ℝ) :
     simpa [abs_mul, abs_of_pos Real.pi_pos] using h1
   have hinv : (Real.cosh (Real.pi * τ))⁻¹ ≤ (Real.exp (Real.pi * |τ|) / 2)⁻¹ :=
     inv_anti₀ (by positivity) hcosh_lower
-  rw [hrhs_sq, gamma_half_vertical_norm_sq, div_eq_mul_inv]
+  rw [hrhs_sq, half_vertical_norm_sq, div_eq_mul_inv]
   calc
     Real.pi * (Real.cosh (Real.pi * τ))⁻¹
         ≤ Real.pi * (Real.exp (Real.pi * |τ|) / 2)⁻¹ :=
