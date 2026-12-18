@@ -41,14 +41,17 @@ dominated convergence theorem (`tendsto_tsum_of_dominated_convergence`) passes t
 
 ## Main results
 
-* `Cslib.ForMathlib.NumberTheory.summable_pow_sq_mul_zpow`: absolute convergence of
-  `∑' k : ℤ, q ^ (k ^ 2) * z ^ k` for `‖q‖ < 1`.
+* `Cslib.ForMathlib.NumberTheory.summable_pow_sq_mul_zpow`: unconditional summability (equivalent
+  to absolute convergence in `ℂ`) of `∑' k : ℤ, q ^ (k ^ 2) * z ^ k` for `‖q‖ < 1`.
 * `Cslib.ForMathlib.NumberTheory.jacobiTripleProduct_hasProd` and
   `Cslib.ForMathlib.NumberTheory.jacobiTripleProduct_tsum`: Jacobi's triple product identity for
   `‖q‖ < 1` and `z ≠ 0`.
 * `Cslib.ForMathlib.NumberTheory.theta3_hasProd` and
   `Cslib.ForMathlib.NumberTheory.theta4_hasProd`: infinite product factorizations for `theta3` and
   `theta4`.
+* `Cslib.ForMathlib.NumberTheory.theta3_ne_zero` and
+  `Cslib.ForMathlib.NumberTheory.theta4_ne_zero`: nonvanishing of `theta3` and `theta4` on
+  `‖q‖ < 1`.
 * `Cslib.ForMathlib.NumberTheory.jacobiTheta_eq_theta3`,
   `Cslib.ForMathlib.NumberTheory.jacobiTheta_I_mul_eq_theta3`,
   `Cslib.ForMathlib.NumberTheory.jacobiTheta_hasProd`,
@@ -68,7 +71,8 @@ dominated convergence theorem (`tendsto_tsum_of_dominated_convergence`) passes t
 
 ## References
 
-* C. G. J. Jacobi, *Fundamenta Nova Theoriae Functionum Ellipticarum* [Jacobi1829], §§63–64.
+* C. G. J. Jacobi, *Fundamenta Nova Theoriae Functionum Ellipticarum* [Jacobi1829], §§63–64
+  (§64 triple product identity; §63 eq. (1.) for `Θ`).
 -/
 
 public section
@@ -124,8 +128,9 @@ private lemma summable_norm_pow_sq_mul_zpow {q z : ℂ} (hq : ‖q‖ < 1) :
             (pow_nonneg (norm_nonneg q) _)
       _ = (1 + ‖z‖⁻¹) * (‖q‖ ^ (n ^ 2) * ‖z‖⁻¹ ^ n) := by ring
 
-/-- Absolute convergence of the bilateral theta series `∑' k : ℤ, q ^ (k ^ 2) * z ^ k` on the
-open unit disk `‖q‖ < 1`. -/
+/-- Unconditional summability (equivalent to absolute convergence in `ℂ`) of the bilateral theta
+series `∑' k : ℤ, q ^ (k ^ 2) * z ^ k` on the open unit disk `‖q‖ < 1`, deduced from summability
+of the norms `‖q ^ (k ^ 2) * z ^ k‖`. -/
 theorem summable_pow_sq_mul_zpow {q z : ℂ} (hq : ‖q‖ < 1) :
     Summable fun k : ℤ => q ^ (k ^ 2) * z ^ k :=
   (summable_norm_pow_sq_mul_zpow hq).of_norm
@@ -300,10 +305,10 @@ private lemma jtpPoly_functional (q : ℂ) (M : ℕ) :
     _ = C (q ^ (2 * M + 1)) * (1 + C (q ^ (2 * M + 3)) * X) * (A * B) := by
       rw [hA]; ring
 
-private lemma coeff_jtpPoly_recurrence {q : ℂ} (hq : q ≠ 0) (M : ℕ) {k : ℕ} (hk : k ≤ M) :
-    (1 - q ^ (2 * ((M + 1) + k + 1))) * (jtpPoly q (M + 1)).coeff ((M + 1) + k + 1) =
-      q ^ (2 * k + 1) * (1 - q ^ (2 * ((M + 1) - k))) *
-        (jtpPoly q (M + 1)).coeff ((M + 1) + k) := by
+private lemma coeff_jtpPoly_recurrence {q : ℂ} (hq : q ≠ 0) (N : ℕ) {k : ℕ} (hk : k < N) :
+    (1 - q ^ (2 * (N + k + 1))) * (jtpPoly q N).coeff (N + k + 1) =
+      q ^ (2 * k + 1) * (1 - q ^ (2 * (N - k))) * (jtpPoly q N).coeff (N + k) := by
+  obtain ⟨M, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : N ≠ 0)
   let P := jtpPoly q (M + 1)
   let j := M + 1 + k
   have hcoeff := congrArg (fun p : Polynomial ℂ => p.coeff (j + 1)) (jtpPoly_functional q M)
@@ -342,59 +347,51 @@ private lemma qPochhammer2_mul_coeff_jtpPoly {q : ℂ} (hq : q ≠ 0) (N : ℕ) 
       qPochhammer2 q (N - k) * qPochhammer2 q (N + k) * (jtpPoly q N).coeff (N + k) =
         qPochhammer2 q (2 * N) * q ^ (k ^ 2) := by
   intro k hk
-  rcases Nat.eq_zero_or_pos N with rfl | hN
-  · obtain rfl : k = 0 := Nat.le_zero.mp hk
-    simp [qPochhammer2, jtpPoly]
-  obtain ⟨M, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
-  suffices ∀ d ≤ M + 1,
-      qPochhammer2 q d * qPochhammer2 q (2 * (M + 1) - d) *
-        (jtpPoly q (M + 1)).coeff (2 * (M + 1) - d) =
-      qPochhammer2 q (2 * (M + 1)) * q ^ ((M + 1 - d) ^ 2) by
-    have h := this (M + 1 - k) (Nat.sub_le _ _)
-    have h1 : M + 1 - (M + 1 - k) = k := Nat.sub_sub_self hk
-    have h2 : 2 * (M + 1) - (M + 1 - k) = M + 1 + k := by omega
-    rwa [h1, h2] at h
+  suffices ∀ d ≤ N,
+      qPochhammer2 q d * qPochhammer2 q (2 * N - d) * (jtpPoly q N).coeff (2 * N - d) =
+        qPochhammer2 q (2 * N) * q ^ ((N - d) ^ 2) by
+    have h := this (N - k) (Nat.sub_le _ _)
+    rwa [Nat.sub_sub_self hk, show 2 * N - (N - k) = N + k by omega] at h
   intro d hd
   induction d with
   | zero =>
     simp only [Nat.sub_zero, qPochhammer2, Finset.range_zero, Finset.prod_empty, one_mul,
       coeff_two_mul_jtpPoly]
   | succ d ih =>
-    have hdM : d ≤ M + 1 := Nat.le_of_succ_le hd
-    set k' := M + 1 - (d + 1)
-    have hk'M : k' ≤ M := by omega
-    have hrec := coeff_jtpPoly_recurrence hq M hk'M
-    rw [show M + 1 + k' + 1 = 2 * (M + 1) - d by omega, show M + 1 - k' = d + 1 by omega,
-      show M + 1 + k' = 2 * (M + 1) - (d + 1) by omega] at hrec
-    have hih := ih hdM
-    have hP1 : qPochhammer2 q (2 * (M + 1) - d) =
-        qPochhammer2 q (2 * (M + 1) - (d + 1)) * (1 - q ^ (2 * (2 * (M + 1) - d))) := by
-      rw [show 2 * (M + 1) - d = (2 * (M + 1) - (d + 1)) + 1 by omega, qPochhammer2,
+    have hdN : d ≤ N := Nat.le_of_succ_le hd
+    set k' := N - (d + 1)
+    have hrec := coeff_jtpPoly_recurrence hq N (k := k') (by omega)
+    rw [show N + k' + 1 = 2 * N - d by omega, show N - k' = d + 1 by omega,
+      show N + k' = 2 * N - (d + 1) by omega] at hrec
+    have hih := ih hdN
+    have hP1 : qPochhammer2 q (2 * N - d) =
+        qPochhammer2 q (2 * N - (d + 1)) * (1 - q ^ (2 * (2 * N - d))) := by
+      rw [show 2 * N - d = (2 * N - (d + 1)) + 1 by omega, qPochhammer2,
         Finset.prod_range_succ, qPochhammer2]
     have hP2 : qPochhammer2 q (d + 1) = qPochhammer2 q d * (1 - q ^ (2 * (d + 1))) := by
       simp [qPochhammer2, Finset.prod_range_succ]
-    have hsq : q ^ ((M + 1 - d) ^ 2) = q ^ (2 * k' + 1) * q ^ (k' ^ 2) := by
+    have hsq : q ^ ((N - d) ^ 2) = q ^ (2 * k' + 1) * q ^ (k' ^ 2) := by
       rw [← pow_add]
       congr 1
-      have hM : M + 1 - d = k' + 1 := by omega
+      have hM : N - d = k' + 1 := by omega
       rw [hM]
       ring
     have hmul : q ^ (2 * k' + 1) * (qPochhammer2 q (d + 1) *
-        qPochhammer2 q (2 * (M + 1) - (d + 1)) *
-        (jtpPoly q (M + 1)).coeff (2 * (M + 1) - (d + 1))) =
-        q ^ (2 * k' + 1) * (qPochhammer2 q (2 * (M + 1)) * q ^ (k' ^ 2)) := by
-      calc q ^ (2 * k' + 1) * (qPochhammer2 q (d + 1) * qPochhammer2 q (2 * (M + 1) - (d + 1)) *
-            (jtpPoly q (M + 1)).coeff (2 * (M + 1) - (d + 1)))
-          = qPochhammer2 q d * qPochhammer2 q (2 * (M + 1) - (d + 1)) *
+        qPochhammer2 q (2 * N - (d + 1)) *
+        (jtpPoly q N).coeff (2 * N - (d + 1))) =
+        q ^ (2 * k' + 1) * (qPochhammer2 q (2 * N) * q ^ (k' ^ 2)) := by
+      calc q ^ (2 * k' + 1) * (qPochhammer2 q (d + 1) * qPochhammer2 q (2 * N - (d + 1)) *
+            (jtpPoly q N).coeff (2 * N - (d + 1)))
+          = qPochhammer2 q d * qPochhammer2 q (2 * N - (d + 1)) *
               (q ^ (2 * k' + 1) * (1 - q ^ (2 * (d + 1))) *
-                (jtpPoly q (M + 1)).coeff (2 * (M + 1) - (d + 1))) := by
+                (jtpPoly q N).coeff (2 * N - (d + 1))) := by
             rw [hP2]
             ring
-        _ = qPochhammer2 q d * qPochhammer2 q (2 * (M + 1) - d) *
-              (jtpPoly q (M + 1)).coeff (2 * (M + 1) - d) := by
+        _ = qPochhammer2 q d * qPochhammer2 q (2 * N - d) *
+              (jtpPoly q N).coeff (2 * N - d) := by
             rw [← hrec, hP1]
             ring
-        _ = q ^ (2 * k' + 1) * (qPochhammer2 q (2 * (M + 1)) * q ^ (k' ^ 2)) := by
+        _ = q ^ (2 * k' + 1) * (qPochhammer2 q (2 * N) * q ^ (k' ^ 2)) := by
             rw [hih, hsq]
             ring
     exact mul_left_cancel₀ (pow_ne_zero _ hq) hmul
@@ -505,51 +502,52 @@ private lemma jtpProd_range_eq_sum {q z : ℂ} (hq0 : q ≠ 0) (hq : ‖q‖ < 1
   · rw [Finset.mem_Icc] at hk
     exact ite_eq_right fun h => hk (abs_le.mp h)
 
-private lemma real_hasProd_pos_of_pos_factors {f : ℕ → ℝ} {s : ℝ}
-    (hf_pos : ∀ n, 0 < f n) (hprod : HasProd f s) (hne : s ≠ 0) : 0 < s := by
-  have hge : 0 ≤ s :=
-    ge_of_tendsto hprod.tendsto_prod_nat
-      (Eventually.of_forall fun n => Finset.prod_nonneg fun k _ => (hf_pos k).le)
-  exact lt_of_le_of_ne hge hne.symm
+private lemma tprod_one_add_const_mul_pow_ne_zero {q : ℂ} (hq : ‖q‖ < 1) (c : ℂ)
+    (hc : ‖c‖ ≤ 1) (k₀ s : ℕ) (hk : 0 < k₀) (hs : 0 < s) :
+    ∏' n : ℕ, (1 + c * q ^ (s * n + k₀)) ≠ 0 := by
+  refine tprod_one_add_ne_zero_of_summable (fun n h => lt_irrefl (1 : ℝ) ?_)
+    (summable_norm_const_mul_pow hq c k₀ s hs)
+  have hlt : ‖c * q ^ (s * n + k₀)‖ < 1 := by
+    rw [norm_mul, norm_pow]
+    exact (mul_le_of_le_one_left (by positivity) hc).trans_lt
+      (pow_lt_one₀ (norm_nonneg q) hq (by positivity))
+  rwa [eq_neg_of_add_eq_zero_right h, norm_neg, norm_one] at hlt
+
+private lemma qPochhammer2_tendsto_ne_zero {q : ℂ} (hq : ‖q‖ < 1) :
+    ∃ L : ℂ, L ≠ 0 ∧ Tendsto (qPochhammer2 q) atTop (𝓝 L) := by
+  have hP_mult : Multipliable fun j : ℕ => 1 - q ^ (2 * (j + 1)) := by
+    simpa only [sub_eq_add_neg, neg_one_mul, mul_add, mul_one] using
+      multipliable_one_add_const_mul_pow hq (-1) 2 2 (by norm_num)
+  refine ⟨∏' j : ℕ, (1 - q ^ (2 * (j + 1))), ?_, hP_mult.tendsto_prod_tprod_nat⟩
+  simpa only [sub_eq_add_neg, neg_one_mul, mul_add, mul_one] using
+    tprod_one_add_const_mul_pow_ne_zero hq (-1) (by norm_num) 2 2 (by norm_num) (by norm_num)
 
 private lemma norm_qPochhammer2_bounds {q : ℂ} (hq : ‖q‖ < 1) :
     ∃ C_lo C_hi : ℝ, 0 < C_lo ∧ ∀ m : ℕ, C_lo ≤ ‖qPochhammer2 q m‖ ∧ ‖qPochhammer2 q m‖ ≤ C_hi := by
-  let u : ℕ → ℝ := fun j => 1 - ‖q‖ ^ (2 * (j + 1))
-  have hu_pos : ∀ j, 0 < u j := fun j =>
-    sub_pos.mpr (pow_lt_one₀ (norm_nonneg q) hq (by positivity))
-  have hu_le : ∀ j, u j ≤ 1 := fun j => sub_le_self _ (pow_nonneg (norm_nonneg q) _)
-  have hs_real : Summable fun j : ℕ => ‖q‖ ^ (2 * (j + 1)) := by
-    simpa only [norm_one, one_mul, norm_pow, norm_norm, mul_add, mul_one] using
-      summable_norm_const_mul_pow hq 1 2 2 (by norm_num)
-  have hs_sum : Summable fun j : ℕ => ‖-‖q‖ ^ (2 * (j + 1))‖ := by
-    simpa only [norm_neg, norm_pow, norm_norm] using hs_real
-  have hu_mult : Multipliable u := by
-    simpa only [u, sub_eq_add_neg] using multipliable_one_add_of_summable hs_sum
-  have hne : ∏' j : ℕ, u j ≠ 0 :=
-    tprod_one_add_ne_zero_of_summable (fun j => by simpa [u, sub_eq_add_neg] using (hu_pos j).ne')
-      hs_sum
-  have hC_pos : 0 < ∏' j : ℕ, u j :=
-    real_hasProd_pos_of_pos_factors hu_pos hu_mult.hasProd hne
-  refine ⟨∏' j : ℕ, u j, Real.exp (∑' j : ℕ, ‖q‖ ^ (2 * (j + 1))), hC_pos, fun m => ⟨?_, ?_⟩⟩
-  · have hanti : Antitone fun r : ℕ => ∏ j ∈ Finset.range r, u j :=
-      antitone_nat_of_succ_le fun r => by
-        rw [Finset.prod_range_succ]
-        exact mul_le_of_le_one_right (Finset.prod_nonneg fun j _ => (hu_pos j).le) (hu_le r)
-    have hle_prod : ∏' j : ℕ, u j ≤ ∏ j ∈ Finset.range m, u j :=
-      le_of_tendsto hu_mult.tendsto_prod_tprod_nat
-        (eventually_atTop.mpr ⟨m, fun r hr => hanti hr⟩)
-    refine hle_prod.trans ?_
-    rw [qPochhammer2, norm_prod]
-    refine Finset.prod_le_prod₀ (fun j _ => (hu_pos j).le) fun j _ => ?_
-    simpa only [norm_one, norm_pow] using norm_sub_norm_le (1 : ℂ) (q ^ (2 * (j + 1)))
-  · rw [qPochhammer2, norm_prod]
-    have hprod_le : ∏ j ∈ Finset.range m, ‖1 - q ^ (2 * (j + 1))‖ ≤
-        ∏ j ∈ Finset.range m, (1 + ‖q‖ ^ (2 * (j + 1))) := by
-      refine Finset.prod_le_prod₀ (fun _ _ => norm_nonneg _) fun j _ => ?_
-      simpa only [norm_one, norm_pow] using norm_sub_le (1 : ℂ) (q ^ (2 * (j + 1)))
-    exact hprod_le.trans ((Real.prod_one_add_le_exp_sum _ fun _ =>
-      pow_nonneg (norm_nonneg q) _).trans (Real.exp_le_exp.mpr
-        (hs_real.sum_le_tsum _ fun _ _ => pow_nonneg (norm_nonneg q) _)))
+  obtain ⟨L, _, hL_lim⟩ := qPochhammer2_tendsto_ne_zero hq
+  have hL_pos : 0 < ‖L‖ / 2 := by positivity
+  obtain ⟨N, hN⟩ := Metric.tendsto_atTop.mp hL_lim (‖L‖ / 2) hL_pos
+  let S : Finset ℝ := (Finset.range N).image fun m => ‖qPochhammer2 q m‖
+  let C_lo : ℝ := (insert (‖L‖ / 2) S).min' (Finset.insert_nonempty _ _)
+  let C_hi : ℝ := (insert (3 * ‖L‖ / 2) S).max' (Finset.insert_nonempty _ _)
+  refine ⟨C_lo, C_hi, (Finset.lt_min'_iff _ _).mpr fun y hy => ?_, fun m => ?_⟩
+  · rcases Finset.mem_insert.mp hy with rfl | hyS
+    · exact hL_pos
+    · obtain ⟨m, _, rfl⟩ := Finset.mem_image.mp hyS
+      exact norm_pos_iff.mpr (qPochhammer2_ne_zero hq m)
+  · by_cases hm : m < N
+    · have hmS : ‖qPochhammer2 q m‖ ∈ S := Finset.mem_image_of_mem _ (Finset.mem_range.mpr hm)
+      exact ⟨Finset.min'_le _ _ (Finset.mem_insert_of_mem hmS),
+        Finset.le_max' _ _ (Finset.mem_insert_of_mem hmS)⟩
+    · have hdist : ‖qPochhammer2 q m - L‖ < ‖L‖ / 2 := by
+        simpa [dist_eq_norm] using hN m (Nat.le_of_not_lt hm)
+      have h1 : ‖L‖ - ‖qPochhammer2 q m‖ ≤ ‖qPochhammer2 q m - L‖ := by
+        simpa only [norm_sub_rev] using norm_sub_norm_le L (qPochhammer2 q m)
+      have h2 : ‖qPochhammer2 q m‖ - ‖L‖ ≤ ‖qPochhammer2 q m - L‖ :=
+        norm_sub_norm_le (qPochhammer2 q m) L
+      exact ⟨(Finset.min'_le _ _ (Finset.mem_insert_self _ _)).trans (by linarith),
+        (by linarith : ‖qPochhammer2 q m‖ ≤ 3 * ‖L‖ / 2).trans
+          (Finset.le_max' _ _ (Finset.mem_insert_self _ _))⟩
 
 private lemma jacobiTripleProduct_hasProd_zero {z : ℂ} :
     HasProd (fun n : ℕ =>
@@ -569,19 +567,6 @@ private lemma jacobiTripleProduct_hasProd_zero {z : ℂ} :
       simp [zero_zpow _ hsq]
   rw [hprod, hsum]
   exact hasProd_one
-
-private lemma qPochhammer2_tendsto_ne_zero {q : ℂ} (hq : ‖q‖ < 1) :
-    ∃ L : ℂ, L ≠ 0 ∧ Tendsto (qPochhammer2 q) atTop (𝓝 L) := by
-  have hP_mult : Multipliable fun j : ℕ => 1 - q ^ (2 * (j + 1)) := by
-    simpa only [sub_eq_add_neg, neg_one_mul, mul_add, mul_one] using
-      multipliable_one_add_const_mul_pow hq (-1) 2 2 (by norm_num)
-  refine ⟨∏' j : ℕ, (1 - q ^ (2 * (j + 1))), ?_, hP_mult.tendsto_prod_tprod_nat⟩
-  have hne : ∀ j : ℕ, 1 + (-q ^ (2 * (j + 1))) ≠ 0 := fun j => by
-    rw [← sub_eq_add_neg]; exact one_sub_pow_ne_zero hq (by positivity)
-  have hsum : Summable fun j : ℕ => ‖-q ^ (2 * (j + 1))‖ := by
-    simpa only [neg_one_mul, mul_add, mul_one] using
-      summable_norm_const_mul_pow hq (-1) 2 2 (by norm_num)
-  simpa only [← sub_eq_add_neg] using tprod_one_add_ne_zero_of_summable hne hsum
 
 /-- **Jacobi's triple product identity** (`HasProd` form): for `q z : ℂ` with `‖q‖ < 1` and
 `z ≠ 0`,
@@ -696,7 +681,8 @@ theorem theta3_eq_one_add_two_mul_tsum {q : ℂ} (hq : ‖q‖ < 1) :
     Nat.cast_add, Nat.cast_one]
   congr 2 with n
 
-/-- Product factorization of `theta3` ([Jacobi1829], §§63–64):
+/-- Product factorization of `theta3` (specializing `jacobiTripleProduct_hasProd` at `z = 1`,
+matching `Θ(K)` from [Jacobi1829], §63 eq. (1.) once §64 determines `A = ∏ (1 - q ^ (2n))`):
 `∏' n : ℕ, (1 - q ^ (2 * (n + 1))) * (1 + q ^ (2 * n + 1)) ^ 2 = theta3 q`. -/
 theorem theta3_hasProd {q : ℂ} (hq : ‖q‖ < 1) :
     HasProd (fun n : ℕ => (1 - q ^ (2 * (n + 1))) * (1 + q ^ (2 * n + 1)) ^ 2) (theta3 q) := by
@@ -704,7 +690,8 @@ theorem theta3_hasProd {q : ℂ} (hq : ‖q‖ < 1) :
   simpa only [one_zpow, mul_one, inv_one, sq, mul_assoc] using
     jacobiTripleProduct_hasProd hq one_ne_zero
 
-/-- Product factorization of `theta4` ([Jacobi1829], §§63–64):
+/-- Product factorization of `theta4` (specializing `jacobiTripleProduct_hasProd` at `z = -1`,
+matching `Θ(0)` from [Jacobi1829], §63 eq. (1.) once §64 determines `A = ∏ (1 - q ^ (2n))`):
 `∏' n : ℕ, (1 - q ^ (2 * (n + 1))) * (1 - q ^ (2 * n + 1)) ^ 2 = theta4 q`. -/
 theorem theta4_hasProd {q : ℂ} (hq : ‖q‖ < 1) :
     HasProd (fun n : ℕ => (1 - q ^ (2 * (n + 1))) * (1 - q ^ (2 * n + 1)) ^ 2) (theta4 q) := by
@@ -717,40 +704,18 @@ theorem theta4_hasProd {q : ℂ} (hq : ‖q‖ < 1) :
 
 /-- Nonvanishing of `theta3` on the open unit disk `‖q‖ < 1`. -/
 theorem theta3_ne_zero {q : ℂ} (hq : ‖q‖ < 1) : theta3 q ≠ 0 := by
-  rw [← (theta3_hasProd hq).tprod_eq]
-  have hf_ne : ∀ n : ℕ, 1 + ((1 - q ^ (2 * (n + 1))) * (1 + q ^ (2 * n + 1)) ^ 2 - 1) ≠ 0 := by
-    intro n
-    rw [add_sub_cancel]
-    refine mul_ne_zero (one_sub_pow_ne_zero hq (by positivity)) (pow_ne_zero 2 fun h => ?_)
-    have hlt : ‖q ^ (2 * n + 1)‖ < 1 := by
-      rw [norm_pow]; exact pow_lt_one₀ (norm_nonneg q) hq (by positivity)
-    rw [eq_neg_of_add_eq_zero_right h, norm_neg, norm_one] at hlt
-    exact lt_irrefl 1 hlt
-  have hs : Summable fun n : ℕ => ‖(1 - q ^ (2 * (n + 1))) * (1 + q ^ (2 * n + 1)) ^ 2 - 1‖ := by
-    refine (summable_norm_const_mul_pow hq 7 1 2 (by norm_num)).of_nonneg_of_le
-      (fun _ => norm_nonneg _) fun n => ?_
-    have hid : (1 - q ^ (2 * (n + 1))) * (1 + q ^ (2 * n + 1)) ^ 2 - 1 =
-        q ^ (2 * n + 1) * (2 + q ^ (2 * n + 1) - q * (1 + q ^ (2 * n + 1)) ^ 2) := by
-      rw [show 2 * (n + 1) = (2 * n + 1) + 1 by omega, pow_succ']
-      ring
-    have hq_le : ‖q‖ ^ (2 * n + 1) ≤ 1 := pow_le_one₀ (norm_nonneg q) hq.le
-    have h1 : ‖1 + q ^ (2 * n + 1)‖ ≤ 2 :=
-      (norm_add_le _ _).trans (by rw [norm_one, norm_pow]; linarith)
-    have hnorm : ‖2 + q ^ (2 * n + 1) - q * (1 + q ^ (2 * n + 1)) ^ 2‖ ≤ 7 :=
-      calc ‖2 + q ^ (2 * n + 1) - q * (1 + q ^ (2 * n + 1)) ^ 2‖
-          ≤ ‖(2 : ℂ)‖ + ‖q ^ (2 * n + 1)‖ + ‖q‖ * ‖1 + q ^ (2 * n + 1)‖ ^ 2 := by
-            grw [norm_sub_le, norm_add_le, norm_mul]
-            simp only [norm_pow]
-            exact le_rfl
-        _ ≤ 2 + 1 + 1 * 2 ^ 2 := by
-          have h2 : ‖(2 : ℂ)‖ = 2 := by norm_num
-          grw [h2, norm_pow, hq_le, hq.le, h1]
-        _ = 7 := by norm_num
-    rw [hid, norm_mul, norm_mul, show ‖(7 : ℂ)‖ = 7 by norm_num, norm_pow]
-    calc ‖q‖ ^ (2 * n + 1) * ‖2 + q ^ (2 * n + 1) - q * (1 + q ^ (2 * n + 1)) ^ 2‖
-        ≤ ‖q‖ ^ (2 * n + 1) * 7 := mul_le_mul_of_nonneg_left hnorm (pow_nonneg (norm_nonneg q) _)
-      _ = 7 * ‖q‖ ^ (2 * n + 1) := by rw [mul_comm]
-  simpa only [add_sub_cancel] using tprod_one_add_ne_zero_of_summable hf_ne hs
+  have h1 := multipliable_one_add_const_mul_pow hq (-1) 2 2 (by norm_num)
+  have h2 := multipliable_one_add_const_mul_pow hq 1 1 2 (by norm_num)
+  have hprod : HasProd (fun n : ℕ => (1 - q ^ (2 * (n + 1))) * (1 + q ^ (2 * n + 1)) ^ 2)
+      ((∏' n : ℕ, (1 + (-1 : ℂ) * q ^ (2 * n + 2))) *
+        (∏' n : ℕ, (1 + (1 : ℂ) * q ^ (2 * n + 1))) ^ 2) := by
+    simpa only [sub_eq_add_neg, neg_one_mul, one_mul, mul_add, mul_one] using
+      h1.hasProd.mul (h2.hasProd.pow 2)
+  rw [(theta3_hasProd hq).unique hprod]
+  exact mul_ne_zero
+    (tprod_one_add_const_mul_pow_ne_zero hq (-1) (by norm_num) 2 2 (by norm_num) (by norm_num))
+    (pow_ne_zero 2
+      (tprod_one_add_const_mul_pow_ne_zero hq 1 (by norm_num) 1 2 (by norm_num) (by norm_num)))
 
 /-- Nonvanishing of `theta4` on the open unit disk `‖q‖ < 1`. -/
 theorem theta4_ne_zero {q : ℂ} (hq : ‖q‖ < 1) : theta4 q ≠ 0 := by
@@ -865,6 +830,13 @@ theorem theta4_re_hasProd {q : ℝ} (hq : |q| < 1) :
     HasProd (fun n : ℕ => (1 - q ^ (2 * (n + 1))) * (1 - q ^ (2 * n + 1)) ^ 2) (theta4 q).re := by
   have hqC : ‖(q : ℂ)‖ < 1 := by simpa only [Complex.norm_real, Real.norm_eq_abs] using hq
   exact hasProd_real_of_complex ((theta4_hasProd hqC).congr_fun fun n => by push_cast; rfl)
+
+private lemma real_hasProd_pos_of_pos_factors {f : ℕ → ℝ} {s : ℝ}
+    (hf_pos : ∀ n, 0 < f n) (hprod : HasProd f s) (hne : s ≠ 0) : 0 < s := by
+  have hge : 0 ≤ s :=
+    ge_of_tendsto hprod.tendsto_prod_nat
+      (Eventually.of_forall fun n => Finset.prod_nonneg fun k _ => (hf_pos k).le)
+  exact lt_of_le_of_ne hge hne.symm
 
 /-- Strict positivity `0 < (theta3 q).re` on `|q| < 1`. -/
 theorem theta3_re_pos {q : ℝ} (hq : |q| < 1) : 0 < (theta3 q).re := by
@@ -1046,7 +1018,6 @@ theorem strictAntiOn_theta4_div_theta3 :
   intro q₁ hq₁ q₂ hq₂ hlt
   have h3_1 : 0 < (theta3 q₁).re := theta3_re_pos (abs_lt.mpr hq₁)
   have h4_1 : 0 ≤ (theta4 q₁).re := (theta4_re_pos (abs_lt.mpr hq₁)).le
-  have h4_2 : 0 < (theta4 q₂).re := theta4_re_pos (abs_lt.mpr hq₂)
   exact div_lt_div₀ (strictAntiOn_theta4 hq₁ hq₂ hlt)
     (strictMonoOn_theta3 hq₁ hq₂ hlt).le h4_1 h3_1
 
