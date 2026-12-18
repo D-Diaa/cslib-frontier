@@ -14,17 +14,17 @@ import Mathlib.Analysis.Complex.Liouville
 import Mathlib.Analysis.SpecialFunctions.Log.Base
 
 /-!
-# Jensen zero-counting bounds and Hadamard–Borel zero-exponent summability
+# Zero-counting bounds and convergence-exponent summability
 
-This file establishes Jensen's formula for `ValueDistribution.logCounting` on entire functions,
-closed-ball zero-counting bounds under finite-order exponential radial-power growth
-`‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` (`0 ≤ ρ`), and Hadamard's zero-exponent summability
-theorem ([Hadamard1893], Part II, §§27–28, pp. 198–204).
+This file establishes closed-ball zero-counting bounds under finite-order exponential
+radial-power growth `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` (`0 ≤ ρ`) and Hadamard's
+zero-exponent summability theorem ([Hadamard1893], Part II, §§26–28, pp. 198–204 (PDF pp. 29–35)).
 
-Hadamard proves the root-modulus growth theorem (§27, p. 202) and deduces convergence of
+Hadamard proves the root-modulus growth theorem (§27, pp. 199–202) and deduces convergence of
 `∑ ρ_p ^ (-(E + 1))` for any integer `E + 1 > λ` (§28, pp. 202–204) via Taylor-coefficient
-determinants; here the same convergence-exponent conclusion for every `τ > ρ` and `n > ρ` is
-obtained via Jensen's formula and dyadic-shell estimates on `(MeromorphicOn.divisor f Set.univ)`.
+determinants; here the stronger real-exponent conclusion for every `τ > ρ` (and every natural
+exponent `n > ρ`) is obtained by building internally on Mathlib's `ValueDistribution` Jensen
+machinery and dyadic-shell estimates on `MeromorphicOn.divisor f Set.univ`.
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source modules
@@ -40,14 +40,16 @@ Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 
 ## Main results
 
+* `Cslib.ForMathlib.Complex.massClosedBall₀_nonneg`: non-negativity of `massClosedBall₀` for
+  `0 ≤ D`.
 * `Cslib.ForMathlib.Complex.massClosedBall₀_mono`: monotonicity of `massClosedBall₀` in `|R|`.
 * `Cslib.ForMathlib.Complex.finite_nonzero_support_norm_le` and
   `Cslib.ForMathlib.Complex.ncard_nonzero_support_norm_le_massClosedBall₀`: finiteness and
-  cardinality bound for nonzero zeros inside a closed ball.
+  cardinality bound for nonzero zeros with `‖z‖ ≤ |R|`.
 * `Cslib.ForMathlib.Complex.jensen_formula_logCounting_eq_circleAverage_sub_log_trailingCoeff`:
-  Jensen's formula for `ValueDistribution.logCounting f 0 R` of an entire function `f`.
-* `Cslib.ForMathlib.Complex.log_two_mul_massClosedBall₀_le_logCounting`: Jensen counting
-  inequality `Real.log 2 * massClosedBall₀ D R ≤ D.logCounting (2 * R)` for `1 ≤ R`.
+  supporting Jensen identity for `ValueDistribution.logCounting f 0 R` of an entire function `f`.
+* `Cslib.ForMathlib.Complex.log_two_mul_massClosedBall₀_le_logCounting`: supporting counting
+  inequality `Real.log 2 * massClosedBall₀ D R ≤ D.logCounting (2 * R)` for `1 / 2 ≤ R`.
 * `Cslib.ForMathlib.Complex.logCounting_divisor_le_of_log_growth` and
   `Cslib.ForMathlib.Complex.massClosedBall₀_divisor_le_of_growth`: `O((1 + R) ^ ρ)` bounds under
   `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)`.
@@ -55,8 +57,9 @@ Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
   explicit geometric dyadic-shell upper bound.
 * `Cslib.ForMathlib.Complex.summable_norm_inv_rpow_of_exp_growth`,
   `Cslib.ForMathlib.Complex.summable_norm_inv_rpow_support_of_exp_growth`, and
-  `Cslib.ForMathlib.Complex.summable_norm_inv_pow_of_exp_growth`: Hadamard–Borel zero-exponent
-  summability for every `τ > ρ` and integer `n > ρ` ([Hadamard1893], Part II, §§27–28).
+  `Cslib.ForMathlib.Complex.summable_norm_inv_pow_of_exp_growth`: Hadamard zero-exponent
+  summability for every real `τ > ρ` and integer `n > ρ` ([Hadamard1893], Part II, §§26–28,
+  pp. 198–204 (PDF pp. 29–35)).
 
 ## References
 
@@ -76,10 +79,20 @@ namespace Cslib.ForMathlib.Complex
 /-! ### Closed-ball zero mass and cardinality bounds -/
 
 open Classical in
-/-- Total multiplicity of nonzero support points of `D` in `closedBall (0 : E) |R|`. -/
-@[expose] def massClosedBall₀ {E : Type*} [NormedAddCommGroup E]
+/-- Total multiplicity of nonzero support points of `D` in `closedBall (0 : E) |R|`.
+Requires `[ProperSpace E]` (matching `Function.locallyFinsuppWithin.logCounting`) so that
+`closedBall (0 : E) |R|` is compact and `D.toClosedBall R` has finite support rather than
+`finsum` falling back to `0` on an infinite support set. -/
+-- `[ProperSpace E]` restricts the public domain; `finsum` itself does not require it.
+@[expose, nolint unusedArguments]
+def massClosedBall₀ {E : Type*} [NormedAddCommGroup E] [ProperSpace E]
     (D : Function.locallyFinsupp E ℤ) (R : ℝ) : ℝ :=
   ∑ᶠ z : E, if z = 0 then (0 : ℝ) else (D.toClosedBall R z : ℝ)
+
+private lemma toClosedBall_nonneg_cast {E : Type*} [NormedAddCommGroup E]
+    {D : Function.locallyFinsupp E ℤ} (hD : 0 ≤ D) (R : ℝ) (z : E) :
+    (0 : ℝ) ≤ (D.toClosedBall R z : ℝ) :=
+  Int.cast_nonneg (by simpa using map_nonneg (Function.locallyFinsuppWithin.toClosedBall R) hD z)
 
 open Classical in
 private lemma finite_support_massClosedBall₀_term {E : Type*} [NormedAddCommGroup E]
@@ -93,7 +106,7 @@ private lemma finite_support_massClosedBall₀_term {E : Type*} [NormedAddCommGr
   exact hz (by simp [hz0])
 
 /-- For a non-negative `D`, `massClosedBall₀ D R` is non-negative. -/
-theorem massClosedBall₀_nonneg {E : Type*} [NormedAddCommGroup E]
+theorem massClosedBall₀_nonneg {E : Type*} [NormedAddCommGroup E] [ProperSpace E]
     {D : Function.locallyFinsupp E ℤ} (hD : 0 ≤ D) (R : ℝ) :
     0 ≤ massClosedBall₀ D R := by
   classical
@@ -101,8 +114,7 @@ theorem massClosedBall₀_nonneg {E : Type*} [NormedAddCommGroup E]
   by_cases hz : z = 0
   · simp [hz]
   · simp only [ite_eq_right hz]
-    exact Int.cast_nonneg
-      (by simpa using map_nonneg (Function.locallyFinsuppWithin.toClosedBall R) hD z)
+    exact toClosedBall_nonneg_cast hD R z
 
 /-- Monotonicity of `massClosedBall₀` in `|R|` for non-negative `D`. -/
 theorem massClosedBall₀_mono {E : Type*} [NormedAddCommGroup E] [ProperSpace E]
@@ -118,22 +130,20 @@ theorem massClosedBall₀_mono {E : Type*} [NormedAddCommGroup E] [ProperSpace E
     · have hz2 : z ∈ closedBall (0 : E) |R₂| := closedBall_subset_closedBall hR hz1
       rw [D.toClosedBall_eval_within hz1, D.toClosedBall_eval_within hz2]
     · rw [Function.locallyFinsuppWithin.apply_eq_zero_of_notMem _ hz1, Int.cast_zero]
-      exact Int.cast_nonneg
-        (by simpa using map_nonneg (Function.locallyFinsuppWithin.toClosedBall R₂) hD z)
+      exact toClosedBall_nonneg_cast hD R₂ z
 
-/-- Nonzero support points of `D` in the closed ball of radius `R` form a finite set. -/
+/-- Nonzero support points of `D` in the closed ball `closedBall 0 |R|` form a finite set. -/
 theorem finite_nonzero_support_norm_le {E : Type*} [NormedAddCommGroup E] [ProperSpace E]
     (D : Function.locallyFinsupp E ℤ) (R : ℝ) :
-    {z : E | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ R}.Finite := by
+    {z : E | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ |R|}.Finite := by
   refine ((D.toClosedBall R).finiteSupport (isCompact_closedBall (0 : E) |R|)).subset ?_
   rintro z ⟨hzD, -, hzR⟩
-  rw [Function.mem_support, D.toClosedBall_eval_within
-    (mem_closedBall_zero_iff.mpr (hzR.trans (le_abs_self R)))]
+  rw [Function.mem_support, D.toClosedBall_eval_within (mem_closedBall_zero_iff.mpr hzR)]
   exact hzD
 
 private lemma tsum_divisor_norm_le_massClosedBall₀ {E : Type*} [NormedAddCommGroup E]
     [ProperSpace E] {D : Function.locallyFinsupp E ℤ} (hD : 0 ≤ D) {R : ℝ}
-    {s : Set E} (hs : ∀ z ∈ s, z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ R) :
+    {s : Set E} (hs : ∀ z ∈ s, z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ |R|) :
     ∑' z : s, (D z.val : ℝ) ≤ massClosedBall₀ D R := by
   classical
   have hsfin : s.Finite := (finite_nonzero_support_norm_le D R).subset hs
@@ -143,12 +153,11 @@ private lemma tsum_divisor_norm_le_massClosedBall₀ {E : Type*} [NormedAddCommG
     by_cases hz : z = 0
     · simp [g, hz]
     · simp only [g, ite_eq_right hz]
-      exact Int.cast_nonneg
-        (by simpa using map_nonneg (Function.locallyFinsuppWithin.toClosedBall R) hD z)
+      exact toClosedBall_nonneg_cast hD R z
   have hg_eq : ∀ z : s, (D z.val : ℝ) = g z.val := fun z => by
     obtain ⟨-, hz0, hzR⟩ := hs z.val z.property
     simp only [g, ite_eq_right hz0]
-    rw [D.toClosedBall_eval_within (mem_closedBall_zero_iff.mpr (hzR.trans (le_abs_self R)))]
+    rw [D.toClosedBall_eval_within (mem_closedBall_zero_iff.mpr hzR)]
   have htsum : ∑' z : s, (D z.val : ℝ) = ∑ z ∈ hsfin.toFinset, g z := by
     rw [tsum_congr hg_eq, tsum_fintype]
     exact (Finset.sum_subtype hsfin.toFinset (fun z => hsfin.mem_toFinset) g).symm
@@ -160,11 +169,12 @@ private lemma tsum_divisor_norm_le_massClosedBall₀ {E : Type*} [NormedAddCommG
   rw [finsum_eq_sum_of_support_subset g hsupp]
   exact Finset.sum_le_sum_of_subset_of_nonneg hsub fun z _ _ => hg_nonneg z
 
-/-- The number of distinct nonzero support points in a closed ball is at most `massClosedBall₀`. -/
+/-- The number of distinct nonzero support points in `closedBall 0 |R|` is at most
+`massClosedBall₀ D R`. -/
 theorem ncard_nonzero_support_norm_le_massClosedBall₀ {E : Type*} [NormedAddCommGroup E]
     [ProperSpace E] {D : Function.locallyFinsupp E ℤ} (hD : 0 ≤ D) (R : ℝ) :
-    ({z : E | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ R}.ncard : ℝ) ≤ massClosedBall₀ D R := by
-  set s : Set E := {z : E | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ R}
+    ({z : E | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ |R|}.ncard : ℝ) ≤ massClosedBall₀ D R := by
+  set s : Set E := {z : E | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ |R|}
   have hs : s.Finite := finite_nonzero_support_norm_le D R
   have : Fintype s := hs.fintype
   have h1 : (s.ncard : ℝ) = ∑' _z : s, (1 : ℝ) := by
@@ -178,7 +188,7 @@ theorem ncard_nonzero_support_norm_le_massClosedBall₀ {E : Type*} [NormedAddCo
     exact_mod_cast show (1 : ℤ) ≤ D z.val by omega
   exact hle.trans (tsum_divisor_norm_le_massClosedBall₀ hD fun _ hz => hz)
 
-/-! ### Jensen's formula and growth bounds on integrated counting -/
+/-! ### Supporting Jensen formula and growth bounds on integrated counting -/
 
 private lemma logCounting_zero_eq_logCounting_divisor {f : ℂ → ℂ} (hf : Differentiable ℂ f) :
     ValueDistribution.logCounting f 0 =
@@ -187,8 +197,9 @@ private lemma logCounting_zero_eq_logCounting_divisor {f : ℂ → ℂ} (hf : Di
     (hf.differentiableOn.analyticOnNhd isOpen_univ).divisor_nonneg
   rw [ValueDistribution.logCounting_zero, posPart_eq_self.mpr hD]
 
-/-- Jensen's formula for `ValueDistribution.logCounting` on the zero divisor of an entire
-function `f`. -/
+/-- Supporting Jensen identity for `ValueDistribution.logCounting` on the zero divisor of an
+entire function `f`. At `f = 0`, the identity holds by Mathlib's junk-value conventions
+(`Real.log 0 = 0`, `MeromorphicOn.divisor 0 Set.univ = 0`, `meromorphicTrailingCoeffAt 0 0 = 0`). -/
 theorem jensen_formula_logCounting_eq_circleAverage_sub_log_trailingCoeff {f : ℂ → ℂ}
     (hf : Differentiable ℂ f) {R : ℝ} (hR : R ≠ 0) :
     ValueDistribution.logCounting f 0 R =
@@ -202,30 +213,55 @@ theorem jensen_formula_logCounting_eq_circleAverage_sub_log_trailingCoeff {f : �
   simpa [htop] using
     ValueDistribution.logCounting_zero_sub_logCounting_top_eq_circleAverage_sub_const hf_mero hR
 
-/-- Jensen's zero-counting inequality: for non-negative `D` on `ℂ` and `1 ≤ R`,
+/-- Supporting zero-counting inequality: for non-negative `D` on `ℂ` and `1 / 2 ≤ R`,
 `Real.log 2 * massClosedBall₀ D R ≤ D.logCounting (2 * R)`. -/
 theorem log_two_mul_massClosedBall₀_le_logCounting {D : Function.locallyFinsupp ℂ ℤ}
-    (hD : 0 ≤ D) {R : ℝ} (hR : 1 ≤ R) :
+    (hD : 0 ≤ D) {R : ℝ} (hR : 1 / 2 ≤ R) :
     Real.log 2 * massClosedBall₀ D R ≤ Function.locallyFinsuppWithin.logCounting D (2 * R) := by
   classical
-  have hRpos : 0 < R := lt_of_lt_of_le zero_lt_one hR
-  have hmass : massClosedBall₀ D R ≤ ∑ᶠ z : ℂ, (D.toClosedBall R z : ℝ) := by
-    refine finsum_le_finsum (finite_support_massClosedBall₀_term D R)
-      (((D.toClosedBall R).finiteSupport (isCompact_closedBall (0 : ℂ) |R|)).subset
-        fun z hz => by simpa [Function.mem_support] using hz) fun z => ?_
-    by_cases hz : z = 0
-    · simp only [ite_eq_left hz]
-      exact Int.cast_nonneg
-        (by simpa using map_nonneg (Function.locallyFinsuppWithin.toClosedBall R) hD z)
-    · simp [ite_eq_right hz]
-  have hlog2 : 0 ≤ Real.log 2 := Real.log_nonneg (by norm_num)
-  have hdiv : (2 * R) / R = 2 := by field_simp [hRpos.ne']
-  calc Real.log 2 * massClosedBall₀ D R
-      ≤ (∑ᶠ z : ℂ, (D.toClosedBall R z : ℝ)) * Real.log ((2 * R) / R) := by
-        rw [hdiv, mul_comm]
-        exact mul_le_mul_of_nonneg_right hmass hlog2
-    _ ≤ D.logCounting (2 * R) :=
-        Function.locallyFinsuppWithin.sum_toClosedBall_le_logCounting hD hR (by linarith)
+  have hRpos : 0 < R := by linarith
+  have h2R1 : 1 ≤ 2 * R := by linarith
+  have hsub : closedBall (0 : ℂ) |R| ⊆ closedBall (0 : ℂ) |2 * R| :=
+    closedBall_subset_closedBall (by rw [abs_of_pos hRpos, abs_of_pos (by linarith)]; linarith)
+  have hfin : (D.toClosedBall (2 * R)).support.Finite :=
+    (D.toClosedBall (2 * R)).finiteSupport (isCompact_closedBall (0 : ℂ) |2 * R|)
+  set t : Finset ℂ := hfin.toFinset
+  have ht_mass : Function.support (fun z : ℂ =>
+      if z = 0 then (0 : ℝ) else (D.toClosedBall R z : ℝ)) ⊆ t := by
+    intro z hz
+    rw [Function.mem_support] at hz
+    have hz0 : z ≠ 0 := fun h => hz (by simp [h])
+    simp only [ite_eq_right hz0, ne_eq, Int.cast_eq_zero] at hz
+    have hzR : z ∈ closedBall (0 : ℂ) |R| := by
+      by_contra hnot
+      exact hz (Function.locallyFinsuppWithin.apply_eq_zero_of_notMem _ hnot)
+    rw [D.toClosedBall_eval_within hzR] at hz
+    exact hfin.mem_toFinset.2 (by rwa [Function.mem_support, D.toClosedBall_eval_within (hsub hzR)])
+  have ht_lc : Function.support (fun z : ℂ =>
+      (D.toClosedBall (2 * R) z : ℝ) * Real.log (2 * R * ‖z‖⁻¹)) ⊆ t := fun z hz =>
+    hfin.mem_toFinset.2 fun h => hz (by simp [h])
+  rw [massClosedBall₀, finsum_eq_sum_of_support_subset _ ht_mass, Finset.mul_sum,
+    Function.locallyFinsuppWithin.logCounting, AddMonoidHom.coe_mk, ZeroHom.coe_mk,
+    finsum_eq_sum_of_support_subset _ ht_lc]
+  refine le_add_of_le_of_nonneg (Finset.sum_le_sum fun z hz => ?_)
+    (mul_nonneg (Int.cast_nonneg (hD 0)) (Real.log_nonneg h2R1))
+  by_cases hz0 : z = 0
+  · simp [hz0]
+  · simp only [ite_eq_right hz0]
+    have hzpos : 0 < ‖z‖ := norm_pos_iff.mpr hz0
+    by_cases hzR : z ∈ closedBall (0 : ℂ) |R|
+    · rw [D.toClosedBall_eval_within hzR, D.toClosedBall_eval_within (hsub hzR), mul_comm]
+      refine mul_le_mul_of_nonneg_left (Real.log_le_log (by norm_num) ?_) (Int.cast_nonneg (hD z))
+      have hzn : ‖z‖ ≤ R := by simpa [mem_closedBall, dist_zero_right, abs_of_pos hRpos] using hzR
+      rw [le_mul_inv_iff₀ hzpos]
+      linarith
+    · rw [Function.locallyFinsuppWithin.apply_eq_zero_of_notMem _ hzR, Int.cast_zero, mul_zero]
+      have hzn : ‖z‖ ≤ 2 * R := by
+        have hz2R := Function.locallyFinsuppWithin.toClosedBall_support_subset_closedBall D
+          (hfin.mem_toFinset.1 hz)
+        simpa [mem_closedBall, dist_zero_right, abs_of_pos (by linarith : 0 < 2 * R)] using hz2R
+      exact mul_nonneg (toClosedBall_nonneg_cast hD (2 * R) z)
+        (Real.log_nonneg (by rw [le_mul_inv_iff₀ hzpos, one_mul]; exact hzn))
 
 private lemma const_of_exp_growth_lt_zero {f : ℂ → ℂ} {ρ C : ℝ}
     (hρ : 0 ≤ ρ) (hf : Differentiable ℂ f) (hf_ne : f ≠ 0)
@@ -302,7 +338,7 @@ theorem massClosedBall₀_divisor_le_of_growth {f : ℂ → ℂ} {ρ C : ℝ}
       (C * (1 + 2 * R) ^ ρ + |Real.log ‖meromorphicTrailingCoeffAt f 0‖|) / Real.log 2 := by
   have hD : 0 ≤ MeromorphicOn.divisor f Set.univ :=
     (hf.differentiableOn.analyticOnNhd isOpen_univ).divisor_nonneg
-  have hlow := log_two_mul_massClosedBall₀_le_logCounting hD hR
+  have hlow := log_two_mul_massClosedBall₀_le_logCounting hD (R := R) (by linarith)
   have hupp := logCounting_divisor_le_of_log_growth hρ hf hf_ne hC (2 * R)
   rw [logCounting_zero_eq_logCounting_divisor hf] at hupp
   have h2R : |2 * R| = 2 * R := abs_of_pos (by linarith)
@@ -310,7 +346,7 @@ theorem massClosedBall₀_divisor_le_of_growth {f : ℂ → ℂ} {ρ C : ℝ}
   have hlog2pos : 0 < Real.log 2 := Real.log_pos (by norm_num : (1 : ℝ) < 2)
   exact (le_div_iff₀ hlog2pos).2 (by linarith [hlow.trans hupp])
 
-/-! ### Dyadic-shell estimates and Hadamard–Borel zero-exponent summability -/
+/-! ### Dyadic-shell estimates and Hadamard zero-exponent summability -/
 
 private lemma exists_pos_le_norm_of_divisor_support {E : Type*} [NormedAddCommGroup E]
     (D : Function.locallyFinsupp E ℤ) :
@@ -318,16 +354,12 @@ private lemma exists_pos_le_norm_of_divisor_support {E : Type*} [NormedAddCommGr
   by_cases h0 : (0 : E) ∈ D.support
   · obtain ⟨r0, hr0pos, hr0⟩ :=
       Metric.exists_ball_inter_eq_singleton_of_mem_discrete D.discreteSupport h0
-    refine ⟨r0, hr0pos, fun z hzD hz0 => le_of_not_gt fun hlt => ?_⟩
-    have hmem : z ∈ ball (0 : E) r0 ∩ D.support :=
-      ⟨by simpa [mem_ball, dist_zero_right] using hlt, hzD⟩
-    rw [hr0, mem_singleton_iff] at hmem
-    exact hz0 hmem
-  · have hopen : IsOpen (D.support)ᶜ := (D.closedSupport isClosed_univ).isOpen_compl
-    obtain ⟨r0, hr0pos, hr0⟩ := Metric.isOpen_iff.1 hopen 0 h0
-    refine ⟨r0, hr0pos, fun z hzD _ => le_of_not_gt fun hlt => ?_⟩
-    have hmem : z ∈ ball (0 : E) r0 := by simpa [mem_ball, dist_zero_right] using hlt
-    exact hr0 hmem hzD
+    exact ⟨r0, hr0pos, fun z hzD hz0 => le_of_not_gt fun hlt =>
+      hz0 (hr0 ▸ ⟨by simpa [mem_ball, dist_zero_right] using hlt, hzD⟩ : z ∈ ({0} : Set E))⟩
+  · obtain ⟨r0, hr0pos, hr0⟩ :=
+      Metric.isOpen_iff.1 (D.closedSupport isClosed_univ).isOpen_compl 0 h0
+    exact ⟨r0, hr0pos, fun z hzD _ => le_of_not_gt fun hlt =>
+      hr0 (by simpa [mem_ball, dist_zero_right] using hlt) hzD⟩
 
 private lemma one_add_two_mul_dyadic_rpow_le {r0 ρ : ℝ} (hr0 : 0 < r0) (hρ : 0 ≤ ρ) (k : ℕ) :
     (1 + 2 * (r0 * (2 : ℝ) ^ (k + 1))) ^ ρ ≤ (1 + 4 * r0) ^ ρ * ((2 : ℝ) ^ ρ) ^ k := by
@@ -335,21 +367,10 @@ private lemma one_add_two_mul_dyadic_rpow_le {r0 ρ : ℝ} (hr0 : 0 < r0) (hρ :
   have hbase : 1 + 2 * (r0 * (2 : ℝ) ^ (k + 1)) ≤ (1 + 4 * r0) * (2 : ℝ) ^ k := by
     rw [pow_succ]
     nlinarith
-  have hnonneg : 0 ≤ 1 + 2 * (r0 * (2 : ℝ) ^ (k + 1)) := by positivity
   calc (1 + 2 * (r0 * (2 : ℝ) ^ (k + 1))) ^ ρ
-      ≤ ((1 + 4 * r0) * (2 : ℝ) ^ k) ^ ρ := Real.rpow_le_rpow hnonneg hbase hρ
-    _ = (1 + 4 * r0) ^ ρ * ((2 : ℝ) ^ k) ^ ρ :=
-        Real.mul_rpow (by positivity) (by positivity)
+      ≤ ((1 + 4 * r0) * (2 : ℝ) ^ k) ^ ρ := Real.rpow_le_rpow (by positivity) hbase hρ
     _ = (1 + 4 * r0) ^ ρ * ((2 : ℝ) ^ ρ) ^ k := by
-        congr 1
-        rw [← Real.rpow_natCast (2 : ℝ) k, ← Real.rpow_mul (by norm_num),
-          mul_comm, Real.rpow_mul (by norm_num), Real.rpow_natCast]
-
-private lemma dyadic_rpow_neg_eq (r0 τ : ℝ) (hr0 : 0 < r0) (k : ℕ) :
-    (r0 * (2 : ℝ) ^ k) ^ (-τ) = r0 ^ (-τ) * ((2 : ℝ) ^ (-τ)) ^ k := by
-  rw [Real.mul_rpow hr0.le (by positivity), ← Real.rpow_natCast (2 : ℝ) k,
-    ← Real.rpow_mul (by norm_num), mul_comm (k : ℝ) (-τ),
-    Real.rpow_mul (by norm_num), Real.rpow_natCast]
+      rw [Real.mul_rpow (by positivity) (by positivity), Real.rpow_pow_comm (by norm_num)]
 
 /-- Explicit geometric dyadic-shell upper bound for the weighted inverse-power sum of nonzero
 zeros of an entire function `f` satisfying `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)`. -/
@@ -369,194 +390,98 @@ theorem tsum_dyadicShell_divisor_norm_inv_rpow_le_geometric_of_exp_growth
   by_cases hC0 : 0 ≤ C
   · set rk : ℝ := r0 * (2 : ℝ) ^ k
     set Rk : ℝ := r0 * (2 : ℝ) ^ (k + 1)
-    set S := {z : ℂ | z ∈ D.support ∧ z ≠ 0 ∧ rk ≤ ‖z‖ ∧ ‖z‖ < Rk}
-    have hSfin : S.Finite := (finite_nonzero_support_norm_le D Rk).subset fun z hz =>
-      ⟨hz.1, hz.2.1, hz.2.2.2.le⟩
-    have : Fintype S := hSfin.fintype
+    let S : Set ℂ := {z | z ∈ D.support ∧ z ≠ 0 ∧ rk ≤ ‖z‖ ∧ ‖z‖ < Rk}
+    have : Fintype S := ((finite_nonzero_support_norm_le D Rk).subset (t := S) fun _ hz =>
+      ⟨hz.1, hz.2.1, hz.2.2.2.le.trans (le_abs_self _)⟩).fintype
     have hrk_pos : 0 < rk := mul_pos hr0 (by positivity)
     have htsum_le : (∑' z : S, (D z.val : ℝ) * ‖z.val‖ ^ (-τ)) ≤
         (∑' z : S, (D z.val : ℝ)) * rk ^ (-τ) := by
       rw [← tsum_mul_right]
-      refine Summable.tsum_le_tsum (fun z => ?_) Summable.of_finite Summable.of_finite
-      have hDz : (0 : ℝ) ≤ (D z.val : ℝ) := Int.cast_nonneg (hD z.val)
-      have hrpow := Real.rpow_le_rpow_of_nonpos hrk_pos z.property.2.2.1 (neg_nonpos.mpr hτ)
-      exact mul_le_mul_of_nonneg_left hrpow hDz
-    have hsumD : (∑' z : S, (D z.val : ℝ)) ≤ massClosedBall₀ D Rk :=
-      tsum_divisor_norm_le_massClosedBall₀ hD fun z hz => ⟨hz.1, hz.2.1, hz.2.2.2.le⟩
-    have hmass := massClosedBall₀_divisor_le_of_growth hρ hf hf_ne hC hk
-    have hlog2pos : 0 < Real.log 2 := Real.log_pos (by norm_num : (1 : ℝ) < 2)
-    have hpoly := one_add_two_mul_dyadic_rpow_le hr0 hρ k
+      exact Summable.tsum_le_tsum (fun z => mul_le_mul_of_nonneg_left
+        (Real.rpow_le_rpow_of_nonpos hrk_pos z.property.2.2.1 (neg_nonpos.mpr hτ))
+        (Int.cast_nonneg (hD z.val))) Summable.of_finite Summable.of_finite
     have hgrowth : massClosedBall₀ D Rk ≤
         (C * ((1 + 4 * r0) ^ ρ * ((2 : ℝ) ^ ρ) ^ k) +
           |Real.log ‖meromorphicTrailingCoeffAt f 0‖|) / Real.log 2 :=
-      hmass.trans (by gcongr)
-    have hrpow_nonneg : 0 ≤ rk ^ (-τ) := Real.rpow_nonneg hrk_pos.le _
-    have hcomb := htsum_le.trans <| mul_le_mul_of_nonneg_right (hsumD.trans hgrowth) hrpow_nonneg
-    have h2sub : (2 : ℝ) ^ (ρ - τ) = (2 : ℝ) ^ ρ * (2 : ℝ) ^ (-τ) := by
-      rw [sub_eq_add_neg, Real.rpow_add (by norm_num : (0 : ℝ) < 2)]
+      (massClosedBall₀_divisor_le_of_growth hρ hf hf_ne hC hk).trans
+        (by gcongr; exact one_add_two_mul_dyadic_rpow_le hr0 hρ k)
+    have hcomb := htsum_le.trans <| mul_le_mul_of_nonneg_right
+      ((tsum_divisor_norm_le_massClosedBall₀ hD (s := S) fun _ hz =>
+        ⟨hz.1, hz.2.1, hz.2.2.2.le.trans (le_abs_self _)⟩).trans hgrowth)
+      (Real.rpow_nonneg hrk_pos.le _)
     refine hcomb.trans_eq ?_
-    rw [dyadic_rpow_neg_eq r0 τ hr0 k, h2sub, mul_pow]
+    rw [Real.mul_rpow hr0.le (by positivity), ← Real.rpow_pow_comm (by norm_num),
+      show (2 : ℝ) ^ (ρ - τ) = (2 : ℝ) ^ ρ * (2 : ℝ) ^ (-τ) by
+        rw [sub_eq_add_neg, Real.rpow_add (by norm_num)], mul_pow]
     ring
   · obtain ⟨hρ0, ⟨c, -, hc⟩, hconst⟩ :=
       const_of_exp_growth_lt_zero hρ hf hf_ne hC (lt_of_not_ge hC0)
     have hD0 : D = 0 := by simp [D, hc]
-    have hlog2pos : 0 < Real.log 2 := Real.log_pos (by norm_num : (1 : ℝ) < 2)
     have hsum0 : (∑' z : {z : ℂ // z ∈ D.support ∧ z ≠ 0 ∧
         r0 * (2 : ℝ) ^ k ≤ ‖z‖ ∧ ‖z‖ < r0 * (2 : ℝ) ^ (k + 1)},
-        ((D z.val : ℤ) : ℝ) * ‖z.val‖ ^ (-τ)) = 0 := by
-      simp [hD0]
+        ((D z.val : ℤ) : ℝ) * ‖z.val‖ ^ (-τ)) = 0 := by simp [hD0]
     rw [hsum0, hρ0, zero_sub, Real.rpow_zero, mul_one]
-    have hcoeff : 0 ≤ (C + |Real.log ‖meromorphicTrailingCoeffAt f 0‖|) / Real.log 2 :=
-      div_nonneg hconst hlog2pos.le
-    have hfac : 0 ≤ r0 ^ (-τ) * ((2 : ℝ) ^ (-τ)) ^ k :=
-      mul_nonneg (Real.rpow_nonneg hr0.le _) (pow_nonneg (Real.rpow_nonneg (by norm_num) _) _)
     have hnonneg : 0 ≤ ((C + |Real.log ‖meromorphicTrailingCoeffAt f 0‖|) / Real.log 2) *
-        (r0 ^ (-τ) * ((2 : ℝ) ^ (-τ)) ^ k) := mul_nonneg hcoeff hfac
+        (r0 ^ (-τ) * ((2 : ℝ) ^ (-τ)) ^ k) :=
+      mul_nonneg (div_nonneg hconst (Real.log_nonneg (by norm_num))) (by positivity)
     exact hnonneg.trans_eq (by ring)
 
-private lemma dyadicShell_exists_unique {r0 : ℝ} (hr0 : 0 < r0) {x : ℝ} (hx : r0 ≤ x) :
-    ∃! k : ℕ, r0 * (2 : ℝ) ^ k ≤ x ∧ x < r0 * (2 : ℝ) ^ (k + 1) := by
-  have hx1 : 1 ≤ x / r0 := (one_le_div hr0).2 hx
-  have hxpos : 0 < x / r0 := zero_lt_one.trans_le hx1
-  refine ⟨⌊Real.logb 2 (x / r0)⌋₊, ⟨?_, ?_⟩, fun k hk => ?_⟩
-  · have hle : (2 : ℝ) ^ (⌊Real.logb 2 (x / r0)⌋₊ : ℝ) ≤ x / r0 :=
-      (Real.le_logb_iff_rpow_le (by norm_num) hxpos).1 <|
-        Nat.floor_le (Real.logb_nonneg (by norm_num) hx1)
-    rw [Real.rpow_natCast] at hle
-    rw [mul_comm]
-    exact (le_div_iff₀ hr0).1 hle
-  · have hlt : x / r0 < (2 : ℝ) ^ ((⌊Real.logb 2 (x / r0)⌋₊ : ℝ) + 1) :=
-      (Real.logb_lt_iff_lt_rpow (by norm_num) hxpos).1 (Nat.lt_floor_add_one _)
-    have hcast : (⌊Real.logb 2 (x / r0)⌋₊ : ℝ) + 1 = ((⌊Real.logb 2 (x / r0)⌋₊ + 1 : ℕ) : ℝ) := by
-      push_cast
-      rfl
-    rw [hcast, Real.rpow_natCast] at hlt
-    rw [mul_comm]
-    exact (div_lt_iff₀ hr0).1 hlt
-  · set m := ⌊Real.logb 2 (x / r0)⌋₊
-    have hm1 : r0 * (2 : ℝ) ^ m ≤ x := by
-      have hle : (2 : ℝ) ^ (m : ℝ) ≤ x / r0 :=
-        (Real.le_logb_iff_rpow_le (by norm_num) hxpos).1 <|
-          Nat.floor_le (Real.logb_nonneg (by norm_num) hx1)
-      rw [Real.rpow_natCast] at hle
-      rw [mul_comm]
-      exact (le_div_iff₀ hr0).1 hle
-    have hm2 : x < r0 * (2 : ℝ) ^ (m + 1) := by
-      have hlt : x / r0 < (2 : ℝ) ^ ((m : ℝ) + 1) :=
-        (Real.logb_lt_iff_lt_rpow (by norm_num) hxpos).1 (Nat.lt_floor_add_one _)
-      have hcast : (m : ℝ) + 1 = ((m + 1 : ℕ) : ℝ) := by push_cast; rfl
-      rw [hcast, Real.rpow_natCast] at hlt
-      rw [mul_comm]
-      exact (div_lt_iff₀ hr0).1 hlt
-    have h1 : (2 : ℝ) ^ k < (2 : ℝ) ^ (m + 1) :=
-      lt_of_mul_lt_mul_left (hk.1.trans_lt hm2) hr0.le
-    have h2 : (2 : ℝ) ^ m < (2 : ℝ) ^ (k + 1) :=
-      lt_of_mul_lt_mul_left (hm1.trans_lt hk.2) hr0.le
-    have hk1 : k < m + 1 := (pow_lt_pow_iff_right₀ (by norm_num : (1 : ℝ) < 2)).1 h1
-    have hk2 : m < k + 1 := (pow_lt_pow_iff_right₀ (by norm_num : (1 : ℝ) < 2)).1 h2
-    omega
+private lemma exists_dyadicShell {r0 x : ℝ} (hr0 : 0 < r0) (hx : r0 ≤ x) :
+    ∃ k : ℕ, r0 * (2 : ℝ) ^ k ≤ x ∧ x < r0 * (2 : ℝ) ^ (k + 1) := by
+  have hxpos : 0 < x / r0 := div_pos (hr0.trans_le hx) hr0
+  refine ⟨⌊Real.logb 2 (x / r0)⌋₊, (le_div_iff₀' hr0).1 ?_, (div_lt_iff₀' hr0).1 ?_⟩
+  · simpa using (Real.le_logb_iff_rpow_le (by norm_num) hxpos).1 <|
+      Nat.floor_le (Real.logb_nonneg (by norm_num) ((one_le_div hr0).2 hx))
+  · simpa [← Real.rpow_natCast, Nat.cast_add_one] using
+      (Real.logb_lt_iff_lt_rpow (b := 2) (by norm_num) hxpos).1 (Nat.lt_floor_add_one _)
 
-private lemma summable_shell_rpow_of_exp_growth {f : ℂ → ℂ} {ρ τ C r0 : ℝ}
-    (hρ : 0 ≤ ρ) (hτ : ρ < τ) (hf : Differentiable ℂ f) (hf_ne : f ≠ 0)
-    (hC : ∀ z : ℂ, ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)) (hr0 : 0 < r0) :
-    Summable fun k : ℕ =>
-      ∑' a : {a : {z : ℂ // z ∈ (MeromorphicOn.divisor f Set.univ).support ∧ z ≠ 0} |
-          r0 * (2 : ℝ) ^ k ≤ ‖a.val‖ ∧ ‖a.val‖ < r0 * (2 : ℝ) ^ (k + 1)},
-        ((MeromorphicOn.divisor f Set.univ a.val.val : ℤ) : ℝ) * ‖a.val.val‖ ^ (-τ) := by
-  set D := MeromorphicOn.divisor f Set.univ
-  have hD : 0 ≤ D := (hf.differentiableOn.analyticOnNhd isOpen_univ).divisor_nonneg
-  have hτpos : 0 < τ := lt_of_le_of_lt hρ hτ
-  let q : ℝ := (2 : ℝ) ^ (ρ - τ)
-  let qσ : ℝ := (2 : ℝ) ^ (-τ)
-  have hq_lt : q < 1 := Real.rpow_lt_one_of_one_lt_of_neg (by norm_num) (sub_neg.2 hτ)
-  have hqσ_lt : qσ < 1 := Real.rpow_lt_one_of_one_lt_of_neg (by norm_num) (neg_neg_of_pos hτpos)
-  have hgeom_q : Summable fun k : ℕ => q ^ k :=
-    summable_geometric_of_lt_one (Real.rpow_nonneg (by norm_num) _) hq_lt
-  have hgeom_qσ : Summable fun k : ℕ => qσ ^ k :=
-    summable_geometric_of_lt_one (Real.rpow_nonneg (by norm_num) _) hqσ_lt
-  obtain ⟨k0, hk0⟩ := eventually_atTop.1
-    ((tendsto_pow_atTop_atTop_of_one_lt (by norm_num : (1 : ℝ) < 2)).eventually_ge_atTop (1 / r0))
-  let A : ℝ := (C / Real.log 2) * (1 + 4 * r0) ^ ρ * r0 ^ (-τ)
-  let B : ℝ := (|Real.log ‖meromorphicTrailingCoeffAt f 0‖| / Real.log 2) * r0 ^ (-τ)
-  have hmajor : Summable fun k : ℕ => (A * q ^ k0) * q ^ k + (B * qσ ^ k0) * qσ ^ k :=
-    (hgeom_q.mul_left (A * q ^ k0)).add (hgeom_qσ.mul_left (B * qσ ^ k0))
-  refine (summable_nat_add_iff k0).1 (hmajor.of_nonneg_of_le (fun k => tsum_nonneg fun a =>
-    mul_nonneg (Int.cast_nonneg (hD a.val.val)) (Real.rpow_nonneg (norm_nonneg _) _)) fun k => ?_)
-  let e : {a : {z : ℂ // z ∈ D.support ∧ z ≠ 0} |
-      r0 * (2 : ℝ) ^ (k + k0) ≤ ‖a.val‖ ∧ ‖a.val‖ < r0 * (2 : ℝ) ^ (k + k0 + 1)} ≃
-      {z : ℂ // z ∈ D.support ∧ z ≠ 0 ∧
-        r0 * (2 : ℝ) ^ (k + k0) ≤ ‖z‖ ∧ ‖z‖ < r0 * (2 : ℝ) ^ (k + k0 + 1)} :=
-    { toFun := fun a => ⟨a.val.val, a.val.property.1, a.val.property.2, a.property.1, a.property.2⟩
-      invFun := fun z => ⟨⟨z.val, z.property.1, z.property.2.1⟩,
-        z.property.2.2.1, z.property.2.2.2⟩
-      left_inv := fun _ => rfl
-      right_inv := fun _ => rfl }
-  have hk_ge_one : 1 ≤ r0 * (2 : ℝ) ^ (k + k0 + 1) := by
-    have hpow : 1 / r0 ≤ (2 : ℝ) ^ (k + k0 + 1) := hk0 (k + k0 + 1) (by omega)
-    simpa [one_div, hr0.ne'] using mul_le_mul_of_nonneg_left hpow hr0.le
-  have htsum_eq :
-      (∑' a : {a : {z : ℂ // z ∈ D.support ∧ z ≠ 0} |
-          r0 * (2 : ℝ) ^ (k + k0) ≤ ‖a.val‖ ∧ ‖a.val‖ < r0 * (2 : ℝ) ^ (k + k0 + 1)},
-        ((D a.val.val : ℤ) : ℝ) * ‖a.val.val‖ ^ (-τ)) =
-      ∑' z : {z : ℂ // z ∈ D.support ∧ z ≠ 0 ∧
-          r0 * (2 : ℝ) ^ (k + k0) ≤ ‖z‖ ∧ ‖z‖ < r0 * (2 : ℝ) ^ (k + k0 + 1)},
-        ((D z.val : ℤ) : ℝ) * ‖z.val‖ ^ (-τ) :=
-    e.tsum_eq fun z => ((D z.val : ℤ) : ℝ) * ‖z.val‖ ^ (-τ)
-  rw [htsum_eq]
-  refine (tsum_dyadicShell_divisor_norm_inv_rpow_le_geometric_of_exp_growth
-    hρ hτpos.le hf hf_ne hC hr0 (k + k0) hk_ge_one).trans_eq ?_
-  dsimp [A, B, q, qσ]
-  rw [pow_add, pow_add]
-  ring
-
-/-- **Hadamard–Borel zero-exponent summability** ([Hadamard1893], Part II, §§27–28, pp. 198–204):
-for an entire function `f ≠ 0` satisfying `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` (`0 ≤ ρ`)
-and any real exponent `τ > ρ`, the multiplicity-weighted series `∑ (divisor f univ a) * ‖a‖ ^ (-τ)`
-over nonzero points `a ≠ 0` is summable. -/
+/-- **Hadamard zero-exponent summability** ([Hadamard1893], Part II, §§26–28, pp. 198–204
+(PDF pp. 29–35)): for an entire function `f ≠ 0` satisfying
+`‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` (`0 ≤ ρ`) and any real exponent `τ > ρ`, the
+multiplicity-weighted series `∑ (divisor f univ a) * ‖a‖ ^ (-τ)` over nonzero points `a ≠ 0` is
+summable. -/
 theorem summable_norm_inv_rpow_of_exp_growth {f : ℂ → ℂ} {ρ τ C : ℝ}
     (hρ : 0 ≤ ρ) (hτ : ρ < τ) (hf : Differentiable ℂ f) (hf_ne : f ≠ 0)
     (hC : ∀ z : ℂ, ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)) :
     Summable (fun a : {z : ℂ // z ≠ 0} =>
       ((MeromorphicOn.divisor f Set.univ a.val : ℤ) : ℝ) * ‖a.val‖ ^ (-τ)) := by
-  have hD : 0 ≤ MeromorphicOn.divisor f Set.univ :=
-    (hf.differentiableOn.analyticOnNhd isOpen_univ).divisor_nonneg
-  obtain ⟨r0, hr0pos, hr0⟩ :=
-    exists_pos_le_norm_of_divisor_support (MeromorphicOn.divisor f Set.univ)
-  let Z := {z : ℂ // z ∈ (MeromorphicOn.divisor f Set.univ).support ∧ z ≠ 0}
-  let S : ℕ → Set Z := fun k =>
-    {a : Z | r0 * (2 : ℝ) ^ k ≤ ‖a.val‖ ∧ ‖a.val‖ < r0 * (2 : ℝ) ^ (k + 1)}
-  let w : Z → ℝ := fun a => ((MeromorphicOn.divisor f Set.univ a.val : ℤ) : ℝ) * ‖a.val‖ ^ (-τ)
-  have hw0 : 0 ≤ w := fun a =>
-    mul_nonneg (Int.cast_nonneg (hD a.val)) (Real.rpow_nonneg (norm_nonneg _) _)
-  have hS : ∀ a : Z, ∃! k : ℕ, a ∈ S k := fun a =>
-    dyadicShell_exists_unique hr0pos (hr0 a.val a.property.1 a.property.2)
-  have hSk : ∀ k : ℕ, Summable fun a : S k => w a.val := fun k => by
-    have hfin : (S k).Finite := by
-      refine Set.Finite.of_finite_image ?_ Subtype.val_injective.injOn
-      refine (finite_nonzero_support_norm_le (MeromorphicOn.divisor f Set.univ)
-        (r0 * (2 : ℝ) ^ (k + 1))).subset ?_
-      rintro z ⟨a, ha, rfl⟩
-      exact ⟨a.property.1, a.property.2, ha.2.le⟩
-    have : Finite (S k) := hfin.to_subtype
-    exact Summable.of_finite
-  have hshell : Summable fun k : ℕ => ∑' a : S k, w a.val :=
-    summable_shell_rpow_of_exp_growth hρ hτ hf hf_ne hC hr0pos
-  have hZ : Summable w := (summable_partition (f := w) hw0 (s := S) hS).2 ⟨hSk, hshell⟩
-  let s : Set {z : ℂ // z ≠ 0} := {a | a.val ∈ (MeromorphicOn.divisor f Set.univ).support}
-  let e : Z ≃ s :=
-    { toFun := fun a => ⟨⟨a.val, a.property.2⟩, a.property.1⟩
-      invFun := fun a => ⟨a.val.val, a.property, a.val.property⟩
-      left_inv := fun _ => rfl
-      right_inv := fun _ => rfl }
-  let g : {z : ℂ // z ≠ 0} → ℝ :=
-    fun a => ((MeromorphicOn.divisor f Set.univ a.val : ℤ) : ℝ) * ‖a.val‖ ^ (-τ)
-  have hs : Summable fun a : s => g a.val := e.summable_iff.mp hZ
-  have h_ind : Summable (s.indicator g) := (summable_subtype_iff_indicator (s := s) (f := g)).mp hs
-  refine h_ind.congr fun a => ?_
-  by_cases ha : a ∈ s
-  · exact Set.indicator_of_mem ha g
-  · have ha0 : MeromorphicOn.divisor f Set.univ a.val = 0 := Function.notMem_support.mp ha
-    simp [Set.indicator_of_notMem ha, ha0]
+  set D := MeromorphicOn.divisor f Set.univ
+  have hD : 0 ≤ D := (hf.differentiableOn.analyticOnNhd isOpen_univ).divisor_nonneg
+  obtain ⟨r0, hr0pos, hr0⟩ := exists_pos_le_norm_of_divisor_support D
+  let Shell (k : ℕ) : Set ℂ :=
+    {z | z ∈ D.support ∧ z ≠ 0 ∧ r0 * (2 : ℝ) ^ k ≤ ‖z‖ ∧ ‖z‖ < r0 * (2 : ℝ) ^ (k + 1)}
+  let φ : (Σ k : ℕ, Shell k) → {z : ℂ // z ≠ 0} := fun p => ⟨p.snd.val, p.snd.property.2.1⟩
+  have hφ : Function.Injective φ := by
+    rintro ⟨k₁, z₁, _, _, h1lo, h1hi⟩ ⟨k₂, z₂, _, _, h2lo, h2hi⟩ h
+    have hval : z₁ = z₂ := congrArg Subtype.val h
+    have hk {a b : ℕ} (ha : r0 * (2 : ℝ) ^ a ≤ ‖z₁‖) (hb : ‖z₁‖ < r0 * (2 : ℝ) ^ (b + 1)) :
+        a ≤ b := Nat.lt_succ_iff.1 <| (pow_lt_pow_iff_right₀ (by norm_num : (1 : ℝ) < 2)).1
+      (lt_of_mul_lt_mul_left (ha.trans_lt hb) hr0pos.le)
+    obtain rfl : k₁ = k₂ := le_antisymm (hk h1lo (hval ▸ h2hi)) (hk (hval ▸ h2lo) h1hi)
+    exact Sigma.ext rfl (heq_of_eq (Subtype.ext hval))
+  let g : {z : ℂ // z ≠ 0} → ℝ := fun a => ((D a.val : ℤ) : ℝ) * ‖a.val‖ ^ (-τ)
+  refine (hφ.summable_iff (f := g) fun a ha => ?_).1 ?_
+  · simp only [g, Function.notMem_support.mp fun haD =>
+      let ⟨k, hk⟩ := exists_dyadicShell hr0pos (hr0 a.val haD a.property)
+      ha ⟨⟨k, a.val, haD, a.property, hk⟩, rfl⟩, Int.cast_zero, zero_mul]
+  refine (summable_sigma_of_nonneg (f := g ∘ φ) fun p =>
+      mul_nonneg (Int.cast_nonneg (hD p.snd.val)) (by positivity)).2 ⟨fun k => ?_, ?_⟩
+  · exact ((finite_nonzero_support_norm_le D (r0 * (2 : ℝ) ^ (k + 1))).subset (t := Shell k)
+      fun _ hz => ⟨hz.1, hz.2.1, hz.2.2.2.le.trans (le_abs_self _)⟩).summable
+      (fun z : ℂ => ((D z : ℤ) : ℝ) * ‖z‖ ^ (-τ))
+  · have hτpos : 0 < τ := lt_of_le_of_lt hρ hτ
+    obtain ⟨k0, hk0⟩ := pow_unbounded_of_one_lt (1 / r0) (by norm_num : (1 : ℝ) < 2)
+    have hgeom : ∀ {r : ℝ}, r < 0 → Summable fun k : ℕ => ((2 : ℝ) ^ r) ^ k := fun hr =>
+      summable_geometric_of_lt_one (by positivity)
+        (Real.rpow_lt_one_of_one_lt_of_neg (by norm_num) hr)
+    refine (summable_nat_add_iff k0).1 (Summable.of_nonneg_of_le
+      (fun _ => tsum_nonneg fun z => mul_nonneg (Int.cast_nonneg (hD z.val)) (by positivity))
+      (fun k => tsum_dyadicShell_divisor_norm_inv_rpow_le_geometric_of_exp_growth
+        hρ hτpos.le hf hf_ne hC hr0pos (k + k0) (by
+          simpa [one_div, hr0pos.ne'] using mul_le_mul_of_nonneg_left
+            (hk0.le.trans (pow_le_pow_right₀ (by norm_num) (by omega))) hr0pos.le))
+      ((((hgeom (sub_neg.2 hτ)).mul_left _).add
+        ((hgeom (neg_neg_of_pos hτpos)).mul_left _)).comp_injective (add_left_injective k0)))
 
 /-- Unweighted support version of `summable_norm_inv_rpow_of_exp_growth`: for any `τ > ρ`,
 `∑ ‖a‖ ^ (-τ)` over distinct nonzero zeros `a ∈ (MeromorphicOn.divisor f Set.univ).support`
@@ -580,8 +505,8 @@ theorem summable_norm_inv_rpow_support_of_exp_growth {f : ℂ → ℂ} {ρ τ C 
     exact_mod_cast show (1 : ℤ) ≤ MeromorphicOn.divisor f Set.univ a.val by omega
   simpa using mul_le_mul_of_nonneg_right h1 (Real.rpow_nonneg (norm_nonneg _) _)
 
-/-- Natural-exponent form of Hadamard–Borel zero-exponent summability ([Hadamard1893], Part II,
-§28, pp. 202–204): for every integer `n > ρ` (for example `n = ⌊ρ⌋₊ + 1`),
+/-- Natural-exponent form of Hadamard zero-exponent summability ([Hadamard1893], Part II,
+§28, pp. 202–204 (PDF pp. 33–35)): for every integer `n > ρ` (for example `n = ⌊ρ⌋₊ + 1`),
 `∑ (divisor f univ a) * ‖a‖⁻¹ ^ n` over `a ≠ 0` is summable. -/
 theorem summable_norm_inv_pow_of_exp_growth {f : ℂ → ℂ} {ρ C : ℝ} {n : ℕ}
     (hρ : 0 ≤ ρ) (hn : ρ < (n : ℝ)) (hf : Differentiable ℂ f) (hf_ne : f ≠ 0)
@@ -593,23 +518,41 @@ theorem summable_norm_inv_pow_of_exp_growth {f : ℂ → ℂ} {ρ C : ℝ} {n : 
 
 /-! ### Checked boundary and polynomial witnesses -/
 
-/-- Simple-zero witness: `z - 1` has `1` nonzero zero in `closedBall 0 1` and satisfies
-natural-exponent summability at `n = ⌊1⌋₊ + 1 = 2`. -/
+/-- Simple-zero witness: `z - 1` has `1` nonzero zero in `closedBall 0 |1|` (`ncard = 1` and
+`massClosedBall₀ = 1`) and satisfies natural-exponent summability at `n = ⌊1⌋₊ + 1 = 2`. -/
 private example :
-    ({z : ℂ | z ∈ (MeromorphicOn.divisor (fun w : ℂ => w - 1) Set.univ).support ∧
-        z ≠ 0 ∧ ‖z‖ ≤ 1}.ncard : ℝ) ≤
-      massClosedBall₀ (MeromorphicOn.divisor (fun w : ℂ => w - 1) Set.univ) 1 ∧
+    {z : ℂ | z ∈ (MeromorphicOn.divisor (fun w : ℂ => w - 1) Set.univ).support ∧
+        z ≠ 0 ∧ ‖z‖ ≤ |(1 : ℝ)|}.ncard = 1 ∧
+    massClosedBall₀ (MeromorphicOn.divisor (fun w : ℂ => w - 1) Set.univ) 1 = 1 ∧
     Summable (fun a : {z : ℂ // z ≠ 0} =>
       ((MeromorphicOn.divisor (fun w : ℂ => w - 1) Set.univ a.val : ℤ) : ℝ) *
         ‖a.val‖⁻¹ ^ (Nat.floor (1 : ℝ) + 1)) := by
+  set D := MeromorphicOn.divisor (fun w : ℂ => w - 1) Set.univ
+  have hD_ne : ∀ z : ℂ, z ≠ 1 → D z = 0 := fun _ hz => MeromorphicOn.divisor_sub_const_of_ne hz
+  have hD_one : D 1 = 1 := MeromorphicOn.divisor_sub_const_self (Set.mem_univ 1)
+  have hsupp : {z : ℂ | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ |(1 : ℝ)|} = {1} := by
+    ext z
+    simp only [Set.mem_ofPred_eq, Set.mem_singleton_iff, Function.mem_support]
+    refine ⟨fun ⟨hzD, _, _⟩ => by_contra fun hz1 => hzD (hD_ne z hz1), ?_⟩
+    rintro rfl
+    exact ⟨by simp [hD_one], one_ne_zero, by simp⟩
+  have hmass : massClosedBall₀ D 1 = 1 := by
+    classical
+    rw [massClosedBall₀, finsum_eq_single _ (1 : ℂ) fun z hz => ?_]
+    · simp [D.toClosedBall_eval_within (by simp : (1 : ℂ) ∈ closedBall (0 : ℂ) |1|), hD_one]
+    · by_cases hz0 : z = 0
+      · simp [hz0]
+      · simp only [ite_eq_right hz0]
+        by_cases hzb : z ∈ closedBall (0 : ℂ) |1|
+        · simp [D.toClosedBall_eval_within hzb, hD_ne z hz]
+        · simp [Function.locallyFinsuppWithin.apply_eq_zero_of_notMem _ hzb]
   have hf : Differentiable ℂ (fun w : ℂ => w - 1) := differentiable_id.sub_const 1
   have hne : (fun w : ℂ => w - 1) ≠ 0 := fun h => by simpa using congrArg (fun g => g 0) h
   have hC : ∀ z : ℂ, ‖z - 1‖ ≤ Real.exp (1 * (1 + ‖z‖) ^ (1 : ℝ)) := fun z => by
     have htri : ‖z - 1‖ ≤ 1 + ‖z‖ := (norm_sub_le z 1).trans_eq (by rw [norm_one, add_comm])
     have hexp : 1 + ‖z‖ ≤ Real.exp (1 + ‖z‖) := by linarith [Real.add_one_le_exp (1 + ‖z‖)]
     simpa using htri.trans hexp
-  refine ⟨ncard_nonzero_support_norm_le_massClosedBall₀
-      (hf.differentiableOn.analyticOnNhd isOpen_univ).divisor_nonneg 1,
+  exact ⟨by rw [hsupp, Set.ncard_singleton], hmass,
     summable_norm_inv_pow_of_exp_growth (by norm_num) (by simp) hf hne hC⟩
 
 /-- Origin exclusion and negative-`C` boundary witness: `f z = z` has `massClosedBall₀ = 0`, and
@@ -646,7 +589,7 @@ private example :
     rw [Complex.norm_real, Real.norm_of_nonneg (Real.exp_pos _).le]
     simp
 
-/-- Counterexample showing `hR : 1 ≤ R` cannot be relaxed to `0 < R` in
+/-- Counterexample showing `hR : 1 / 2 ≤ R` cannot be relaxed to `0 < R` in
 `log_two_mul_massClosedBall₀_le_logCounting`, and `hf_ne : f ≠ 0` cannot be dropped in
 `logCounting_divisor_le_of_log_growth`. -/
 private example :
@@ -678,13 +621,13 @@ private example :
       have hle := ncard_nonzero_support_norm_le_massClosedBall₀
         (add_nonneg (Function.locallyFinsuppWithin.single_nonneg.2 (by norm_num))
           (Function.locallyFinsuppWithin.single_nonneg.2 (by norm_num)) : 0 ≤ D) (1 / 4)
-      have hmem : (1 / 4 : ℂ) ∈ {z : ℂ | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ 1 / 4} := by
-        refine ⟨?_, by norm_num, by rw [h14]⟩
+      have hmem : (1 / 4 : ℂ) ∈ {z : ℂ | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ |(1 / 4 : ℝ)|} := by
+        refine ⟨?_, by norm_num, by rw [h14]; norm_num⟩
         rw [Function.mem_support]
         simp [D]
-      have hpos : 0 < ({z : ℂ | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ 1 / 4}).ncard :=
+      have hpos : 0 < ({z : ℂ | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ |(1 / 4 : ℝ)|}).ncard :=
         (Set.ncard_pos (finite_nonzero_support_norm_le D (1 / 4))).2 ⟨1 / 4, hmem⟩
-      have h1 : (1 : ℝ) ≤ ({z : ℂ | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ 1 / 4}).ncard := by
+      have h1 : (1 : ℝ) ≤ ({z : ℂ | z ∈ D.support ∧ z ≠ 0 ∧ ‖z‖ ≤ |(1 / 4 : ℝ)|}).ncard := by
         exact_mod_cast hpos
       exact h1.trans hle
     intro hle
