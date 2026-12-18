@@ -14,6 +14,7 @@ public import Mathlib.MeasureTheory.Integral.Bochner.Basic
 public import Mathlib.MeasureTheory.Measure.Haar.Unique
 public import Mathlib.MeasureTheory.Measure.Real
 import CslibFrontier.Foundations.Probability.Gaussian.LipschitzConcentration
+import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Analysis.Convex.Measure
 import Mathlib.Analysis.Convex.Slope
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
@@ -91,7 +92,7 @@ namespace Cslib.ForMathlib.Analysis
 
 section Basic
 
-variable {E F : Type*} [AddCommMonoid E] [Module ℝ E] [AddCommMonoid F] [Module ℝ F]
+variable {E : Type*} [AddCommMonoid E] [Module ℝ E]
 
 /-- A function `f : E → ℝ` is *log-concave* if it is nonnegative and satisfies
 `f x ^ (1 - t) * f y ^ t ≤ f ((1 - t) • x + t • y)` for all `x, y : E` and `t ∈ Set.Icc 0 1`
@@ -480,10 +481,9 @@ theorem IsLogconcave.setIntegral_Iic [PartialOrder E] [IsOrderedAddMonoid E] [Po
   simpa only [heq] using h
 
 /-- For a log-concave function `f`, the volume `u ↦ μ.real {x | Real.exp u ≤ f x}` of its
-exponential-scale superlevel sets is log-concave, provided each such superlevel set has finite
-measure (ruling out the `ENNReal.toReal ⊤ = 0` convention). -/
+exponential-scale superlevel sets is log-concave. -/
 theorem IsLogconcave.measureReal_superlevel_exp {f : E → ℝ} (hf : IsLogconcave f)
-    {μ : Measure E} [μ.IsAddHaarMeasure] (hfin : ∀ u : ℝ, μ {x | exp u ≤ f x} ≠ ⊤) :
+    {μ : Measure E} [μ.IsAddHaarMeasure] :
     IsLogconcave (fun u : ℝ => μ.real {x | exp u ≤ f x}) := by
   let S : Set (ℝ × E) := {p | exp p.1 ≤ f p.2}
   have hS : Convex ℝ S := by
@@ -497,18 +497,41 @@ theorem IsLogconcave.measureReal_superlevel_exp {f : E → ℝ} (hf : IsLogconca
           (rpow_le_rpow (exp_pos v).le hv hb) (rpow_nonneg (exp_pos v).le _)
           (rpow_nonneg (hf.nonneg x) _)
       _ ≤ f (a • x + b • y) := hle
-  have hfun (u : ℝ) : (fun x => S.indicator (fun _ => (1 : ℝ)) (u, x)) =
-      {x | exp u ≤ f x}.indicator (fun _ => (1 : ℝ)) := by
-    ext x
-    by_cases hx : exp u ≤ f x <;> simp [S, hx]
-  have hint (u : ℝ) : Integrable (fun x => S.indicator (fun _ => (1 : ℝ)) (u, x)) μ := by
-    rw [hfun u]
-    exact (integrableOn_const (C := (1 : ℝ)) (hfin u)).integrable_indicator₀
-      ((hf.convex_superlevel (exp u)).nullMeasurableSet μ)
-  have heq (u : ℝ) : ∫ x, S.indicator (fun _ => (1 : ℝ)) (u, x) ∂μ = μ.real {x | exp u ≤ f x} := by
-    rw [hfun u, integral_indicator₀ ((hf.convex_superlevel (exp u)).nullMeasurableSet μ),
-      setIntegral_const, smul_eq_mul, mul_one]
-  simpa only [heq] using (isLogconcave_indicator_one hS).marginal hint
+  let V : ℝ → ℝ≥0∞ := fun u => μ {x | exp u ≤ f x}
+  have hV_eq (u : ℝ) :
+      ∫⁻ x, ENNReal.ofReal (S.indicator (fun _ => (1 : ℝ)) (u, x)) ∂μ = V u := by
+    have heq : (fun x => ENNReal.ofReal (S.indicator (fun _ => (1 : ℝ)) (u, x))) =
+        {x | exp u ≤ f x}.indicator (fun _ => (1 : ℝ≥0∞)) := by
+      ext x
+      by_cases hx : exp u ≤ f x <;> simp [S, hx]
+    rw [heq, lintegral_indicator_const₀ ((hf.convex_superlevel (exp u)).nullMeasurableSet μ),
+      one_mul]
+  refine isLogconcave_of_Ioo (fun _ => ENNReal.toReal_nonneg) fun u v t ht => ?_
+  by_cases hu0 : μ.real {x | exp u ≤ f x} = 0
+  · rw [hu0, zero_rpow (sub_pos.2 ht.2).ne', zero_mul]
+    exact ENNReal.toReal_nonneg
+  by_cases hv0 : μ.real {x | exp v ≤ f x} = 0
+  · rw [hv0, zero_rpow ht.1.ne', mul_zero]
+    exact ENNReal.toReal_nonneg
+  have hu_top : V u ≠ ⊤ := fun h => hu0 (by simp [Measure.real, V, h])
+  have hv_top : V v ≠ ⊤ := fun h => hv0 (by simp [Measure.real, V, h])
+  let w : ℝ := (1 - t) * u + t * v
+  have hV_anti : Antitone V := fun a b hab =>
+    measure_mono fun x hx => (exp_le_exp.2 hab).trans hx
+  have hmin_le : Min.min u v ≤ w := by
+    rcases le_total u v with h | h <;> [rw [min_eq_left h]; rw [min_eq_right h]] <;>
+      nlinarith [ht.1, ht.2]
+  have hmin_top : V (Min.min u v) ≠ ⊤ := by
+    rcases le_total u v with h | h <;> [rw [min_eq_left h]; rw [min_eq_right h]]
+    · exact hu_top
+    · exact hv_top
+  have hw_top : V w ≠ ⊤ := ne_top_of_le_ne_top hmin_top (hV_anti hmin_le)
+  have hV_le : V u ^ (1 - t) * V v ^ t ≤ V w := by
+    simpa only [hV_eq, smul_eq_mul] using
+      (isLogconcave_indicator_one hS).lintegral_marginal μ u v ht
+  dsimp only [Measure.real, V, w] at *
+  rw [smul_eq_mul]
+  ennreal_to_real using hV_le
 
 /-- Pushforward of an integrable log-concave measure along a surjective affine map admits an
 integrable log-concave density with respect to any additive Haar measure on the codomain. -/
@@ -520,27 +543,21 @@ theorem IsLogconcave.exists_density_map_affineMap {f : E → ℝ} (hf : IsLogcon
         ν.withDensity (fun y => ENNReal.ofReal (g y)) := by
   have hφ_eq (x : E) : φ x = φ.linear x + φ 0 := by
     simpa [vadd_eq_add] using φ.map_vadd 0 x
-  have hφ_cont : Continuous φ := by
-    rw [show (φ : E → F) = fun x => φ.linear x + φ 0 from funext hφ_eq]
-    exact (LinearMap.continuous_of_finiteDimensional φ.linear).add continuous_const
-  have hf_nn : 0 ≤ ∫ x, f x ∂μ := integral_nonneg hf.nonneg
-  rcases hf_nn.eq_or_lt with hf0 | hfpos
+  have hφ_cont : Continuous φ := φ.continuous_of_finiteDimensional
+  rcases (integral_nonneg hf.nonneg : 0 ≤ ∫ x, f x ∂μ).eq_or_lt with hf0 | hfpos
   · refine ⟨fun _ => 0, isLogconcave_zero, integrable_zero _ _ _, ?_⟩
-    have hae : (fun x => ENNReal.ofReal (f x)) =ᵐ[μ] 0 := by
-      filter_upwards [(integral_eq_zero_iff_of_nonneg hf.nonneg hfi).1 hf0.symm] with x hx
-      simp [hx]
+    have hae : (fun x => ENNReal.ofReal (f x)) =ᵐ[μ] 0 :=
+      ((integral_eq_zero_iff_of_nonneg hf.nonneg hfi).1 hf0.symm).mono fun x hx => by simp [hx]
     simp [withDensity_congr_ae hae]
-  have hLsurj : Function.Surjective φ.linear := fun y => by
-    obtain ⟨x, hx⟩ := hφ (y + φ 0)
-    exact ⟨x, add_right_cancel (by rwa [← hφ_eq x])⟩
+  have hLsurj : Function.Surjective φ.linear := fun y =>
+    (hφ (y + φ 0)).imp fun x hx => add_right_cancel (by rwa [← hφ_eq x])
   let K : Submodule ℝ E := LinearMap.ker φ.linear
   obtain ⟨T, hT⟩ := Submodule.exists_isCompl K
-  let M : (T × K) ≃L[ℝ] E := (Submodule.prodEquivOfIsCompl T K hT.symm).toContinuousLinearEquiv
-  have hbij : Function.Bijective (φ.linear.domRestrict T) :=
+  let L' : T ≃L[ℝ] F := (LinearEquiv.ofBijective (φ.linear.domRestrict T)
     ⟨LinearMap.injective_domRestrict_iff.2 hT.symm.disjoint,
-      (LinearMap.surjective_domRestrict_iff hLsurj).2 hT.symm.codisjoint⟩
-  let L' : T ≃L[ℝ] F := (LinearEquiv.ofBijective _ hbij).toContinuousLinearEquiv
-  let e : (F × K) ≃L[ℝ] E := (L'.symm.prodCongr (ContinuousLinearEquiv.refl ℝ K)).trans M
+      (LinearMap.surjective_domRestrict_iff hLsurj).2 hT.symm.codisjoint⟩).toContinuousLinearEquiv
+  let e : (F × K) ≃L[ℝ] E := (L'.symm.prodCongr (ContinuousLinearEquiv.refl ℝ K)).trans
+    (Submodule.prodEquivOfIsCompl T K hT.symm).toContinuousLinearEquiv
   let μK : Measure K := Measure.addHaar
   have : ((ν.prod μK).map e).IsAddHaarMeasure := e.isAddHaarMeasure_map (ν.prod μK)
   let c : ℝ≥0 := Measure.addHaarScalarFactor μ ((ν.prod μK).map e)
@@ -549,52 +566,40 @@ theorem IsLogconcave.exists_density_map_affineMap {f : E → ℝ} (hf : IsLogcon
   have hfe_lc : IsLogconcave (fun p : F × K => f (e p)) := hf.comp_affineMap e.toAffineMap
   have he_mp : MeasurePreserving e (ν.prod μK) ((ν.prod μK).map e) :=
     e.continuous.measurable.measurePreserving _
-  have hfe_int : Integrable (fun p : F × K => f (e p)) (ν.prod μK) := by
-    refine ⟨(hfe_lc.nullMeasurable _).aemeasurable.aestronglyMeasurable,
-      (hasFiniteIntegral_iff_ofReal (.of_forall hfe_lc.nonneg)).2 ?_⟩
-    have hfin := (hasFiniteIntegral_iff_ofReal (.of_forall hf.nonneg)).1 hfi.hasFiniteIntegral
-    rw [hμ, lintegral_smul_measure, smul_eq_mul,
-      ← he_mp.lintegral_comp_emb e.toHomeomorph.toMeasurableEquiv.measurableEmbedding
-        (fun x => ENNReal.ofReal (f x))] at hfin
-    exact lt_top_iff_ne_top.2 fun htop =>
-      hfin.ne (by rw [htop, ENNReal.mul_top (ENNReal.coe_ne_zero.2 hcpos.ne')])
+  have he_emb : MeasurableEmbedding e := e.toHomeomorph.toMeasurableEquiv.measurableEmbedding
+  have hfe_int : Integrable (fun p : F × K => f (e p)) (ν.prod μK) :=
+    (he_mp.integrable_comp_emb he_emb).2
+      ((integrable_smul_measure (ENNReal.coe_ne_zero.2 hcpos.ne') ENNReal.coe_ne_top).1 (hμ ▸ hfi))
   have hfe_pos : 0 < ∫ p, f (e p) ∂(ν.prod μK) := by
     rw [hμ, integral_smul_measure, ENNReal.coe_toReal, smul_eq_mul,
-      ← he_mp.integral_comp e.toHomeomorph.toMeasurableEquiv.measurableEmbedding f] at hfpos
+      ← he_mp.integral_comp he_emb f] at hfpos
     exact pos_of_mul_pos_right hfpos c.coe_nonneg
   let h : F → ℝ := fun w => ∫ z, f (e (w, z)) ∂μK
   have hfib := hfe_lc.integrable_prod_right hfe_int hfe_pos
   have hh_lc : IsLogconcave h := hfe_lc.marginal hfib
   let g : F → ℝ := fun y => (c : ℝ) * h (y - φ 0)
-  have hg_lc : IsLogconcave g :=
-    (hh_lc.comp_affineMap (AffineMap.id ℝ F - AffineMap.const ℝ F (φ 0))).const_mul c.coe_nonneg
-  have hg_int : Integrable g ν := (hfe_int.integral_prod_left.comp_sub_right (φ 0)).const_mul c
-  refine ⟨g, hg_lc, hg_int, Measure.ext fun s hs => ?_⟩
+  refine ⟨g, (hh_lc.comp_affineMap (AffineMap.id ℝ F - AffineMap.const ℝ F (φ 0))).const_mul
+      c.coe_nonneg, (hfe_int.integral_prod_left.comp_sub_right (φ 0)).const_mul c,
+      Measure.ext fun s hs => ?_⟩
   rw [Measure.map_apply hφ_cont.measurable hs, withDensity_apply _ (hs.preimage hφ_cont.measurable),
     withDensity_apply _ hs, hμ, Measure.restrict_smul, lintegral_smul_measure,
-    ← he_mp.setLIntegral_comp_preimage_emb e.toHomeomorph.toMeasurableEquiv.measurableEmbedding
-      (fun x => ENNReal.ofReal (f x)) (φ ⁻¹' s)]
+    ← he_mp.setLIntegral_comp_preimage_emb he_emb (fun x => ENNReal.ofReal (f x)) (φ ⁻¹' s)]
   have hpre : e ⁻¹' (φ ⁻¹' s) = ((fun y => y + φ 0) ⁻¹' s) ×ˢ (univ : Set K) := by
     ext ⟨w, z⟩
-    have hφe : φ (e (w, z)) = w + φ 0 := by
-      have he_val : e (w, z) = ((L'.symm w : T) : E) + (z : E) := rfl
-      have hL_val : φ.linear ((L'.symm w : T) : E) = w := L'.apply_symm_apply w
-      rw [hφ_eq, he_val, map_add, hL_val, LinearMap.mem_ker.1 z.property, add_zero]
-    simp [hφe]
+    have hL : φ.linear ((L'.symm w : T) : E) = w := L'.apply_symm_apply w
+    simp only [mem_preimage, mem_prod, mem_univ, and_true]
+    rw [hφ_eq, show e (w, z) = ((L'.symm w : T) : E) + (z : E) from rfl, map_add, hL,
+      LinearMap.mem_ker.1 z.property, add_zero]
   rw [hpre, ← Measure.prod_restrict, Measure.restrict_univ,
     lintegral_prod _ ((hfe_lc.nullMeasurable (ν.prod μK)).aemeasurable.ennreal_ofReal.mono_measure
       (Measure.prod_mono Measure.restrict_le_self le_rfl))]
   simp_rw [← ofReal_integral_eq_lintegral_ofReal (hfib _) (.of_forall fun _ => hf.nonneg _)]
   change (c : ℝ≥0∞) * ∫⁻ w in (fun y => y + φ 0) ⁻¹' s, ENNReal.ofReal (h w) ∂ν = _
-  rw [← lintegral_const_mul'' _ (hh_lc.nullMeasurable ν).aemeasurable.ennreal_ofReal.restrict]
-  have hshift := (measurePreserving_add_right ν (φ 0)).setLIntegral_comp_preimage_emb
-    (MeasurableEquiv.addRight (φ 0)).measurableEmbedding
-    (fun y => (c : ℝ≥0∞) * ENNReal.ofReal (h (y - φ 0))) s
-  rw [show ∫⁻ w in (fun y => y + φ 0) ⁻¹' s, (c : ℝ≥0∞) * ENNReal.ofReal (h w) ∂ν =
-      ∫⁻ w in (fun y => y + φ 0) ⁻¹' s, (c : ℝ≥0∞) * ENNReal.ofReal (h (w + φ 0 - φ 0)) ∂ν by
-        simp only [add_sub_cancel_right], hshift]
-  refine setLIntegral_congr_fun hs fun y _ => ?_
-  simp [g, ENNReal.ofReal_mul c.coe_nonneg]
+  rw [← (measurePreserving_add_right ν (φ 0)).setLIntegral_comp_preimage_emb
+      (MeasurableEquiv.addRight (φ 0)).measurableEmbedding (fun y => ENNReal.ofReal (g y)) s,
+    ← lintegral_const_mul'' _ (hh_lc.nullMeasurable ν).aemeasurable.ennreal_ofReal.restrict]
+  exact setLIntegral_congr_fun (hs.preimage (measurable_id.add_const (φ 0))) fun w _ => by
+    simp [g, h, ENNReal.ofReal_mul c.coe_nonneg]
 
 end HaarPrekopa
 
@@ -863,24 +868,17 @@ private theorem integrable_abs_linear_mul {E : Type*} [NormedAddCommGroup E] [No
     _ < ⊤ := hfin
 
 /-- Every integrable log-concave function on a finite-dimensional real normed space has an
-integrable first moment `x ↦ f x • x`, so its centroid exists ([LovaszVempala2007], §2.1, p. 4). -/
+integrable first moment `x ↦ f x • x`, ensuring existence of the centroid (whose definition is
+given in [LovaszVempala2007], §2.1, p. 4; standalone integrability is proved here). -/
 theorem IsLogconcave.integrable_smul_id {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
     {f : E → ℝ} (hf : IsLogconcave f) {μ : Measure E} [μ.IsAddHaarMeasure] (hfi : Integrable f μ) :
     Integrable (fun x => f x • x) μ := by
   let b := Module.finBasis ℝ E
   let C : ℝ := ‖b.equivFunL.symm.toContinuousLinearMap‖
-  have hsum : Integrable (fun x => C * ∑ i, |b.coord i x| * f x) μ := by
-    have hs : ∀ s : Finset (Fin (Module.finrank ℝ E)),
-        Integrable (fun x => ∑ i ∈ s, |b.coord i x| * f x) μ := by
-      classical
-      intro s
-      induction s using Finset.induction_on with
-      | empty => simp
-      | @insert a s ha ih =>
-        exact ((integrable_abs_linear_mul hf hfi (b.coord a)).add ih).congr
-          (.of_forall fun x => by dsimp only [Pi.add_apply]; rw [Finset.sum_insert ha])
-    exact (hs Finset.univ).const_mul C
+  have hsum : Integrable (fun x => C * ∑ i, |b.coord i x| * f x) μ :=
+    (integrable_finsetSum Finset.univ fun i _ =>
+      integrable_abs_linear_mul hf hfi (b.coord i)).const_mul C
   refine hsum.mono' ((hf.nullMeasurable μ).aemeasurable.aestronglyMeasurable.smul
     continuous_id.aestronglyMeasurable) (.of_forall fun x => ?_)
   rw [norm_smul, Real.norm_of_nonneg (hf.nonneg x)]
@@ -1071,31 +1069,31 @@ private theorem exp_neg_one_le_setIntegral_Iic_zero {f : ℝ → ℝ} (hf : IsLo
     rw [compl_Iic, hf1] at hadd
     change G 0 + ∫ t in Ioi (0 : ℝ), f t = 1 at hadd
     linarith
+  have hIic_meas (a : ℝ) : AEStronglyMeasurable ((Iic a).indicator f) volume :=
+    (hf.nullMeasurable volume).aemeasurable.aestronglyMeasurable.indicator measurableSet_Iic
+  have hIic_bound (a t : ℝ) : ‖(Iic a).indicator f t‖ ≤ f t := by
+    rw [Real.norm_of_nonneg (indicator_nonneg (fun _ _ => hf.nonneg _) t)]
+    exact indicator_le_self' (fun _ _ => hf.nonneg _) t
   have hG_neg : ∃ a < 0, 0 < G a := by
-    let s : ℕ → Set ℝ := fun n => Iic (-((n : ℝ) + 1)⁻¹)
-    have hunion : (⋃ n : ℕ, s n) = Iio (0 : ℝ) := by
-      ext t
-      simp only [mem_iUnion, mem_Iic, mem_Iio, s]
-      refine ⟨fun ⟨n, hn⟩ => hn.trans_lt (neg_lt_zero.2 (by positivity)), fun ht => ?_⟩
-      obtain ⟨n, hn⟩ := exists_nat_one_div_lt (neg_pos.2 ht)
-      exact ⟨n, by linarith [one_div ((n : ℝ) + 1)]⟩
-    have hmono_s : Monotone s := fun m n hmn x hx =>
-      hx.trans (neg_le_neg (inv_anti₀ (by positivity) (by gcongr)))
-    have hint_s : IntegrableOn f (⋃ n, s n) := by
-      rw [hunion]
-      exact hfi.integrableOn
-    have hlim := tendsto_setIntegral_of_monotone (fun _ => measurableSet_Iic) hmono_s hint_s
-    rw [hunion, ← integral_Iic_eq_integral_Iio] at hlim
-    obtain ⟨n, hn⟩ := (hlim.eventually (Ioi_mem_nhds hG0_pos)).exists
-    exact ⟨-((n : ℝ) + 1)⁻¹, neg_lt_zero.2 (by positivity), hn⟩
+    have hlim : Tendsto G (𝓝[<] 0) (𝓝 (G 0)) := by
+      have hae : ∀ᵐ t, Tendsto (fun a => (Iic a).indicator f t) (𝓝[<] 0)
+          (𝓝 ((Iic (0 : ℝ)).indicator f t)) := by
+        filter_upwards [compl_mem_ae_iff.2 (measure_singleton (0 : ℝ))] with t ht
+        rcases lt_or_gt_of_ne (mem_compl_singleton_iff.1 ht) with ht0 | ht0
+        · rw [indicator_of_mem ht0.le]
+          exact tendsto_const_nhds.congr' (Filter.eventually_of_mem (Ico_mem_nhdsLT ht0)
+            fun a ha => (indicator_of_mem ha.1 f).symm)
+        · rw [indicator_of_notMem (not_le.2 ht0)]
+          exact tendsto_const_nhds.congr' (eventually_nhdsWithin_of_forall fun a ha =>
+            (indicator_of_notMem (not_le.2 (ha.trans ht0)) f).symm)
+      simpa only [G, integral_indicator measurableSet_Iic] using
+        tendsto_integral_filter_of_dominated_convergence (fun t => f t) (.of_forall hIic_meas)
+          (.of_forall fun a => .of_forall (hIic_bound a)) hfi hae
+    exact ((hlim.eventually (Ioi_mem_nhds hG0_pos)).and self_mem_nhdsWithin).exists.imp
+      fun _ h => ⟨h.2, h.1⟩
   have hG_top : Tendsto G atTop (𝓝 1) := by
     have hlim := tendsto_integral_filter_of_dominated_convergence (fun t => f t)
-      (.of_forall fun _ =>
-        (hf.nullMeasurable volume).aemeasurable.aestronglyMeasurable.indicator measurableSet_Iic)
-      (.of_forall fun x => .of_forall fun t => by
-        rw [Real.norm_of_nonneg (indicator_nonneg (fun _ _ => hf.nonneg _) t)]
-        exact indicator_le_self' (fun _ _ => hf.nonneg _) t)
-      hfi
+      (.of_forall hIic_meas) (.of_forall fun a => .of_forall (hIic_bound a)) hfi
       (.of_forall fun t => tendsto_const_nhds.congr'
         ((eventually_ge_atTop t).mono fun x hx => (indicator_of_mem hx f).symm))
     simpa only [G, integral_indicator measurableSet_Iic, hf1] using hlim
@@ -1152,13 +1150,11 @@ theorem IsLogconcave.exp_neg_one_le_setIntegral_Iic_mean {f : ℝ → ℝ} (hf :
     rw [hshift, show (fun t => (t - m) * f t) = fun t => t * f t - m * f t by ext; ring,
       integral_sub hxm (hfi.const_mul m), integral_const_mul, hf1, mul_one, sub_self]
   have hshift_Iic : ∫ x in Iic (0 : ℝ), g x = ∫ x in Iic m, f x := by
-    rw [← integral_indicator measurableSet_Iic, ← integral_indicator measurableSet_Iic,
-      ← integral_add_right_eq_self ((Iic m).indicator f) m]
-    congr 1
-    ext x
-    by_cases hx : x ≤ 0
-    · simp [g, hx, show x + m ≤ m by linarith]
-    · simp [g, hx, show ¬ x + m ≤ m by linarith]
+    have hpre : (fun x : ℝ => x + m) ⁻¹' Iic m = Iic 0 := by
+      ext x
+      simp
+    simpa only [hpre] using (measurePreserving_add_right volume m).setIntegral_preimage_emb
+      (MeasurableEquiv.addRight m).measurableEmbedding f (Iic m)
   exact hshift_Iic ▸ exp_neg_one_le_setIntegral_Iic_zero hg_lc hg_int hg1 hg_mean
 
 /-- **Lovász–Vempala Lemma 5.4 (1D upper tail)**: for every integrable log-concave probability
