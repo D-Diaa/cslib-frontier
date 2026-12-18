@@ -1130,7 +1130,7 @@ private theorem latticeDet_wedge2Lattice_four_rk3 (e : OrthonormalBasis (Fin 4) 
     · have hbost := bost_tensor_two_two (restrictToSpan S) (restrictToSpan Q)
         ((finrank_restrictToSpan S).trans hS_rk) ((finrank_restrictToSpan Q).trans hQ_rk)
       have hQU2 := Nat.succ_injective (hU3 ▸ hQU_rk)
-      have hnd := hbost.trans (minNormalizedDet_le_normalizedDet hQU_le
+      have hnd := hbost.ge.trans (minNormalizedDet_le_normalizedDet hQU_le
         (fun h => (by decide : 2 ≠ 0) (by rw [← hQU2, h, finrank_bot])))
       rw [minNormalizedDet_restrictToSpan S, minNormalizedDet_restrictToSpan Q, hQ_ss]
         at hnd
