@@ -81,16 +81,6 @@ theorem posSemidef_blockDiagonal {A : α → Matrix ι ι 𝕜} (hA : ∀ a, (A 
   rw [h]
   exact posSemidef_conjTranspose_mul_self _
 
-/-- A block diagonal of positive definite matrices is positive definite. -/
-theorem posDef_blockDiagonal {A : α → Matrix ι ι 𝕜} (hA : ∀ a, (A a).PosDef) :
-    (blockDiagonal A).PosDef := by
-  classical
-  let := Fintype.ofFinite ι
-  let := Fintype.ofFinite α
-  refine (posSemidef_blockDiagonal fun a => (hA a).posSemidef).posDef_iff_isUnit.mpr ?_
-  rw [isUnit_iff_isUnit_det, det_blockDiagonal, isUnit_iff_ne_zero]
-  exact Finset.prod_ne_zero_iff.mpr fun a _ => (hA a).det_pos.ne'
-
 /-- A comparison in each block implies a comparison of the full matrices. -/
 theorem blockDiagonal_mono {A B : α → Matrix ι ι 𝕜} (h : ∀ a, A a ≤ B a) :
     blockDiagonal A ≤ blockDiagonal B := by
@@ -98,3 +88,21 @@ theorem blockDiagonal_mono {A B : α → Matrix ι ι 𝕜} (h : ∀ a, A a ≤ 
   exact posSemidef_blockDiagonal fun a => Matrix.le_iff.mp (h a)
 
 end Matrix
+
+namespace Cslib.ForMathlib.Matrix
+
+open scoped ComplexOrder MatrixOrder
+
+/-- A block diagonal of positive definite matrices is positive definite. -/
+theorem posDef_blockDiagonal {ι α 𝕜 : Type*} [Finite ι] [Finite α] [DecidableEq α] [RCLike 𝕜]
+    {A : α → _root_.Matrix ι ι 𝕜} (hA : ∀ a, (A a).PosDef) :
+    (_root_.Matrix.blockDiagonal A).PosDef := by
+  classical
+  let := Fintype.ofFinite ι
+  let := Fintype.ofFinite α
+  refine (_root_.Matrix.posSemidef_blockDiagonal fun a =>
+    (hA a).posSemidef).posDef_iff_isUnit.mpr ?_
+  rw [_root_.Matrix.isUnit_iff_isUnit_det, _root_.Matrix.det_blockDiagonal, isUnit_iff_ne_zero]
+  exact Finset.prod_ne_zero_iff.mpr fun a _ => (hA a).det_pos.ne'
+
+end Cslib.ForMathlib.Matrix

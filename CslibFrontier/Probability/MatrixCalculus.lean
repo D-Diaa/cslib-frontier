@@ -53,6 +53,7 @@ public section
 
 namespace Cslib.Probability
 
+open Cslib.ForMathlib.Matrix (continuousOn_spectrum_matrix)
 open Cslib.Quantum Finset Matrix MeasureTheory
 open scoped BigOperators ComplexOrder MatrixOrder
 

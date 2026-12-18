@@ -82,6 +82,7 @@ public section
 
 namespace Matrix
 
+open Cslib.ForMathlib.Matrix (continuousOn_spectrum_matrix)
 open Finset Real
 open scoped BigOperators InnerProductSpace MatrixOrder Matrix.Norms.L2Operator
 

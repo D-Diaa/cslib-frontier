@@ -17,17 +17,12 @@ import CslibFrontier.Foundations.LinearAlgebra.Matrix.BlockCFC
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.BlockDiagonal
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.BlockDiagonalOrder
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Spectral
-import Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Integral
-import Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Unique
 import Mathlib.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Rpow.IntegralRepresentation
 import Mathlib.Analysis.SpecialFunctions.Gamma.Beta
-import Mathlib.Analysis.SpecialFunctions.Log.Deriv
-import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
-import Mathlib.Tactic.TFAE
 
 /-!
 # Hansen's Inequality, Hansen–Pedersen's Operator Jensen Inequality, and Löwner–Heinz
@@ -1282,7 +1277,7 @@ theorem operatorJensen_log (T : ι → Matrix m m 𝕜) (A : ι → Matrix m n �
   classical
   let Tbig : Matrix (m × ι) (m × ι) 𝕜 := blockDiagonal T
   let V : Matrix (m × ι) n 𝕜 := Matrix.of fun q c => A q.2 q.1 c
-  have hTbig : Tbig.PosDef := Matrix.posDef_blockDiagonal hT
+  have hTbig : Tbig.PosDef := posDef_blockDiagonal hT
   have hTh : ∀ i, (T i).IsHermitian := fun i => (hT i).isHermitian
   obtain ⟨hVV, hVblock⟩ := stackedIsometry_mul_blockDiagonal A T
   obtain ⟨_, hVc⟩ := stackedIsometry_mul_blockDiagonal A (fun i => cfc Real.log (T i))
