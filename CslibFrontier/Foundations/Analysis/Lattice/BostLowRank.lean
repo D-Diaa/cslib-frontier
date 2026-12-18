@@ -28,21 +28,41 @@ semistability theorem (continuing with `(2, 3)` in
   factors.
 * **Attainment of `minNormalizedDet`:** finiteness of sublattice determinants below any cutoff and
   existence of a nonzero saturated sublattice attaining `minNormalizedDet L`.
-* **Bost `(2, 2)` theorem (`Cslib.ForMathlib.ZLattice.bost_tensor_two_two`):** for arbitrary
-  discrete rank-2 lattices `L₁, L₂`, `nd_min(L₁ ⊗ L₂) = nd_min(L₁) · nd_min(L₂)`, with equality
-  `nd_min(L₁ ⊗ L₂) = nd(L₁ ⊗ L₂)` when both `L₁` and `L₂` are semistable.
+* **Rank-`(2, 2)` tensor-product semistability (`Cslib.ForMathlib.ZLattice.bost_tensor_two_two`):**
+  for arbitrary discrete rank-2 lattices `L₁, L₂`, `nd_min(L₁ ⊗ L₂) = nd_min(L₁) · nd_min(L₂)`,
+  with equality `nd_min(L₁ ⊗ L₂) = nd(L₁ ⊗ L₂)` when both `L₁` and `L₂` are semistable.
+
+In the slope conventions `μ(L) = -log (nd L)` and `μ_max(L) = -log (nd_min L)`,
+`bost_tensor_two_two_of_semistable` matches the rank-`(2, 2)` case of [deShalitParzanchevski2012]
+Corollary 1.4 (`arXiv:1211.3454v1`, p. 7), and `bost_tensor_two_two` extends it to arbitrary
+discrete rank-2 lattices via saturated-factor descent (the `(2, 2)` case of Bost's conjecture in
+[Andre2011] Conjecture 0.1, eq. (2), `arXiv:1008.1553v1`, p. 3). The binary-cubic matrix-pencil
+discriminant bound `abs_discCubic_pencil_le_half` (`|disc| ≤ 1 / 2`) is proved directly here as an
+explicit low-rank instance of Bost's `SL(N)_ℤ`-invariant-polynomial method ([Bost1994]); the
+constant `1 / 2` itself is not stated in [Bost1994].
 
 ## References
 
-* J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994] and *Algebraic leaves of
-  algebraic foliations over number fields* [Bost2001].
-* Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor
-  product* [Andre2011].
-* É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013].
 * E. de Shalit and O. Parzanchevski, *On tensor products of semistable lattices*
-  [deShalitParzanchevski2012].
-
-Note: topic-level citations; internal locators not inspected locally.
+  [deShalitParzanchevski2012], author preprint `arXiv:1211.3454v1`: §0 eqs. (0.1)–(0.2) (p. 1,
+  degree, slope, semistability), §1.2 eq. (1.7) (p. 3, attainment of `μ_max`), §1.3 (pp. 3–4,
+  rank-2 sublattice step), §1.5 eqs. (1.30)–(1.32) (pp. 6–7, duality), and Corollary 1.4 (p. 7,
+  `(2, 2)` and `(2, 3)` semistable tensor products).
+* Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor product*
+  [Andre2011], author preprint `arXiv:1008.1553v1`: §0.2–0.3 (pp. 2–3, Conjecture 0.1 eq. (2),
+  Bost's conjecture `μ_max(⊗ Ēᵢ) = ∑ μ_max(Ēᵢ)` and its equivalence with semistability
+  preservation; Proposition 0.2 eq. (3), general upper bound with `(1 / 2) log rk` loss).
+* J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994], published *Invent. Math.* 118(2)
+  GDZ scan: §2.1 Proposition 2.2 (p. 237, eq. (2.3)) and §4.1 Proposition 4.1 / eq. (4.2)
+  (pp. 244–245, `SL(N)_ℤ`-invariant polynomials and hypersurface discriminants as background; does
+  not state or prove the `(2, 2)` tensor-product theorem or the `1 / 2` pencil constant).
+* J.-B. Bost, *Algebraic leaves of algebraic foliations over number fields* [Bost2001], published
+  *Publ. Math. IHÉS* 93 (Numdam PDF): §4.1.1 eq. (4.2) and Lemma 4.2(i)–(ii) eqs. (4.4)–(4.5)
+  (pp. 195–196, slope duality, degree additivity on saturated filtrations, rank-1 twists) and
+  §4.1.4 Propositions 4.5–4.6 eqs. (4.11), (4.14) (pp. 199–201, filtered slope inequality).
+* É. Gaudron and G. Rémond, *Minima, pentes et algèbre tensorielle* [GaudronRemond2013], author
+  preprint `arXiv:1109.2812v1`: §1 Corollary 1.4(2) (p. 3, statement of Bost's conjecture and
+  logarithmic-loss tensor bound) and §2.3 / §5.1 (pp. 4, 10, maximal-slope destabilizing subspace).
 -/
 
 public section
@@ -309,7 +329,9 @@ theorem finite_latticeDet_le_of_finrank :
         exact ⟨(n, latticeDet V), ⟨hn, V, hV, hVrk, rfl, hVB⟩, hdet.symm⟩
 
 /-- Attainment of `minNormalizedDet L`: every nonzero discrete lattice `L` admits a nonzero
-saturated sublattice `K ≤ L` with `normalizedDet K = minNormalizedDet L`. -/
+saturated sublattice `K ≤ L` with `normalizedDet K = minNormalizedDet L` (cf.
+[deShalitParzanchevski2012] §1.2, eq. (1.7), `arXiv:1211.3454v1`, p. 3; [GaudronRemond2013] §2.3,
+`arXiv:1109.2812v1`, p. 4). -/
 theorem exists_isSaturated_normalizedDet_eq_minNormalizedDet (L : Submodule ℤ E)
     [DiscreteTopology L] (hL : L ≠ ⊥) :
     ∃ K ≤ L, K ≠ ⊥ ∧ IsSaturated K L ∧ normalizedDet K = minNormalizedDet L := by
@@ -552,9 +574,9 @@ theorem tensorLattice_lTensor_isSaturated (L₁ : Submodule ℤ E₁) [DiscreteT
       L₁.map_id]
     rfl
 
-/-- Bost filtration step on the right factor: if `K₂ ≤ L₂` is saturated and every nonzero
-sublattice of `L₁ ⊗ K₂` and `L₁ ⊗ (L₂ / K₂)` satisfies the slope bound for `(L₁, L₂)`, then so
-does `L₁ ⊗ L₂`. -/
+/-- Bost filtration step on the right factor (cf. [Bost2001] §4.1.1 Lemma 4.2(i), p. 196, and
+§4.1.4 Proposition 4.6, pp. 200–201): if `K₂ ≤ L₂` is saturated and every nonzero sublattice of
+`L₁ ⊗ K₂` and `L₁ ⊗ (L₂ / K₂)` satisfies the slope bound for `(L₁, L₂)`, then so does `L₁ ⊗ L₂`. -/
 theorem bost_tensor_of_destabilizing_right (L₁ : Submodule ℤ E₁) [DiscreteTopology L₁]
     {K₂ L₂ : Submodule ℤ E₂} [DiscreteTopology L₂]
     (hK₂ : IsSaturated K₂ L₂)
@@ -689,9 +711,11 @@ theorem minNormalizedDet_tensorLattice_restrictToSpan
   rw [← minNormalizedDet_map_isometry ι (tensorLattice R₁ R₂),
     map_tensorLattice_restrictToSpan]
 
-/-- **Bost `(2, 2)` tensor-product semistability theorem** ([Bost1994], [Bost2001], [Andre2011]):
-for arbitrary discrete rank-2 Euclidean lattices `L₁, L₂`,
-`nd_min(L₁ ⊗ L₂) = nd_min(L₁) · nd_min(L₂)`. -/
+/-- **Bost `(2, 2)` tensor-product semistability theorem** (the `(2, 2)` case of Bost's conjecture,
+[Andre2011] Conjecture 0.1 eq. (2), `arXiv:1008.1553v1`, p. 3; semistable case proved in
+[deShalitParzanchevski2012] Corollary 1.4, `arXiv:1211.3454v1`, p. 7, extended here to arbitrary
+discrete rank-2 lattices via unstable-factor descent): for arbitrary discrete rank-2 Euclidean
+lattices `L₁, L₂`, `nd_min(L₁ ⊗ L₂) = nd_min(L₁) · nd_min(L₂)`. -/
 theorem bost_tensor_two_two (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂)
     [DiscreteTopology L₁] [DiscreteTopology L₂]
     (hL₁ : finrank ℤ L₁ = 2) (hL₂ : finrank ℤ L₂ = 2) :
@@ -722,8 +746,9 @@ theorem bost_tensor_two_two (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E�
         (by rw [minNormalizedDet_restrictToSpan L₁, normalizedDet_restrictToSpan L₁, hss₁_eq])
         (by rw [minNormalizedDet_restrictToSpan L₂, normalizedDet_restrictToSpan L₂, hss₂_eq])
 
-/-- Semistable tensor product of two semistable rank-2 discrete lattices:
-`nd_min(L₁ ⊗ L₂) = nd(L₁ ⊗ L₂) = nd(L₁) · nd(L₂)`. -/
+/-- Semistable tensor product of two semistable rank-2 discrete lattices
+([deShalitParzanchevski2012] Corollary 1.4, `arXiv:1211.3454v1`, p. 7, under
+`μ(L) = -log (nd L)`): `nd_min(L₁ ⊗ L₂) = nd(L₁ ⊗ L₂) = nd(L₁) · nd(L₂)`. -/
 theorem bost_tensor_two_two_of_semistable (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂)
     [DiscreteTopology L₁] [DiscreteTopology L₂]
     (hL₁ : finrank ℤ L₁ = 2) (hL₂ : finrank ℤ L₂ = 2)
@@ -1308,7 +1333,9 @@ private theorem abs_discCubic_pencil_of_det_zero {A B : Matrix (Fin 3) (Fin 3) �
   exact abs_discCubic_diag_zero_col2 hA₂_diag hB₂_diag hπ2
 
 /-- **Binary-cubic matrix-pencil discriminant bound** used for Bost's `(2, 3)` rank-3 kernel
-bound: if `A, B ∈ M₃(ℝ)` satisfy `Aᵀ A + Bᵀ B = I₃`, then `|disc (det (x A + y B))| ≤ 1 / 2`. -/
+bound (self-contained explicit realization of Bost's `SL(N)_ℤ`-invariant-polynomial technique,
+[Bost1994] §2.1 Proposition 2.2, p. 237; §4.1, pp. 244–245): if `A, B ∈ M₃(ℝ)` satisfy
+`Aᵀ A + Bᵀ B = I₃`, then `|disc (det (x A + y B))| ≤ 1 / 2`. -/
 theorem abs_discCubic_pencil_le_half (A B : Matrix (Fin 3) (Fin 3) ℝ)
     (hAB : Aᵀ * A + Bᵀ * B = 1) :
     abs (discCubic (pencilA A B) (pencilB A B) (pencilC A B) (pencilD A B)) ≤ 1 / 2 := by
