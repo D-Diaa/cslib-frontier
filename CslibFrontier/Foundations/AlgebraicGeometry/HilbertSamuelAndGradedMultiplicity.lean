@@ -30,12 +30,12 @@ four dependency-ordered submodules:
   graded Hilbert polynomial `gradedHilbertPoly`, exact-sequence additivity
   (`hilbertMultiplicity_add_of_exact`), and Bézout degree formulas
   (`hilbert_hypersurface_section_bezout`, `hilbert_complete_intersection_bezout`,
-  `bezout_mvPolynomial_complete_intersection`).
+  `bezout_mvPolynomial_complete_intersection`, `bezout_mvPolynomial_complete_intersection_dim`).
 * `CslibFrontier.Foundations.AlgebraicGeometry.HilbertSamuel.AssociatedGraded`: associated graded
   modules (`AssocGraded`, `assocGradedPiece`), Hilbert–Samuel function and polynomial
   (`hilbertSamuelFunc`, `hilbertSamuelPoly`, `samuelDim`, `samuelMultiplicity`), Artin–Rees
-  stability, filtration independence (`hilbertSamuel_filtration_independence`), and exactness
-  additivity (`hilbertSamuel_add_of_exact`).
+  stability, filtration independence (`hilbertSamuel_filtration_independence`), positivity
+  (`samuelMultiplicity_pos_of_dim_pos`), and exactness additivity (`hilbertSamuel_add_of_exact`).
 * `CslibFrontier.Foundations.AlgebraicGeometry.HilbertSamuel.KrullDimension`: regular-element
   dimension reduction (`samuelDim_quot_nonZeroDivisor_eq`) and the four-way
   Krull–Chevalley–Samuel dimension theorem (`krull_chevalley_samuel_dimension_theorem`).

@@ -170,27 +170,6 @@ private lemma submodule_eq_top_of_smul_mem {R A M : Type*} [CommRing R] [CommRin
   have hW' : W' = ⊤ := eq_top_iff.mpr (hU ▸ Submodule.span_le.mpr hUW)
   exact eq_top_iff.mpr fun m _ => show m ∈ W' from hW' ▸ trivial
 
-private lemma prod_pow_mem_graded {R A : Type*} [CommRing R] [CommRing A] [Algebra R A]
-    (𝒜 : ℕ → Submodule R A) [GradedAlgebra 𝒜]
-    {s : ℕ} {x : Fin s → A} {k : Fin s → ℕ} (hx : ∀ i, x i ∈ 𝒜 (k i)) (e : Fin s → ℕ) :
-    (∏ i : Fin s, x i ^ e i) ∈ 𝒜 (∑ i : Fin s, e i * k i) := by
-  have hpow : ∀ i : Fin s, x i ^ e i ∈ 𝒜 (e i * k i) := fun i => by
-    induction e i with
-    | zero => simpa only [pow_zero, zero_mul] using SetLike.one_mem_graded 𝒜
-    | succ d ih =>
-      rw [pow_succ, Nat.succ_mul]
-      exact SetLike.mul_mem_graded ih (hx i)
-  have hprod : ∀ (t : Finset (Fin s)),
-      (∏ i ∈ t, x i ^ e i) ∈ 𝒜 (∑ i ∈ t, e i * k i) := by
-    intro t
-    classical
-    induction t using Finset.induction_on with
-    | empty => simpa only [Finset.prod_empty, Finset.sum_empty] using SetLike.one_mem_graded 𝒜
-    | insert a t ha ih =>
-      rw [Finset.prod_insert ha, Finset.sum_insert ha]
-      exact SetLike.mul_mem_graded (hpow a) ih
-  exact hprod Finset.univ
-
 private lemma exists_homog_generators {R A M : Type*} [CommRing R] [CommRing A]
     [AddCommGroup M] [Module R M] [Module A M]
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] [Module.Finite A M] :
@@ -222,26 +201,23 @@ private lemma span_monomial_smul_generators_eq_top {R A M : Type*} [CommRing R] 
   classical
   let W : Submodule R M := Submodule.span R { w : M | ∃ (e : Fin s → ℕ) (p : ℕ × M),
     p ∈ T ∧ w = (∏ i : Fin s, x i ^ e i) • p.2 }
-  refine submodule_eq_top_of_smul_mem x hx_gen W (fun i w hw => ?_) ?_ hT_span
-  · induction hw using Submodule.span_induction with
-    | mem _ h =>
-      obtain ⟨e, p, hpT, rfl⟩ := h
-      let e' : Fin s → ℕ := e + Pi.single i 1
-      have hprod : x i * ∏ j : Fin s, x j ^ e j = ∏ j : Fin s, x j ^ e' j := by
-        rw [← Finset.mul_prod_erase Finset.univ (fun j => x j ^ e j) (Finset.mem_univ i),
-          ← mul_assoc, ← pow_succ',
-          ← Finset.mul_prod_erase Finset.univ (fun j => x j ^ e' j) (Finset.mem_univ i)]
-        congr 1
-        · simp [e', Pi.single_eq_same]
-        · exact Finset.prod_congr rfl fun j hj => by
-            simp [e', Pi.single_eq_of_ne (Finset.ne_of_mem_erase hj)]
-      rw [smul_smul, hprod]
-      exact Submodule.subset_span ⟨e', p, hpT, rfl⟩
-    | zero => rw [smul_zero]; exact W.zero_mem
-    | add _ _ _ _ hu hv => rw [smul_add]; exact W.add_mem hu hv
-    | smul r _ _ hu => rw [smul_comm]; exact W.smul_mem r hu
-  · rintro _ ⟨p, hp, rfl⟩
-    exact Submodule.subset_span ⟨0, p, hp, by simp⟩
+  refine submodule_eq_top_of_smul_mem x hx_gen W (fun i w hw => ?_)
+    (by rintro _ ⟨p, hp, rfl⟩; exact Submodule.subset_span ⟨0, p, hp, by simp⟩) hT_span
+  induction hw using Submodule.span_induction with
+  | mem _ h =>
+    obtain ⟨e, p, hpT, rfl⟩ := h
+    have hprod : x i * ∏ j : Fin s, x j ^ e j =
+        ∏ j : Fin s, x j ^ Function.update e i (e i + 1) j := by
+      rw [← Finset.mul_prod_erase Finset.univ (fun j => x j ^ e j) (Finset.mem_univ i),
+        ← mul_assoc, ← pow_succ',
+        ← Finset.mul_prod_erase Finset.univ _ (Finset.mem_univ i), Function.update_self]
+      exact congrArg (x i ^ (e i + 1) * ·) (Finset.prod_congr rfl fun j hj => by
+        rw [Function.update_of_ne (Finset.ne_of_mem_erase hj)])
+    rw [smul_smul, hprod]
+    exact Submodule.subset_span ⟨Function.update e i (e i + 1), p, hpT, rfl⟩
+  | zero => rw [smul_zero]; exact W.zero_mem
+  | add _ _ _ _ hu hv => rw [smul_add]; exact W.add_mem hu hv
+  | smul r _ _ hu => rw [smul_comm]; exact W.smul_mem r hu
 
 private def gradedProj {R M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] (n : ℕ) : M →ₗ[R] ℳ n where
@@ -277,29 +253,26 @@ theorem finite_gradedPiece {R A M : Type*} [CommRing R] [CommRing A] [Algebra R 
   let G : Finset (ℳ n) :=
     ((E ×ˢ T).filter fun p => ∑ i : Fin s, p.1 i * k i + p.2.1 = n).image fun p =>
       gradedProj ℳ n ((∏ i : Fin s, x i ^ p.1 i) • p.2.2)
-  refine ⟨⟨G, ?_⟩⟩
-  rw [eq_top_iff]
-  intro z _
+  refine ⟨⟨G, eq_top_iff.mpr fun z _ => ?_⟩⟩
   have htop := span_monomial_smul_generators_eq_top x hx_gen T hT_span
-  have hz_mem : z.val ∈ (⊤ : Submodule R M) := trivial
-  rw [← htop] at hz_mem
-  have hz_map := Submodule.mem_map_of_mem (f := gradedProj ℳ n) hz_mem
+  have hz_map := Submodule.mem_map_of_mem (f := gradedProj ℳ n)
+    (htop ▸ (Submodule.mem_top : z.val ∈ (⊤ : Submodule R M)))
   rw [gradedProj_apply_mem, Submodule.map_span] at hz_map
   refine Submodule.span_le.mpr (fun y hy => ?_) hz_map
   obtain ⟨w, ⟨e, p, hpT, rfl⟩, rfl⟩ := hy
   by_cases hdeg : ∑ i : Fin s, e i * k i + p.1 = n
-  · refine Submodule.subset_span ?_
-    rw [Finset.mem_coe, Finset.mem_image]
-    refine ⟨(e, p), Finset.mem_filter.mpr ⟨Finset.mem_product.mpr ⟨?_, hpT⟩, hdeg⟩, rfl⟩
-    rw [Finset.mem_image]
-    refine ⟨fun i => ⟨e i, ?_⟩, Finset.mem_univ _, rfl⟩
-    have hki : 1 ≤ k i := hk i
-    have hle : e i * 1 ≤ e i * k i := Nat.mul_le_mul_left (e i) hki
-    have hsum_le : e i * k i ≤ ∑ j : Fin s, e j * k j :=
-      Finset.single_le_sum (fun j _ => Nat.zero_le (e j * k j)) (Finset.mem_univ i)
+  · refine Submodule.subset_span (Finset.mem_coe.mpr (Finset.mem_image.mpr
+      ⟨(e, p), Finset.mem_filter.mpr ⟨Finset.mem_product.mpr ⟨?_, hpT⟩, hdeg⟩, rfl⟩))
+    refine Finset.mem_image.mpr ⟨fun i => ⟨e i, ?_⟩, Finset.mem_univ _, rfl⟩
+    have := Finset.single_le_sum (f := fun j => e j * k j) (fun j _ => Nat.zero_le _)
+      (Finset.mem_univ i)
+    have := Nat.mul_le_mul_left (e i) (hk i)
     omega
   · have hw_mem : (∏ i : Fin s, x i ^ e i) • p.2 ∈ ℳ (∑ i : Fin s, e i * k i + p.1) :=
-      SetLike.GradedSMul.smul_mem (prod_pow_mem_graded 𝒜 hx_hom e) (hT_hom p hpT)
+      SetLike.GradedSMul.smul_mem
+        (by simpa only [smul_eq_mul] using
+          SetLike.prod_pow_mem_graded 𝒜 k x (F := Finset.univ) e fun i _ => hx_hom i)
+        (hT_hom p hpT)
     rw [gradedProj_apply_ne ℳ hdeg hw_mem]
     exact Submodule.zero_mem _
 
