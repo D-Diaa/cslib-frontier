@@ -8491,6 +8491,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilisti
 public import CslibFrontier.Computability.Circuit.Boolean.Simps
 public import CslibFrontier.Computability.PointerMachine.Frame
 public import CslibFrontier.Algorithms.Lean.TSP.PerfectMatching
+public import CslibFrontier.Foundations.Analysis.Fourier.ContinuousEntropicUncertainty
 public import CslibFrontier.Foundations.FieldTheory.AbelRuffiniGalois.RadicalSolvability
 public import CslibFrontier.Computability.PCP.Approximation.FGLSS
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.Graph.Clique

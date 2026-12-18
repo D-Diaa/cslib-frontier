@@ -12,6 +12,7 @@ import CslibFrontierResults.Entries.ODonnellKhintchineKahane
 import CslibFrontierResults.Entries.SemaphoreCodes
 import CslibFrontierResults.Entries.DeltaSigma
 import CslibFrontierResults.Entries.DualAttackTightness
+import CslibFrontierResults.Entries.EntropicUncertainty
 import CslibFrontierResults.Entries.BasisPartitions
 import CslibFrontierResults.Entries.EilenbergVariety
 import CslibFrontierResults.Entries.SubclassNaturalProofBarrier
