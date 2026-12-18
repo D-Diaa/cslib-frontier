@@ -5701,6 +5701,16 @@ D. R. Heath-Brown.
 *Canadian Journal of Mathematics* 34(6), 1365–1377, 1982 (bibliography key `HeathBrown1982`). https://doi.org/10.4153/CJM-1982-095-9 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal section or theorem numbers are attributed here.
 Cited in [VaughanIdentity.lean](../CslibFrontier/Foundations/NumberTheory/VaughanIdentity.lean) and [Convolution.lean](../CslibFrontier/Foundations/NumberTheory/VaughanIdentity/Convolution.lean) as background for Heath-Brown's generalized polynomial-truncation identity (`heathBrown_moebius_eq`, `heathBrown_vonMangoldt_eq`), foundational steps tracked in [#17963](https://github.com/cslib-community/cslib-frontier/issues/17963).
 
+<a id="hecke1917zeta"></a>
+## hecke1917zeta
+
+Erich Hecke, "Über die Zetafunktion beliebiger algebraischer Zahlkörper," *Nachrichten von der Gesellschaft der Wissenschaften zu Göttingen, Mathematisch-Physikalische Klasse*, 1917, pages 77–89 (bibliography key `Hecke1917Zeta`, Göttingen Digitization Center PURL http://resolver.sub.uni-goettingen.de/purl?PPN252457811_1917, full-text digitized scan SHA-256 `7b66c08d545ef02194e0843355baba2f6c012a6c8419461e8a37cf7f82c28f7e`).
+The full 14-page digitized scan (`LOG_0010` of `PPN252457811_1917`) was inspected page-by-page directly during formalization.
+Section 1 (journal pages 80–82, citing Georg Landsberg 1898) develops the trace dual fractional ideal `1 / (d a)`, its lattice reciprocal basis, and its determinant identity `1 / (|√d| N(a)) = |√d| N(1 / (d a))`.
+Section 2 (journal pages 82–84, equation (3)) proves the multidimensional Gaussian theta transformation formula for arbitrary signature `(r₁, r₂)` under place-wise parameter inversion `τ_p ↦ 1 / τ_p` and fractional ideal duality `a ↦ 1 / (d a)`.
+Section 3 (journal pages 84–87) introduces the logarithmic-unit fundamental domain decomposition `∫_{-∞}^∞ = ∑_n ∫` and splits the unit group modulo torsion when unfolding the ideal-class Mellin integral.
+Cited across `CslibFrontier/Foundations/NumberTheory/NumberFieldTheta/` (`GaussianLattice.lean`, `TraceDualIdeal.lean`, `TraceIdealDuality.lean`, `UnitFundamentalDomain.lean`, `FractionalIdealShapeLattice.lean`, `UnitSlabIntegration.lean`, `IdealElementDecomposition.lean`, and `CenteredTheta.lean`) and registered under `hecke-number-field-theta-poisson`.
+
 <a id="heilmannlieb1972"></a>
 ## heilmannlieb1972
 
