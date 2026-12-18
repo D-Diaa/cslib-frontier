@@ -7538,6 +7538,17 @@ Klaus-Jörn Lange, Pierre McKenzie and Alain Tapp.
 *Journal of Computer and System Sciences* 60(2), 354–367, 2000 (bibliography key `LangeMcKenzieTapp2000`). https://doi.org/10.1006/jcss.1999.1672 . Bibliographic metadata from `references.bib`; the full journal PDF was not inspected on disk in this pass.
 Cited in [LangeMcKenzieTapp.lean](../CslibFrontier/Computability/Complexity/Classes/Space/LangeMcKenzieTapp.lean) for `RevSPACE(s) = DSPACE(s)`, `RevL = L`, and `RevPSPACE = PSPACE`.
 
+<a id="laurentmassart2000"></a>
+## laurentmassart2000
+
+Béatrice Laurent and Pascal Massart.
+"Adaptive estimation of a quadratic functional by model selection."
+*The Annals of Statistics* 28(5), 1302–1338, 2000 (bibliography key `LaurentMassart2000`).
+DOI: [10.1214/aos/1015957395](https://doi.org/10.1214/aos/1015957395).
+Bibliographic metadata checked via DOI/catalogue records on 2026-12-18 UTC.
+The full journal PDF was not inspected locally in this pass, so no internal theorem, section, equation, or page locators are claimed.
+Cited at topic level in [LaurentMassart.lean](../CslibFrontier/Foundations/Probability/LaurentMassart.lean) for the exponential moment and one-sided tail bounds on weighted and unweighted centered chi-squared combinations of independent standard Gaussians (unregistered foundational module; `CslibFrontierResults/` registration awaits primary-source verification).
+
 <a id="laurentschrijver2010"></a>
 ## laurentschrijver2010
 
