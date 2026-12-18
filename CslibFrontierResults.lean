@@ -15,6 +15,7 @@ import CslibFrontierResults.Entries.DualAttackTightness
 import CslibFrontierResults.Entries.BasisPartitions
 import CslibFrontierResults.Entries.EilenbergVariety
 import CslibFrontierResults.Entries.SubclassNaturalProofBarrier
+import CslibFrontierResults.Entries.DivisorCanonicalProduct
 import CslibFrontierResults.Entries.BorodinCookSorting
 import CslibFrontierResults.Entries.ExpPolyHadamard
 import CslibFrontierResults.Entries.WeightedLeastSquares
