@@ -27,31 +27,41 @@ import Mathlib.Tactic.Ring
 
 Moment generating function formulas, sub-gamma / sub-Gaussian MGF bounds, and one-sided
 exponential tail inequalities for weighted and unweighted centered sums
-`∑ i, a i * (Z i ^ 2 - 1)` of independent standard Gaussian random variables
-(Laurent–Massart concentration bounds, after [LaurentMassart2000], cited at topic level;
-unregistered foundational module — firsthand primary-source verification of internal locators and
-`CslibFrontierResults/` registration remain separate).
+`∑ i, a i * (Z i ^ 2 - 1)` of independent standard Gaussian random variables, formalizing
+[LaurentMassart2000], Section 4.1 (*An exponential inequality for chi-square distributions*),
+Lemma 1, displays (4.1)–(4.2), and Comments, displays (4.3)–(4.4) (printed p. 1325; proof on
+printed pp. 1325–1326 of the published *Annals of Statistics* 28(5) PDF; `CslibFrontierResults/`
+registration awaits independent non-author source verification).
+
+## Proof overview and source-to-Lean mapping
 
 For a single standard Gaussian `Z ~ gaussianReal 0 1`, combining
 `ProbabilityTheory.integral_exp_mul_sq_gaussianReal` with the quadratic exponential lower bound
 `Real.quadratic_le_exp_of_nonneg` and the logarithmic lower bound
-`Real.le_log_one_add_of_nonneg` yields:
+`Real.le_log_one_add_of_nonneg` yields the Laplace-transform formulas and bounds from the proof of
+Lemma 1 ([LaurentMassart2000], pp. 1325–1326):
 
 * `mgf (fun ω => Z ω ^ 2 - 1) P t = exp (-t - log (1 - 2 * t) / 2)` for all `t < 1 / 2`,
-  and `≤ exp (t ^ 2 / (1 - 2 * t))` for `0 ≤ t < 1 / 2`;
+  and `≤ exp (t ^ 2 / (1 - 2 * t))` for `0 ≤ t < 1 / 2` (extending `0 < u < 1 / 2` on p. 1325,
+  proved directly via `Real.quadratic_le_exp_of_nonneg` instead of power series);
 * `mgf (fun ω => -(Z ω ^ 2 - 1)) P t = exp (t - log (1 + 2 * t) / 2)` for all `-(1 / 2) < t`,
-  and `≤ exp (t ^ 2)` for `0 ≤ t`.
+  and `≤ exp (t ^ 2)` for `0 ≤ t` (extending `-1 / 2 < u < 0` on p. 1326 to all `t = -u ≥ 0`).
 
 Because negative weights contribute purely sub-Gaussian upper tails
 `exp (a i ^ 2 * s ^ 2) ≤ exp (a i ^ 2 * s ^ 2 / (1 - 2 * M * s))` whenever `0 ≤ M`, `0 ≤ s`, and
 `2 * M * s < 1`, the weighted upper-tail MGF and concentration bounds hold for arbitrary real
-weights `a : ι → ℝ` bounded above by `M` (strictly extending nonnegative weights). Negating the
-weights and taking `M = 0` yields the lower-tail bounds for nonnegative weights immediately.
+weights `a : ι → ℝ` bounded above by `M` (strictly extending the nonnegative weights of Lemma 1).
+The sub-gamma Chernoff inversion (attributed to Birgé and Massart 1998 on p. 1326) is proved
+directly at `λ = √t / (√v + 2 M √t)`. Negating the weights and taking `M = 0` yields the
+lower-tail bounds for nonnegative weights immediately.
 
-For non-strict inequalities `≤`, the degenerate case `a = 0` and `M = 0` fails when `t > 0`
-(since `P.real {ω | 0 ≤ 0} = 1 > exp (-t)`), so the non-strict upper tail assumes
-`a ≠ 0 ∨ 0 < M` (and the non-strict lower tail assumes `a ≠ 0`), while the strict `<`
-companions handle `a = 0`, `M = 0`, and empty index types unconditionally.
+In [LaurentMassart2000], p. 1325, Lemma 1 states the non-strict bounds (4.1)–(4.2) for
+nonnegative `a₁, …, a_D` and `x > 0` without explicitly excluding `a = 0`, where both events equal
+`Set.univ` and have probability `1 > exp (-x)` (likewise `D = 0` fails in (4.4)). The non-strict
+`≤` theorems below carry the explicit guards `a ≠ 0 ∨ 0 < M`, `∃ i, 0 < a i`, `a ≠ 0`, and
+`[Nonempty ι]`, and allow `t = 0`, while the strict `<` companions hold unconditionally (including
+`a = 0`, `M = 0`, and empty `ι`). Display (4.4) (`D - U ≥ 2 √(D x)`) is written equivalently as
+`∑ i, Z i ω ^ 2 - Fintype.card ι ≤ -(2 * √(Fintype.card ι) * √t)`.
 
 ## Main results
 
@@ -80,7 +90,8 @@ companions handle `a = 0`, `M = 0`, and empty index types unconditionally.
 ## References
 
 * [B. Laurent and P. Massart, *Adaptive estimation of a quadratic functional by model
-  selection*][LaurentMassart2000]
+  selection*][LaurentMassart2000], *The Annals of Statistics* 28(5), 1302–1338, 2000, Section 4.1,
+  Lemma 1, displays (4.1)–(4.2), and Comments, displays (4.3)–(4.4) (pp. 1325–1326)
 -/
 
 public section
@@ -317,9 +328,10 @@ theorem measureReal_sum_mul_sq_sub_one_ge_le [Fintype ι]
   dsimp only [D]
   linear_combination (-t) * hv_sq + (-2 * (√v * √v) + v) * ht_sq
 
-/-- Weighted Laurent–Massart upper-tail bound using the maximum weight `⨆ i, a i`, assuming at
-least one strictly positive weight `∃ i, 0 < a i` (which avoids the empty-`iSup` degenerate value
-and guarantees `0 < ⨆ i, a i`). -/
+/-- Weighted Laurent–Massart upper-tail bound using the maximum weight `⨆ i, a i`
+([LaurentMassart2000], Section 4.1, Lemma 1, display (4.1), p. 1325), assuming at least one
+strictly positive weight `∃ i, 0 < a i` (which avoids the empty-`iSup` degenerate value and
+guarantees `0 < ⨆ i, a i`) and allowing arbitrary real weights below it. -/
 theorem measureReal_sum_mul_sq_sub_one_ge_ciSup_le [Fintype ι]
     (hZ : ∀ i, HasLaw (Z i) (gaussianReal 0 1) P) (hindep : iIndepFun Z P)
     (hpos : ∃ i, 0 < a i) (ht : 0 ≤ t) :
@@ -349,8 +361,9 @@ theorem measureReal_sum_mul_sq_sub_one_gt_le [Fintype ι]
       sqrt_zero, mul_zero, add_zero, lt_self_iff_false, Set.ofPred_false, measureReal_empty]
     exact (exp_pos _).le
 
-/-- Weighted Laurent–Massart lower-tail bound (non-strict): for independent standard Gaussians
-`Z i`, nonnegative weights `0 ≤ a i` not all zero (`a ≠ 0`), and `0 ≤ t`,
+/-- Weighted Laurent–Massart lower-tail bound (non-strict; [LaurentMassart2000], Section 4.1,
+Lemma 1, display (4.2), p. 1325): for independent standard Gaussians `Z i`, nonnegative weights
+`0 ≤ a i` not all zero (`a ≠ 0`), and `0 ≤ t`,
 `P.real {ω | ∑ i, a i * (Z i ω ^ 2 - 1) ≤ -(2 * √(∑ i, a i ^ 2) * √t)} ≤ exp (-t)`. -/
 theorem measureReal_sum_mul_sq_sub_one_le_neg_le [Fintype ι]
     (hZ : ∀ i, HasLaw (Z i) (gaussianReal 0 1) P) (hindep : iIndepFun Z P)
@@ -378,8 +391,9 @@ section Unweighted
 
 variable {Ω ι : Type*} {mΩ : MeasurableSpace Ω} {P : Measure Ω} {Z : ι → Ω → ℝ} {t : ℝ}
 
-/-- Unweighted `χ²` upper-tail bound: for independent standard Gaussians `Z i` over a finite
-index type `ι` (including empty `ι`) and `0 ≤ t`,
+/-- Unweighted `χ²` upper-tail bound ([LaurentMassart2000], Section 4.1, Comments, display (4.3),
+p. 1325): for independent standard Gaussians `Z i` over a finite index type `ι` (including empty
+`ι`) and `0 ≤ t`,
 `P.real {ω | 2 * √(Fintype.card ι) * √t + 2 * t ≤ ∑ i, Z i ω ^ 2 - Fintype.card ι} ≤ exp (-t)`.
 -/
 theorem measureReal_sum_sq_sub_card_ge_le [Fintype ι]
@@ -391,8 +405,9 @@ theorem measureReal_sum_sq_sub_card_ge_le [Fintype ι]
   simpa only [one_pow, one_mul, Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ,
     nsmul_eq_mul, mul_one] using h
 
-/-- Unweighted `χ²` lower-tail bound: for independent standard Gaussians `Z i` over a nonempty
-finite index type `ι` and `0 ≤ t`,
+/-- Unweighted `χ²` lower-tail bound ([LaurentMassart2000], Section 4.1, Comments, display (4.4),
+p. 1325, written equivalently as `U - D ≤ -2 √D √t`): for independent standard Gaussians `Z i`
+over a nonempty finite index type `ι` and `0 ≤ t`,
 `P.real {ω | ∑ i, Z i ω ^ 2 - Fintype.card ι ≤ -(2 * √(Fintype.card ι) * √t)} ≤ exp (-t)`. -/
 theorem measureReal_sum_sq_sub_card_le_neg_le [Fintype ι] [Nonempty ι]
     (hZ : ∀ i, HasLaw (Z i) (gaussianReal 0 1) P) (hindep : iIndepFun Z P) (ht : 0 ≤ t) :
