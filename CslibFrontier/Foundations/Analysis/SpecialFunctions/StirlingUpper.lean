@@ -77,9 +77,8 @@ theorem log_factorial_le_stirling {n : ℕ} (hn : 1 ≤ n) :
   have hlog :=
     Real.log_le_log (Nat.cast_pos.mpr (Nat.factorial_pos n)) (Stirling.factorial_le_stirling hn)
   rw [Real.log_mul (by positivity) (by positivity),
-    Real.log_mul (Real.exp_pos _).ne' (by positivity), Real.log_exp, Real.sqrt_eq_rpow,
-    Real.log_rpow hn0, Real.log_pow, Real.log_div hn0.ne' (Real.exp_pos _).ne', Real.log_exp]
-    at hlog
+    Real.log_mul (Real.exp_pos _).ne' (by positivity), Real.log_exp, Real.log_sqrt hn0.le,
+    Real.log_pow, Real.log_div hn0.ne' (Real.exp_pos _).ne', Real.log_exp] at hlog
   linarith
 
 /-- At `n = 1`, `log_factorial_le_stirling` is tight (`0 ≤ 0`). -/

@@ -11,10 +11,15 @@ public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.NumberTheory.Chebyshev
 
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.Logb
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.StirlingUpper
 import CslibFrontier.Foundations.NumberTheory.Mertens
+import CslibFrontier.Foundations.NumberTheory.PrimeCounting
+import Mathlib.Algebra.Order.Field.GeomSum
 import Mathlib.Algebra.Order.Floor.Semifield
+import Mathlib.Analysis.SpecialFunctions.Log.Monotone
 import Mathlib.Analysis.SpecialFunctions.Stirling
+import Mathlib.NumberTheory.Bertrand
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.GCongr
 import Mathlib.Tactic.IntervalCases
@@ -35,15 +40,13 @@ computations are used.
 
 ## Main results
 
-* `Cslib.ForMathlib.NumberTheory.chebyshevPsi_ge_chebyshev30`: companion Chebyshev 30-identity
-  lower bound `A * x - 5 / 2 * Real.log x - 3 ≤ Chebyshev.psi x` for `1 ≤ x`, using the constant
-  `A = 7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5` from [RosserSchoenfeld1962],
-  Section 5, Theorem 25, eq. (5.3), p. 77 (eq. (5.3) itself states only the upper bound).
 * `Cslib.ForMathlib.NumberTheory.chebyshevPsi_le_chebyshev30`: explicit upper bound
   `Chebyshev.psi x ≤ 6 / 5 * A * x + 3 / 4 * Real.log x ^ 2 + 5 / 2 * Real.log x + 3` for `1 ≤ x`
-  (smaller remainder coefficients than `(3 log x + 5)(log x + 1) = 3 (log x)^2 + 8 log x + 5` in
-  [RosserSchoenfeld1962], Section 5, Theorem 25, eq. (5.3), p. 77, obtained by rounding up from
-  `(5 / (4 log 6), 5 / 4 + 2 / log 6, 5 / 16 log 6 + 2)`, hence implying eq. (5.3)'s `<` bound).
+  with `A = 7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5`. Its remainder
+  coefficients `(3 / 4, 5 / 2, 3)` round up conservatively from
+  `(5 / (4 * Real.log 6), 5 / 4 + 2 / Real.log 6, 5 / 16 * Real.log 6 + 2)` in our 6-adic
+  30-identity proof, strictly below `(3 * log x + 5)(log x + 1) = 3 * (log x)^2 + 8 * log x + 5`
+  in [RosserSchoenfeld1962], Section 5, Theorem 25, eq. (5.3), p. 77 (hence implying eq. (5.3)).
 * `Cslib.ForMathlib.NumberTheory.three_fifths_div_log_lt_primeCounting_two_mul_sub`:
   `3 * x / (5 * Real.log x) < (Nat.primeCounting ⌊2 * x⌋₊ : ℝ) - (Nat.primeCounting ⌊x⌋₊ : ℝ)`
   for `41 / 2 ≤ x` ([RosserSchoenfeld1962], eq. (3.8)).
@@ -53,12 +56,6 @@ computations are used.
 * `Cslib.ForMathlib.NumberTheory.primeCounting_two_mul_sub_lt_seven_fifths_div_log`:
   `(Nat.primeCounting ⌊2 * x⌋₊ : ℝ) - (Nat.primeCounting ⌊x⌋₊ : ℝ) < 7 * x / (5 * Real.log x)`
   for `1 < x` ([RosserSchoenfeld1962], eq. (3.9), right inequality).
-* `Cslib.ForMathlib.NumberTheory.exists_strictMono_odd_primes_in_dyadic_Icc`:
-  existence of `m` strictly increasing odd primes in `[R, 2 * R]` when `21 ≤ R` and
-  `(m : ℝ) ≤ 3 * R / (5 * Real.log R)`.
-* `Cslib.ForMathlib.NumberTheory.exists_strictMono_odd_primes_in_dyadic_Icc_of_ceil_log_le`:
-  existence of `m` strictly increasing odd primes in `[R, 2 * R]` when
-  `max 21 ⌈10 * (m : ℝ) * Real.log (4 * m)⌉₊ ≤ R`.
 
 ## References
 
@@ -72,7 +69,6 @@ public section
 namespace Cslib.ForMathlib.NumberTheory
 
 open Finset
-open scoped Chebyshev
 
 /-! ### Kernel-verified prime counting up to `6400` -/
 
@@ -575,11 +571,6 @@ private def ivs39 : List (ℕ × ℕ) := [
 
 private theorem ivs39_ok : checkIntervalChain ok39 3 ivs39 = some 1000 := by decide
 
-private theorem primeCounting_pos_20_ok :
-    (List.range 19).all
-        (fun i => decide (primeTree6400.pi 7 0 (i + 2) < primeTree6400.pi 7 0 (2 * (i + 2)))) =
-      true := by decide
-
 private theorem checkIntervalChain_spec {ok : ℕ → ℕ → ℕ → Bool} {a e : ℕ}
     {l : List (ℕ × ℕ)} (hok : checkIntervalChain ok a l = some e) :
     a ≤ e ∧ ∀ n, a ≤ n → n < e →
@@ -603,58 +594,23 @@ private theorem checkIntervalChain_spec {ok : ℕ → ℕ → ℕ → Bool} {a e
 
 /-! ### Monotonicity of `x / Real.log x` and finite-range dyadic bounds -/
 
-private theorem div_log_mono {a b : ℝ} (ha : Real.exp 1 ≤ a) (hab : a ≤ b) :
-    a / Real.log a ≤ b / Real.log b := by
-  have ha0 : 0 < a := lt_of_lt_of_le (Real.exp_pos 1) ha
-  have hb0 : 0 < b := lt_of_lt_of_le ha0 hab
-  have hlog_ge1 : 1 ≤ Real.log a := Real.log_exp 1 ▸ Real.log_le_log (Real.exp_pos 1) ha
-  have hlog_a0 : 0 < Real.log a := by linarith
-  have hlog_b0 : 0 < Real.log b := lt_of_lt_of_le hlog_a0 (Real.log_le_log ha0 hab)
-  have hsub := Real.log_le_sub_one_of_pos (div_pos hb0 ha0)
-  rw [Real.log_div hb0.ne' ha0.ne'] at hsub
-  have h1 : a * (Real.log b - Real.log a) ≤ b - a := by
-    have hmul := mul_le_mul_of_nonneg_left hsub ha0.le
-    rwa [mul_sub_one, mul_div_cancel₀ _ ha0.ne'] at hmul
-  exact (div_le_div_iff₀ hlog_a0 hlog_b0).mpr (by nlinarith)
-
-private theorem log_div_anti {a b : ℝ} (ha : Real.exp 1 ≤ a) (hab : a ≤ b) :
-    Real.log b / b ≤ Real.log a / a := by
-  have h := div_log_mono ha hab
-  have ha0 : 0 < a := lt_of_lt_of_le (Real.exp_pos 1) ha
-  have hb0 : 0 < b := lt_of_lt_of_le ha0 hab
-  have hlog_a0 : 0 < Real.log a :=
-    lt_of_lt_of_le zero_lt_one (Real.log_exp 1 ▸ Real.log_le_log (Real.exp_pos 1) ha)
-  have hlog_b0 : 0 < Real.log b := lt_of_lt_of_le hlog_a0 (Real.log_le_log ha0 hab)
-  rw [div_le_div_iff₀ hlog_a0 hlog_b0] at h
-  exact (div_le_div_iff₀ hb0 ha0).mpr (by linarith)
-
 private theorem log_sq_div_anti {a b : ℝ} (ha : Real.exp 2 ≤ a) (hab : a ≤ b) :
     Real.log b ^ 2 / b ≤ Real.log a ^ 2 / a := by
   have ha0 : 0 < a := lt_of_lt_of_le (Real.exp_pos 2) ha
   have hb0 : 0 < b := lt_of_lt_of_le ha0 hab
-  have hsq_a : Real.exp 1 ≤ √a := Real.le_sqrt_of_sq_le (by
-    rw [sq, ← Real.exp_add]; norm_num; exact ha)
-  have h1 := log_div_anti hsq_a (Real.sqrt_le_sqrt hab)
-  rw [Real.log_sqrt ha0.le, Real.log_sqrt hb0.le] at h1
-  have h2 : Real.log b / √b ≤ Real.log a / √a := by
-    have hba : Real.log b / √b = 2 * (Real.log b / 2 / √b) := by ring
-    have haa : Real.log a / √a = 2 * (Real.log a / 2 / √a) := by ring
-    linarith
-  have h2le : (1 : ℝ) ≤ Real.exp 2 := by
-    have := Real.add_one_le_exp (2 : ℝ); linarith
+  have h2 : Real.log b / √b ≤ Real.log a / √a :=
+    Real.log_div_sqrt_antitoneOn ha (ha.trans hab) hab
+  have h1le : (1 : ℝ) ≤ Real.exp 2 := Real.one_le_exp (by norm_num)
   have hpos_a : 0 ≤ Real.log a / √a :=
-    div_nonneg (Real.log_nonneg (h2le.trans ha)) (Real.sqrt_nonneg a)
+    div_nonneg (Real.log_nonneg (h1le.trans ha)) (Real.sqrt_nonneg a)
   have hpos_b : 0 ≤ Real.log b / √b :=
-    div_nonneg (Real.log_nonneg (h2le.trans (ha.trans hab))) (Real.sqrt_nonneg b)
-  have hsq := sq_le_sq₀ hpos_b hpos_a |>.mpr h2
+    div_nonneg (Real.log_nonneg (h1le.trans (ha.trans hab))) (Real.sqrt_nonneg b)
+  have hsq := (sq_le_sq₀ hpos_b hpos_a).mpr h2
   rwa [div_pow, div_pow, Real.sq_sqrt hb0.le, Real.sq_sqrt ha0.le] at hsq
-
-private theorem exp_one_le_three : Real.exp 1 ≤ (3 : ℝ) := Real.exp_one_lt_three.le
 
 private theorem exp_two_le_nine : Real.exp 2 ≤ (9 : ℝ) := by
   rw [show (2 : ℝ) = 1 + 1 by norm_num, Real.exp_add]
-  exact (mul_le_mul exp_one_le_three exp_one_le_three (Real.exp_pos 1).le (by norm_num)).trans
-    (by norm_num)
+  nlinarith [Real.exp_one_lt_three, Real.exp_pos 1]
 
 private theorem chebyshevA_bounds :
     (9212920227 / 10000000000 : ℝ) <
@@ -682,9 +638,11 @@ private theorem log_le_of_pow_eight_le_two_pow {k n : ℕ} (hn : 1 ≤ n) (hpow 
 
 private theorem mul_div_five_log_mono {c u v : ℝ} (hc : 0 ≤ c) (hu : 3 ≤ u) (huv : u ≤ v) :
     c * u / (5 * Real.log u) ≤ c * v / (5 * Real.log v) := by
+  have hdiv := Real.div_logb_monoOn (Real.one_lt_exp_iff.mpr zero_lt_one)
+    (Real.exp_one_lt_three.le.trans hu) (Real.exp_one_lt_three.le.trans (hu.trans huv)) huv
+  simp only [Real.logb, Real.log_exp, div_one] at hdiv
   calc c * u / (5 * Real.log u) = c / 5 * (u / Real.log u) := by ring
-    _ ≤ c / 5 * (v / Real.log v) := mul_le_mul_of_nonneg_left
-        (div_log_mono (exp_one_le_three.trans hu) huv) (div_nonneg hc (by norm_num))
+    _ ≤ c / 5 * (v / Real.log v) := mul_le_mul_of_nonneg_left hdiv (div_nonneg hc (by norm_num))
     _ = c * v / (5 * Real.log v) := by ring
 
 private theorem finite_lower_38 {x : ℝ} (hx_lo : 21 ≤ x) (hx_hi : x < 3200) :
@@ -845,18 +803,26 @@ private theorem sum_by_parts_Icc (w : ℕ → ℝ) (f : ℕ → ℝ) (M : ℕ) :
     ∑ m ∈ Icc 1 M, w m * f m =
       ∑ m ∈ Ico 1 M, (∑ j ∈ Icc 1 m, w j) * (f m - f (m + 1)) +
         (∑ j ∈ Icc 1 M, w j) * f M := by
-  induction M with
-  | zero => simp
-  | succ M ih =>
-    rcases eq_or_lt_of_le (Nat.zero_le M) with rfl | hM_pos
-    · simp
-    · rw [Finset.sum_Icc_succ_top (by omega : 1 ≤ M + 1), ih,
-        Finset.sum_Ico_succ_top (by omega : 1 ≤ M)]
-      have hdiff : w (M + 1) = ∑ j ∈ Icc 1 (M + 1), w j - ∑ j ∈ Icc 1 M, w j := by
-        rw [Finset.sum_Icc_succ_top (by omega : 1 ≤ M + 1)]
-        ring
-      rw [hdiff]
-      ring
+  let w' : ℕ → ℝ := fun m => if m = 0 then 0 else w m
+  have hw' : ∀ n, ∑ j ∈ range (n + 1), w' j = ∑ j ∈ Icc 1 n, w j := fun n => by
+    rw [range_eq_Ico, sum_eq_sum_Ico_succ_bot n.succ_pos, zero_add,
+      show Ico 1 n.succ = Icc 1 n from Finset.ext fun j => by simp]
+    simpa [w'] using sum_congr rfl fun j hj => by
+      have := (mem_Icc.mp hj).1; split_ifs <;> [omega; rfl]
+  have hsum : ∑ m ∈ Icc 1 M, w m * f m = ∑ m ∈ range (M + 1), w' m * f m := by
+    rw [range_eq_Ico, sum_eq_sum_Ico_succ_bot M.succ_pos, zero_add,
+      show Ico 1 M.succ = Icc 1 M from Finset.ext fun j => by simp]
+    simpa [w'] using sum_congr rfl fun m hm => by
+      have := (mem_Icc.mp hm).1; split_ifs <;> [omega; rfl]
+  rcases eq_or_lt_of_le (Nat.zero_le M) with rfl | hM
+  · simp
+  · have hbp := Finset.sum_range_by_parts' w' f (M + 1)
+    simp only [Nat.add_sub_cancel, hw', smul_eq_mul] at hbp
+    nth_rw 2 [range_eq_Ico] at hbp
+    rw [sum_eq_sum_Ico_succ_bot hM, zero_add, show (∑ j ∈ Icc 1 0, w j) = 0 by simp, zero_mul,
+      zero_add] at hbp
+    rw [hsum, hbp, sub_eq_add_neg, ← sum_neg_distrib, add_comm]
+    refine congrArg (· + _) (sum_congr rfl fun m _ => by ring)
 
 private theorem chebyshev30Weight_add_30 (m : ℕ) :
     chebyshev30Weight (m + 30) = chebyshev30Weight m := by
@@ -883,18 +849,9 @@ private theorem chebyshev30Partial_add_30 (k : ℕ) :
       Finset.sum_Icc_succ_top (by omega : 1 ≤ k + 1),
       show k + 1 + 30 = k + 30 + 1 by omega, chebyshev30Weight_add_30, ih]
 
-private theorem chebyshev30Partial_mod_30 (k : ℕ) :
-    chebyshev30Partial k = chebyshev30Partial (k % 30) := by
-  have hdiv : k = k % 30 + 30 * (k / 30) := by omega
-  conv_lhs => rw [hdiv]
-  induction (k / 30) with
-  | zero => simp
-  | succ q ih =>
-    rw [Nat.mul_succ, ← Nat.add_assoc, chebyshev30Partial_add_30, ih]
-
 private theorem chebyshev30Partial_bounds (k : ℕ) :
     0 ≤ chebyshev30Partial k ∧ chebyshev30Partial k ≤ 1 := by
-  rw [chebyshev30Partial_mod_30 k]
+  rw [← Function.Periodic.map_mod_nat chebyshev30Partial_add_30 k]
   have hmem : k % 30 ∈ List.range 30 := List.mem_range.mpr (Nat.mod_lt k (by norm_num))
   have hall := List.all_eq_true.mp chebyshev30Partial_bounds_small (k % 30) hmem
   simpa only [Bool.and_eq_true, decide_eq_true_eq] using hall
@@ -943,35 +900,24 @@ private theorem sum_Ico_psi_div_step {x : ℝ} {a b : ℕ} (hab : a ≤ b) :
 private theorem chebyshevPsi_sub_div_six_le_chebyshevU {x : ℝ} (hx : 0 ≤ x) :
     Chebyshev.psi x - Chebyshev.psi (x / 6) ≤ chebyshevU x := by
   set M := max ⌊x⌋₊ 6
-  rw [chebyshevU_eq_sum_by_parts hx (M := M) (le_max_left _ _)]
-  have h6M : 6 ≤ M := le_max_right _ _
-  have hsplit : ∑ m ∈ Ico 1 M, (chebyshev30Partial m : ℝ) *
-        (Chebyshev.psi (x / m) - Chebyshev.psi (x / ((m : ℝ) + 1))) =
-      ∑ m ∈ Ico (1 : ℕ) 6, (chebyshev30Partial m : ℝ) *
-        (Chebyshev.psi (x / m) - Chebyshev.psi (x / ((m : ℝ) + 1))) +
-      ∑ m ∈ Ico 6 M, (chebyshev30Partial m : ℝ) *
-        (Chebyshev.psi (x / m) - Chebyshev.psi (x / ((m : ℝ) + 1))) :=
-    (Finset.sum_Ico_consecutive _ (by norm_num) h6M).symm
-  have hhead : ∑ m ∈ Ico (1 : ℕ) 6, (chebyshev30Partial m : ℝ) *
-        (Chebyshev.psi (x / m) - Chebyshev.psi (x / ((m : ℝ) + 1))) =
-      Chebyshev.psi x - Chebyshev.psi (x / 6) := by
-    have hcongr : ∑ m ∈ Ico (1 : ℕ) 6, (chebyshev30Partial m : ℝ) *
-          (Chebyshev.psi (x / m) - Chebyshev.psi (x / ((m : ℝ) + 1))) =
+  set g : ℕ → ℝ := fun m =>
+    (chebyshev30Partial m : ℝ) * (Chebyshev.psi (x / m) - Chebyshev.psi (x / ((m : ℝ) + 1)))
+  have hsplit := Finset.sum_Ico_consecutive g (by norm_num : 1 ≤ 6) (le_max_right ⌊x⌋₊ 6)
+  have hhead : ∑ m ∈ Ico (1 : ℕ) 6, g m = Chebyshev.psi x - Chebyshev.psi (x / 6) := by
+    have hcongr : ∑ m ∈ Ico (1 : ℕ) 6, g m =
         ∑ m ∈ Ico (1 : ℕ) 6, (Chebyshev.psi (x / m) - Chebyshev.psi (x / ((m : ℝ) + 1))) :=
       Finset.sum_congr rfl fun m hm => by
+        dsimp only [g]
         rw [chebyshev30Partial_of_one_to_five (mem_Ico.mp hm).1
-            (by have := (mem_Ico.mp hm).2; omega),
-          Int.cast_one, one_mul]
+          (by have := (mem_Ico.mp hm).2; omega), Int.cast_one, one_mul]
     rw [hcongr, sum_Ico_psi_div_step (by norm_num : 1 ≤ 6)]
     simp only [Nat.cast_one, div_one, Nat.cast_ofNat]
-  have htail : 0 ≤ ∑ m ∈ Ico 6 M, (chebyshev30Partial m : ℝ) *
-      (Chebyshev.psi (x / m) - Chebyshev.psi (x / ((m : ℝ) + 1))) :=
-    Finset.sum_nonneg fun m hm =>
-      mul_nonneg (by exact_mod_cast (chebyshev30Partial_bounds m).1)
-        (psi_div_step_nonneg hx (by have := (mem_Ico.mp hm).1; omega))
+  have htail : 0 ≤ ∑ m ∈ Ico 6 M, g m := Finset.sum_nonneg fun m hm =>
+    mul_nonneg (by exact_mod_cast (chebyshev30Partial_bounds m).1)
+      (psi_div_step_nonneg hx (by have := (mem_Ico.mp hm).1; omega))
   have hlast : 0 ≤ (chebyshev30Partial M : ℝ) * Chebyshev.psi (x / M) :=
     mul_nonneg (by exact_mod_cast (chebyshev30Partial_bounds M).1) (Chebyshev.psi_nonneg _)
-  linarith
+  linarith [chebyshevU_eq_sum_by_parts hx (M := M) (le_max_left _ _)]
 
 private theorem chebyshevU_le_chebyshevPsi {x : ℝ} (hx : 0 ≤ x) :
     chebyshevU x ≤ Chebyshev.psi x := by
@@ -1111,11 +1057,10 @@ private theorem chebyshevU_le {x : ℝ} (hx : 1 ≤ x) :
     log_max_div_le hx (by norm_num : (1 : ℝ) ≤ 2), log_max_div_le hx (by norm_num : (1 : ℝ) ≤ 3),
     log_max_div_le hx (by norm_num : (1 : ℝ) ≤ 5), chebyshevU_main_algebra (by linarith : 0 < x)]
 
-/-- Companion Chebyshev 30-identity lower bound on `Chebyshev.psi x` for `1 ≤ x`, using the
-constant `A = 7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5` of
-[RosserSchoenfeld1962], Section 5, Theorem 25, eq. (5.3), p. 77 (eq. (5.3) itself states only the
-upper bound `ϑ(x) ≤ ψ(x) < 1.2 a x + (3 log x + 5)(log x + 1)`). -/
-theorem chebyshevPsi_ge_chebyshev30 {x : ℝ} (hx : 1 ≤ x) :
+/-- Internal companion Chebyshev 30-identity lower bound on `Chebyshev.psi x` for `1 ≤ x`, using
+`A = 7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5` (not stated in
+[RosserSchoenfeld1962], eq. (5.3), which states only the upper bound). -/
+private theorem chebyshevPsi_ge_chebyshev30 {x : ℝ} (hx : 1 ≤ x) :
     (7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5) * x -
         5 / 2 * Real.log x - 3 ≤ Chebyshev.psi x :=
   (chebyshevU_ge hx).trans (chebyshevU_le_chebyshevPsi (by linarith))
@@ -1123,16 +1068,9 @@ theorem chebyshevPsi_ge_chebyshev30 {x : ℝ} (hx : 1 ≤ x) :
 private theorem psi_telescope_six_pow (x : ℝ) (K : ℕ) (hx : 0 ≤ x)
     (hsmall : x / (6 : ℝ) ^ (K + 1) < 2) :
     Chebyshev.psi x ≤ ∑ k ∈ range (K + 1), chebyshevU (x / (6 : ℝ) ^ k) := by
-  have htel : ∀ M : ℕ, Chebyshev.psi x - Chebyshev.psi (x / (6 : ℝ) ^ (M + 1)) =
-      ∑ k ∈ range (M + 1),
-        (Chebyshev.psi (x / (6 : ℝ) ^ k) - Chebyshev.psi (x / (6 : ℝ) ^ (k + 1))) := by
-    intro M
-    induction M with
-    | zero => simp
-    | succ M ih => rw [Finset.sum_range_succ, ← ih]; ring
-  have hsum := htel K
-  rw [Chebyshev.psi_eq_zero_of_lt_two hsmall, sub_zero] at hsum
-  rw [hsum]
+  have htel := Finset.sum_range_sub' (fun k => Chebyshev.psi (x / (6 : ℝ) ^ k)) (K + 1)
+  simp only [pow_zero, div_one, Chebyshev.psi_eq_zero_of_lt_two hsmall, sub_zero] at htel
+  rw [← htel]
   refine Finset.sum_le_sum fun k _ => ?_
   simpa only [div_div, ← pow_succ] using
     chebyshevPsi_sub_div_six_le_chebyshevU (x := x / (6 : ℝ) ^ k) (by positivity)
@@ -1158,23 +1096,38 @@ private theorem sum_range_log_div_six_pow {x : ℝ} (hx : 1 ≤ x) :
   nlinarith [sq_nonneg (Real.log x / Real.log 6 - K - 1 / 2),
     Real.log_pos (by norm_num : (1 : ℝ) < 6)]
 
-private theorem chebyshevU_sum_le_rhs {x : ℝ} (hx : 1 ≤ x)
-    (hK : (⌊Real.log x / Real.log 6⌋₊ : ℝ) ≤ Real.log x / Real.log 6)
-    (hge1 : ∀ k ∈ range (⌊Real.log x / Real.log 6⌋₊ + 1), 1 ≤ x / (6 : ℝ) ^ k) :
-    ∑ k ∈ range (⌊Real.log x / Real.log 6⌋₊ + 1), chebyshevU (x / (6 : ℝ) ^ k) ≤
+/-- Chebyshev's 30-identity upper bound on `Chebyshev.psi x` for `1 ≤ x`. Here `6 / 5 * A =
+1.2 * a` and our proof's `chebyshevU_le` + `sum_range_log_div_six_pow` remainder coefficients
+`(5 / (4 * Real.log 6), 5 / 4 + 2 / Real.log 6, 5 / 16 * Real.log 6 + 2)` round up conservatively
+to `(3 / 4, 5 / 2, 3)`, strictly below `(3 * log x + 5)(log x + 1) = 3 * (log x)^2 + 8 * log x
++ 5` in [RosserSchoenfeld1962], Section 5, Theorem 25, eq. (5.3), p. 77, so this bound strictly
+implies eq. (5.3)'s `<` inequality for `1 ≤ x`. -/
+theorem chebyshevPsi_le_chebyshev30 {x : ℝ} (hx : 1 ≤ x) :
+    Chebyshev.psi x ≤
       6 / 5 * (7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5) * x +
         3 / 4 * Real.log x ^ 2 + 5 / 2 * Real.log x + 3 := by
   set A := 7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5
+  have hlog6_pos : 0 < Real.log 6 := Real.log_pos (by norm_num)
   set K := ⌊Real.log x / Real.log 6⌋₊
+  have hK := Nat.floor_le (div_nonneg (Real.log_nonneg hx) hlog6_pos.le)
+  have hsmall : x / (6 : ℝ) ^ (K + 1) < 2 := (div_lt_iff₀ (by positivity)).mpr (by
+    linarith [(Real.log_lt_log_iff (by linarith) (by positivity)).mp (by
+      rw [Real.log_pow]; push_cast
+      exact (div_lt_iff₀ hlog6_pos).mp (Nat.lt_floor_add_one _) :
+        Real.log x < Real.log ((6 : ℝ) ^ (K + 1)))])
+  have hge1 : ∀ k ∈ range (K + 1), 1 ≤ x / (6 : ℝ) ^ k := fun k hk =>
+    (one_le_div (by positivity)).mpr ((Real.log_le_log_iff (by positivity) (by linarith)).mp
+      ((Real.log_pow 6 k).symm ▸ (le_div_iff₀ hlog6_pos).mp
+        ((by exact_mod_cast Nat.lt_succ_iff.mp (mem_range.mp hk) : (k : ℝ) ≤ K).trans hK)))
   have hlog6 : (1791 / 1000 : ℝ) < Real.log 6 ∧ Real.log 6 < 1793 / 1000 := by
     rw [show (6 : ℝ) = 2 * 3 by norm_num, Real.log_mul two_ne_zero (by norm_num)]
     exact ⟨by linarith [Real.log_two_gt_d9, Real.log_three_gt_d9],
       by linarith [Real.log_two_lt_d9, Real.log_three_lt_d9]⟩
   have hsum_A : ∑ k ∈ range (K + 1), A * (x / (6 : ℝ) ^ k) ≤ 6 / 5 * A * x := by
     have hgeom : ∑ k ∈ range (K + 1), (1 / 6 : ℝ) ^ k ≤ 6 / 5 := by
-      rw [geom_sum_eq (by norm_num), show ((1 / 6 : ℝ) ^ (K + 1) - 1) / (1 / 6 - 1) =
-        6 / 5 * (1 - (1 / 6 : ℝ) ^ (K + 1)) by ring]
-      linarith [pow_nonneg (by norm_num : (0 : ℝ) ≤ 1 / 6) (K + 1)]
+      rw [Finset.range_eq_Ico]
+      exact (geom_sum_Ico_le_of_lt_one (by norm_num) (by norm_num : (1 / 6 : ℝ) < 1)).trans_eq
+        (by norm_num)
     rw [show ∑ k ∈ range (K + 1), A * (x / (6 : ℝ) ^ k) =
         A * x * ∑ k ∈ range (K + 1), (1 / 6 : ℝ) ^ k by
       simp only [Finset.mul_sum, div_eq_mul_inv, one_mul, inv_pow, mul_assoc]]
@@ -1193,32 +1146,8 @@ private theorem chebyshevU_sum_le_rhs {x : ℝ} (hx : 1 ≤ x)
     simpa only [Finset.sum_add_distrib, ← Finset.mul_sum, Finset.sum_const, Finset.card_range,
       nsmul_eq_mul, Nat.cast_add, Nat.cast_one] using
       Finset.sum_le_sum fun k hk => chebyshevU_le (hge1 k hk)
+  have htel := psi_telescope_six_pow x K (by linarith) hsmall
   linarith [sum_range_log_div_six_pow hx]
-
-/-- Chebyshev's 30-identity upper bound on `Chebyshev.psi x` for `1 ≤ x`. Here `6 / 5 * A =
-1.2 * a` and the remainder `3 / 4 * Real.log x ^ 2 + 5 / 2 * Real.log x + 3` has smaller
-coefficients than `(3 * Real.log x + 5) * (Real.log x + 1) = 3 * Real.log x ^ 2 + 8 * Real.log x
-+ 5` in [RosserSchoenfeld1962], Section 5, Theorem 25, eq. (5.3), p. 77 (obtained by rounding up
-from `(5 / (4 * Real.log 6), 5 / 4 + 2 / Real.log 6, 5 / 16 * Real.log 6 + 2)`), so this bound
-strictly implies eq. (5.3)'s `<` inequality for `1 ≤ x`. -/
-theorem chebyshevPsi_le_chebyshev30 {x : ℝ} (hx : 1 ≤ x) :
-    Chebyshev.psi x ≤
-      6 / 5 * (7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5) * x +
-        3 / 4 * Real.log x ^ 2 + 5 / 2 * Real.log x + 3 := by
-  have hlog6_pos : 0 < Real.log 6 := Real.log_pos (by norm_num)
-  set K := ⌊Real.log x / Real.log 6⌋₊
-  have hK_le := Nat.floor_le (div_nonneg (Real.log_nonneg hx) hlog6_pos.le)
-  have hsmall : x / (6 : ℝ) ^ (K + 1) < 2 := (div_lt_iff₀ (by positivity)).mpr (by
-    linarith [(Real.log_lt_log_iff (by linarith) (by positivity)).mp (by
-      rw [Real.log_pow]; push_cast
-      exact (div_lt_iff₀ hlog6_pos).mp (Nat.lt_floor_add_one _) :
-        Real.log x < Real.log ((6 : ℝ) ^ (K + 1)))])
-  have hge1 : ∀ k ∈ range (K + 1), 1 ≤ x / (6 : ℝ) ^ k := fun k hk =>
-    (one_le_div (by positivity)).mpr ((Real.log_le_log_iff (by positivity) (by linarith)).mp
-      ((Real.log_pow 6 k).symm ▸ (le_div_iff₀ hlog6_pos).mp
-        ((by exact_mod_cast Nat.lt_succ_iff.mp (mem_range.mp hk) : (k : ℝ) ≤ K).trans hK_le)))
-  exact (psi_telescope_six_pow x K (by linarith) hsmall).trans
-    (chebyshevU_sum_le_rhs hx hK_le hge1)
 
 /-! ### Dyadic prime-counting bounds: Corollary 3, eqs. (3.8)–(3.9) -/
 
@@ -1299,7 +1228,8 @@ private theorem chebyshevPsi_ge_div {c : ℝ} (x₀ : ℝ) {x : ℝ} (hc : 0 < c
   have h := div_le_div_of_nonneg_right (chebyshevPsi_ge_chebyshev30 (x := c * x) (by nlinarith))
     hx0.le
   have hlog := mul_le_mul_of_nonneg_left
-    (log_div_anti (exp_one_le_three.trans hcx₀) (by nlinarith : c * x₀ ≤ c * x)) hc.le
+    (Real.log_div_self_antitoneOn (Real.exp_one_lt_three.le.trans hcx₀)
+      (Real.exp_one_lt_three.le.trans (by nlinarith)) (by nlinarith : c * x₀ ≤ c * x)) hc.le
   have hinv : 1 / x ≤ 1 / x₀ := one_div_le_one_div_of_le hx₀0 hx
   have hl1 : Real.log (c * x) / x = c * (Real.log (c * x) / (c * x)) := by
     field_simp [hx0.ne', hc.ne']
@@ -1321,7 +1251,8 @@ private theorem chebyshevPsi_le_div {c : ℝ} (x₀ : ℝ) {x : ℝ} (hc : 0 < c
   have h := div_le_div_of_nonneg_right (chebyshevPsi_le_chebyshev30 (x := c * x) (by nlinarith))
     hx0.le
   have hlog := mul_le_mul_of_nonneg_left
-    (log_div_anti (exp_one_le_three.trans (by linarith)) (by nlinarith : c * x₀ ≤ c * x)) hc.le
+    (Real.log_div_self_antitoneOn (Real.exp_one_lt_three.le.trans (by linarith))
+      (Real.exp_one_lt_three.le.trans (by nlinarith)) (by nlinarith : c * x₀ ≤ c * x)) hc.le
   have hlog2 := mul_le_mul_of_nonneg_left
     (log_sq_div_anti (exp_two_le_nine.trans hcx₀) (by nlinarith : c * x₀ ≤ c * x)) hc.le
   have hinv : 1 / x ≤ 1 / x₀ := one_div_le_one_div_of_le hx₀0 hx
@@ -1340,69 +1271,41 @@ private theorem chebyshevPsi_le_div {c : ℝ} (x₀ : ℝ) {x : ℝ} (hc : 0 < c
       field_simp [hx0.ne']] at h
   linarith
 
-private theorem psi_up_rpow_div_anti {x : ℝ} (hx : 3200 ≤ x) {k : ℕ} (hk : 2 ≤ k) :
-    let y : ℝ := (2 * x) ^ ((k : ℝ)⁻¹)
-    let y₀ : ℝ := (6400 : ℝ) ^ ((k : ℝ)⁻¹)
-    (6 / 5 * (7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5) * y +
-        3 / 4 * Real.log y ^ 2 + 5 / 2 * Real.log y + 3) / x ≤
-      (6 / 5 * (7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5) * y₀ +
-        3 / 4 * Real.log y₀ ^ 2 + 5 / 2 * Real.log y₀ + 3) / 3200 := by
-  intro y y₀
-  have hkr : (0 : ℝ) < k := by exact_mod_cast (by omega : 0 < k)
-  have hkr1 : (k : ℝ)⁻¹ ≤ 1 := inv_le_one_of_one_le₀ (by exact_mod_cast (by omega : 1 ≤ k))
+private theorem psi_rpow_div_le {x : ℝ} (hx : 3200 ≤ x) (k : ℕ) (B C : ℝ) (hk : 2 ≤ k)
+    (hB : 0 ≤ B ∧ (6400 : ℝ) ≤ B ^ k) (hC : B * (139 / 100 : ℝ) / 3200 ≤ C) :
+    Chebyshev.psi ((2 * x) ^ ((k : ℝ)⁻¹)) / x ≤ C := by
+  set y : ℝ := (2 * x) ^ ((k : ℝ)⁻¹)
   have hx0 : 0 < x := by linarith
-  have hy0 : y₀ = (2 * (3200 : ℝ)) ^ ((k : ℝ)⁻¹) := by norm_num [y₀]
-  have hy_div : y / x ≤ y₀ / 3200 := by
+  have hfl : 1 ≤ ⌊y⌋₊ :=
+    (Nat.one_le_floor_iff y).mpr (Real.one_le_rpow (by linarith) (by positivity))
+  have hpsi : Chebyshev.psi y ≤ y * Real.log 4 := by
+    rw [Chebyshev.psi_eq_psi_coe_floor, Chebyshev.psi_eq_log_lcmUpto]
+    calc Real.log (Nat.lcmUpto ⌊y⌋₊ : ℝ)
+        ≤ Real.log ((4 ^ ⌊y⌋₊ : ℕ) : ℝ) := Real.log_le_log
+            (Nat.cast_pos.mpr (Nat.lcmUpto_pos _))
+            (Nat.cast_le.mpr (Nat.lcmUpto_lt_four_pow _ hfl).le)
+      _ = (⌊y⌋₊ : ℝ) * Real.log 4 := by rw [Nat.cast_pow, Nat.cast_ofNat, Real.log_pow]
+      _ ≤ y * Real.log 4 := mul_le_mul_of_nonneg_right (Nat.floor_le (by positivity))
+            (Real.log_nonneg (by norm_num))
+  have hy_div : y / x ≤ (6400 : ℝ) ^ ((k : ℝ)⁻¹) / 3200 := by
     have heq : ∀ z : ℝ, 0 < z → (2 * z) ^ ((k : ℝ)⁻¹) / z =
         (2 : ℝ) ^ ((k : ℝ)⁻¹) * z ^ ((k : ℝ)⁻¹ - 1) := fun z hz => by
       rw [Real.mul_rpow (by norm_num) hz.le, mul_div_assoc, ← Real.rpow_sub_one hz.ne']
-    rw [hy0, heq x hx0, heq 3200 (by norm_num)]
-    exact mul_le_mul_of_nonneg_left
-      (Real.rpow_le_rpow_of_nonpos (by norm_num) hx (by linarith)) (by positivity)
-  have hlog2_anti : Real.log y ^ 2 / x ≤ Real.log y₀ ^ 2 / 3200 := by
-    have h :=
-      log_sq_div_anti (exp_two_le_nine.trans (by norm_num)) (by linarith : (6400 : ℝ) ≤ 2 * x)
-    have hrew : ∀ z : ℝ, 0 < z → Real.log ((2 * z) ^ ((k : ℝ)⁻¹)) ^ 2 / z =
-        (2 / (k : ℝ) ^ 2) * (Real.log (2 * z) ^ 2 / (2 * z)) := fun z hz => by
-      rw [Real.log_rpow (by linarith)]; field_simp [hkr.ne', hz.ne']
-    rw [hy0, hrew x hx0, hrew 3200 (by norm_num), show (2 * (3200 : ℝ)) = 6400 by norm_num]
-    exact mul_le_mul_of_nonneg_left h (by positivity)
-  have hlog1_anti : Real.log y / x ≤ Real.log y₀ / 3200 := by
-    have h := log_div_anti (exp_one_le_three.trans (by norm_num)) (by linarith : (6400 : ℝ) ≤ 2 * x)
-    have hrew : ∀ z : ℝ, 0 < z → Real.log ((2 * z) ^ ((k : ℝ)⁻¹)) / z =
-        (2 / (k : ℝ)) * (Real.log (2 * z) / (2 * z)) := fun z hz => by
-      rw [Real.log_rpow (by linarith)]; field_simp [hkr.ne', hz.ne']
-    rw [hy0, hrew x hx0, hrew 3200 (by norm_num), show (2 * (3200 : ℝ)) = 6400 by norm_num]
-    exact mul_le_mul_of_nonneg_left h (by positivity)
-  have hc0 : (3 : ℝ) / x ≤ 3 / 3200 := by gcongr
-  set A := 7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5
-  have hA0 : 0 ≤ A := by dsimp only [A]; linarith [chebyshevA_bounds.1]
-  simp only [add_div, mul_div_assoc]
-  gcongr
-
-private theorem psi_rpow_div_le {x : ℝ} (hx : 3200 ≤ x) (k : ℕ) (B C : ℝ) (hk : 2 ≤ k)
-    (hB : 0 ≤ B ∧ (6400 : ℝ) ≤ B ^ k)
-    (hC : (6 / 5 * (9213 / 10000 : ℝ) * B + 3 / 4 * ((877 / 100 : ℝ) / k) ^ 2 +
-      5 / 2 * ((877 / 100 : ℝ) / k) + 3) / 3200 ≤ C) :
-    Chebyshev.psi ((2 * x) ^ ((k : ℝ)⁻¹)) / x ≤ C := by
-  have h1 : 1 ≤ (2 * x) ^ ((k : ℝ)⁻¹) := Real.one_le_rpow (by linarith) (by positivity)
-  have hle := (div_le_div_of_nonneg_right (chebyshevPsi_le_chebyshev30 h1) (by linarith)).trans
-    (psi_up_rpow_div_anti hx hk)
-  have hBr : (6400 : ℝ) ^ ((k : ℝ)⁻¹) ≤ B :=
-    (Real.rpow_inv_le_iff_of_pos (by norm_num) hB.1 (by exact_mod_cast (by omega : 0 < k))).mpr
-      (by simpa only [Real.rpow_natCast] using hB.2)
-  have hlog : Real.log ((6400 : ℝ) ^ ((k : ℝ)⁻¹)) = Real.log 6400 / k := by
-    rw [Real.log_rpow (by norm_num), inv_mul_eq_div]
-  have hlog6400 := log_pow_two_five_lt 6400 8 2 (877 / 100) (by norm_num) (by norm_num)
-  have hA_le : 7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5 ≤ 9213 / 10000 :=
-    chebyshevA_bounds.2.le.trans (by norm_num)
-  have hA0 : 0 ≤ 7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5 := by
-    linarith [chebyshevA_bounds.1]
-  have hlog_pos : 0 ≤ Real.log 6400 / k :=
-    div_nonneg (Real.log_nonneg (by norm_num)) (by positivity)
-  have hlog_le : Real.log 6400 / k ≤ (877 / 100 : ℝ) / k := by gcongr
-  rw [hlog] at hle
-  exact hle.trans ((div_le_div_of_nonneg_right (by gcongr) (by norm_num)).trans hC)
+    rw [heq x hx0, show (6400 : ℝ) ^ ((k : ℝ)⁻¹) / 3200 = (2 : ℝ) ^ ((k : ℝ)⁻¹) *
+        (3200 : ℝ) ^ ((k : ℝ)⁻¹ - 1) by rw [← heq 3200 (by norm_num)]; norm_num]
+    exact mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_nonpos (by norm_num) hx (sub_nonpos.mpr
+      (inv_le_one_of_one_le₀ (by exact_mod_cast (by omega : 1 ≤ k))))) (by positivity)
+  have hBr : (6400 : ℝ) ^ ((k : ℝ)⁻¹) ≤ B := (Real.rpow_inv_le_iff_of_pos (by norm_num) hB.1
+    (by exact_mod_cast (by omega : 0 < k))).mpr (by simpa only [Real.rpow_natCast] using hB.2)
+  have hlog4 : Real.log 4 ≤ (139 / 100 : ℝ) := by
+    rw [show (4 : ℝ) = 2 ^ 2 by norm_num, Real.log_pow]; linarith [Real.log_two_lt_d9]
+  calc Chebyshev.psi y / x ≤ y * Real.log 4 / x := div_le_div_of_nonneg_right hpsi hx0.le
+    _ = y / x * Real.log 4 := by ring
+    _ ≤ ((6400 : ℝ) ^ ((k : ℝ)⁻¹) / 3200) * Real.log 4 :=
+        mul_le_mul_of_nonneg_right hy_div (Real.log_nonneg (by norm_num))
+    _ ≤ B * (139 / 100 : ℝ) / 3200 := by
+        rw [div_mul_eq_mul_div]; gcongr; exact hB.1
+    _ ≤ C := hC
 
 private theorem large_lower_38 {x : ℝ} (hx : 3200 ≤ x) :
     3 * x / (5 * Real.log x) < (Nat.primeCounting ⌊2 * x⌋₊ : ℝ) - (Nat.primeCounting ⌊x⌋₊ : ℝ) := by
@@ -1476,34 +1379,16 @@ Bertrand's postulate): for every real `x > 1`,
 ([RosserSchoenfeld1962], p. 69). -/
 theorem primeCounting_two_mul_sub_pos {x : ℝ} (hx : 1 < x) :
     (0 : ℝ) < (Nat.primeCounting ⌊2 * x⌋₊ : ℝ) - (Nat.primeCounting ⌊x⌋₊ : ℝ) := by
-  by_cases hlarge : 41 / 2 ≤ x
-  · have hlogx : 0 < Real.log x := Real.log_pos (by linarith)
-    have hpos : 0 < 3 * x / (5 * Real.log x) := by positivity
-    exact hpos.trans (three_fifths_div_log_lt_primeCounting_two_mul_sub hlarge)
-  · have hx_lt : x < 21 := (not_le.mp hlarge).trans (by norm_num)
-    by_cases hx2 : x < 2
-    · have hfl_x : ⌊x⌋₊ = 1 :=
-        Nat.floor_eq_iff (by linarith) |>.mpr (by norm_num; constructor <;> linarith)
-      have hfl_2x : 2 ≤ ⌊2 * x⌋₊ := Nat.le_floor (by norm_num; linarith)
-      have hpi2 : 1 ≤ Nat.primeCounting ⌊2 * x⌋₊ :=
-        (show 1 ≤ Nat.primeCounting 2 by decide).trans (Nat.monotone_primeCounting hfl_2x)
-      rw [hfl_x, Nat.primeCounting_one]
-      norm_num
-      exact_mod_cast hpi2
-    · have hx_ge2 : 2 ≤ x := not_lt.mp hx2
-      set n := ⌊x⌋₊
-      have hn2 : 2 ≤ n := Nat.le_floor (by exact_mod_cast hx_ge2)
-      have hn20 : n ≤ 20 :=
-        Nat.lt_succ_iff.mp (Nat.floor_lt (by linarith) |>.mpr (by exact_mod_cast hx_lt))
-      have hall := List.all_eq_true.mp primeCounting_pos_20_ok (n - 2)
-        (List.mem_range.mpr (by omega))
-      simp only [decide_eq_true_eq, show n - 2 + 2 = n by omega] at hall
-      rw [primeTree6400_pi_eq (by omega), primeTree6400_pi_eq (by omega)] at hall
-      have h2n_le : 2 * n ≤ ⌊2 * x⌋₊ :=
-        Nat.le_floor (by have := Nat.floor_le (by linarith : 0 ≤ x); push_cast; linarith)
-      have hlt : Nat.primeCounting n < Nat.primeCounting ⌊2 * x⌋₊ :=
-        hall.trans_le (Nat.monotone_primeCounting h2n_le)
-      exact sub_pos.mpr (Nat.cast_lt.mpr hlt)
+  obtain ⟨p, hp, hnp, hp2n⟩ := Nat.exists_prime_lt_and_le_two_mul ⌊x⌋₊
+    (Nat.pos_iff_ne_zero.mp ((Nat.one_le_floor_iff x).mpr hx.le))
+  have hp2x : p ≤ ⌊2 * x⌋₊ := hp2n.trans (Nat.le_floor (by
+    simpa [Nat.cast_mul] using mul_le_mul_of_nonneg_left (Nat.floor_le (by linarith : 0 ≤ x))
+      zero_le_two))
+  have hsub : Nat.primesLE ⌊x⌋₊ ⊂ Nat.primesLE ⌊2 * x⌋₊ :=
+    ⟨Nat.primesLE_mono (Nat.floor_mono (by linarith)), fun h =>
+      (Nat.not_lt_of_ge (Nat.le_of_mem_primesLE (h (Nat.mem_primesLE.mpr ⟨hp2x, hp⟩)))) hnp⟩
+  rw [← Nat.primesLE_card_eq_primeCounting, ← Nat.primesLE_card_eq_primeCounting, sub_pos]
+  exact_mod_cast Finset.card_lt_card hsub
 
 private theorem small_upper_39_step (n p1 p2 p3 : ℕ) {x : ℝ} (bound : ℝ)
     (hx_lo : (n : ℝ) ≤ x) (hx_hi : x < (n : ℝ) + 1)
@@ -1534,8 +1419,8 @@ private theorem small_upper_39_step (n p1 p2 p3 : ℕ) {x : ℝ} (bound : ℝ)
 real `x > 1`,
 `(Nat.primeCounting ⌊2 * x⌋₊ : ℝ) - (Nat.primeCounting ⌊x⌋₊ : ℝ) < 7 * x / (5 * Real.log x)`
 ([RosserSchoenfeld1962], p. 69). Proved unconditionally and elementarily from Chebyshev's
-30-identity (`x ≥ 1000`, using monotonicity of `ψ - θ` to avoid `√x` error terms) and the
-kernel-verified `primeTree6400` (`3 ≤ x < 1000`). -/
+30-identity (`x ≥ 1000`, using monotonicity of `ψ - θ` to avoid `√x` error terms), the
+kernel-verified `primeTree6400` (`3 ≤ x < 1000`), and small-interval checks (`1 < x < 3`). -/
 theorem primeCounting_two_mul_sub_lt_seven_fifths_div_log {x : ℝ} (hx : 1 < x) :
     (Nat.primeCounting ⌊2 * x⌋₊ : ℝ) - (Nat.primeCounting ⌊x⌋₊ : ℝ) < 7 * x / (5 * Real.log x) := by
   by_cases h1000 : 1000 ≤ x
@@ -1556,85 +1441,6 @@ theorem primeCounting_two_mul_sub_lt_seven_fifths_div_log {x : ℝ} (hx : 1 < x)
           (by norm_num) hlog_lt_x ((Real.log_lt_log (by linarith) hx3).trans
             (Real.log_three_lt_d9.trans (by norm_num))) hlogx
 
-/-! ### Explicit CRT odd-prime bucket existence corollaries -/
-
-/-- Whenever `21 ≤ R` and `(m : ℝ) ≤ 3 * R / (5 * Real.log R)`, there exist `m` strictly
-increasing odd primes `r : Fin m → ℕ` in the closed dyadic interval `[R, 2 * R]`. -/
-theorem exists_strictMono_odd_primes_in_dyadic_Icc {m R : ℕ} (hR : 21 ≤ R)
-    (hm : (m : ℝ) ≤ 3 * (R : ℝ) / (5 * Real.log R)) :
-    ∃ r : Fin m → ℕ, StrictMono r ∧ ∀ i, (r i).Prime ∧ Odd (r i) ∧ R ≤ r i ∧ r i ≤ 2 * R := by
-  have hlt := three_fifths_div_log_lt_primeCounting_two_mul_sub (x := (R : ℝ))
-    (by
-      have h41 : (41 : ℝ) ≤ 2 * (R : ℝ) := by exact_mod_cast (by omega : 41 ≤ 2 * R)
-      linarith : (41 / 2 : ℝ) ≤ R)
-  rw [show (2 : ℝ) * (R : ℝ) = ((2 * R : ℕ) : ℝ) by push_cast; ring, Nat.floor_natCast,
-    Nat.floor_natCast] at hlt
-  have hm_lt : (m : ℝ) < (Nat.primeCounting (2 * R) : ℝ) - (Nat.primeCounting R : ℝ) :=
-    hm.trans_lt hlt
-  have hsub : Nat.primesLE R ⊆ Nat.primesLE (2 * R) := Nat.primesLE_mono (by omega)
-  set S := Nat.primesLE (2 * R) \ Nat.primesLE R
-  have hcard_eq : (S.card : ℝ) = (Nat.primeCounting (2 * R) : ℝ) - (Nat.primeCounting R : ℝ) := by
-    rw [Finset.card_sdiff_of_subset hsub, Nat.cast_sub (Finset.card_le_card hsub),
-      Nat.primesLE_card_eq_primeCounting, Nat.primesLE_card_eq_primeCounting]
-  have hm_card : m ≤ S.card := by
-    have : (m : ℝ) < S.card := hm_lt.trans_eq hcard_eq.symm
-    exact_mod_cast this.le
-  let emb := S.orderEmbOfFin rfl
-  refine ⟨fun i => emb (Fin.castLE hm_card i), fun i j hij => emb.strictMono hij, fun i => ?_⟩
-  have hmem : emb (Fin.castLE hm_card i) ∈ S := Finset.orderEmbOfFin_mem S rfl _
-  obtain ⟨hle, hnot⟩ := Finset.mem_sdiff.mp hmem
-  obtain ⟨hp2R, hp_pr⟩ := Nat.mem_primesLE.mp hle
-  have hR_lt : R < emb (Fin.castLE hm_card i) := by
-    by_contra hle'
-    exact hnot (Nat.mem_primesLE.mpr ⟨not_lt.mp hle', hp_pr⟩)
-  have hodd : Odd (emb (Fin.castLE hm_card i)) := by
-    rcases hp_pr.eq_two_or_odd with h2 | hodd
-    · omega
-    · exact Nat.odd_iff.mpr hodd
-  exact ⟨hp_pr, hodd, hR_lt.le, hp2R⟩
-
-/-- Explicit logarithmic threshold for CRT odd-prime buckets: whenever
-`max 21 ⌈10 * (m : ℝ) * Real.log (4 * m)⌉₊ ≤ R`, there exist `m` strictly increasing odd primes
-in `[R, 2 * R]`. -/
-theorem exists_strictMono_odd_primes_in_dyadic_Icc_of_ceil_log_le {m R : ℕ}
-    (hR : max 21 ⌈10 * (m : ℝ) * Real.log (4 * m)⌉₊ ≤ R) :
-    ∃ r : Fin m → ℕ, StrictMono r ∧ ∀ i, (r i).Prime ∧ Odd (r i) ∧ R ≤ r i ∧ r i ≤ 2 * R := by
-  have h21 : 21 ≤ R := (le_max_left _ _).trans hR
-  refine exists_strictMono_odd_primes_in_dyadic_Icc h21 ?_
-  have hlogR : 0 < Real.log R := Real.log_pos (by exact_mod_cast (by omega : 1 < R))
-  rcases eq_or_lt_of_le (Nat.zero_le m) with rfl | hm_pos
-  · simp only [Nat.cast_zero]
-    positivity
-  · set R₀ : ℝ := 10 * (m : ℝ) * Real.log (4 * (m : ℝ))
-    have hm1 : (1 : ℝ) ≤ m := by exact_mod_cast hm_pos
-    have h4m : (4 : ℝ) ≤ 4 * (m : ℝ) := by linarith
-    have hlog4 : (1 : ℝ) < Real.log (4 * (m : ℝ)) := by
-      have h1 : Real.exp 1 < 4 := Real.exp_one_lt_three.trans (by norm_num)
-      exact (Real.lt_log_iff_exp_lt (by linarith)).mpr (h1.trans_le h4m)
-    have hR0_ge10 : 10 ≤ R₀ := by
-      dsimp only [R₀]
-      nlinarith
-    have hR0_le_R : R₀ ≤ R := (Nat.le_ceil R₀).trans (by exact_mod_cast (le_max_right _ _).trans hR)
-    have hlog_R0 : Real.log R₀ ≤ 3 * Real.log (4 * (m : ℝ)) := by
-      have h52 : Real.log (5 / 2 : ℝ) ≤ Real.log (4 * (m : ℝ)) :=
-        Real.log_le_log (by norm_num) (by linarith)
-      have hlog_log : Real.log (Real.log (4 * (m : ℝ))) ≤ Real.log (4 * (m : ℝ)) :=
-        (Real.log_le_sub_one_of_pos (by linarith)).trans (by linarith)
-      have hdecomp : R₀ = (5 / 2 : ℝ) * (4 * (m : ℝ)) * Real.log (4 * (m : ℝ)) := by
-        dsimp only [R₀]; ring
-      rw [hdecomp, Real.log_mul (by positivity) (by positivity),
-        Real.log_mul (by norm_num) (by positivity)]
-      linarith
-    have hm_R0 : (m : ℝ) ≤ 3 * R₀ / (5 * Real.log R₀) := by
-      have hlog_R0_pos : 0 < Real.log R₀ := Real.log_pos (by linarith)
-      rw [le_div_iff₀ (by positivity)]
-      dsimp only [R₀] at hlog_R0 ⊢
-      nlinarith
-    have hdiv := div_log_mono (exp_one_le_three.trans (by linarith)) hR0_le_R
-    have hmul : 3 / 5 * (R₀ / Real.log R₀) ≤ 3 / 5 * ((R : ℝ) / Real.log R) := by gcongr
-    linarith [show 3 * R₀ / (5 * Real.log R₀) = 3 / 5 * (R₀ / Real.log R₀) by ring,
-      show 3 * (R : ℝ) / (5 * Real.log R) = 3 / 5 * ((R : ℝ) / Real.log R) by ring]
-
 /-! ### Non-vacuity and boundary witnesses -/
 
 private example :
@@ -1650,19 +1456,6 @@ private example :
     primeCounting_two_mul_sub_lt_seven_fifths_div_log one_lt_two⟩
 
 private example :
-    ∃ r : Fin 3 → ℕ, StrictMono r ∧ ∀ i, (r i).Prime ∧ Odd (r i) ∧ 21 ≤ r i ∧ r i ≤ 42 := by
-  refine exists_strictMono_odd_primes_in_dyadic_Icc (le_refl 21) ?_
-  have hlog21 : Real.log 21 < 4 := by
-    have : (21 : ℝ) < Real.exp 4 := by
-      rw [show (4 : ℝ) = ((4 : ℕ) : ℝ) * 1 by norm_num, Real.exp_natCast_mul]
-      linarith [pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 27 / 10)
-        (Real.exp_one_gt_d9.le.trans' (by norm_num)) 4]
-    exact (Real.log_lt_iff_lt_exp (by norm_num)).mpr this
-  rw [le_div_iff₀ (mul_pos (by norm_num) (Real.log_pos (by norm_num)))]
-  norm_num
-  linarith
-
-private example :
     (0 : ℝ) < (Nat.primeCounting ⌊2 * (5 / 4 : ℝ)⌋₊ : ℝ) -
         (Nat.primeCounting ⌊(5 / 4 : ℝ)⌋₊ : ℝ) ∧
       (Nat.primeCounting ⌊2 * (5 / 4 : ℝ)⌋₊ : ℝ) -
@@ -1670,17 +1463,5 @@ private example :
         7 * (5 / 4 : ℝ) / (5 * Real.log (5 / 4)) :=
   ⟨primeCounting_two_mul_sub_pos (by norm_num),
     primeCounting_two_mul_sub_lt_seven_fifths_div_log (by norm_num)⟩
-
-private example :
-    ∃ r : Fin 2 → ℕ, StrictMono r ∧ ∀ i, (r i).Prime ∧ Odd (r i) ∧ 42 ≤ r i ∧ r i ≤ 84 := by
-  refine exists_strictMono_odd_primes_in_dyadic_Icc_of_ceil_log_le (max_le (by norm_num) ?_)
-  refine Nat.ceil_le.mpr ?_
-  have hlog8 : Real.log 8 < 208 / 100 := by
-    rw [show (8 : ℝ) = 2 ^ 3 by norm_num, Real.log_pow]
-    push_cast
-    linarith [Real.log_two_lt_d9]
-  push_cast
-  rw [show (4 * (2 : ℝ)) = 8 by norm_num]
-  nlinarith
 
 end Cslib.ForMathlib.NumberTheory
