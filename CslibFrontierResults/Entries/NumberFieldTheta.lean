@@ -38,16 +38,15 @@ register_result "hecke-trace-ideal-lattice-duality" where
     coe_traceDualIdealUnit_eq_dual_one_mul_inv,
     absNorm_traceDualIdealUnit
   ]
-  review := .externalAgentReviewed
-  reviewNote := "Outside-authoring-fleet review by schoppmp-rev-18136 at commit \
-    75f0a213c16771370b9eb5f282ddbeb26de46bdd on 2026-12-18 \
-    (https://github.com/cslib-community/cslib-frontier/pull/18136#pullrequestreview-6414027583); \
-    not human review. schoppmp-rev-18136 checked the statements against Hecke1917Zeta §§1–3 \
-    mathematically without inspecting the GDZ PDF scan directly; firsthand page-by-page \
-    inspection of GDZ PPN252457811_1917 LOG_0010 (SHA-256 \
-    7b66c08d545ef02194e0843355baba2f6c012a6c8419461e8a37cf7f82c28f7e) verified §1 (pp. 80–82), \
-    §2 eq. (3) (pp. 82–84), and §3 (pp. 84–87), and subsequent edits anchored TraceDualIdeal \
-    corollaries and clarified the Dedekind zeta scope."
+  review := .recorded
+  reviewNote := "Citations recorded from repo sources after firsthand page-by-page check of \
+    GDZ PPN252457811_1917 LOG_0010 (SHA-256 \
+    7b66c08d545ef02194e0843355baba2f6c012a6c8419461e8a37cf7f82c28f7e; §1 pp. 80–82). Prior \
+    PR review 6414027583 at 75f0a213c16771370b9eb5f282ddbeb26de46bdd on 2026-12-18 \
+    (https://github.com/cslib-community/cslib-frontier/pull/18136#pullrequestreview-6414027583) \
+    requested changes without inspecting the GDZ PDF directly; subsequent edits anchored \
+    TraceDualIdeal corollaries and clarified Dedekind zeta scope, awaiting fresh source \
+    review."
   scope := "Formalizes Hecke1917Zeta §1 (crediting Landsberg 1898) for an arbitrary number \
     field K and nonzero fractional ideal unit I: embeds K into mixedEmbedding.euclidean.mixedSpace \
     K via traceEmbedding so inner ℝ (traceEmbedding K x) (traceConjugation K (traceEmbedding K \
@@ -76,18 +75,16 @@ register_result "hecke-number-field-theta-poisson" where
     mixedRadialTheta_add_unitShift,
     integrableOn_mixedRadialTheta
   ]
-  review := .externalAgentReviewed
-  reviewNote := "Outside-authoring-fleet review by schoppmp-rev-18136 at commit \
+  review := .recorded
+  reviewNote := "Citations recorded from repo sources after firsthand page-by-page check of \
+    GDZ PPN252457811_1917 LOG_0010 (SHA-256 \
+    7b66c08d545ef02194e0843355baba2f6c012a6c8419461e8a37cf7f82c28f7e; §2 eq. (3) pp. 82–84 \
+    and §3 pp. 84–87, incl. p. 87 v ↦ -v). Prior PR review 6414027583 at \
     75f0a213c16771370b9eb5f282ddbeb26de46bdd on 2026-12-18 \
-    (https://github.com/cslib-community/cslib-frontier/pull/18136#pullrequestreview-6414027583); \
-    not human review. schoppmp-rev-18136 requested closing mixedAngularAverage_poisson via \
-    unit-shift periodicity and IntegrableOn plus anchoring \
-    fractionalShapeIdealTheta_poissonSummation; firsthand inspection of GDZ \
-    PPN252457811_1917 LOG_0010 (SHA-256 \
-    7b66c08d545ef02194e0843355baba2f6c012a6c8419461e8a37cf7f82c28f7e) verified §2 eq. (3) \
-    (pp. 82–84) and §3 (pp. 84–87, including p. 87 v ↦ -v symmetry), and the follow-up commit \
-    added mixedRadialTheta_add_unitShift, integrableOn_mixedRadialTheta, and the closed \
-    mixedAngularAverage_poisson identity."
+    (https://github.com/cslib-community/cslib-frontier/pull/18136#pullrequestreview-6414027583) \
+    requested changes without inspecting the GDZ PDF directly; subsequent edits closed \
+    mixedAngularAverage_poisson and anchored fractionalShapeIdealTheta_poissonSummation, \
+    awaiting fresh source review."
   scope := "Distinguishes §2 eq. (3) from §3 for arbitrary number fields K of signature (r₁, r₂): \
     for §2 eq. (3) (pp. 82–84), fractionalShapeIdealTheta_poissonSummation in \
     FractionalIdealShapeLattice.lean (bridged from ZLattice.gaussianMass_zero_poisson_eq in \
@@ -122,15 +119,15 @@ register_result "hecke-unit-fundamental-domain-unfolding" where
     surjective_idealElementDecompositionMap,
     idealElementDecompositionEquiv_apply
   ]
-  review := .externalAgentReviewed
-  reviewNote := "Outside-authoring-fleet review by schoppmp-rev-18136 at commit \
-    75f0a213c16771370b9eb5f282ddbeb26de46bdd on 2026-12-18 \
-    (https://github.com/cslib-community/cslib-frontier/pull/18136#pullrequestreview-6414027583); \
-    not human review. Subsequent edits anchored expMapBasis_add_unitCoordinateShift, \
-    setIntegral_unitFundamentalParamSet_eq_radialAngular, and the IdealElementDecomposition \
-    bijection theorems, fixed the reversed equivalence signature in scope, and disclosed Mathlib \
-    provenance for Dirichlet's unit theorem and the expMapBasis Jacobian alongside firsthand GDZ \
-    PDF verification (PPN252457811_1917 LOG_0010, pp. 84–87)."
+  review := .recorded
+  reviewNote := "Citations recorded from repo sources after firsthand page-by-page check of \
+    GDZ PPN252457811_1917 LOG_0010 (SHA-256 \
+    7b66c08d545ef02194e0843355baba2f6c012a6c8419461e8a37cf7f82c28f7e; §3 pp. 84–87). Prior \
+    PR review 6414027583 at 75f0a213c16771370b9eb5f282ddbeb26de46bdd on 2026-12-18 \
+    (https://github.com/cslib-community/cslib-frontier/pull/18136#pullrequestreview-6414027583) \
+    requested changes without inspecting the GDZ PDF directly; subsequent edits anchored \
+    UnitSlabIntegration and IdealElementDecomposition theorems, fixed the equivalence \
+    signature direction, and disclosed Mathlib provenance, awaiting fresh source review."
   scope := "Formalizes the CFT-free fundamental-domain unfolding of integrable functions over \
     mixedEmbedding.realSpace K as a tsum of integrals over the infinite unit slab \
     unitFundamentalParamSet K = ℝ × [0, 1)^{r₁ + r₂ - 1}, Bochner change of variables along \
