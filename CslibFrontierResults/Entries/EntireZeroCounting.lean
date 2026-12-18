@@ -37,24 +37,36 @@ register_result "entire-zero-counting" where
     Cslib.ForMathlib.Complex.summable_norm_inv_rpow_support_of_exp_growth,
     Cslib.ForMathlib.Complex.summable_norm_inv_pow_of_exp_growth
   ]
-  review := .externalAgentReviewed
-  reviewNote := "Outside-authoring-fleet review by schoppmp (schoppmp-rev-18148) at commit \
-    0a6d9f4f161a4dc38a5f87f640150c73b0ad6a5d on 2026-12-18 \
-    (https://github.com/cslib-community/cslib-frontier/pull/18148#pullrequestreview-6412820509); \
-    not human review. Checked all 13 public declarations for mathematical soundness and flagged \
-    proof compression, Hadamard1893 locator reconciliation, and attribution tightening."
+  review := .recorded
+  reviewNote := "Primary source Hadamard1893 (NUMDAM PDF Hadamard1893.pdf, 46 pp., \
+    2,163,207 bytes, SHA-256 572bc10ad6861735733f3ab13c50e9321d584660088d49d0017b0a1d42c64312) \
+    inspected directly via rendered pages 29–35 (printed pp. 198–204) for locator recording: \
+    Part II §26 (pp. 198–199, eqs. (2), (31), (32), reciprocal-series determinants E_{m,p} and \
+    l_p = 1/(ρ_1 ⋯ ρ_{p+1})), §27 (pp. 199–202, eqs. (33)–(34) and Théorème on p. 202, \
+    dividing out origin zeros on p. 201 to get ρ_p > (1 - ε) φ(p)), and §28 (pp. 202–204, \
+    eq. (35), χ(m) = (m!)^α with λ = 1/α, convergence of ∑ ρ_p^{-(E+1)} for the integer \
+    E + 1 > λ, Poincaré's divergent integer-λ counterexample on p. 203, and canonical product \
+    Φ(x) over nonzero roots x_1, x_2, ... repeated with multiplicity). Awaits independent \
+    non-author whole review and source check."
   scope := "For an entire function f : ℂ → ℂ with f ≠ 0 satisfying \
-    ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ) (0 ≤ ρ, C : ℝ), formalizes O((1 + R) ^ ρ) bounds on \
-    ValueDistribution.logCounting f 0 R and origin-excluded divisor mass massClosedBall₀ \
-    (with cardinality and monotonicity bounds on nonzero zeros in closedBall 0 |R|), \
-    dyadic-shell geometric decay, and Hadamard zero-exponent summability of both \
-    multiplicity-weighted and support zero-power series for every real exponent τ > ρ and every \
-    natural exponent n > ρ (such as n = ⌊ρ⌋₊ + 1). In Hadamard1893 Part II, §§26–28 (pp. \
-    198–204 / PDF pp. 29–35), Hadamard establishes the root-modulus growth theorem (§27) and \
-    convergence of ∑ ρ_p ^ (-(E + 1)) for integers E + 1 > λ (§28) via Taylor-coefficient \
-    determinants; here the stronger real-exponent conclusion τ > ρ is proved internally via \
-    Mathlib's ValueDistribution / Jensen machinery (supporting lemmas \
+    ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ) (0 ≤ ρ, C : ℝ), maps Hadamard1893 Part II \
+    §§26–28 (pp. 198–204 / PDF pp. 29–35) as follows. Hadamard's sequence of nonzero roots \
+    x_1, x_2, ... ordered by modulus ρ_p = |x_p| repeated with multiplicity (§27 p. 201, §28 \
+    pp. 203–204) is modeled by MeromorphicOn.divisor f Set.univ restricted to {z : ℂ // z ≠ 0} \
+    (weighting each nonzero a by (divisor f Set.univ a : ℝ)), with massClosedBall₀ counting \
+    nonzero divisor multiplicities in closedBall 0 |R| (alongside massClosedBall₀_nonneg, \
+    massClosedBall₀_mono, finite_nonzero_support_norm_le, and \
+    ncard_nonzero_support_norm_le_massClosedBall₀). Hadamard's §28 integer exponent convergence \
+    threshold ∑ ρ_p ^ (-(E + 1)) < ∞ for integers E + 1 > λ maps to \
+    summable_norm_inv_pow_of_exp_growth for every natural n : ℕ with (n : ℝ) > ρ (covering \
+    n = ⌊ρ⌋₊ + 1). Derived here (beyond Hadamard §§26–28): logCounting_divisor_le_of_log_growth \
+    and massClosedBall₀_divisor_le_of_growth are proved via Mathlib's ValueDistribution / \
+    Jensen machinery (supporting lemmas \
     jensen_formula_logCounting_eq_circleAverage_sub_log_trailingCoeff and \
-    log_two_mul_massClosedBall₀_le_logCounting, not registered under Hadamard1893) and dyadic \
-    shells on MeromorphicOn.divisor f Set.univ (adapted from PrimeNumberTheoremAnd) without \
-    depending on Hadamard factorization."
+    log_two_mul_massClosedBall₀_le_logCounting, not registered under Hadamard1893) instead of \
+    Hadamard's §26–§27 determinant bounds on reciprocal Taylor coefficients (eqs. (31)–(34)); \
+    the explicit geometric dyadic-shell bound \
+    tsum_dyadicShell_divisor_norm_inv_rpow_le_geometric_of_exp_growth, the stronger real-exponent \
+    extension summable_norm_inv_rpow_of_exp_growth for every real τ > ρ, and unweighted support \
+    summability summable_norm_inv_rpow_support_of_exp_growth (τ > ρ) are likewise derived here \
+    (adapted from PrimeNumberTheoremAnd) without depending on Hadamard factorization."
