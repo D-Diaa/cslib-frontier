@@ -20,8 +20,10 @@ import Mathlib.LinearAlgebra.Dimension.Localization
 /-!
 # Bost `(2, 3)` tensor-product semistability theorem
 
-This module proves Bost's `(2, 3)` tensor-product semistability inequality ([Bost1994], [Bost2001],
-[Andre2011]) for discrete Euclidean lattices:
+This module proves Bost's `(2, 3)` tensor-product semistability equality (the `(2, 3)` case of
+Bost's conjecture, [Andre2011] Conjecture 0.1 eq. (2), `arXiv:1008.1553v1`, p. 3; semistable case
+in [deShalitParzanchevski2012] Corollary 1.4, `arXiv:1211.3454v1`, p. 7) for discrete Euclidean
+lattices, written in multiplicative coordinates `nd L = exp (-μ(L))`, `nd_min L = exp (-μ_max(L))`:
 
 * `Cslib.ForMathlib.ZLattice.bost_tensor_two_three`: for arbitrary discrete lattices `L₁` of
   rank `2` and `L₂` of rank `3`, `nd_min(L₁ ⊗ L₂) = nd_min(L₁) · nd_min(L₂)`.
@@ -37,12 +39,25 @@ line `ℝ ∙ u₀` and a two-sided filtration argument cancels `‖u₀‖` and
 
 ## References
 
-Topic-level citations (primary texts not opened locally; internal locators not inspected locally):
-
-* J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994] and *Algebraic leaves of
-  algebraic foliations over number fields* [Bost2001].
-* Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor
-  product* [Andre2011].
+* E. de Shalit and O. Parzanchevski, *On tensor products of semistable lattices*
+  [deShalitParzanchevski2012], author preprint `arXiv:1211.3454v1`: Theorem 0.1 (p. 1, rank-`≤ 3`
+  sublattices of `L ⊗ M` for arbitrary-rank semistable `L, M`), §1.5 eq. (1.32) (pp. 6–7, corank
+  duality), and Corollary 1.4 (p. 7, semistability of `L ⊗ M` in ranks `(2, 2)` and `(2, 3)`).
+  Whereas [deShalitParzanchevski2012] §1.4 Lemma 1.3 (pp. 4–6) handles the rank-3 step via an
+  18-term decomposable-tensor identity, this module proves the `(2, 3)` rank-3 step via the
+  binary-cubic matrix-pencil discriminant bound `abs_discCubic_pencil_le_half` and dual-line
+  filtration above.
+* Y. André, *On nef and semistable hermitian lattices, and their behaviour under tensor product*
+  [Andre2011], author preprint `arXiv:1008.1553v1`: §0.3 Conjecture 0.1 eq. (2) (p. 3, Bost's
+  conjecture `μ_max(⊗ Ēᵢ) = ∑ μ_max(Ēᵢ)` and equivalence with semistability preservation).
+* J.-B. Bost, *Semi-stability and heights of cycles* [Bost1994], published *Invent. Math.* 118(2)
+  GDZ scan: §2.1 Proposition 2.2 (p. 237, eq. (2.3)) and §4.1 Proposition 4.1 / eq. (4.2)
+  (pp. 244–245, `SL(N)_ℤ`-invariant polynomials and hypersurface discriminants as background; the
+  explicit `(2, 3)` pencil bound `|disc| ≤ 1 / 2` and dual-line filtration are not in [Bost1994]).
+* J.-B. Bost, *Algebraic leaves of algebraic foliations over number fields* [Bost2001], published
+  *Publ. Math. IHÉS* 93 (Numdam PDF): §4.1.1 eq. (4.2) and Lemma 4.2(i)–(ii) eqs. (4.4)–(4.5)
+  (pp. 195–196) and §4.1.4 Propositions 4.5–4.6 eqs. (4.11), (4.14) (pp. 199–201, injective-map
+  and filtered slope inequalities used for saturated-factor descent).
 -/
 
 public section
@@ -1422,8 +1437,11 @@ private theorem bost_tensor_two_three_isZLattice
         (le_antisymm (minNormalizedDet_le_normalizedDet le_rfl hL₁0) (le_of_not_gt hss₁))
         (le_antisymm (minNormalizedDet_le_normalizedDet le_rfl hL₂0) (le_of_not_gt hss₂))
 
-/-- **Bost `(2, 3)` tensor-product semistability theorem** ([Bost1994], [Bost2001], [Andre2011]):
-for arbitrary discrete rank-2 Euclidean lattice `L₁` and rank-3 Euclidean lattice `L₂`,
+/-- **Bost `(2, 3)` tensor-product semistability theorem** (the `(2, 3)` case of Bost's conjecture,
+[Andre2011] Conjecture 0.1 eq. (2), `arXiv:1008.1553v1`, p. 3; semistable case in
+[deShalitParzanchevski2012] Corollary 1.4, `arXiv:1211.3454v1`, p. 7, extended here to arbitrary
+discrete rank-`(2, 3)` lattices via saturated-factor descent): for arbitrary discrete rank-2
+Euclidean lattice `L₁` and rank-3 Euclidean lattice `L₂`,
 `nd_min(L₁ ⊗ L₂) = nd_min(L₁) · nd_min(L₂)`. -/
 theorem bost_tensor_two_three (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂)
     [DiscreteTopology L₁] [DiscreteTopology L₂]
@@ -1441,8 +1459,9 @@ theorem bost_tensor_two_three (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ 
   exact bost_tensor_two_three_isZLattice (restrictToSpan L₁) (restrictToSpan L₂)
     ((finrank_restrictToSpan L₁).trans hL₁) ((finrank_restrictToSpan L₂).trans hL₂)
 
-/-- Semistable tensor product of a semistable rank-2 and a semistable rank-3 discrete lattice:
-`nd_min(L₁ ⊗ L₂) = nd(L₁ ⊗ L₂) = nd(L₁) · nd(L₂)`. -/
+/-- Semistable tensor product of a semistable rank-2 and a semistable rank-3 discrete lattice
+([deShalitParzanchevski2012] Corollary 1.4, `arXiv:1211.3454v1`, p. 7, under
+`μ(L) = -log (nd L)`): `nd_min(L₁ ⊗ L₂) = nd(L₁ ⊗ L₂) = nd(L₁) · nd(L₂)`. -/
 theorem bost_tensor_two_three_of_semistable (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂)
     [DiscreteTopology L₁] [DiscreteTopology L₂]
     (hL₁ : finrank ℤ L₁ = 2) (hL₂ : finrank ℤ L₂ = 3)
