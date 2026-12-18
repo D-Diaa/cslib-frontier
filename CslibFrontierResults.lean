@@ -216,7 +216,6 @@ import CslibFrontierResults.Entries.QuantumNayak
 import CslibFrontierResults.Entries.MatchingCut
 import CslibFrontierResults.Entries.StateComplexityStar
 import CslibFrontierResults.Entries.LupanovFormula
-import CslibFrontierResults.Entries.BilateralLaplaceInversion
 import CslibFrontierResults.Entries.TensorRestriction
 import CslibFrontierResults.Entries.RuzsaTriangle
 import CslibFrontierResults.Entries.KhinchinFlatness

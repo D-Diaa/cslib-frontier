@@ -9,15 +9,13 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Analysis.Fourier.FourierTransform
-public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Sinc
 public import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
-import Mathlib.Analysis.Calculus.ParametricIntervalIntegral
 import Mathlib.Analysis.Complex.Trigonometric
 import Mathlib.Analysis.Fourier.RiemannLebesgueLemma
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
+import Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
-import Mathlib.MeasureTheory.Integral.ExpDecay
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.IntegrationByParts
 import Mathlib.MeasureTheory.Integral.Prod
@@ -25,15 +23,19 @@ import Mathlib.MeasureTheory.Integral.Prod
 /-!
 # Truncated Fourier Inversion and the Dirichlet Sinc Kernel
 
-This module provides the symmetric truncated inverse Fourier transform (`fourierInvTrunc`), the
-Abelian evaluation of the classical Dirichlet integral (`tendsto_intervalIntegral_real_sinc_atTop`),
-and principal-value Fourier inversion via the Dirichlet sinc kernel
-(`fourierInvTrunc_tendsto_of_sinc_kernel`, `sinc_kernel_tendsto_of_integrable_local_quotient`) for
-`L¹` functions satisfying a local quotient integrability (Dini-type) condition at the target
-point—without requiring `𝓕 f ∈ L¹`.
+This module provides the symmetric truncated inverse Fourier transform (`fourierInvTrunc`) and
+unregistered `L¹` and Dini-type principal-value Fourier inversion steps after `[Perron1908]`
+(which uses the symmetric vertical-line truncation convention in §5, eq. (35)). For an integrable
+function `f` satisfying a local quotient integrability (Dini-type) condition on `(-R, R)` around
+`x` (`0 < R`), the module establishes the exact finite-height Dirichlet sinc-kernel identity for
+all `T : ℝ`, the convergence of the Dirichlet sinc-kernel convolution (via an internal Abelian
+evaluation of the Dirichlet integral and sine-form Riemann–Lebesgue lemma), and the composed
+unconditional convergence `fourierInvTrunc (𝓕 f) x T → f x` as `T → ∞`, without requiring
+`𝓕 f ∈ L¹`. These declarations are library infrastructure and are not registered as formalizations
+of Perron's Dirichlet-series theorem.
 
-Adapted from `LaplaceInversion.lean` in
-`AlexKontorovich/PrimeNumberTheoremAnd` (commit `471f10c8164d59ed782680c5cd5d884e632e43c9`).
+Adapted from `LaplaceInversion.lean` in `AlexKontorovich/PrimeNumberTheoremAnd`
+(commit `471f10c8164d59ed782680c5cd5d884e632e43c9`).
 
 ## Main definitions
 
@@ -42,31 +44,23 @@ Adapted from `LaplaceInversion.lean` in
 
 ## Main results
 
-* `Cslib.ForMathlib.Analysis.integral_Ioi_exp_neg_mul_sin`,
-  `Cslib.ForMathlib.Analysis.integral_Ioi_exp_neg_mul_sinc_eq_arctan_inv`:
-  `∫ x in Ioi 0, exp (-a * x) * Real.sin x = 1 / (a ^ 2 + 1)` and
-  `∫ x in Ioi 0, exp (-a * x) * Real.sinc x = Real.arctan a⁻¹` for `0 < a`.
-* `Cslib.ForMathlib.Analysis.norm_intervalIntegral_exp_neg_mul_sinc_le`: the uniform tail bound
-  `‖∫ x in R..B, exp (-a * x) * Real.sinc x‖ ≤ 2 * R⁻¹` for `0 ≤ a` and `0 < R ≤ B`.
-* `Cslib.ForMathlib.Analysis.tendsto_intervalIntegral_real_sinc_atTop`:
-  `∫ x in 0..A, Real.sinc x → π / 2` as `A → ∞`.
-* `Cslib.ForMathlib.Analysis.fourierInvTrunc_fourier_eq_sinc_kernel`,
-  `Cslib.ForMathlib.Analysis.fourierInvTrunc_tendsto_of_sinc_kernel`: the exact finite-height
-  identity between `fourierInvTrunc (𝓕 f) x T` (`f ∈ L¹`, `0 ≤ T`) and the Dirichlet sinc-kernel
-  convolution, and the resulting reduction of convergence to that convolution.
-* `Cslib.ForMathlib.Analysis.tendsto_integral_sin_mul_smul_atTop`,
-  `Cslib.ForMathlib.Analysis.tendsto_intervalIntegral_sin_div_kernel_atTop`,
-  `Cslib.ForMathlib.Analysis.tendsto_integral_sin_div_kernel_sub_intervalIntegral`: the
-  Riemann–Lebesgue lemma in sine form, asymptotic unit mass of the Dirichlet kernel on `(-R, R)`,
-  and the Riemann localization principle for the kernel tail outside `(-R, R]`.
+* `Cslib.ForMathlib.Analysis.fourierInvTrunc_fourier_eq_sinc_kernel`: exact finite-height identity
+  between `fourierInvTrunc (𝓕 f) x T` (`f ∈ L¹`, any `T : ℝ`) and the Dirichlet sinc-kernel
+  convolution.
+* `Cslib.ForMathlib.Analysis.fourierInvTrunc_tendsto_of_sinc_kernel`: conditional reduction step
+  reducing convergence of `fourierInvTrunc (𝓕 f) x T` to convergence of the Dirichlet sinc-kernel
+  convolution.
 * `Cslib.ForMathlib.Analysis.sinc_kernel_tendsto_of_integrable_local_quotient`: pointwise
-  principal-value convergence of the Dirichlet sinc kernel under global integrability and local
-  integrability of `(f (x - u) - f x) / (π * u)` on `(-R, R)`.
+  convergence of the Dirichlet sinc-kernel convolution to `f x` under `f ∈ L¹` and local
+  integrability of `u ↦ u⁻¹ • (f (x - u) - f x)` on `(-R, R)` (`0 < R`).
+* `Cslib.ForMathlib.Analysis.fourierInvTrunc_tendsto_of_integrable_local_quotient`: unconditional
+  principal-value Fourier inversion `fourierInvTrunc (𝓕 f) x T → f x` under `f ∈ L¹` and local
+  integrability of `u ↦ u⁻¹ • (f (x - u) - f x)` on `(-R, R)` (`0 < R`).
 
 ## References
 
-* [Perron1908], §5, eq. (35), p. 122 (GDZ PDF p. 29), for symmetric principal-value vertical-line
-  truncation `lim_{h → ∞} ∫_{-h}^{h}`.
+* [Perron1908], §5, eq. (35), p. 122 (GDZ PDF p. 29), for the symmetric principal-value
+  vertical-line truncation convention `lim_{h → ∞} ∫_{a-ih}^{a+ih}`.
 -/
 
 public section
@@ -92,15 +86,16 @@ private theorem integrable_truncated_fourier_kernel_prod
     {f : ℝ → E} (hf : Integrable f) (x T : ℝ) :
     Integrable
       (fun z : ℝ × ℝ => Complex.exp (((z.1 * (x - z.2) : ℝ) : ℂ) * I) • f z.2)
-      ((volume.restrict (Set.Ioc (-T) T)).prod volume) := by
+      ((volume.restrict (Set.uIoc (-T) T)).prod volume) := by
   have hprod := (MeasureTheory.integrable_const (1 : ℂ) :
-      Integrable (fun _ : ℝ => (1 : ℂ)) (volume.restrict (Set.Ioc (-T) T))).smul_prod hf
-  refine hprod.mono ?_ ?_
+      Integrable (fun _ : ℝ => (1 : ℂ))
+        (volume.restrict (Set.Ioc (min (-T) T) (max (-T) T)))).smul_prod hf
+  rw [Set.uIoc]
+  refine hprod.mono ?_ (Eventually.of_forall fun z => ?_)
   · exact ((by fun_prop : Continuous
         (fun z : ℝ × ℝ => Complex.exp (((z.1 * (x - z.2) : ℝ) : ℂ) * I))).aestronglyMeasurable).smul
       hf.aestronglyMeasurable.comp_snd
-  · filter_upwards with z
-    rw [norm_smul, Complex.norm_exp_ofReal_mul_I, one_mul]
+  · rw [norm_smul, Complex.norm_exp_ofReal_mul_I, one_mul]
     simp
 
 private theorem integral_exp_mul_I_scaled_sinc (a T : ℝ) :
@@ -112,23 +107,20 @@ private theorem integral_exp_mul_I_scaled_sinc (a T : ℝ) :
   have h := intervalIntegral.integral_comp_mul_right
     (fun t : ℝ => Complex.exp ((t : ℂ) * I)) ha (a := -T) (b := T)
   simp only [neg_mul] at h
-  have ha' : (a : ℂ) ≠ 0 := by exact_mod_cast ha
   rw [h, integral_exp_mul_I_eq_sinc, Complex.real_smul]
   push_cast
   field_simp
 
-/-- Exact finite-height identity: for `f ∈ L¹` and `0 ≤ T`, the truncated inverse Fourier
+/-- Exact finite-height identity: for `f ∈ L¹` and any `T : ℝ`, the truncated inverse Fourier
 integral of `𝓕 f` equals the Dirichlet sinc-kernel convolution
 `(2π)⁻¹ • ∫ y, (2 * T * sinc (T * (x - y))) • f y`. -/
 theorem fourierInvTrunc_fourier_eq_sinc_kernel
-    [CompleteSpace E] {f : ℝ → E} (hf : Integrable f) (x : ℝ) {T : ℝ} (hT : 0 ≤ T) :
+    [CompleteSpace E] {f : ℝ → E} (hf : Integrable f) (x T : ℝ) :
     fourierInvTrunc (𝓕 f) x T =
       (1 / (2 * π) : ℝ) • ∫ y : ℝ, (2 * T * Real.sinc (T * (x - y)) : ℂ) • f y := by
-  have hle : -T ≤ T := by linarith
   have hswap_inner : ∀ t : ℝ,
       Complex.exp (((t * x : ℝ) : ℂ) * I) • 𝓕 f (t / (2 * π)) =
-        ∫ y : ℝ, Complex.exp (((t * (x - y) : ℝ) : ℂ) * I) • f y := by
-    intro t
+        ∫ y : ℝ, Complex.exp (((t * (x - y) : ℝ) : ℂ) * I) • f y := fun t => by
     rw [Real.fourier_real_eq_integral_exp_smul, ← MeasureTheory.integral_smul]
     congr with y
     rw [← smul_assoc, smul_eq_mul, ← Complex.exp_add]
@@ -141,23 +133,22 @@ theorem fourierInvTrunc_fourier_eq_sinc_kernel
         = (1 / (2 * π) : ℝ) •
             ∫ t in (-T)..T, ∫ y : ℝ, Complex.exp (((t * (x - y) : ℝ) : ℂ) * I) • f y := by
           unfold fourierInvTrunc
-          congr 1
-          exact intervalIntegral.integral_congr fun t _ => hswap_inner t
+          exact congrArg _ (intervalIntegral.integral_congr fun t _ => hswap_inner t)
     _ = (1 / (2 * π) : ℝ) •
-          ∫ y : ℝ, ∫ t in (-T)..T, Complex.exp (((t * (x - y) : ℝ) : ℂ) * I) • f y := by
-        congr 1
-        rw [intervalIntegral.integral_of_le hle,
-          MeasureTheory.integral_integral_swap (integrable_truncated_fourier_kernel_prod hf x T)]
-        congr with y
-        exact (intervalIntegral.integral_of_le hle).symm
+          ∫ y : ℝ, ∫ t in (-T)..T, Complex.exp (((t * (x - y) : ℝ) : ℂ) * I) • f y :=
+        congrArg _ (MeasureTheory.intervalIntegral_integral_swap
+          (f := fun t y => Complex.exp (((t * (x - y) : ℝ) : ℂ) * I) • f y)
+          (integrable_truncated_fourier_kernel_prod hf x T))
     _ = (1 / (2 * π) : ℝ) • ∫ y : ℝ, (2 * T * Real.sinc (T * (x - y)) : ℂ) • f y := by
         congr 1
         congr with y
         rw [intervalIntegral.integral_smul_const, integral_exp_mul_I_scaled_sinc]
 
-/-- Reduces convergence of the truncated Fourier inversion integral `fourierInvTrunc (𝓕 f) x T`
-for `f ∈ L¹` to convergence of the Dirichlet sinc-kernel convolution (via the exact finite-height
-identity `fourierInvTrunc_fourier_eq_sinc_kernel`). -/
+/-- Conditional reduction step: reduces convergence of `fourierInvTrunc (𝓕 f) x T` for `f ∈ L¹`
+to convergence `hdir` of the Dirichlet sinc-kernel convolution (via
+`fourierInvTrunc_fourier_eq_sinc_kernel`). This step assumes `hdir` and does not by itself prove a
+cited inversion endpoint; see `fourierInvTrunc_tendsto_of_integrable_local_quotient` for an
+unconditional `L¹` and Dini-type inversion step. -/
 theorem fourierInvTrunc_tendsto_of_sinc_kernel
     [CompleteSpace E] {f : ℝ → E} (hf : Integrable f) {x : ℝ}
     (hdir : Tendsto
@@ -166,35 +157,25 @@ theorem fourierInvTrunc_tendsto_of_sinc_kernel
           ∫ y : ℝ, (2 * T * Real.sinc (T * (x - y)) : ℂ) • f y)
       atTop (𝓝 (f x))) :
     Tendsto (fun T : ℝ => fourierInvTrunc (𝓕 f) x T) atTop (𝓝 (f x)) :=
-  hdir.congr' <| (eventually_ge_atTop 0).mono fun _ hT =>
-    (fourierInvTrunc_fourier_eq_sinc_kernel hf x hT).symm
+  hdir.congr fun T => (fourierInvTrunc_fourier_eq_sinc_kernel hf x T).symm
 
 private theorem integral_Ioi_exp_neg_mul_const (a x : ℝ) (hx : 0 < x) :
     ∫ u : ℝ in Set.Ioi a, Real.exp (-u * x) = Real.exp (-a * x) / x := by
-  have h := integral_exp_mul_Ioi (a := -x) (by linarith : -x < 0) a
-  calc
-    ∫ u : ℝ in Set.Ioi a, Real.exp (-u * x)
-        = ∫ u : ℝ in Set.Ioi a, Real.exp ((-x) * u) := by
-          congr with u
-          ring_nf
-    _ = Real.exp (-a * x) / x := by
-          rw [h]
-          field_simp [hx.ne']
+  have h := integral_exp_mul_Ioi (a := -x) (neg_lt_zero.mpr hx) a
+  simpa [neg_mul, mul_comm, neg_div_neg_eq] using h
 
-/-- The Laplace transform of `sin` on `Ioi 0`:
-`∫ x in Ioi 0, Real.exp (-a * x) * Real.sin x = 1 / (a ^ 2 + 1)` for `0 < a`. -/
-theorem integral_Ioi_exp_neg_mul_sin (a : ℝ) (ha : 0 < a) :
+private theorem integral_Ioi_exp_neg_mul_sin (a : ℝ) (ha : 0 < a) :
     ∫ x : ℝ in Set.Ioi 0, Real.exp (-a * x) * Real.sin x = 1 / (a ^ 2 + 1) := by
   let z : ℂ := (-(a : ℂ)) + Complex.I
   have hzre : z.re < 0 := by simp [z, ha]
-  have hint := integrableOn_exp_mul_complex_Ioi (a := z) hzre 0
   have hpoint : (fun x : ℝ => Real.exp (-a * x) * Real.sin x) =
       fun x : ℝ => (Complex.exp (z * x)).im := by
     funext x
     simp [z, Complex.exp_im, mul_add, mul_comm]
   rw [hpoint, show (∫ x : ℝ in Set.Ioi 0, (Complex.exp (z * x)).im) =
-      (∫ x : ℝ in Set.Ioi 0, Complex.exp (z * x)).im by simpa using integral_im hint,
-    integral_exp_mul_complex_Ioi (a := z) hzre 0]
+      (∫ x : ℝ in Set.Ioi 0, Complex.exp (z * x)).im by
+        simpa using integral_im (integrableOn_exp_mul_complex_Ioi hzre 0),
+    integral_exp_mul_complex_Ioi hzre 0]
   simp [z, Complex.div_im, Complex.normSq]
   ring
 
@@ -210,71 +191,48 @@ private theorem integrable_exp_neg_mul_sin_prod_Ioi (a : ℝ) (ha : 0 < a) :
   have hsm : AEStronglyMeasurable
       (Function.uncurry (fun x u : ℝ => Real.exp (-u * x) * Real.sin x)) (μ.prod ν) := by
     fun_prop
-  rw [integrable_prod_iff hsm]
-  refine ⟨?_, ?_⟩
+  refine (integrable_prod_iff hsm).2 ⟨?_, ?_⟩
   · filter_upwards [ae_restrict_mem measurableSet_Ioi] with x hx
     exact (h_exp x hx).mul_const (Real.sin x)
-  · have h_exp_a : Integrable (fun x : ℝ => Real.exp (-a * x)) μ := by
-      change IntegrableOn (fun x : ℝ => Real.exp (-a * x)) (Set.Ioi 0)
-      simpa [mul_comm] using exp_neg_integrableOn_Ioi (0 : ℝ) (b := a) ha
-    refine h_exp_a.mono hsm.norm.integral_prod_right' ?_
+  · refine (integrableOn_exp_mul_Ioi (neg_lt_zero.mpr ha) 0).mono'
+      hsm.norm.integral_prod_right' ?_
     filter_upwards [ae_restrict_mem measurableSet_Ioi] with x hx
-    calc
-      ‖∫ y : ℝ, ‖Real.exp (-y * x) * Real.sin x‖ ∂ν‖
-          = ∫ y : ℝ, ‖Real.exp (-y * x) * Real.sin x‖ ∂ν := by
-            rw [Real.norm_eq_abs, abs_of_nonneg (integral_nonneg fun _ => norm_nonneg _)]
-      _ ≤ ∫ y : ℝ, Real.exp (-y * x) * x ∂ν := by
-          refine integral_mono_ae ((h_exp x hx).mul_const (Real.sin x)).norm
-            ((h_exp x hx).mul_const x) (Eventually.of_forall fun y => ?_)
-          dsimp only
-          rw [Real.norm_eq_abs, abs_mul, abs_of_pos (Real.exp_pos _)]
-          exact mul_le_mul_of_nonneg_left
-            (by simpa [abs_of_pos hx] using Real.abs_sin_le_abs (x := x)) (Real.exp_pos _).le
+    rw [Real.norm_of_nonneg (integral_nonneg fun _ => norm_nonneg _)]
+    calc ∫ y : ℝ, ‖Real.exp (-y * x) * Real.sin x‖ ∂ν
+        ≤ ∫ y : ℝ, Real.exp (-y * x) * x ∂ν :=
+          integral_mono ((h_exp x hx).mul_const _).norm ((h_exp x hx).mul_const x) fun y => by
+            rw [norm_mul, Real.norm_of_nonneg (Real.exp_pos _).le, Real.norm_eq_abs]
+            exact mul_le_mul_of_nonneg_left
+              (by simpa [abs_of_pos hx] using Real.abs_sin_le_abs (x := x)) (Real.exp_pos _).le
       _ = Real.exp (-a * x) := by
-          rw [integral_mul_const, integral_Ioi_exp_neg_mul_const a x hx]
-          field_simp [hx.ne']
-      _ = ‖Real.exp (-a * x)‖ := by rw [Real.norm_eq_abs, abs_of_pos (Real.exp_pos _)]
+          rw [integral_mul_const, integral_Ioi_exp_neg_mul_const a x hx, div_mul_cancel₀ _ hx.ne']
 
-/-- Laplace-regularized one-sided sinc integral:
-`∫ x in Ioi 0, Real.exp (-a * x) * Real.sinc x = Real.arctan a⁻¹` for `0 < a`. -/
-theorem integral_Ioi_exp_neg_mul_sinc_eq_arctan_inv (a : ℝ) (ha : 0 < a) :
+private theorem integral_Ioi_exp_neg_mul_sinc_eq_arctan_inv (a : ℝ) (ha : 0 < a) :
     ∫ x : ℝ in Set.Ioi 0, Real.exp (-a * x) * Real.sinc x = Real.arctan a⁻¹ := by
-  have hswap : (∫ x : ℝ in Set.Ioi 0, ∫ u : ℝ in Set.Ioi a, Real.exp (-u * x) * Real.sin x) =
-      ∫ u : ℝ in Set.Ioi a, ∫ x : ℝ in Set.Ioi 0, Real.exp (-u * x) * Real.sin x := by
-    simpa [Function.uncurry] using integral_integral_swap (integrable_exp_neg_mul_sin_prod_Ioi a ha)
-  calc
-    ∫ x : ℝ in Set.Ioi 0, Real.exp (-a * x) * Real.sinc x
-        = ∫ x : ℝ in Set.Ioi 0, ∫ u : ℝ in Set.Ioi a, Real.exp (-u * x) * Real.sin x := by
-          refine integral_congr_ae ?_
-          filter_upwards [ae_restrict_mem measurableSet_Ioi] with x hx
-          rw [integral_mul_const, integral_Ioi_exp_neg_mul_const a x hx,
-            Real.sinc_of_ne_zero hx.ne']
-          field_simp [hx.ne']
-    _ = ∫ u : ℝ in Set.Ioi a, ∫ x : ℝ in Set.Ioi 0, Real.exp (-u * x) * Real.sin x := hswap
-    _ = ∫ u : ℝ in Set.Ioi a, (1 / (u ^ 2 + 1) : ℝ) := by
-          refine integral_congr_ae ?_
-          filter_upwards [ae_restrict_mem measurableSet_Ioi] with u hu
-          exact integral_Ioi_exp_neg_mul_sin u (lt_trans ha hu)
+  calc ∫ x : ℝ in Set.Ioi 0, Real.exp (-a * x) * Real.sinc x
+      = ∫ x : ℝ in Set.Ioi 0, ∫ u : ℝ in Set.Ioi a, Real.exp (-u * x) * Real.sin x := by
+        refine integral_congr_ae ?_
+        filter_upwards [ae_restrict_mem measurableSet_Ioi] with x hx
+        rw [integral_mul_const, integral_Ioi_exp_neg_mul_const a x hx, Real.sinc_of_ne_zero hx.ne']
+        field_simp [hx.ne']
+    _ = ∫ u : ℝ in Set.Ioi a, ∫ x : ℝ in Set.Ioi 0, Real.exp (-u * x) * Real.sin x := by
+        simpa [Function.uncurry] using
+          integral_integral_swap (integrable_exp_neg_mul_sin_prod_Ioi a ha)
+    _ = ∫ u : ℝ in Set.Ioi a, (1 + u ^ 2)⁻¹ := by
+        refine integral_congr_ae ?_
+        filter_upwards [ae_restrict_mem measurableSet_Ioi] with u hu
+        rw [integral_Ioi_exp_neg_mul_sin u (lt_trans ha hu), one_div, add_comm]
     _ = Real.arctan a⁻¹ := by
-          rw [show (fun u : ℝ => (1 / (u ^ 2 + 1) : ℝ)) = fun u => (1 + u ^ 2)⁻¹ by
-            funext u
-            simp [one_div, add_comm],
-            integral_Ioi_inv_one_add_sq]
-          exact (Real.arctan_inv_of_pos ha).symm
+        rw [integral_Ioi_inv_one_add_sq, Real.arctan_inv_of_pos ha]
 
 private theorem integrableOn_exp_neg_mul_sinc (a : ℝ) (ha : 0 < a) :
-    IntegrableOn (fun x : ℝ => Real.exp (-a * x) * Real.sinc x) (Set.Ioi 0) := by
-  have h_exp : Integrable (fun x : ℝ => Real.exp (-a * x)) (volume.restrict (Set.Ioi 0)) := by
-    change IntegrableOn (fun x : ℝ => Real.exp (-a * x)) (Set.Ioi 0)
-    simpa [mul_comm] using exp_neg_integrableOn_Ioi (0 : ℝ) (b := a) ha
-  refine h_exp.mono (by fun_prop) (Eventually.of_forall fun x => ?_)
-  rw [Real.norm_eq_abs, Real.norm_eq_abs, abs_mul]
-  exact mul_le_of_le_one_right (abs_nonneg _) (Real.abs_sinc_le_one x)
+    IntegrableOn (fun x : ℝ => Real.exp (-a * x) * Real.sinc x) (Set.Ioi 0) :=
+  (integrableOn_exp_mul_Ioi (neg_lt_zero.mpr ha) 0).mono' (by fun_prop)
+    (Eventually.of_forall fun x => by
+      rw [norm_mul, Real.norm_of_nonneg (Real.exp_pos _).le, Real.norm_eq_abs]
+      exact mul_le_of_le_one_right (Real.exp_pos _).le (Real.abs_sinc_le_one x))
 
-/-- Uniform tail bound for the damped Dirichlet integral:
-`‖∫ x in R..B, Real.exp (-a * x) * Real.sinc x‖ ≤ 2 * R⁻¹` for `0 ≤ a` and `0 < R ≤ B`
-(integration by parts against the decreasing weight `u x = Real.exp (-a * x) * x⁻¹`). -/
-theorem norm_intervalIntegral_exp_neg_mul_sinc_le
+private theorem norm_intervalIntegral_exp_neg_mul_sinc_le
     {a R B : ℝ} (ha : 0 ≤ a) (hR : 0 < R) (hRB : R ≤ B) :
     ‖∫ x in R..B, Real.exp (-a * x) * Real.sinc x‖ ≤ 2 * R⁻¹ := by
   have hpos : ∀ x ∈ Set.uIcc R B, 0 < x := fun x hx => hR.trans_le (Set.uIcc_of_le hRB ▸ hx).1
@@ -286,24 +244,23 @@ theorem norm_intervalIntegral_exp_neg_mul_sinc_le
     convert hexp.mul (hasDerivAt_inv (hpos x hx).ne') using 1
     simp only [g]
     ring
-  have hg : IntervalIntegrable g volume R B := by
-    refine ContinuousOn.intervalIntegrable fun x hx => ContinuousAt.continuousWithinAt ?_
-    have hx0 := (hpos x hx).ne'
-    fun_prop (disch := positivity)
-  have hgnn : ∀ x, 0 < x → 0 ≤ g x := fun x hx => by positivity
+  have hg : IntervalIntegrable g volume R B :=
+    ContinuousOn.intervalIntegrable fun x hx => by
+      have hx0 := (hpos x hx).ne'
+      exact ContinuousAt.continuousWithinAt (by fun_prop (disch := positivity))
   have hIBP := intervalIntegral.integral_mul_deriv_eq_deriv_mul hu
     (fun x _ => by simpa using (Real.hasDerivAt_cos x).neg) hg.neg
     (Real.continuous_sin.intervalIntegrable R B)
   have hFTC : ∫ x in R..B, g x = u R - u B := by
     rw [intervalIntegral.integral_eq_sub_of_hasDerivAt (f := -u)
-      (fun x hx => by simpa using (hu x hx).neg) hg, Pi.neg_apply, Pi.neg_apply]
-    ring
+      (fun x hx => by simpa using (hu x hx).neg) hg]
+    simp only [Pi.neg_apply, neg_sub_neg]
   have hJ : ‖∫ x in R..B, -g x * -Real.cos x‖ ≤ u R - u B := by
     rw [← hFTC]
-    refine intervalIntegral.norm_integral_le_of_norm_le hRB
-      (Eventually.of_forall fun x hx => ?_) hg
-    rw [neg_mul_neg, norm_mul, Real.norm_of_nonneg (hgnn x (hR.trans hx.1)), Real.norm_eq_abs]
-    exact mul_le_of_le_one_right (hgnn x (hR.trans hx.1)) (Real.abs_cos_le_one x)
+    refine intervalIntegral.norm_integral_le_of_norm_le hRB (Eventually.of_forall fun x hx => ?_) hg
+    have hx0 : 0 < x := hR.trans hx.1
+    rw [neg_mul_neg, norm_mul, Real.norm_of_nonneg (by positivity), Real.norm_eq_abs]
+    exact mul_le_of_le_one_right (by positivity) (Real.abs_cos_le_one x)
   have hb : ∀ x, 0 < x → ‖u x * -Real.cos x‖ ≤ u x := fun x hx => by
     rw [norm_mul, norm_neg, Real.norm_of_nonneg (by positivity), Real.norm_eq_abs]
     exact mul_le_of_le_one_right (by positivity) (Real.abs_cos_le_one x)
@@ -311,7 +268,6 @@ theorem norm_intervalIntegral_exp_neg_mul_sinc_le
     mul_le_of_le_one_left (inv_nonneg.2 hR.le) (Real.exp_le_one_iff.2 (by nlinarith))
   have hsinc : ∫ x in R..B, Real.exp (-a * x) * Real.sinc x = ∫ x in R..B, u x * Real.sin x :=
     intervalIntegral.integral_congr fun x hx => by
-      simp only [u]
       rw [Real.sinc_of_ne_zero (hpos x hx).ne']
       ring
   rw [hsinc, hIBP]
@@ -323,16 +279,14 @@ theorem norm_intervalIntegral_exp_neg_mul_sinc_le
 
 private theorem norm_integral_Ioi_exp_neg_mul_sinc_tail_le
     {a R : ℝ} (ha : 0 < a) (hR : 0 < R) :
-    ‖∫ x : ℝ in Set.Ioi R, Real.exp (-a * x) * Real.sinc x‖ ≤ 2 * R⁻¹ := by
-  have hint := (integrableOn_exp_neg_mul_sinc a ha).mono_set (Set.Ioi_subset_Ioi hR.le)
-  refine le_of_tendsto ((continuous_norm.tendsto _).comp
-    (intervalIntegral_tendsto_integral_Ioi (a := R) (b := fun B : ℝ => B) hint tendsto_id)) ?_
-  filter_upwards [eventually_ge_atTop R] with B hRB
-  exact norm_intervalIntegral_exp_neg_mul_sinc_le ha.le hR hRB
+    ‖∫ x : ℝ in Set.Ioi R, Real.exp (-a * x) * Real.sinc x‖ ≤ 2 * R⁻¹ :=
+  le_of_tendsto ((continuous_norm.tendsto _).comp
+    (intervalIntegral_tendsto_integral_Ioi (a := R) (b := fun B : ℝ => B)
+      ((integrableOn_exp_neg_mul_sinc a ha).mono_set (Set.Ioi_subset_Ioi hR.le)) tendsto_id))
+    ((eventually_ge_atTop R).mono fun _ hRB =>
+      norm_intervalIntegral_exp_neg_mul_sinc_le ha.le hR hRB)
 
-/-- The classical one-sided Dirichlet sinc integral converges to `π / 2`:
-`∫ x in 0..A, Real.sinc x → π / 2` as `A → ∞`. -/
-theorem tendsto_intervalIntegral_real_sinc_atTop :
+private theorem tendsto_intervalIntegral_real_sinc_atTop :
     Tendsto (fun A : ℝ => ∫ x in (0 : ℝ)..A, Real.sinc x) atTop (𝓝 (π / 2 : ℝ)) := by
   have hkey : ∀ A : ℝ, 0 < A → ‖(∫ x in (0 : ℝ)..A, Real.sinc x) - π / 2‖ ≤ 2 * A⁻¹ := by
     intro A hA
@@ -340,10 +294,9 @@ theorem tendsto_intervalIntegral_real_sinc_atTop :
       intervalIntegral.continuous_parametric_intervalIntegral_of_continuous'
         (μ := volume) (f := fun a x => Real.exp (-a * x) * Real.sinc x) (by fun_prop) 0 A
     have hlim : Tendsto (fun a : ℝ => (∫ x in (0 : ℝ)..A, Real.exp (-a * x) * Real.sinc x) -
-        Real.arctan a⁻¹) (𝓝[>] 0) (𝓝 ((∫ x in (0 : ℝ)..A, Real.sinc x) - π / 2)) := by
-      refine Tendsto.sub ?_
+        Real.arctan a⁻¹) (𝓝[>] 0) (𝓝 ((∫ x in (0 : ℝ)..A, Real.sinc x) - π / 2)) :=
+      Tendsto.sub (by simpa using (hcont.tendsto 0).mono_left nhdsWithin_le_nhds)
         ((Real.tendsto_arctan_atTop.comp tendsto_inv_nhdsGT_zero).mono_right nhdsWithin_le_nhds)
-      simpa using (hcont.tendsto 0).mono_left nhdsWithin_le_nhds
     refine le_of_tendsto hlim.norm ?_
     filter_upwards [self_mem_nhdsWithin] with a ha
     have hg0 := integrableOn_exp_neg_mul_sinc a ha
@@ -360,37 +313,33 @@ private theorem ae_ne_zero_real : ∀ᵐ u : ℝ, u ≠ 0 := by
   simp [ae_iff, measure_singleton]
 
 private theorem sin_div_kernel_eq (T : ℝ) {u : ℝ} (hu : u ≠ 0) :
-    (if u = 0 then (0 : ℂ) else (Real.sin (T * u) / (π * u) : ℂ)) =
-      (((T / π) * Real.sinc (T * u) : ℝ) : ℂ) := by
-  rw [ite_eq_right hu]
+    Real.sin (T * u) / (π * u) = (T / π) * Real.sinc (T * u) := by
   rcases eq_or_ne T 0 with rfl | hT
   · simp
   rw [Real.sinc_of_ne_zero (mul_ne_zero hT hu)]
-  push_cast
   field_simp
 
 private theorem normalized_sinc_kernel_eq_sin_div_ae (f : ℝ → E) (x T : ℝ) :
     (1 / (2 * π) : ℝ) • ∫ y : ℝ, (2 * T * Real.sinc (T * (x - y)) : ℂ) • f y =
-      ∫ u : ℝ, (if u = 0 then (0 : ℂ) else (Real.sin (T * u) / (π * u) : ℂ)) • f (x - u) := by
+      ∫ u : ℝ, (Real.sin (T * u) / (π * u)) • f (x - u) := by
   have hsub := integral_sub_left_eq_self
     (fun u : ℝ => (2 * T * Real.sinc (T * u) : ℂ) • f (x - u)) volume x
   simp only [sub_sub_cancel] at hsub
   rw [hsub, ← integral_smul]
   refine integral_congr_ae ?_
   filter_upwards [ae_ne_zero_real] with u hu
-  rw [sin_div_kernel_eq T hu, ← smul_assoc, Complex.real_smul]
+  rw [sin_div_kernel_eq T hu, show (2 * T * Real.sinc (T * u) : ℂ) =
+      ((2 * T * Real.sinc (T * u) : ℝ) : ℂ) by simp, Complex.coe_smul, ← smul_assoc]
   congr 1
-  push_cast
-  field_simp
+  ring
 
 private theorem integrable_exp_mul_I_smul {f : ℝ → E} (hf : Integrable f) (c : ℝ) :
-    Integrable (fun v : ℝ => Complex.exp (((c * v : ℝ) : ℂ) * I) • f v) := by
-  refine hf.mono
+    Integrable (fun v : ℝ => Complex.exp (((c * v : ℝ) : ℂ) * I) • f v) :=
+  hf.mono
     ((by fun_prop : Continuous
       (fun v : ℝ => Complex.exp (((c * v : ℝ) : ℂ) * I))).aestronglyMeasurable.smul
-      hf.aestronglyMeasurable) ?_
-  filter_upwards with v
-  rw [norm_smul, Complex.norm_exp_ofReal_mul_I, one_mul]
+      hf.aestronglyMeasurable)
+    (Eventually.of_forall fun v => by rw [norm_smul, Complex.norm_exp_ofReal_mul_I, one_mul])
 
 private theorem tendsto_integral_exp_mul_I_smul_atTop
     (f : ℝ → E) {c : ℝ} (hc : c ≠ 0) :
@@ -398,15 +347,13 @@ private theorem tendsto_integral_exp_mul_I_smul_atTop
       atTop (𝓝 0) := by
   have hcocomp : Tendsto (fun T : ℝ => -(c * T) / (2 * π)) atTop (Filter.cocompact ℝ) := by
     refine tendsto_cocompact_of_tendsto_dist_comp_atTop (0 : ℝ) ?_
-    have hmul : Tendsto (fun T : ℝ => (|c| / (2 * π)) * T) atTop atTop :=
-      (tendsto_const_mul_atTop_of_pos (div_pos (abs_pos.mpr hc) (by positivity))).2 tendsto_id
-    refine hmul.congr' ?_
+    refine ((tendsto_const_mul_atTop_of_pos
+        (div_pos (abs_pos.mpr hc) (by positivity : 0 < 2 * π))).2 tendsto_id).congr' ?_
     filter_upwards [eventually_ge_atTop (0 : ℝ)] with T hT
-    rw [Real.dist_eq, sub_zero, abs_div, abs_neg, abs_mul,
+    rw [id_eq, Real.dist_eq, sub_zero, abs_div, abs_neg, abs_mul,
       abs_of_pos (by positivity : 0 < (2 * π : ℝ)), abs_of_nonneg hT]
     ring
-  refine ((Real.zero_at_infty_fourier f).comp hcocomp).congr'
-    (Eventually.of_forall fun T => ?_)
+  refine ((Real.zero_at_infty_fourier f).comp hcocomp).congr fun T => ?_
   dsimp only [Function.comp_def]
   rw [Real.fourier_real_eq_integral_exp_smul]
   refine integral_congr_ae (Eventually.of_forall fun v =>
@@ -414,126 +361,102 @@ private theorem tendsto_integral_exp_mul_I_smul_atTop
   push_cast
   field_simp [Real.pi_ne_zero]
 
-/-- Riemann–Lebesgue lemma in sine form: `∫ v, Real.sin (T * v) • f v → 0` as `T → ∞` for
-`f ∈ L¹`. -/
-theorem tendsto_integral_sin_mul_smul_atTop {f : ℝ → E} (hf : Integrable f) :
-    Tendsto (fun T : ℝ => ∫ v : ℝ, (Real.sin (T * v) : ℂ) • f v) atTop (𝓝 0) := by
+private theorem tendsto_integral_sin_mul_smul_atTop {f : ℝ → E} (hf : Integrable f) :
+    Tendsto (fun T : ℝ => ∫ v : ℝ, Real.sin (T * v) • f v) atTop (𝓝 0) := by
   have h := ((tendsto_integral_exp_mul_I_smul_atTop f (c := -1) (by norm_num)).sub
     (tendsto_integral_exp_mul_I_smul_atTop f (c := 1) one_ne_zero)).const_smul ((2 : ℂ)⁻¹ * I)
   rw [sub_zero, smul_zero] at h
-  refine h.congr' (Eventually.of_forall fun T => ?_)
-  dsimp only
+  refine h.congr fun T => ?_
   rw [← integral_sub (integrable_exp_mul_I_smul hf (-1 * T)) (integrable_exp_mul_I_smul hf (1 * T)),
     ← integral_smul]
   congr with v
-  rw [← sub_smul, ← smul_assoc, smul_eq_mul, Complex.ofReal_sin, Complex.sin]
+  rw [← sub_smul, ← smul_assoc, smul_eq_mul, ← Complex.coe_smul, Complex.ofReal_sin, Complex.sin]
   congr 1
   push_cast
   ring_nf
 
-/-- The Dirichlet kernel `u ↦ sin (T * u) / (π * u)` has asymptotically unit mass on every
-symmetric interval: `∫ u in (-R)..R, sin (T * u) / (π * u) → 1` as `T → ∞`, for `0 < R`. -/
-theorem tendsto_intervalIntegral_sin_div_kernel_atTop {R : ℝ} (hR : 0 < R) :
-    Tendsto
-      (fun T : ℝ =>
-        ∫ u in (-R)..R, if u = 0 then (0 : ℂ) else (Real.sin (T * u) / (π * u) : ℂ))
-      atTop (𝓝 (1 : ℂ)) := by
-  have hTR : Tendsto (fun T : ℝ => T * R) atTop atTop := tendsto_id.atTop_mul_const hR
-  have hlim := ((tendsto_intervalIntegral_real_sinc_atTop.comp hTR).const_mul (2 / π)).ofReal
-  rw [show (2 / π) * (π / 2) = (1 : ℝ) by field_simp, Complex.ofReal_one] at hlim
-  refine hlim.congr' ((eventually_gt_atTop 0).mono fun T hT => ?_)
-  dsimp only [Function.comp_apply]
+private theorem tendsto_intervalIntegral_sin_div_kernel_atTop {R : ℝ} (hR : 0 < R) :
+    Tendsto (fun T : ℝ => ∫ u in (-R)..R, Real.sin (T * u) / (π * u)) atTop (𝓝 (1 : ℝ)) := by
+  have hlim := (tendsto_intervalIntegral_real_sinc_atTop.comp
+    (tendsto_id.atTop_mul_const hR)).const_mul (2 / π)
+  rw [show (2 / π) * (π / 2) = (1 : ℝ) by field_simp] at hlim
+  refine hlim.congr fun T => ?_
   have hneg : ∫ v in 0..(T * R), Real.sinc v = ∫ v in (-(T * R))..0, Real.sinc v := by
-    simpa [Real.sinc_neg] using intervalIntegral.integral_comp_neg (f := Real.sinc) (a := 0)
-      (b := T * R)
+    simpa [Real.sinc_neg] using intervalIntegral.integral_comp_neg Real.sinc (a := 0) (b := T * R)
   have hscale := intervalIntegral.smul_integral_comp_mul_left Real.sinc (a := -R) (b := R) T
   rw [smul_eq_mul, mul_neg, ← intervalIntegral.integral_add_adjacent_intervals (b := 0)
     (Real.continuous_sinc.intervalIntegrable _ _) (Real.continuous_sinc.intervalIntegrable _ _),
     ← hneg] at hscale
-  rw [intervalIntegral.integral_congr_ae (g := fun u => (((T / π) * Real.sinc (T * u) : ℝ) : ℂ))
-      (by filter_upwards [ae_ne_zero_real] with u hu _ using sin_div_kernel_eq T hu),
-    intervalIntegral.integral_ofReal, intervalIntegral.integral_const_mul]
-  congr 1
-  rw [show T / π * ∫ u in (-R)..R, Real.sinc (T * u) =
-    (T * ∫ u in (-R)..R, Real.sinc (T * u)) / π by ring, hscale]
+  dsimp only [Function.comp_apply, id_eq]
+  rw [intervalIntegral.integral_congr_ae
+      (ae_ne_zero_real.mono fun u hu _ => sin_div_kernel_eq T hu),
+    intervalIntegral.integral_const_mul]
+  conv_rhs => rw [div_mul_eq_mul_div, hscale]
   ring
 
 private theorem tendsto_intervalIntegral_sin_div_kernel_error
     {f : ℝ → E} {x R : ℝ} (hR : 0 < R)
-    (hq : IntervalIntegrable
-      (fun u : ℝ => if u = 0 then 0 else (1 / (π * u) : ℂ) • (f (x - u) - f x))
-      volume (-R) R) :
+    (hq : IntervalIntegrable (fun u : ℝ => u⁻¹ • (f (x - u) - f x)) volume (-R) R) :
     Tendsto
-      (fun T : ℝ =>
-        ∫ u in (-R)..R,
-          (if u = 0 then (0 : ℂ) else (Real.sin (T * u) / (π * u) : ℂ)) • (f (x - u) - f x))
+      (fun T : ℝ => ∫ u in (-R)..R, (Real.sin (T * u) / (π * u)) • (f (x - u) - f x))
       atTop (𝓝 0) := by
-  let q : ℝ → E := fun u => if u = 0 then 0 else (1 / (π * u) : ℂ) • (f (x - u) - f x)
-  have hle : -R ≤ R := by linarith
-  have hqIoc : IntegrableOn q (Set.Ioc (-R) R) :=
-    (intervalIntegrable_iff_integrableOn_Ioc_of_le hle).1 hq
-  refine (tendsto_integral_sin_mul_smul_atTop (E := E)
-    (hqIoc.integrable_indicator measurableSet_Ioc)).congr' (Eventually.of_forall fun T => ?_)
-  dsimp only
-  rw [intervalIntegral.integral_of_le hle, ← integral_indicator measurableSet_Ioc]
+  have hqIoc := (intervalIntegrable_iff_integrableOn_Ioc_of_le (by linarith)).1 hq
+  have hlim := (tendsto_integral_sin_mul_smul_atTop
+    (hqIoc.integrable_indicator measurableSet_Ioc)).const_smul (π⁻¹ : ℝ)
+  rw [smul_zero] at hlim
+  refine hlim.congr fun T => ?_
+  rw [intervalIntegral.integral_of_le (by linarith), ← integral_indicator measurableSet_Ioc,
+    ← integral_smul]
   congr with u
   by_cases hu : u ∈ Set.Ioc (-R) R
-  · rw [Set.indicator_of_mem hu, Set.indicator_of_mem hu]
-    by_cases hu0 : u = 0 <;> simp [q, hu0, ← smul_assoc, div_eq_mul_inv, mul_comm]
+  · simp only [Set.indicator_of_mem hu, ← smul_assoc, smul_eq_mul]
+    congr 1
+    ring
   · simp [Set.indicator_of_notMem hu]
 
-/-- Riemann localization principle for the Dirichlet kernel: for `f ∈ L¹` and `0 < R`, the part
-of `∫ u, (sin (T * u) / (π * u)) • f (x - u)` outside `(-R, R]` tends to `0` as `T → ∞`. -/
-theorem tendsto_integral_sin_div_kernel_sub_intervalIntegral
+private theorem tendsto_integral_sin_div_kernel_sub_intervalIntegral
     {f : ℝ → E} (hf : Integrable f) (x : ℝ) {R : ℝ} (hR : 0 < R) :
     Tendsto
       (fun T : ℝ =>
-        (∫ u : ℝ, (if u = 0 then (0 : ℂ) else (Real.sin (T * u) / (π * u) : ℂ)) • f (x - u)) -
-          ∫ u in (-R)..R,
-            (if u = 0 then (0 : ℂ) else (Real.sin (T * u) / (π * u) : ℂ)) • f (x - u))
+        (∫ u : ℝ, (Real.sin (T * u) / (π * u)) • f (x - u)) -
+          ∫ u in (-R)..R, (Real.sin (T * u) / (π * u)) • f (x - u))
       atTop (𝓝 0) := by
   have hfx : Integrable (fun u : ℝ => f (x - u)) := hf.comp_sub_left x
-  have h0 : ∀ u ∈ (Set.Ioc (-R) R)ᶜ, u ≠ 0 := fun u hu h0 => hu (by simp [h0, hR.le, hR])
-  let w : ℝ → ℂ := fun u => if u = 0 then 0 else (1 / (π * u) : ℂ)
-  have hw : ∀ u ∈ (Set.Ioc (-R) R)ᶜ, ‖w u‖ ≤ (π * R)⁻¹ := fun u hu => by
+  have hw : ∀ u ∈ (Set.Ioc (-R) R)ᶜ, ‖(π * u)⁻¹‖ ≤ (π * R)⁻¹ := fun u hu => by
     have hRu : R ≤ |u| := by
       simp only [Set.mem_compl_iff, Set.mem_Ioc, not_and_or, not_lt, not_le] at hu
       rcases hu with h | h
       · exact (by linarith : R ≤ -u).trans (neg_le_abs u)
       · exact h.le.trans (le_abs_self u)
-    simp only [w, ite_eq_right (h0 u hu), norm_mul, Complex.norm_real,
-      norm_inv, Real.norm_eq_abs, abs_of_pos Real.pi_pos, one_div]
+    rw [norm_inv, norm_mul, Real.norm_of_nonneg Real.pi_pos.le, Real.norm_eq_abs]
     exact inv_anti₀ (by positivity) (mul_le_mul_of_nonneg_left hRu Real.pi_pos.le)
-  have hqTail : Integrable ((Set.Ioc (-R) R)ᶜ.indicator fun u => w u • f (x - u)) :=
-    IntegrableOn.integrable_indicator (hfx.integrableOn.bdd_smul _
-      (Measurable.ite measurableSet_eq measurable_const (by fun_prop)).aestronglyMeasurable
-      (ae_restrict_of_forall_mem measurableSet_Ioc.compl hw)) measurableSet_Ioc.compl
-  refine (tendsto_integral_sin_mul_smul_atTop hqTail).congr' (Eventually.of_forall fun T => ?_)
-  dsimp only
-  have hk : Integrable fun u : ℝ =>
-      (if u = 0 then (0 : ℂ) else (Real.sin (T * u) / (π * u) : ℂ)) • f (x - u) := by
-    refine (hfx.bdd_smul (|T| / π) (by fun_prop : Continuous fun u : ℝ =>
-      (((T / π) * Real.sinc (T * u) : ℝ) : ℂ)).aestronglyMeasurable
-      (Eventually.of_forall fun u => ?_)).congr ?_
-    · rw [Complex.norm_real, Real.norm_eq_abs, abs_mul, abs_div, abs_of_pos Real.pi_pos]
-      exact mul_le_of_le_one_right (by positivity) (Real.abs_sinc_le_one _)
-    · filter_upwards [ae_ne_zero_real] with u hu
-      simp only [sin_div_kernel_eq T hu]
-      rfl
+  have hqTail : Integrable ((Set.Ioc (-R) R)ᶜ.indicator fun u : ℝ => (π * u)⁻¹ • f (x - u)) :=
+    IntegrableOn.integrable_indicator
+      (hfx.integrableOn.bdd_smul (𝕜 := ℝ) (π * R)⁻¹
+        (by fun_prop : Measurable fun u : ℝ => (π * u)⁻¹).aestronglyMeasurable
+        (ae_restrict_of_forall_mem measurableSet_Ioc.compl hw))
+      measurableSet_Ioc.compl
+  refine (tendsto_integral_sin_mul_smul_atTop hqTail).congr fun T => ?_
+  have hk : Integrable fun u : ℝ => (Real.sin (T * u) / (π * u)) • f (x - u) :=
+    (hfx.bdd_smul (|T| / π)
+      (by fun_prop : Continuous fun u => (T / π) * Real.sinc (T * u)).aestronglyMeasurable
+      (Eventually.of_forall fun u => by
+        rw [norm_mul, Real.norm_eq_abs, abs_div, abs_of_pos Real.pi_pos, Real.norm_eq_abs]
+        exact mul_le_of_le_one_right (by positivity) (Real.abs_sinc_le_one _))).congr
+      (ae_ne_zero_real.mono fun u hu => congrArg (· • f (x - u)) (sin_div_kernel_eq T hu).symm)
   rw [intervalIntegral.integral_of_le (by linarith), ← integral_add_compl measurableSet_Ioc hk,
     add_sub_cancel_left, ← integral_indicator measurableSet_Ioc.compl]
-  refine integral_congr_ae (Eventually.of_forall fun u => ?_)
+  congr with u
   by_cases hu : u ∈ (Set.Ioc (-R) R)ᶜ
-  · simp [Set.indicator_of_mem hu, w, h0 u hu, ← smul_assoc, div_eq_mul_inv, mul_comm]
+  · simp only [Set.indicator_of_mem hu, ← smul_assoc, smul_eq_mul, div_eq_mul_inv]
   · simp [Set.indicator_of_notMem hu]
 
-/-- Principal-value convergence of the Dirichlet sinc kernel at `x` under global integrability
-of `f` and local integrability of `(f (x - u) - f x) / (π * u)` on `(-R, R)`. -/
+/-- Dirichlet sinc-kernel inversion step (unregistered `L¹` and Dini-type criterion): for `f ∈ L¹`
+and local integrability of the difference quotient `u ↦ u⁻¹ • (f (x - u) - f x)` on `(-R, R)`
+(`0 < R`), the Dirichlet sinc-kernel convolution tends to `f x` as `T → ∞`. -/
 theorem sinc_kernel_tendsto_of_integrable_local_quotient
     [CompleteSpace E] {f : ℝ → E} (hf : Integrable f) {x R : ℝ} (hR : 0 < R)
-    (hq : IntervalIntegrable
-      (fun u : ℝ => if u = 0 then 0 else (1 / (π * u) : ℂ) • (f (x - u) - f x))
-      volume (-R) R) :
+    (hq : IntervalIntegrable (fun u : ℝ => u⁻¹ • (f (x - u) - f x)) volume (-R) R) :
     Tendsto
       (fun T : ℝ => (1 / (2 * π) : ℝ) • ∫ y : ℝ, (2 * T * Real.sinc (T * (x - y)) : ℂ) • f y)
       atTop (𝓝 (f x)) := by
@@ -541,52 +464,58 @@ theorem sinc_kernel_tendsto_of_integrable_local_quotient
     (tendsto_intervalIntegral_sin_div_kernel_error hR hq)).add
     (tendsto_integral_sin_div_kernel_sub_intervalIntegral hf x hR)
   rw [one_smul, add_zero, add_zero] at hsum
-  refine hsum.congr' (Eventually.of_forall fun T => ?_)
-  dsimp only
-  have hK : IntervalIntegrable
-      (fun u : ℝ => if u = 0 then (0 : ℂ) else (Real.sin (T * u) / (π * u) : ℂ)) volume (-R) R :=
-    ((by fun_prop : Continuous fun u : ℝ => (((T / π) * Real.sinc (T * u) : ℝ) : ℂ))
-      |>.intervalIntegrable _ _).congr_ae (ae_restrict_of_ae (by
-        filter_upwards [ae_ne_zero_real] with u hu using (sin_div_kernel_eq T hu).symm))
-  have herrT : IntervalIntegrable (fun u : ℝ =>
-      (if u = 0 then (0 : ℂ) else (Real.sin (T * u) / (π * u) : ℂ)) • (f (x - u) - f x))
-      volume (-R) R := by
-    refine (hq.continuousOn_smul (Continuous.continuousOn (by fun_prop) :
-      ContinuousOn (fun u : ℝ => (Real.sin (T * u) : ℂ)) (Set.uIcc (-R) R))).congr fun u _ => ?_
-    by_cases hu : u = 0 <;> simp [hu, ← smul_assoc, div_eq_mul_inv, mul_comm]
+  refine hsum.congr fun T => ?_
+  have hK : IntervalIntegrable (fun u : ℝ => Real.sin (T * u) / (π * u)) volume (-R) R :=
+    ((by fun_prop : Continuous fun u => (T / π) * Real.sinc (T * u)).intervalIntegrable _
+      _).congr_ae (ae_restrict_of_ae (ae_ne_zero_real.mono fun u hu =>
+        (sin_div_kernel_eq T hu).symm))
+  have herrT : IntervalIntegrable
+      (fun u : ℝ => (Real.sin (T * u) / (π * u)) • (f (x - u) - f x)) volume (-R) R := by
+    refine (hq.continuousOn_smul
+      (by fun_prop : Continuous fun u : ℝ => Real.sin (T * u) / π).continuousOn).congr
+      fun u _ => ?_
+    rw [← smul_assoc, smul_eq_mul]
+    congr 1
+    ring
   rw [normalized_sinc_kernel_eq_sin_div_ae, ← intervalIntegral.integral_smul_const,
     ← intervalIntegral.integral_add ⟨hK.1.smul_const (f x), hK.2.smul_const (f x)⟩ herrT]
   simp only [← smul_add, add_sub_cancel]
 
+/-- Unconditional `L¹` and Dini-type principal-value Fourier inversion step (using the symmetric
+truncation convention of `[Perron1908]`, §5, eq. (35); not a cited endpoint of `[Perron1908]`):
+for `f ∈ L¹` with `u ↦ u⁻¹ • (f (x - u) - f x)` interval-integrable on `(-R, R)` (`0 < R`),
+`fourierInvTrunc (𝓕 f) x T → f x` as `T → ∞`. -/
+theorem fourierInvTrunc_tendsto_of_integrable_local_quotient
+    [CompleteSpace E] {f : ℝ → E} (hf : Integrable f) {x R : ℝ} (hR : 0 < R)
+    (hq : IntervalIntegrable (fun u : ℝ => u⁻¹ • (f (x - u) - f x)) volume (-R) R) :
+    Tendsto (fun T : ℝ => fourierInvTrunc (𝓕 f) x T) atTop (𝓝 (f x)) :=
+  fourierInvTrunc_tendsto_of_sinc_kernel hf
+    (sinc_kernel_tendsto_of_integrable_local_quotient hf hR hq)
+
 end
 
--- Non-vacuity check for `sinc_kernel_tendsto_of_integrable_local_quotient` on `(1 + y^2)⁻¹`.
+-- Non-vacuity check for `fourierInvTrunc_tendsto_of_integrable_local_quotient` on `(1 + y ^ 2)⁻¹`.
 private example :
-    Filter.Tendsto
-      (fun T : ℝ =>
-        (1 / (2 * π) : ℝ) •
-          ∫ y : ℝ, (2 * T * Real.sinc (T * (0 - y)) : ℂ) • (((1 + y ^ 2)⁻¹ : ℝ) : ℂ))
-      Filter.atTop (nhds (((1 + (0 : ℝ) ^ 2)⁻¹ : ℝ) : ℂ)) := by
+    Tendsto
+      (fun T : ℝ => fourierInvTrunc (𝓕 fun y : ℝ => (((1 + y ^ 2)⁻¹ : ℝ) : ℂ)) 0 T)
+      atTop (𝓝 (((1 + (0 : ℝ) ^ 2)⁻¹ : ℝ) : ℂ)) := by
   have hfR : Integrable (fun y : ℝ => (1 + y ^ 2)⁻¹) := by
     simpa [add_comm] using integrable_inv_one_add_sq
   have hf : Integrable (fun y : ℝ => (((1 + y ^ 2)⁻¹ : ℝ) : ℂ)) :=
     Complex.ofRealCLM.integrable_comp hfR
-  have hcont_q : Continuous fun u : ℝ => ((-u / (π * (1 + u ^ 2)) : ℝ) : ℂ) :=
-    Complex.continuous_ofReal.comp
-      (continuous_neg.div (continuous_const.mul (by fun_prop))
-        fun u => mul_ne_zero Real.pi_ne_zero (by positivity))
+  have hcont : Continuous fun u : ℝ => ((-u / (1 + u ^ 2) : ℝ) : ℂ) :=
+    Complex.continuous_ofReal.comp (continuous_neg.div (by fun_prop) fun u => by positivity)
   have hq : IntervalIntegrable
-      (fun u : ℝ => if u = 0 then (0 : ℂ) else
-        (1 / (π * u) : ℂ) • ((((1 + (0 - u) ^ 2)⁻¹ : ℝ) : ℂ) - (((1 + (0 : ℝ) ^ 2)⁻¹ : ℝ) : ℂ)))
+      (fun u : ℝ => u⁻¹ • ((((1 + (0 - u) ^ 2)⁻¹ : ℝ) : ℂ) - (((1 + (0 : ℝ) ^ 2)⁻¹ : ℝ) : ℂ)))
       volume (-1 : ℝ) 1 := by
-    refine (hcont_q.intervalIntegrable (-1) 1).congr_ae (ae_restrict_of_ae ?_)
-    filter_upwards [show ∀ᵐ u : ℝ, u ≠ 0 by simp [ae_iff, measure_singleton]] with u hu
-    rw [ite_eq_right hu, smul_eq_mul]
+    refine (hcont.intervalIntegrable (-1) 1).congr_ae (ae_restrict_of_ae ?_)
+    filter_upwards [ae_ne_zero_real] with u hu
+    rw [Complex.real_smul]
     push_cast
-    field_simp [Real.pi_ne_zero, hu, show (1 + u ^ 2 : ℂ) ≠ 0 by
+    field_simp [hu, show (1 + u ^ 2 : ℂ) ≠ 0 by
       exact_mod_cast (by positivity : (0 : ℝ) < 1 + u ^ 2).ne']
     ring
-  exact sinc_kernel_tendsto_of_integrable_local_quotient hf zero_lt_one hq
+  exact fourierInvTrunc_tendsto_of_integrable_local_quotient hf zero_lt_one hq
 
 end
 
