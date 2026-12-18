@@ -18,9 +18,10 @@ register_result "kubo-ando-parallel-sum" where
   topic := "matrix analysis"
   sources := [
     { paper := KuboAndo1980,
-      theorem := "Parallel addition (Eq. (2.4)), properties (I)/(II), Theorem 3.5 concavity",
+      theorem := "Parallel addition (Eq. (2.4)), properties (I)/(II), and Theorem 3.5 (I')/(II') \
+        specialized to parallel addition",
       locator := "§2 (pp. 206–207, Eq. (2.1), (2.4)–(2.5), (II)/(II)₀, PDF pp. 3–4); \
-        §3 Theorem 3.5 (p. 211, (I')–(II'), PDF p. 8)" }
+        §3 Theorem 3.5 (p. 211, (I')–(II') for parallel addition, PDF p. 8)" }
   ]
   theorems := [
     Cslib.ForMathlib.Matrix.parallelSum_eq_sub,
@@ -47,26 +48,33 @@ register_result "kubo-ando-parallel-sum" where
   scope := "Finite-dimensional matrix parallel addition parallelSum A B := (A⁻¹ + B⁻¹)⁻¹ on \
     Matrix n n 𝕜 over any [RCLike 𝕜] under the Loewner partial order (MatrixOrder). Establishes \
     positive definiteness, the Anderson–Duffin identity A - A * (A + B)⁻¹ * A, commutativity, \
-    associativity, positive scaling (for all real α), idempotence parallelSum A A = (1/2) • A, the \
+    associativity, positive scaling (for all real α), the self-parallel-sum identity \
+    parallelSum A A = (1/2) • A (idempotence of the harmonic mean 2 • parallelSum), the \
     2 × 2 block variational characterization Z ≤ parallelSum A B ↔ fromBlocks Z Z Z Z ≤ \
-    fromBlocks A 0 0 B, Loewner monotonicity (I), joint superadditivity and concavity (I'), and \
-    the transformer identity/inequality ((II)₀/(II')) for rectangular maps satisfying (Cᴴ * A * C) \
-    posDef (plus ε • 1 positive-semidefinite regularization for arbitrary singular C)."
+    fromBlocks A 0 0 B, Loewner monotonicity (I), and the specializations to parallel addition \
+    of Theorem 3.5 joint superadditivity/concavity (I') and transformer inequality (II') (plus \
+    the invertible identity (II)₀). Order, Schur, and associativity statements require A.PosDef, \
+    B.PosDef (and (Cᴴ * A * C).PosDef for exact rectangular transformers); \
+    parallelSum_conj_le_add_smul_one proves a finite-ε (ε > 0) upper bound for arbitrary singular \
+    C rather than taking the ε ↓ 0 limit defining the semidefinite extension."
 
 register_result "kubo-ando-geometric-mean" where
   title := "Kubo–Ando operator geometric mean, block Schur maximality, and HM–GM–AM inequalities"
   topic := "matrix analysis"
   sources := [
     { paper := KuboAndo1980,
-      theorem := "Geometric mean (Eq. (2.6)), Theorem 3.3, Theorem 3.5, Corollary 4.3, \
-        Theorem 4.5, Theorem 4.8",
+      theorem := "Geometric mean (Eq. (2.6)) and weighted power means #_t (§4 p. 213); \
+        specializations to # / #_t of Theorem 3.3 (IV'), Theorem 3.5 (I')/(II'), Eq. (4.1) \
+        self-adjointness, Corollary 4.3 (self-duality of #), Theorem 4.5 (HM–GM–AM), and \
+        Theorem 4.8 (I'')",
       locator := "§2 (pp. 206–207, Eq. (2.1), (2.5)–(2.6), ! ≤ # ≤ ∇, PDF pp. 3–4); \
-        §3 Theorems 3.3 & 3.5 (p. 211, PDF p. 8); \
-        §4 (pp. 213–215, Eq. (4.1)–(4.2), Cor. 4.3, Thms 4.5 & 4.8, PDF pp. 10–12)" }
+        §3 Theorems 3.3 & 3.5 (p. 211, specialized to # / #_t, PDF p. 8); \
+        §4 (pp. 213–215, Eq. (4.1)–(4.2), Cor. 4.3, Thms 4.5 & 4.8 specialized to # / #_t, \
+        PDF pp. 10–12)" }
   ]
   theorems := [
     Cslib.ForMathlib.Matrix.geomMean_mul_inv_mul_eq,
-    Cslib.ForMathlib.Matrix.eq_geomMean_of_posDef_mul_inv_mul_eq,
+    Cslib.ForMathlib.Matrix.eq_geomMean_of_posSemidef_mul_inv_mul_eq,
     Cslib.ForMathlib.Matrix.isGreatest_fromBlocks_geomMean,
     Cslib.ForMathlib.Matrix.geomMean_comm,
     Cslib.ForMathlib.Matrix.geomMean_inv,
@@ -104,14 +112,16 @@ register_result "kubo-ando-geometric-mean" where
   scope := "Finite-dimensional operator geometric mean geomMean A B := S * CFC.sqrt (S⁻¹ * B * \
     S⁻¹) * S (S := CFC.sqrt A) and weighted geometric mean geomMeanWeighted t A B := S * \
     CFC.rpow (S⁻¹ * B * S⁻¹) t * S on Matrix n n 𝕜 over [RCLike 𝕜]. Covers positive definiteness \
-    (and semidefiniteness for B), the Riccati equation X * A⁻¹ * X = B and positive definite \
+    (and semidefiniteness for B), the Riccati equation X * A⁻¹ * X = B and positive semidefinite \
     uniqueness, exact 2 × 2 block Schur maximality \
     IsGreatest {X | (fromBlocks A X X B).PosSemidef} (geomMean A B), symmetry A # B = B # A, \
-    self-duality (A # B)⁻¹ = A⁻¹ # B⁻¹, idempotence, bilinear positive scaling, Loewner \
-    monotonicity (I), transformer identity/inequality ((II)₀/(II')) and ε • 1 singular \
-    regularization, joint superadditivity and concavity (I'), the operator \
-    HM–GM–AM inequality 2 • (A : B) ≤ A # B ≤ (1/2) • (A + B), the Theorem 4.8 interchange \
-    inequality (A : C) # (B : D) ≤ (A # B) : (C # D), and weighted symmetry, self-duality, \
-    invertible congruence, and weighted HM–GM–AM inequality for t ∈ [0, 1]. Uses finite-matrix \
-    hypotheses A.PosDef (and (Cᴴ * A * C).PosDef for rectangular transformers) rather than \
-    arbitrary infinite-dimensional bounded Hilbert-space operators."
+    idempotence (Theorem 3.3 specialized to # and #_t), bilinear positive scaling, Loewner \
+    monotonicity (I), transformer identity (II)₀, and concrete # / #_t specializations of \
+    Theorem 3.5 (I')/(II'), Eq. (4.1) self-adjointness of #_t and Corollary 4.3 self-duality of \
+    #, Theorem 4.5 HM–GM–AM 2 • (A : B) ≤ A # B ≤ (1/2) • (A + B), and Theorem 4.8 (I'') \
+    (A : C) # (B : D) ≤ (A # B) : (C # D), plus weighted symmetry and weighted HM–GM–AM for \
+    t ∈ [0, 1]. Does not formalize general operator connections, integral representations, \
+    uniqueness of # as the sole self-dual connection, or extremality over all symmetric means. \
+    Uses finite-matrix hypotheses A.PosDef (and (Cᴴ * A * C).PosDef for exact rectangular \
+    transformers) rather than bounded Hilbert-space operators; the ε • 1 lemmas prove finite-ε \
+    (ε > 0) upper bounds rather than the ε ↓ 0 limit defining the semidefinite extension."
