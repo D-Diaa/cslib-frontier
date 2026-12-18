@@ -12,16 +12,16 @@ public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 public import Mathlib.Analysis.Calculus.Deriv.Basic
 public import Mathlib.Analysis.Complex.Norm
 public import Mathlib.Analysis.SpecialFunctions.Complex.Log
+public import Mathlib.Analysis.SpecialFunctions.Complex.LogBounds
 public import Mathlib.Topology.Algebra.InfiniteSum.Defs
-import Mathlib.Analysis.SpecialFunctions.Complex.LogBounds
 
 /-!
 # Logarithm truncation and tail bounds for Weierstrass products
 
 This file develops the finite truncation `Cslib.ForMathlib.Complex.partialLogSum` and infinite tail
 `Cslib.ForMathlib.Complex.logTail` of the power series `-log (1 - z) = ∑_{k=1}^∞ z^k / k` on the
-open unit disk, reusing Mathlib's `Complex.hasSum_taylorSeries_neg_log'` and
-`Complex.norm_log_one_sub_inv_add_logTaylor_neg_le` in
+open unit disk, reusing Mathlib's `Complex.logTaylor`, `Complex.hasDerivAt_logTaylor`,
+`Complex.hasSum_taylorSeries_neg_log'`, and `Complex.norm_log_one_sub_inv_add_logTaylor_neg_le` in
 `Mathlib.Analysis.SpecialFunctions.Complex.LogBounds`.
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
@@ -30,7 +30,8 @@ Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 
 ## Main definitions
 
-* `Cslib.ForMathlib.Complex.partialLogSum`: the finite truncation `∑_{k=1}^m z^k / k`.
+* `Cslib.ForMathlib.Complex.partialLogSum`: the finite truncation `∑_{k=1}^m z^k / k`, defined
+  directly as `-Complex.logTaylor (m + 1) (-z)`.
 * `Cslib.ForMathlib.Complex.logTail`: the remainder `∑_{k>m} z^k / k` as a `tsum`.
 
 ## Main results
@@ -38,6 +39,7 @@ Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 * `Cslib.ForMathlib.Complex.hasDerivAt_partialLogSum`: derivative of the finite truncation.
 * `Cslib.ForMathlib.Complex.norm_partialLogSum_le_nat_mul_max_one_norm_pow`: norm bound for
   `partialLogSum m z` on all of `ℂ`.
+* `Cslib.ForMathlib.Complex.hasSum_logTail`: shifted tail sum identity on `‖z‖ < 1`.
 * `Cslib.ForMathlib.Complex.norm_logTail_le`: bound on `‖logTail m z‖` for `‖z‖ < 1`.
 * `Cslib.ForMathlib.Complex.neg_log_one_sub_eq_partialLogSum_add_logTail`: decomposition
   `-log (1 - z) = partialLogSum m z + logTail m z` on `‖z‖ < 1`.
@@ -56,48 +58,49 @@ open Complex Finset
 
 namespace Cslib.ForMathlib.Complex
 
-/-- The finite truncation `∑_{k=1}^m z^k / k` of `-log (1 - z)`. -/
+/-- The finite truncation `∑_{k=1}^m z^k / k` of `-log (1 - z)`, realized via Mathlib's
+`Complex.logTaylor`. -/
 def partialLogSum (m : ℕ) (z : ℂ) : ℂ :=
-  ∑ k ∈ Finset.range m, z ^ (k + 1) / (k + 1)
-
-/-- Defining formula for `partialLogSum m z` as a finite sum. -/
-theorem partialLogSum_eq_sum (m : ℕ) (z : ℂ) :
-    partialLogSum m z = ∑ k ∈ Finset.range m, z ^ (k + 1) / (k + 1) := by
-  unfold partialLogSum
-  rfl
+  -Complex.logTaylor (m + 1) (-z)
 
 /-- At `m = 0`, the truncated logarithm sum vanishes identically. -/
 @[simp]
 theorem partialLogSum_zero (z : ℂ) : partialLogSum 0 z = 0 := by
-  simp [partialLogSum]
-
-/-- At `m = 1`, `partialLogSum 1 z = z`. -/
-@[simp]
-theorem partialLogSum_one (z : ℂ) : partialLogSum 1 z = z := by
-  simp [partialLogSum]
+  simp [partialLogSum, Complex.logTaylor_succ, Complex.logTaylor_zero]
 
 /-- At `z = 0`, every truncated logarithm sum vanishes. -/
 @[simp]
 theorem partialLogSum_at_zero (m : ℕ) : partialLogSum m 0 = 0 := by
-  simp [partialLogSum]
+  simp [partialLogSum, Complex.logTaylor_at_zero]
 
 /-- Recurrence for `partialLogSum` under incrementing the truncation degree. -/
 theorem partialLogSum_succ (m : ℕ) (z : ℂ) :
     partialLogSum (m + 1) z = partialLogSum m z + z ^ (m + 1) / (m + 1) := by
-  simp [partialLogSum, Finset.sum_range_succ]
+  rw [partialLogSum, partialLogSum, Complex.logTaylor_succ, Pi.add_apply, neg_add]
+  congr 1
+  rw [pow_succ', mul_assoc, ← mul_pow]
+  push_cast
+  simp [neg_div]
 
-/-- Derivative of the truncated logarithm series `partialLogSum m`. -/
+/-- At `m = 1`, `partialLogSum 1 z = z`. -/
+@[simp]
+theorem partialLogSum_one (z : ℂ) : partialLogSum 1 z = z := by
+  simp [partialLogSum_succ]
+
+/-- Explicit finite-sum formula `∑_{k=1}^m z^k / k` for `partialLogSum m z`. -/
+theorem partialLogSum_eq_sum (m : ℕ) (z : ℂ) :
+    partialLogSum m z = ∑ k ∈ Finset.range m, z ^ (k + 1) / (k + 1) := by
+  induction m with
+  | zero => simp
+  | succ m hm => rw [partialLogSum_succ, hm, Finset.sum_range_succ]
+
+/-- Derivative of the truncated logarithm series `partialLogSum m`, derived from Mathlib's
+`Complex.hasDerivAt_logTaylor`. -/
 theorem hasDerivAt_partialLogSum (m : ℕ) (z : ℂ) :
     HasDerivAt (partialLogSum m) (∑ j ∈ Finset.range m, z ^ j) z := by
-  have hsum :
-      HasDerivAt (fun w : ℂ => ∑ k ∈ Finset.range m, w ^ (k + 1) / ((k : ℂ) + 1))
-        (∑ k ∈ Finset.range m, z ^ k) z := by
-    refine HasDerivAt.fun_sum fun k _ => ?_
-    have hk : ((k : ℂ) + 1) ≠ 0 := by
-      exact_mod_cast Nat.succ_ne_zero k
-    simpa [hk] using ((hasDerivAt_pow (k + 1) z).div_const ((k : ℂ) + 1))
-  rw [funext (partialLogSum_eq_sum m)]
-  exact hsum
+  refine (((Complex.hasDerivAt_logTaylor m (-z)).comp z
+    (hasDerivAt_id z).neg).neg).congr_deriv ?_
+  simp [← mul_pow]
 
 /-- Each truncated logarithm sum `partialLogSum m` is entire. -/
 @[fun_prop]
@@ -136,40 +139,27 @@ theorem logTail_eq_tsum (m : ℕ) (z : ℂ) :
   unfold logTail
   rfl
 
-/-- On the open unit disk, the tail series of `-log (1 - z)` is summable. -/
-theorem summable_logTail {z : ℂ} (hz : ‖z‖ < 1) (m : ℕ) :
-    Summable (fun k => z ^ (m + 1 + k) / ((m + 1 + k) : ℂ)) := by
-  have hshift := (summable_nat_add_iff m).2 (Complex.hasSum_taylorSeries_neg_log' hz).summable
-  refine hshift.congr fun k => ?_
+/-- On the open unit disk, the tail series of `-log (1 - z)` sums to
+`-log (1 - z) - partialLogSum m z`. -/
+theorem hasSum_logTail {z : ℂ} (hz : ‖z‖ < 1) (m : ℕ) :
+    HasSum (fun k => z ^ (m + 1 + k) / ((m + 1 + k) : ℂ))
+      (-Complex.log (1 - z) - partialLogSum m z) := by
+  have hshift := (hasSum_nat_add_iff' m).2 (Complex.hasSum_taylorSeries_neg_log' hz)
+  rw [← partialLogSum_eq_sum] at hshift
+  refine hshift.congr_fun fun k => ?_
   have hidx : k + m + 1 = m + 1 + k := by omega
   rw [hidx]
   simp [Nat.cast_add, add_assoc, add_comm, add_left_comm]
+
+/-- On the open unit disk, the tail series of `-log (1 - z)` is summable. -/
+theorem summable_logTail {z : ℂ} (hz : ‖z‖ < 1) (m : ℕ) :
+    Summable (fun k => z ^ (m + 1 + k) / ((m + 1 + k) : ℂ)) :=
+  (hasSum_logTail hz m).summable
 
 /-- Decomposition of `-log (1 - z)` into `partialLogSum m z + logTail m z` for `‖z‖ < 1`. -/
 theorem neg_log_one_sub_eq_partialLogSum_add_logTail {z : ℂ} (hz : ‖z‖ < 1) (m : ℕ) :
     -Complex.log (1 - z) = partialLogSum m z + logTail m z := by
-  have hsum := Complex.hasSum_taylorSeries_neg_log' hz
-  have hdecomp := hsum.summable.sum_add_tsum_nat_add m
-  rw [← hsum.tsum_eq, ← hdecomp, partialLogSum_eq_sum, logTail_eq_tsum]
-  congr 1
-  refine tsum_congr fun k => ?_
-  have hidx : k + m + 1 = m + 1 + k := by omega
-  rw [hidx]
-  simp [Nat.cast_add, add_assoc, add_comm, add_left_comm]
-
-private lemma logTaylor_neg_eq_neg_partialLogSum (m : ℕ) (z : ℂ) :
-    Complex.logTaylor (m + 1) (-z) = -partialLogSum m z := by
-  induction m with
-  | zero => simp [Complex.logTaylor_succ, Complex.logTaylor_zero]
-  | succ m hm =>
-      rw [Complex.logTaylor_succ, Pi.add_apply, hm, partialLogSum_succ]
-      have hsign : (-1 : ℂ) ^ (m + 2) * (-z) ^ (m + 1) = -z ^ (m + 1) := by
-        calc (-1 : ℂ) ^ (m + 2) * (-z) ^ (m + 1)
-            = (-1 : ℂ) * ((-1 : ℂ) ^ (m + 1) * (-z) ^ (m + 1)) := by ring
-          _ = (-1 : ℂ) * ((-1 : ℂ) * -z) ^ (m + 1) := by rw [← mul_pow]
-          _ = -z ^ (m + 1) := by ring
-      push_cast
-      linear_combination hsign / ((m : ℂ) + 1)
+  rw [logTail_eq_tsum, (hasSum_logTail hz m).tsum_eq, add_sub_cancel]
 
 /-- Sharp tail bound `‖logTail m z‖ ≤ ‖z‖^(m+1) * (1 - ‖z‖)⁻¹ / (m + 1)` for `‖z‖ < 1`,
 obtained from Mathlib's `Complex.norm_log_one_sub_inv_add_logTaylor_neg_le`. -/
@@ -181,9 +171,8 @@ theorem norm_logTail_le {z : ℂ} (hz : ‖z‖ < 1) (m : ℕ) :
   have hlog_inv : Complex.log (1 - z)⁻¹ = -Complex.log (1 - z) :=
     Complex.log_inv _ (Complex.slitPlane_arg_ne_pi hslit)
   have htail : logTail m z = Complex.log (1 - z)⁻¹ + Complex.logTaylor (m + 1) (-z) := by
-    have h := neg_log_one_sub_eq_partialLogSum_add_logTail hz m
-    rw [hlog_inv, logTaylor_neg_eq_neg_partialLogSum]
-    linear_combination -h
+    rw [logTail_eq_tsum, (hasSum_logTail hz m).tsum_eq, hlog_inv, partialLogSum]
+    ring
   rw [htail]
   exact Complex.norm_log_one_sub_inv_add_logTaylor_neg_le m hz
 

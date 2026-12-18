@@ -21,10 +21,11 @@ import Mathlib.Analysis.Normed.Module.MultipliableUniformlyOn
 
 We define the Weierstrass elementary factors
 `E_m(z) = (1 - z) * exp (∑_{k=1}^m z^k / k)` as `Cslib.ForMathlib.Complex.weierstrassFactor`,
-matching the primary factors `(1 - x / ξ_μ) exp (Q_μ(x))` of [Hadamard1893] §1 eq. (1) (p. 171),
-and prove their basic analytic properties, power bounds near the origin, lower bounds on
-`Real.log ‖E_m(z)‖`, and locally uniform convergence criteria for scaled factor products.
-Full finite-order Hadamard factorization is deferred to a follow-up PR.
+matching the primary-factor form `(1 - x / ξ_μ) exp (Q_μ(x))` of [Hadamard1893] §1 eq. (1)
+(p. 171), and prove their basic analytic properties, power bounds near the origin, lower bounds on
+`Real.log ‖E_m(z)‖`, and locally uniform convergence criteria for scaled factor products as
+building blocks toward the full finite-order Hadamard factorization theorem
+(`e^{G(x)} ∏ E_m(z / a_n)`).
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source modules
@@ -145,21 +146,12 @@ theorem deriv_weierstrassFactor_div_at_self (m : ℕ) {a : ℂ} (ha : a ≠ 0) :
 /-- The elementary factor `z ↦ E_m(z / a)` has a simple zero at `a ≠ 0`. -/
 theorem analyticOrderAt_weierstrassFactor_div_self (m : ℕ) {a : ℂ} (ha : a ≠ 0) :
     analyticOrderAt (fun z : ℂ => weierstrassFactor m (z / a)) a = (1 : ℕ∞) := by
-  let F : ℂ → ℂ := fun z => weierstrassFactor m (z / a)
-  let g : ℂ → ℂ := fun z => (-a⁻¹) * Complex.exp (partialLogSum m (z / a))
-  have hF : AnalyticAt ℂ F a := by
-    have hd : Differentiable ℂ F := by fun_prop
-    exact Differentiable.analyticAt hd a
-  have hg : AnalyticAt ℂ g a := by
-    have hd : Differentiable ℂ g := by fun_prop
-    exact Differentiable.analyticAt hd a
-  have hg0 : g a ≠ 0 := mul_ne_zero (neg_ne_zero.mpr (inv_ne_zero ha)) (Complex.exp_ne_zero _)
-  refine (hF.analyticOrderAt_eq_natCast (n := 1)).2 ⟨g, hg, hg0, Filter.Eventually.of_forall ?_⟩
-  intro z
-  have hlin : 1 - z / a = (z - a) * (-a⁻¹) := by
-    field_simp [ha]
-    ring
-  simp only [F, g, pow_one, smul_eq_mul, weierstrassFactor_def, hlin, mul_assoc]
+  have hF : AnalyticAt ℂ (fun z => weierstrassFactor m (z / a)) a :=
+    (show Differentiable ℂ (fun z => weierstrassFactor m (z / a)) by fun_prop).analyticAt a
+  refine hF.analyticOrderAt_eq_one_of_zero_deriv_ne_zero
+    ((weierstrassFactor_div_eq_zero_iff m ha).2 rfl) ?_
+  rw [deriv_weierstrassFactor_div_at_self m ha]
+  exact div_ne_zero (neg_ne_zero.mpr (Complex.exp_ne_zero _)) ha
 
 /-- The natural-valued analytic order of `z ↦ E_m(z / a)` at `a ≠ 0` is `1`. -/
 theorem analyticOrderNatAt_weierstrassFactor_div_self (m : ℕ) {a : ℂ} (ha : a ≠ 0) :

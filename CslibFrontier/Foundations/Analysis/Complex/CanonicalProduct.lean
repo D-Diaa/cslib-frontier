@@ -14,7 +14,6 @@ public import Mathlib.Analysis.Calculus.LogDeriv
 public import Mathlib.Topology.Algebra.InfiniteSum.UniformOn
 import Mathlib.Analysis.Calculus.LogDerivUniformlyOn
 import Mathlib.Analysis.Normed.Module.MultipliableUniformlyOn
-import Mathlib.Analysis.PSeries
 import Mathlib.Analysis.SpecialFunctions.Log.Summable
 
 /-!
@@ -24,13 +23,12 @@ This file defines Weierstrass canonical products
 `Cslib.ForMathlib.Complex.canonicalProduct m a z = ∏' n, weierstrassFactor m (z / a n)`
 for a nonzero sequence `a : ℕ → ℂ` satisfying `∑ ‖a n‖⁻¹ ^ (m + 1) < ∞`, corresponding to the
 infinite primary-factor product `∏ (1 - x / ξ_μ) exp (Q_μ(x))` of genus `m` in [Hadamard1893]
-§1 eq. (1) (p. 171), together with the bounded-multiplier uniform convergence helper
-`Cslib.ForMathlib.Complex.tendstoUniformlyOn_mul_left_bounded`. Full finite-order Hadamard
-factorization is deferred to a follow-up PR.
+§1 eq. (1) (p. 171), as the named canonical-product building block toward the full finite-order
+Hadamard factorization theorem `F(z) = e^{G(z)} ∏ E_m(z / a_n)` (deferred to a follow-up PR).
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
-`471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source modules
-`PrimeNumberTheoremAnd.Mathlib.Analysis.Complex.CanonicalProduct` and `LocallyUniformLimit`).
+`471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source module
+`PrimeNumberTheoremAnd.Mathlib.Analysis.Complex.CanonicalProduct`).
 
 ## Main definitions
 
@@ -38,8 +36,6 @@ Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 
 ## Main results
 
-* `Cslib.ForMathlib.Complex.tendstoUniformlyOn_mul_left_bounded`: uniform convergence on a set
-  is preserved under left multiplication by a bounded function.
 * `Cslib.ForMathlib.Complex.hasProdLocallyUniformlyOn_canonicalProduct`: locally uniform
   convergence on `ℂ`.
 * `Cslib.ForMathlib.Complex.differentiable_canonicalProduct`: holomorphicity on all of `ℂ`.
@@ -63,30 +59,6 @@ noncomputable section
 open Complex Filter Topology
 
 namespace Cslib.ForMathlib.Complex
-
-/-- Uniform convergence on `K` is preserved under left multiplication by a function bounded on
-`K`. -/
-theorem tendstoUniformlyOn_mul_left_bounded {ι α R : Type*} [SeminormedRing R]
-    {p : Filter ι} {K : Set α} {F : ι → α → R} {f h : α → R}
-    (hF : TendstoUniformlyOn F f p K) (hh : ∃ C, ∀ x ∈ K, ‖h x‖ ≤ C) :
-    TendstoUniformlyOn (fun n x => h x * F n x) (fun x => h x * f x) p K := by
-  intro u hu
-  rcases Metric.mem_uniformity_dist.1 hu with ⟨ε, hεpos, hεu⟩
-  rcases hh with ⟨C, hC⟩
-  set C' : ℝ := max C 1
-  have hC'pos : 0 < C' := lt_of_lt_of_le one_pos (le_max_right _ _)
-  have hC' : ∀ x ∈ K, ‖h x‖ ≤ C' := fun x hx => (hC x hx).trans (le_max_left _ _)
-  have hv : {p : R × R | dist p.1 p.2 < ε / C'} ∈ uniformity R :=
-    Metric.mem_uniformity_dist.2 ⟨ε / C', div_pos hεpos hC'pos, fun _ _ hab => hab⟩
-  filter_upwards [hF _ hv] with n hn x hxK
-  have hn' : ‖f x - F n x‖ < ε / C' := by simpa [dist_eq_norm] using hn x hxK
-  refine hεu ?_
-  rw [dist_eq_norm, ← mul_sub]
-  calc ‖h x * (f x - F n x)‖
-      ≤ ‖h x‖ * ‖f x - F n x‖ := norm_mul_le _ _
-    _ ≤ C' * ‖f x - F n x‖ := mul_le_mul_of_nonneg_right (hC' x hxK) (norm_nonneg _)
-    _ < C' * (ε / C') := mul_lt_mul_of_pos_left hn' hC'pos
-    _ = ε := mul_div_cancel₀ ε hC'pos.ne'
 
 /-- The canonical product `∏' n, E_m(z / a_n)` attached to a sequence `a : ℕ → ℂ`. -/
 def canonicalProduct (m : ℕ) (a : ℕ → ℂ) (z : ℂ) : ℂ :=
@@ -154,21 +126,10 @@ theorem analyticOnNhd_canonicalProduct {m : ℕ} {a : ℕ → ℂ}
   (differentiableOn_univ.mpr (differentiable_canonicalProduct h_sum h_nonzero)).analyticOnNhd
     isOpen_univ
 
-/-- The canonical product vanishes at each prescribed zero `a n`. -/
-theorem canonicalProduct_apply_eq_zero {m : ℕ} {a : ℕ → ℂ}
-    (h_sum : Summable (fun n : ℕ => ‖a n‖⁻¹ ^ (m + 1))) (h_nonzero : ∀ n, a n ≠ 0) (n : ℕ) :
-    canonicalProduct m a (a n) = 0 := by
-  let f : ℕ → ℂ := fun k => weierstrassFactor m (a n / a k)
-  have hmult : Multipliable f :=
-    (multipliableLocallyUniformlyOn_canonicalProduct h_sum h_nonzero).multipliable (by simp)
-  have htend :
-      Tendsto (fun N : ℕ => ∏ k ∈ Finset.range N, f k) Filter.atTop
-        (𝓝 (canonicalProduct m a (a n))) := by
-    simpa [f, canonicalProduct_def] using hmult.hasProd.tendsto_prod_nat
-  have hzero : (fun N : ℕ => ∏ k ∈ Finset.range N, f k) =ᶠ[Filter.atTop] fun _ => (0 : ℂ) := by
-    refine Filter.eventually_atTop.2 ⟨n + 1, fun N hN => ?_⟩
-    exact Finset.prod_eq_zero (i := n) (Finset.mem_range.mpr (by omega)) (by simp [f, h_nonzero n])
-  exact tendsto_nhds_unique_of_eventuallyEq htend tendsto_const_nhds hzero
+/-- The canonical product vanishes at each prescribed zero `a n` whenever `a n ≠ 0`. -/
+theorem canonicalProduct_apply_eq_zero {m : ℕ} {a : ℕ → ℂ} {n : ℕ} (han : a n ≠ 0) :
+    canonicalProduct m a (a n) = 0 :=
+  tprod_of_exists_eq_zero ⟨n, by simp [han]⟩
 
 /-- Away from `Set.range a`, the canonical product is nonzero. -/
 theorem canonicalProduct_ne_zero {m : ℕ} {a : ℕ → ℂ}
@@ -193,7 +154,7 @@ theorem canonicalProduct_eq_zero_iff {m : ℕ} {a : ℕ → ℂ}
   · by_contra hzrange
     exact canonicalProduct_ne_zero h_sum h_nonzero hzrange hz0
   · rintro ⟨n, rfl⟩
-    exact canonicalProduct_apply_eq_zero h_sum h_nonzero n
+    exact canonicalProduct_apply_eq_zero (h_nonzero n)
 
 /-- Logarithmic derivative of a scaled Weierstrass factor `w ↦ E_m(w / a)` at `z ≠ a`. -/
 theorem logDeriv_weierstrassFactor_div (m : ℕ) {a z : ℂ} (ha : a ≠ 0) (hz : z ≠ a) :
@@ -305,22 +266,8 @@ theorem logDeriv_canonicalProduct_one_eq_tsum {a : ℕ → ℂ}
 
 private example : canonicalProduct 1 (fun n : ℕ => ((n + 1 : ℕ) : ℂ)) 0 = 1 := by simp
 
-private lemma summable_nat_succ_inv_sq :
-    Summable (fun n : ℕ => ‖((n + 1 : ℕ) : ℂ)‖⁻¹ ^ (2 : ℕ)) := by
-  have hp : Summable (fun n : ℕ => ((n : ℝ) ^ (2 : ℝ))⁻¹) :=
-    Real.summable_nat_rpow_inv.2 (by norm_num)
-  refine ((summable_nat_add_iff 1).2 hp).congr fun n => ?_
-  rw [Complex.norm_natCast, inv_pow, Real.rpow_two]
-
 private example : canonicalProduct 1 (fun n : ℕ => ((n + 1 : ℕ) : ℂ)) 1 = 0 := by
-  have hnz : ∀ n : ℕ, ((n + 1 : ℕ) : ℂ) ≠ 0 := fun n => Nat.cast_ne_zero.2 (Nat.succ_ne_zero n)
-  simpa using canonicalProduct_apply_eq_zero summable_nat_succ_inv_sq hnz 0
-
-private example {K : Set ℂ} (hK : IsCompact K) (h : ℂ → ℂ) (hb : ∃ C, ∀ z ∈ K, ‖h z‖ ≤ C) :
-    TendstoUniformlyOn (fun s z => h z * ∏ n ∈ s, weierstrassFactor 1 (z / ((n + 1 : ℕ) : ℂ)))
-      (fun z => h z * canonicalProduct 1 (fun n : ℕ => ((n + 1 : ℕ) : ℂ)) z) Filter.atTop K := by
-  have hnz : ∀ n : ℕ, ((n + 1 : ℕ) : ℂ) ≠ 0 := fun n => Nat.cast_ne_zero.2 (Nat.succ_ne_zero n)
-  exact tendstoUniformlyOn_mul_left_bounded
-    (canonicalProduct_converges_uniformOn_compact summable_nat_succ_inv_sq hnz K hK) hb
+  simpa using canonicalProduct_apply_eq_zero (m := 1) (n := 0)
+    (a := fun n : ℕ => ((n + 1 : ℕ) : ℂ)) (by norm_num)
 
 end Cslib.ForMathlib.Complex
