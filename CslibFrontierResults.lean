@@ -17,6 +17,7 @@ import CslibFrontierResults.Entries.BasisPartitions
 import CslibFrontierResults.Entries.EilenbergVariety
 import CslibFrontierResults.Entries.SubclassNaturalProofBarrier
 import CslibFrontierResults.Entries.BorodinCookSorting
+import CslibFrontierResults.Entries.ExpPolyHadamard
 import CslibFrontierResults.Entries.WeightedLeastSquares
 import CslibFrontierResults.Entries.CleveCoinFlip
 import CslibFrontierResults.Entries.DecisionTreeRevealment
@@ -55,6 +56,7 @@ import CslibFrontierResults.Entries.HadamardDeterminant
 import CslibFrontierResults.Entries.WagnerFischerTraceEquivalence
 import CslibFrontierResults.Entries.QueryDegreeSeparation
 import CslibFrontierResults.Entries.PermanentXorGadget
+import CslibFrontierResults.Entries.DedekindZetaEulerProduct
 import CslibFrontierResults.Entries.SemanticResXor
 import CslibFrontierResults.Entries.AbiteboulVianuUnordered
 import CslibFrontierResults.Entries.ODonnellCorrelationImmunity
@@ -128,6 +130,7 @@ import CslibFrontierResults.Entries.LinearMinimumSpanningForest
 import CslibFrontierResults.Entries.BoundedSimultaneousMessages
 import CslibFrontierResults.Entries.EzraGarbuzFourAgents
 import CslibFrontierResults.Entries.SpernerSimplex
+import CslibFrontierResults.Entries.IMM
 import CslibFrontierResults.Entries.Crown
 import CslibFrontierResults.Entries.HadamardRigidity
 import CslibFrontierResults.Entries.ODonnellLargeCoefficient

@@ -40,6 +40,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
 import Mathlib.MeasureTheory.Integral.Prod
 import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
+import Mathlib.Tactic.ComputeDegree
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -61,11 +62,22 @@ on the discrete Rademacher cube:
   application of Beckner's Lemma 1 (`eLpNorm_twoPointOp_le`) and Lemma 2
   (`eLpNorm_kernelOp_prod_le`) gives `‖T_ω^{(N)}‖_{L^p → L^q} ≤ 1` on `(Fin N → Bool)` with
   `T_ω^{(N)}(φ_{N,m}) = ω^m φ_{N,m}`.
-* **Krawtchouk-to-Hermite CLT** (`tendsto_expect_rpow_norm_poly`, `eLpNorm_mehlerOp_poly_le`,
-  `mehlerCLM`, `eLpNorm_mehlerOp_le`): uniform subgaussian moment bounds on normalized Rademacher
-  sums yield Beckner's contraction `‖mehlerOp ω f‖_{L^q(stdGaussian)} ≤ ‖f‖_{L^p(stdGaussian)}`
-  on all polynomials (`1 < p ≤ 2`), extend continuously to `mehlerCLM : L^p →L[ℂ] L^q`, and
-  identify `mehlerCLM` with `mehlerOp ω` on `L^2(stdGaussian)` for `1 < p < 2`.
+* **Krawtchouk-to-Hermite CLT** (`eLpNorm_mehlerOp_poly_le`): uniform subgaussian moment bounds
+  on normalized Rademacher sums transfer the cube contraction to Beckner's polynomial contraction
+  `‖mehlerOp ω P‖_{L^q(stdGaussian)} ≤ ‖P‖_{L^p(stdGaussian)}` for `1 < p ≤ 2`. The continuous
+  extension `mehlerCLM` and the `L^2` identification `eLpNorm_mehlerOp_le` live in
+  `MehlerHermite`.
+
+## Main results
+
+* `Cslib.ForMathlib.Analysis.Fourier.mehlerOp_hermite` and `mehlerOp_hermite_sum`: Hermite
+  polynomials are eigenfunctions of `mehlerOp (I * r)` for every `r : ℝ`.
+* `Cslib.ForMathlib.Analysis.Fourier.eLpNorm_rademacherOp_le`: the discrete cube contraction
+  `L^p(bernoulliPi N) → L^q(bernoulliPi N)` for `ω = i √(p - 1)`.
+* `Cslib.ForMathlib.Analysis.Fourier.memLp_poly_stdGaussian`: polynomials lie in every
+  `L^r(stdGaussian)`.
+* `Cslib.ForMathlib.Analysis.Fourier.eLpNorm_mehlerOp_poly_le`: Beckner's Theorem 2 on
+  polynomials.
 
 ## References
 
@@ -246,36 +258,11 @@ theorem mehlerOp_one (r x : ℝ) :
   have hne : (√(2 * π) * √(1 + r ^ 2) : ℂ) ≠ 0 := by positivity
   exact inv_mul_cancel₀ hne
 
-private lemma mehlerKernel_gaussian_hasDerivAt (r x y : ℝ) :
-    HasDerivAt (fun t : ℝ => mehlerKernel (I * ↑r) x t * ↑(gaussianPDFReal 0 1 t))
-      (-(((y : ℂ) - I * ↑r * ↑x) / ((1 + r ^ 2 : ℝ) : ℂ)) *
-        (mehlerKernel (I * ↑r) x y * ↑(gaussianPDFReal 0 1 y))) y := by
-  have h1r : (0 : ℝ) < 1 + r ^ 2 := by positivity
-  have hfn : (fun t : ℝ => mehlerKernel (I * ↑r) x t * ↑(gaussianPDFReal 0 1 t)) =
-      fun t : ℝ => ↑((√(2 * π) * √(1 + r ^ 2))⁻¹) *
-        cexp (-((2 * (1 + r ^ 2) : ℝ)⁻¹ : ℂ) * (t : ℂ) ^ 2 +
-          (I * ↑r * ↑x / ((1 + r ^ 2 : ℝ) : ℂ)) * (t : ℂ) +
-          -((I * ↑r) ^ 2 * (x : ℂ) ^ 2 / (2 * ((1 + r ^ 2 : ℝ) : ℂ)))) :=
-    funext (mehlerKernel_mul_gaussian_eq r x)
-  rw [hfn]
-  have hid : HasDerivAt (fun t : ℝ => (t : ℂ)) 1 y := Complex.ofRealCLM.hasDerivAt
-  have hexp_d : HasDerivAt
-      (fun t : ℝ => -((2 * (1 + r ^ 2) : ℝ)⁻¹ : ℂ) * (t : ℂ) ^ 2 +
-        (I * ↑r * ↑x / ((1 + r ^ 2 : ℝ) : ℂ)) * (t : ℂ) +
-        -((I * ↑r) ^ 2 * (x : ℂ) ^ 2 / (2 * ((1 + r ^ 2 : ℝ) : ℂ))))
-      (-((2 * (1 + r ^ 2) : ℝ)⁻¹ : ℂ) * (2 * (y : ℂ) * 1) +
-        (I * ↑r * ↑x / ((1 + r ^ 2 : ℝ) : ℂ)) * 1) y := by
-    refine (((hid.pow 2).const_mul _).add (hid.const_mul _)).add_const _ |>.congr_deriv ?_
-    ring
-  have hc := (HasDerivAt.cexp hexp_d).const_mul (↑((√(2 * π) * √(1 + r ^ 2))⁻¹) : ℂ)
-  refine hc.congr_deriv ?_
-  have hcoeff : (-((2 * (1 + r ^ 2) : ℝ)⁻¹ : ℂ) * (2 * (y : ℂ) * 1) +
-      (I * ↑r * ↑x / ((1 + r ^ 2 : ℝ) : ℂ)) * 1) =
-      -(((y : ℂ) - I * ↑r * ↑x) / ((1 + r ^ 2 : ℝ) : ℂ)) := by
-    have hne : ((1 + r ^ 2 : ℝ) : ℂ) ≠ 0 := by exact_mod_cast h1r.ne'
-    push_cast; field_simp; ring
-  rw [hcoeff, mehlerKernel_mul_gaussian_eq r x y]
-  ring
+private lemma mehlerOp_eq_integral_volume (r x : ℝ) (f : ℝ → ℂ) :
+    mehlerOp (I * ↑r) f x =
+      ∫ y : ℝ, f y * (mehlerKernel (I * ↑r) x y * ↑(gaussianPDFReal 0 1 y)) := by
+  rw [mehlerOp_apply, stdGaussian, integral_gaussianReal_eq_integral_smul one_ne_zero]
+  exact integral_congr_ae <| .of_forall fun y => by simp only [real_smul]; ring
 
 private lemma mehlerOp_X_mul_eval (r x : ℝ) (Q : ℂ[X]) :
     mehlerOp (I * ↑r) (fun y => (Polynomial.X * Q).eval (y : ℂ)) x =
@@ -283,41 +270,47 @@ private lemma mehlerOp_X_mul_eval (r x : ℝ) (Q : ℂ[X]) :
         (1 - (I * ↑r) ^ 2) *
           mehlerOp (I * ↑r) (fun y => (Polynomial.derivative Q).eval (y : ℂ)) x := by
   have h1r : (1 - (I * (r : ℂ)) ^ 2 : ℂ) = ((1 + r ^ 2 : ℝ) : ℂ) := by
-    push_cast; rw [mul_pow, I_sq]; ring
+    push_cast
+    rw [mul_pow, I_sq]
+    ring
+  have hne : ((1 + r ^ 2 : ℝ) : ℂ) ≠ 0 := by
+    exact_mod_cast (by positivity : (0 : ℝ) < 1 + r ^ 2).ne'
   set K : ℝ → ℂ := fun y => mehlerKernel (I * ↑r) x y * ↑(gaussianPDFReal 0 1 y)
   set K' : ℝ → ℂ := fun y => -(((y : ℂ) - I * ↑r * ↑x) / ((1 + r ^ 2 : ℝ) : ℂ)) * K y
-  have hK' : ∀ y : ℝ, HasDerivAt K (K' y) y := mehlerKernel_gaussian_hasDerivAt r x
-  have hQ_d : ∀ y : ℝ, HasDerivAt (fun t : ℝ => Q.eval (t : ℂ))
-      ((Polynomial.derivative Q).eval (y : ℂ)) y := fun y => by
-    simpa using (Q.hasDerivAt (y : ℂ)).comp_ofReal
-  have hint_prod : Integrable (fun y : ℝ => Q.eval (y : ℂ) * K' y) volume := by
-    have h1 := (integrable_poly_mul_mehlerKernel_gaussian r x (Polynomial.X * Q)).add
-      ((integrable_poly_mul_mehlerKernel_gaussian r x Q).const_mul (-(I * ↑r * ↑x)))
-    refine (h1.div_const (-((1 + r ^ 2 : ℝ) : ℂ))).congr (Eventually.of_forall fun y => ?_)
-    dsimp [K']; rw [Polynomial.eval_mul, Polynomial.eval_X]; ring
-  have hint_der : Integrable (fun y : ℝ => (Polynomial.derivative Q).eval (y : ℂ) * K y)
-      volume :=
-    integrable_poly_mul_mehlerKernel_gaussian r x (Polynomial.derivative Q)
-  have h_ibp := integral_mul_deriv_eq_deriv_mul_of_integrable
-    (fun y _ => hQ_d y) (fun y _ => hK' y) hint_prod hint_der
-    (integrable_poly_mul_mehlerKernel_gaussian r x Q)
-  have h_pt : ∀ y : ℝ, (Polynomial.X * Q).eval (y : ℂ) * K y =
-      (I * ↑r * ↑x) * (Q.eval (y : ℂ) * K y) -
-        (1 - (I * ↑r) ^ 2) * (Q.eval (y : ℂ) * K' y) := by
-    intro y
-    have hne : ((1 + r ^ 2 : ℝ) : ℂ) ≠ 0 := by
-      exact_mod_cast (by positivity : (0 : ℝ) < 1 + r ^ 2).ne'
-    dsimp [K']
-    rw [h1r, Polynomial.eval_mul, Polynomial.eval_X]
-    field_simp; ring
-  have heval (R : ℂ[X]) : mehlerOp (I * ↑r) (fun y => R.eval (y : ℂ)) x =
-      ∫ y : ℝ, R.eval (y : ℂ) * K y := by
-    rw [mehlerOp_apply, stdGaussian, integral_gaussianReal_eq_integral_smul one_ne_zero]
-    refine integral_congr_ae (Eventually.of_forall fun y => ?_)
-    simp only [real_smul, K]
+  have hK' (y : ℝ) : HasDerivAt K (K' y) y := by
+    have hfn : K = fun t : ℝ => ↑((√(2 * π) * √(1 + r ^ 2))⁻¹) *
+        cexp (-((2 * (1 + r ^ 2) : ℝ)⁻¹ : ℂ) * (t : ℂ) ^ 2 +
+          (I * ↑r * ↑x / ((1 + r ^ 2 : ℝ) : ℂ)) * (t : ℂ) +
+          -((I * ↑r) ^ 2 * (x : ℂ) ^ 2 / (2 * ((1 + r ^ 2 : ℝ) : ℂ)))) :=
+      funext (mehlerKernel_mul_gaussian_eq r x)
+    have hid : HasDerivAt (fun t : ℝ => (t : ℂ)) 1 y := Complex.ofRealCLM.hasDerivAt
+    rw [hfn]
+    refine (((((hid.pow 2).const_mul _).add (hid.const_mul _)).add_const _).cexp.const_mul
+      _).congr_deriv ?_
+    simp only [K', K, mehlerKernel_mul_gaussian_eq r x y, Nat.cast_ofNat, Nat.reduceSub, pow_one,
+      Pi.add_apply, Pi.pow_apply]
+    push_cast
+    field_simp
     ring
-  rw [heval (Polynomial.X * Q), heval Q, heval (Polynomial.derivative Q)]
-  simp_rw [h_pt]
+  have hint_prod : Integrable (fun y : ℝ => Q.eval (y : ℂ) * K' y) volume :=
+    (((integrable_poly_mul_mehlerKernel_gaussian r x (Polynomial.X * Q)).add
+      ((integrable_poly_mul_mehlerKernel_gaussian r x Q).const_mul (-(I * ↑r * ↑x)))).div_const
+      (-((1 + r ^ 2 : ℝ) : ℂ))).congr <| .of_forall fun y => by
+        dsimp [K']
+        rw [Polynomial.eval_mul, Polynomial.eval_X]
+        ring
+  have h_ibp := integral_mul_deriv_eq_deriv_mul_of_integrable
+    (fun y _ => by simpa using (Q.hasDerivAt (y : ℂ)).comp_ofReal) (fun y _ => hK' y) hint_prod
+    (integrable_poly_mul_mehlerKernel_gaussian r x (Polynomial.derivative Q))
+    (integrable_poly_mul_mehlerKernel_gaussian r x Q)
+  rw [mehlerOp_eq_integral_volume, mehlerOp_eq_integral_volume, mehlerOp_eq_integral_volume]
+  have h_pt (y : ℝ) : (Polynomial.X * Q).eval (y : ℂ) * K y =
+      (I * ↑r * ↑x) * (Q.eval (y : ℂ) * K y) - (1 - (I * ↑r) ^ 2) * (Q.eval (y : ℂ) * K' y) := by
+    simp only [K', h1r, Polynomial.eval_mul, Polynomial.eval_X]
+    field_simp; ring
+  simp_rw [show ∀ R : ℂ[X], (∫ y : ℝ, R.eval (y : ℂ) *
+      (mehlerKernel (I * ↑r) x y * ↑(gaussianPDFReal 0 1 y))) =
+      ∫ y : ℝ, R.eval (y : ℂ) * K y from fun _ => rfl, h_pt]
   rw [integral_sub ((integrable_poly_mul_mehlerKernel_gaussian r x Q).const_mul _)
     (hint_prod.const_mul _), integral_const_mul, integral_const_mul, h_ibp, mul_neg,
     sub_neg_eq_add]
@@ -327,13 +320,7 @@ theorem mehlerOp_add_poly (r x : ℝ) (P Q : ℂ[X]) :
     mehlerOp (I * ↑r) (fun y => (P + Q).eval (y : ℂ)) x =
       mehlerOp (I * ↑r) (fun y => P.eval (y : ℂ)) x +
         mehlerOp (I * ↑r) (fun y => Q.eval (y : ℂ)) x := by
-  have heval (R : ℂ[X]) : mehlerOp (I * ↑r) (fun y => R.eval (y : ℂ)) x =
-      ∫ y : ℝ, R.eval (y : ℂ) * (mehlerKernel (I * ↑r) x y * ↑(gaussianPDFReal 0 1 y)) := by
-    rw [mehlerOp_apply, stdGaussian, integral_gaussianReal_eq_integral_smul one_ne_zero]
-    refine integral_congr_ae (Eventually.of_forall fun y => ?_)
-    simp only [real_smul]; ring
-  rw [heval (P + Q), heval P, heval Q]
-  simp_rw [Polynomial.eval_add, add_mul]
+  simp_rw [mehlerOp_eq_integral_volume, Polynomial.eval_add, add_mul]
   exact integral_add (integrable_poly_mul_mehlerKernel_gaussian r x P)
     (integrable_poly_mul_mehlerKernel_gaussian r x Q)
 
@@ -344,58 +331,32 @@ theorem mehlerOp_smul_poly (r x : ℝ) (c : ℂ) (P : ℂ[X]) :
   simp_rw [mehlerOp_apply, Polynomial.eval_smul, smul_eq_mul, mul_left_comm _ c,
     integral_const_mul]
 
-private lemma mehlerOp_sub_poly (r x : ℝ) (P Q : ℂ[X]) :
-    mehlerOp (I * ↑r) (fun y => (P - Q).eval (y : ℂ)) x =
-      mehlerOp (I * ↑r) (fun y => P.eval (y : ℂ)) x -
-        mehlerOp (I * ↑r) (fun y => Q.eval (y : ℂ)) x := by
-  have h := mehlerOp_add_poly r x P ((-1 : ℂ) • Q)
-  rw [mehlerOp_smul_poly] at h
-  simpa [sub_eq_add_neg, neg_smul, one_smul] using h
-
 /-- **Hermite eigenfunctions of the Mehler operator**: for every `r : ℝ` and `m : ℕ`,
 `mehlerOp (I * ↑r) (fun y => ↑((Polynomial.hermite m).eval y)) x =`
 `(I * ↑r) ^ m * ↑((Polynomial.hermite m).eval x)`. -/
 theorem mehlerOp_hermite (r x : ℝ) (m : ℕ) :
     mehlerOp (I * ↑r) (fun y => ((Polynomial.hermite m).map (Int.castRingHom ℂ)).eval (y : ℂ)) x =
       (I * ↑r) ^ m * ((Polynomial.hermite m).map (Int.castRingHom ℂ)).eval (x : ℂ) := by
+  set H : ℕ → ℂ[X] := fun k => (Polynomial.hermite k).map (Int.castRingHom ℂ)
+  change mehlerOp (I * ↑r) (fun y => (H m).eval (y : ℂ)) x = (I * ↑r) ^ m * (H m).eval (x : ℂ)
   induction m using Nat.strong_induction_on with
   | ind m ih =>
-      set H : ℕ → ℂ[X] := fun k => (Polynomial.hermite k).map (Int.castRingHom ℂ)
-      cases m with
-      | zero => simp [Polynomial.hermite_zero, mehlerOp_one]
-      | succ k =>
-          have hsucc : H (k + 1) = Polynomial.X * H k - Polynomial.derivative (H k) := by
-            simp only [H, Polynomial.hermite_succ, Polynomial.map_sub, Polynomial.map_mul,
-              Polynomial.map_X, ← Polynomial.derivative_map]
-          have hderiv : Polynomial.derivative (H k) = (k : ℂ) • H (k - 1) := by
-            dsimp only [H]
-            rw [Polynomial.derivative_map, Polynomial.derivative_hermite, Polynomial.map_mul,
-              Polynomial.smul_eq_C_mul]
-            simp
-          change mehlerOp (I * ↑r) (fun y => (H (k + 1)).eval (y : ℂ)) x =
-            (I * ↑r) ^ (k + 1) * (H (k + 1)).eval (x : ℂ)
-          rw [hsucc, mehlerOp_sub_poly, mehlerOp_X_mul_eval,
-            show mehlerOp (I * ↑r) (fun y => (H k).eval (y : ℂ)) x =
-              (I * ↑r) ^ k * (H k).eval (x : ℂ) from ih k (Nat.lt_succ_self k)]
-          cases k with
-          | zero =>
-              have h0 : mehlerOp (I * ↑r) (fun _ => (0 : ℂ)) x = 0 := by simp [mehlerOp_apply]
-              simp only [H, Polynomial.hermite_zero, eq_intCast, Int.cast_one, Polynomial.map_one,
-                Polynomial.derivative_one, Polynomial.eval_one, Polynomial.eval_zero,
-                Polynomial.eval_X, mul_one, h0, mul_zero, sub_zero]
-              ring
-          | succ j =>
-              have hderiv_val :
-                  mehlerOp (I * ↑r) (fun y => (Polynomial.derivative (H (j + 1))).eval (y : ℂ))
-                    x = ((j : ℂ) + 1) * ((I * ↑r) ^ j * (H j).eval (x : ℂ)) := by
-                have ihj := ih j (by omega)
-                rw [hderiv]
-                simpa [H] using (mehlerOp_smul_poly r x ((j : ℂ) + 1) (H j)).trans
-                  (by rw [ihj])
-              rw [hderiv_val]
-              simp only [Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_X, hderiv,
-                Polynomial.eval_smul, smul_eq_mul, Nat.add_sub_cancel, Nat.cast_add, Nat.cast_one]
-              ring
+      rcases m with _ | k
+      · simp [H, Polynomial.hermite_zero, mehlerOp_one]
+      · have hsucc :
+            H (k + 1) = Polynomial.X * H k + (-1 : ℂ) • Polynomial.derivative (H k) := by
+          simp [H, Polynomial.hermite_succ, sub_eq_add_neg, ← Polynomial.derivative_map]
+        have hderiv : Polynomial.derivative (H k) = (k : ℂ) • H (k - 1) := by
+          simp [H, Polynomial.derivative_map, Polynomial.derivative_hermite,
+            Polynomial.smul_eq_C_mul]
+        rw [hsucc, mehlerOp_add_poly, mehlerOp_smul_poly, mehlerOp_X_mul_eval,
+          ih k (Nat.lt_succ_self k), hderiv, mehlerOp_smul_poly]
+        simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_X,
+          Polynomial.eval_smul,
+          smul_eq_mul]
+        rcases k with _ | j
+        · simp [H]
+        · rw [Nat.add_sub_cancel, ih j (by omega)]; push_cast; ring
 
 /-- Every complex polynomial expands as a finite linear combination of complexified Hermite
 polynomials. -/
@@ -529,76 +490,45 @@ theorem integral_bernoulliPi_prod :
 /-- **Rademacher cube contraction**: for `1 < p ≤ 2` with Hölder conjugate `q` and
 `ω = I * √(p - 1)`, `kernelOp (bernoulliPi N) (rademacherKernel ω N)` maps `L^p` to `L^q` with
 norm at most `1`. -/
-theorem eLpNorm_rademacherOp_le {p q : ℝ} (hpq : Real.HolderConjugate p q) (hp2 : p ≤ 2) :
-    ∀ (N : ℕ) (f : (Fin N → Bool) → ℂ),
-      eLpNorm (kernelOp (bernoulliPi N) (rademacherKernel (I * ↑(√(p - 1))) N) f)
-          (ENNReal.ofReal q) (bernoulliPi N) ≤
-        eLpNorm f (ENNReal.ofReal p) (bernoulliPi N)
-  | 0, f => by
-      have hp0 : 0 < p := by linarith [hpq.lt]
-      have hq0 : 0 < q := by linarith [hpq.symm.lt]
-      have hconst (g : (Fin 0 → Bool) → ℂ) :
-          kernelOp (bernoulliPi 0) (rademacherKernel (I * ↑(√(p - 1))) 0) g =
-            fun _ => g default := by
-        ext x
-        rw [kernelOp_apply]
-        simp_rw [rademacherKernel, Finset.univ_eq_empty, Finset.prod_empty, one_mul,
-          Unique.eq_default]
-        rw [integral_const, probReal_univ, one_smul]
-      have hg_eq : f = fun _ => f default :=
-        funext fun x => congrArg f (Subsingleton.elim x default)
-      rw [hconst f]
-      conv_rhs => rw [hg_eq]
-      rw [eLpNorm_const (f default) (ENNReal.ofReal_pos.2 hq0).ne' (IsProbabilityMeasure.ne_zero _),
-        eLpNorm_const (f default) (ENNReal.ofReal_pos.2 hp0).ne' (IsProbabilityMeasure.ne_zero _)]
+theorem eLpNorm_rademacherOp_le {p q : ℝ} (hpq : Real.HolderConjugate p q) (hp2 : p ≤ 2)
+    (N : ℕ) (f : (Fin N → Bool) → ℂ) :
+    eLpNorm (kernelOp (bernoulliPi N) (rademacherKernel (I * ↑(√(p - 1))) N) f)
+        (ENNReal.ofReal q) (bernoulliPi N) ≤
+      eLpNorm f (ENNReal.ofReal p) (bernoulliPi N) := by
+  have hpq_le : p ≤ q := hp2.trans (by nlinarith [hpq.mul_eq_add, hpq.lt])
+  set ω : ℂ := I * ↑(√(p - 1))
+  induction N with
+  | zero =>
+      have hf : f = fun _ => f default := funext fun x => congrArg f (Subsingleton.elim x default)
+      have hT : kernelOp (bernoulliPi 0) (rademacherKernel ω 0) f = fun _ => f default := by
+        ext; rw [kernelOp_apply]; simp_rw [rademacherKernel, Finset.univ_eq_empty,
+          Finset.prod_empty, one_mul, Unique.eq_default]; simp
+      rw [hT, eLpNorm_const _ (ENNReal.ofReal_pos.2 hpq.symm.pos).ne'
+        (IsProbabilityMeasure.ne_zero _)]
+      conv_rhs => rw [hf]
+      rw [eLpNorm_const _ (ENNReal.ofReal_pos.2 hpq.pos).ne' (IsProbabilityMeasure.ne_zero _)]
       simp
-  | N + 1, f => by
-      have hp0 : 0 < p := by linarith [hpq.lt]
-      have hq0 : 0 < q := by linarith [hpq.symm.lt]
-      have hpq_le : p ≤ q := by
-        have hp2' : (1 : ℝ) / 2 ≤ 1 / p := one_div_le_one_div_of_le (by positivity) hp2
-        have hinv := hpq.inv_add_inv_eq_one
-        rw [← one_div, ← one_div] at hinv
-        have hq_inv : 1 / q ≤ (1 : ℝ) / 2 := by linarith
-        have hmul := (div_le_iff₀ hq0).1 hq_inv
-        linarith
-      let ω := I * ↑(√(p - 1))
+  | succ N ih =>
       let e := MeasurableEquiv.piFinSuccAbove (fun _ : Fin (N + 1) => Bool) 0
-      have he : MeasurePreserving e (bernoulliPi (N + 1)) (bernoulliMeasure.prod (bernoulliPi N)) :=
+      have he : MeasurePreserving e (bernoulliPi (N + 1))
+          (bernoulliMeasure.prod (bernoulliPi N)) :=
         measurePreserving_piFinSuccAbove (fun _ => bernoulliMeasure) 0
-      let K₂ := rademacherKernel ω N
-      have hT_eq : ∀ x : Fin (N + 1) → Bool,
-          kernelOp (bernoulliPi (N + 1)) (rademacherKernel ω (N + 1)) f x =
-            kernelOp (bernoulliMeasure.prod (bernoulliPi N))
-              (fun (a : Bool × (Fin N → Bool)) (b : Bool × (Fin N → Bool)) =>
-                twoPointKernel ω a.1 b.1 * K₂ a.2 b.2) (f ∘ e.symm) (e x) := by
-        intro x
-        rw [kernelOp_apply, ← he.symm.integral_comp', kernelOp_apply]
-        congr 1; ext ⟨b, u⟩
-        have hK_eq : rademacherKernel ω (N + 1) x (e.symm (b, u)) =
-            twoPointKernel ω (e x).1 b * K₂ (e x).2 u := by
-          rw [rademacherKernel, Fin.prod_univ_succ]
-          rfl
-        rw [hK_eq]; rfl
-      rw [show kernelOp (bernoulliPi (N + 1)) (rademacherKernel ω (N + 1)) f =
-          (kernelOp (bernoulliMeasure.prod (bernoulliPi N))
-            (fun (a : Bool × (Fin N → Bool)) (b : Bool × (Fin N → Bool)) =>
-              twoPointKernel ω a.1 b.1 * K₂ a.2 b.2) (f ∘ e.symm)) ∘ e from funext hT_eq]
-      rw [eLpNorm_comp_measurePreserving Measurable.of_discrete.aestronglyMeasurable he]
-      have h_rhs : eLpNorm (f ∘ e.symm) (ENNReal.ofReal p) (bernoulliMeasure.prod (bernoulliPi N)) =
-          eLpNorm f (ENNReal.ofReal p) (bernoulliPi (N + 1)) :=
-        eLpNorm_comp_measurePreserving Measurable.of_discrete.aestronglyMeasurable he.symm
-      rw [← h_rhs]
-      simpa using eLpNorm_kernelOp_prod_le hp0 hpq_le (C₁ := 1) (C₂ := 1)
-        (μ₁ := bernoulliMeasure) (μ₂ := bernoulliPi N)
-        (ν₁ := bernoulliMeasure) (ν₂ := bernoulliPi N)
+      let Kp := fun (a b : Bool × (Fin N → Bool)) =>
+        twoPointKernel ω a.1 b.1 * rademacherKernel ω N a.2 b.2
+      have hT : kernelOp (bernoulliPi (N + 1)) (rademacherKernel ω (N + 1)) f =
+          kernelOp (bernoulliMeasure.prod (bernoulliPi N)) Kp (f ∘ e.symm) ∘ e := by
+        ext x
+        rw [Function.comp_apply, kernelOp_apply, ← he.symm.integral_comp', kernelOp_apply]
+        refine integral_congr_ae <| .of_forall fun ⟨b, u⟩ => ?_
+        simp [Kp, rademacherKernel, Fin.prod_univ_succ, e, Fin.tail]
+      rw [hT, eLpNorm_comp_measurePreserving Measurable.of_discrete.aestronglyMeasurable he,
+        ← eLpNorm_comp_measurePreserving Measurable.of_discrete.aestronglyMeasurable he.symm]
+      simpa using eLpNorm_kernelOp_prod_le hpq.pos hpq_le (C₁ := 1) (C₂ := 1)
         Measurable.of_discrete.aestronglyMeasurable Measurable.of_discrete.aestronglyMeasurable
-        (fun g₁ _ => by simpa using eLpNorm_twoPointOp_le hpq hp2 g₁)
-        (fun g₂ _ => by simpa using eLpNorm_rademacherOp_le hpq hp2 N g₂)
-        Measurable.of_discrete.aestronglyMeasurable
-        (Eventually.of_forall fun _ => Integrable.of_finite)
-        (Eventually.of_forall fun _ => Integrable.of_finite)
-        (Eventually.of_forall fun _ => Integrable.of_finite)
+        (fun g₁ _ => by simpa [ω] using eLpNorm_twoPointOp_le hpq hp2 g₁)
+        (fun g₂ _ => by simpa using ih g₂)
+        Measurable.of_discrete.aestronglyMeasurable (.of_forall fun _ => Integrable.of_finite)
+        (.of_forall fun _ => Integrable.of_finite) (.of_forall fun _ => Integrable.of_finite)
 
 end RademacherCube
 
@@ -607,8 +537,7 @@ end RademacherCube
 section RademacherKrawtchouk
 
 private def elemSymm (N m : ℕ) (x : Fin N → Bool) : ℝ :=
-  ∑ s ∈ (Finset.univ : Finset (Finset (Fin N))).filter (fun s => s.card = m),
-    ∏ i ∈ s, signVal (x i)
+  ∑ s ∈ Finset.powersetCard m (Finset.univ : Finset (Fin N)), ∏ i ∈ s, signVal (x i)
 
 private noncomputable def normSymm (N m : ℕ) (x : Fin N → Bool) : ℝ :=
   (m.factorial : ℝ) * (√(N : ℝ))⁻¹ ^ m * elemSymm N m x
@@ -616,50 +545,34 @@ private noncomputable def normSymm (N m : ℕ) (x : Fin N → Bool) : ℝ :=
 private noncomputable def normRadSum (N : ℕ) (x : Fin N → Bool) : ℝ :=
   (√(N : ℝ))⁻¹ * ∑ i : Fin N, signVal (x i)
 
-private lemma integral_twoPointKernel_bernoulli (ω : ℂ) (a : Bool) :
-    ∫ b, twoPointKernel ω a b ∂bernoulliMeasure = 1 := by
-  rw [integral_bernoulliMeasure]
-  cases a <;> simp [twoPointKernel_apply, signVal, real_smul] <;> ring
-
-private lemma integral_twoPointKernel_mul_signVal (ω : ℂ) (a : Bool) :
-    ∫ b, twoPointKernel ω a b * ↑(signVal b) ∂bernoulliMeasure = ω * ↑(signVal a) := by
-  rw [integral_bernoulliMeasure]
-  cases a <;> simp [twoPointKernel_apply, signVal, real_smul] <;> ring
-
 private lemma rademacherOp_elemSymm (ω : ℂ) (N m : ℕ) (x : Fin N → Bool) :
     kernelOp (bernoulliPi N) (rademacherKernel ω N) (fun y => (elemSymm N m y : ℂ)) x =
       ω ^ m * (elemSymm N m x : ℂ) := by
+  have hfac (i : Fin N) (c : Bool) :
+      (∫ b, twoPointKernel ω (x i) b * (if c then (signVal b : ℂ) else 1) ∂bernoulliMeasure) =
+        if c then ω * (signVal (x i) : ℂ) else 1 := by
+    cases c <;> cases x i <;>
+      simp [integral_bernoulliMeasure, twoPointKernel_apply, signVal] <;> ring
   rw [kernelOp_apply]
   have hpush (y : Fin N → Bool) :
       rademacherKernel ω N x y * (elemSymm N m y : ℂ) =
-        ∑ s ∈ (Finset.univ : Finset (Finset (Fin N))).filter (fun s => s.card = m),
-          ∏ i : Fin N, (twoPointKernel ω (x i) (y i) *
-            if i ∈ s then (signVal (y i) : ℂ) else 1) := by
+        ∑ s ∈ Finset.powersetCard m (Finset.univ : Finset (Fin N)),
+          ∏ i : Fin N, twoPointKernel ω (x i) (y i) *
+            if decide (i ∈ s) then (signVal (y i) : ℂ) else 1 := by
     simp only [elemSymm, Complex.ofReal_sum, Complex.ofReal_prod, Finset.mul_sum]
     refine Finset.sum_congr rfl fun s _ => ?_
     rw [Finset.prod_mul_distrib, rademacherKernel]
-    congr 1
-    rw [Finset.prod_ite_mem, Finset.univ_inter]
+    simp [Finset.prod_ite_mem]
   simp_rw [hpush]
-  rw [integral_finsetSum _ (fun _ _ => Integrable.of_finite)]
-  have hterm : ∀ s ∈ (Finset.univ : Finset (Finset (Fin N))).filter (fun s => s.card = m),
-      ∫ y, (∏ i : Fin N, twoPointKernel ω (x i) (y i) *
-        if i ∈ s then (signVal (y i) : ℂ) else 1) ∂(bernoulliPi N) =
-      ω ^ m * ∏ i ∈ s, (signVal (x i) : ℂ) := by
-    intro s hs
-    rw [integral_bernoulliPi_prod N
-      (fun i b => twoPointKernel ω (x i) b * if i ∈ s then (signVal b : ℂ) else 1)]
-    have hfac (i : Fin N) :
-        (∫ b, twoPointKernel ω (x i) b *
-            if i ∈ s then (signVal b : ℂ) else 1 ∂bernoulliMeasure) =
-          if i ∈ s then ω * (signVal (x i) : ℂ) else 1 := by
-      split_ifs
-      · simpa only [mul_one] using integral_twoPointKernel_mul_signVal ω (x i)
-      · simpa only [mul_one] using integral_twoPointKernel_bernoulli ω (x i)
-    simp_rw [hfac, Finset.prod_ite_mem, Finset.univ_inter, Finset.prod_mul_distrib,
-      Finset.prod_const, (Finset.mem_filter.1 hs).2]
-  rw [Finset.sum_congr rfl hterm, ← Finset.mul_sum]
-  simp only [elemSymm, Complex.ofReal_sum, Complex.ofReal_prod]
+  rw [integral_finsetSum _ (fun _ _ => Integrable.of_finite), elemSymm, Complex.ofReal_sum,
+    Finset.mul_sum]
+  refine Finset.sum_congr rfl fun s hs => ?_
+  rw [integral_bernoulliPi_prod N (fun i b => twoPointKernel ω (x i) b *
+    if decide (i ∈ s) then (signVal b : ℂ) else 1)]
+  simp_rw [hfac]
+  simp only [decide_eq_true_eq, Finset.prod_ite_mem, Finset.univ_inter,
+    Finset.prod_mul_distrib, Finset.prod_const, (Finset.mem_powersetCard.1 hs).2,
+    Complex.ofReal_prod]
 
 private lemma rademacherOp_normSymm (ω : ℂ) (N m : ℕ) (x : Fin N → Bool) :
     kernelOp (bernoulliPi N) (rademacherKernel ω N) (fun y => (normSymm N m y : ℂ)) x =
@@ -670,177 +583,67 @@ private lemma rademacherOp_normSymm (ω : ℂ) (N m : ℕ) (x : Fin N → Bool) 
         kernelOp (bernoulliPi N) (rademacherKernel ω N) (fun y => (elemSymm N m y : ℂ)) x := by
     simp_rw [kernelOp_apply, normSymm, Complex.ofReal_mul]
     rw [← integral_const_mul]
-    congr 1; ext y; ring
+    exact integral_congr_ae <| .of_forall fun y => by ring
   rw [hconst, rademacherOp_elemSymm]
   simp only [normSymm, Complex.ofReal_mul]; ring
 
-private lemma elemSymm_zero (N : ℕ) (x : Fin N → Bool) : elemSymm N 0 x = 1 := by
-  have hflt : (Finset.univ : Finset (Finset (Fin N))).filter (fun s => s.card = 0) = {∅} := by
-    ext s; simp [Finset.card_eq_zero]
-  rw [elemSymm, hflt]
-  simp
+private lemma sum_signVal_mul_elemSymm_split (N m : ℕ) (x : Fin N → Bool) :
+    (∑ i : Fin N, ∑ s ∈ (Finset.powersetCard m Finset.univ).filter (fun s => i ∉ s),
+        signVal (x i) * ∏ j ∈ s, signVal (x j)) = (m + 1 : ℝ) * elemSymm N (m + 1) x := by
+  simp_rw [Finset.sum_filter, ← Finset.sum_product']
+  have hrhs : ∀ t ∈ Finset.powersetCard (m + 1) (Finset.univ : Finset (Fin N)),
+      (m + 1 : ℝ) * ∏ j ∈ t, signVal (x j) = ∑ _i ∈ t, ∏ j ∈ t, signVal (x j) := fun t ht => by
+    rw [Finset.sum_const, (Finset.mem_powersetCard.1 ht).2, nsmul_eq_mul]; norm_cast
+  rw [← Finset.sum_filter, elemSymm, Finset.mul_sum, Finset.sum_congr rfl hrhs,
+    Finset.sum_sigma' (Finset.powersetCard (m + 1) Finset.univ)
+      (fun t => t) (fun t _ => ∏ j ∈ t, signVal (x j))]
+  refine Finset.sum_nbij' (fun p => ⟨insert p.1 p.2, p.1⟩) (fun q => (q.2, q.1.erase q.2))
+    ?_ ?_ ?_ ?_ ?_
+  · rintro ⟨i, s⟩ h
+    simp only [Finset.mem_filter, Finset.mem_product, Finset.mem_univ, Finset.mem_powersetCard,
+      true_and, Finset.mem_sigma, Finset.subset_univ, Finset.mem_insert_self, and_true] at h ⊢
+    rw [Finset.card_insert_of_notMem h.2, h.1]
+  · rintro ⟨t, i⟩ h
+    simp only [Finset.mem_sigma, Finset.mem_powersetCard, Finset.subset_univ, true_and,
+      Finset.mem_filter, Finset.mem_product, Finset.mem_univ, Finset.notMem_erase] at h ⊢
+    simp [Finset.card_erase_of_mem h.2, h.1]
+  · rintro ⟨i, s⟩ h; ext <;> simp [(Finset.mem_filter.1 h).2]
+  · rintro ⟨t, i⟩ h; ext1 <;> simp [(Finset.mem_sigma.1 h).2]
+  · rintro ⟨i, s⟩ h
+    dsimp only
+    exact (Finset.prod_insert (f := fun j => signVal (x j)) (Finset.mem_filter.1 h).2).symm
 
-private lemma elemSymm_one (N : ℕ) (x : Fin N → Bool) :
-    elemSymm N 1 x = ∑ i : Fin N, signVal (x i) := by
-  have hflt : (Finset.univ : Finset (Finset (Fin N))).filter (fun s => s.card = 1) =
-      (Finset.univ : Finset (Fin N)).image (fun i => ({i} : Finset (Fin N))) := by
-    ext s; simp [Finset.card_eq_one, eq_comm]
-  rw [elemSymm, hflt, Finset.sum_image (fun a _ b _ h => Finset.singleton_injective h)]
-  simp
-
-private lemma sum_not_mem_elemSymm (N m : ℕ) (x : Fin N → Bool) :
-    (∑ i : Fin N, ∑ s ∈ (Finset.univ : Finset (Finset (Fin N))).filter
-        (fun s => s.card = m ∧ i ∉ s), signVal (x i) * ∏ j ∈ s, signVal (x j)) =
-      (m + 1 : ℝ) * elemSymm N (m + 1) x := by
-  let A := ((Finset.univ : Finset (Fin N)) ×ˢ (Finset.univ : Finset (Finset (Fin N)))).filter
-    (fun p : Fin N × Finset (Fin N) => p.2.card = m ∧ p.1 ∉ p.2)
-  let B := (Finset.univ : Finset (Finset (Fin N))).filter (fun t => t.card = m + 1)
-  have hprod : (∑ i : Fin N, ∑ s ∈ (Finset.univ : Finset (Finset (Fin N))).filter
-      (fun s => s.card = m ∧ i ∉ s), signVal (x i) * ∏ j ∈ s, signVal (x j)) =
-      ∑ p ∈ A, ∏ j ∈ insert p.1 p.2, signVal (x j) := by
-    simp_rw [Finset.sum_filter, ← Finset.sum_product', ← Finset.sum_filter]
-    refine Finset.sum_congr rfl fun p hp => ?_
-    rw [Finset.prod_insert (Finset.mem_filter.1 hp).2.2]
-  have hmaps : ∀ p ∈ A, insert p.1 p.2 ∈ B := by
-    intro ⟨i, s⟩ hp
-    simp only [A, Finset.mem_filter, Finset.mem_product, Finset.mem_univ, true_and] at hp
-    simp only [B, Finset.mem_filter, Finset.mem_univ, true_and,
-      Finset.card_insert_of_notMem hp.2, hp.1]
-  rw [hprod, ← Finset.sum_fiberwise_of_maps_to hmaps, elemSymm, Finset.mul_sum]
-  refine Finset.sum_congr rfl fun t ht => ?_
-  have htc : t.card = m + 1 := (Finset.mem_filter.1 ht).2
-  have hcongr : ∑ p ∈ A with insert p.1 p.2 = t, ∏ j ∈ insert p.1 p.2, signVal (x j) =
-      ∑ _p ∈ A with insert _p.1 _p.2 = t, ∏ j ∈ t, signVal (x j) :=
-    Finset.sum_congr rfl fun p hp => by rw [(Finset.mem_filter.1 hp).2]
-  have hcard : (A.filter (fun p => insert p.1 p.2 = t)).card = m + 1 := by
-    rw [← htc]
-    refine Finset.card_bij (fun p _ => p.1) ?_ ?_ ?_
-    · intro p hp; rw [← (Finset.mem_filter.1 hp).2]; exact Finset.mem_insert_self _ _
-    · rintro ⟨i₁, s₁⟩ hp₁ ⟨i₂, s₂⟩ hp₂ (hieq : i₁ = i₂)
-      subst hieq
-      have h1 := Finset.mem_filter.1 hp₁
-      have h2 := Finset.mem_filter.1 hp₂
-      have hn1 : i₁ ∉ s₁ := (Finset.mem_filter.1 h1.1).2.2
-      have hn2 : i₁ ∉ s₂ := (Finset.mem_filter.1 h2.1).2.2
-      have hs : s₁ = s₂ := by
-        have hi := congrArg (fun u => Finset.erase u i₁) (h1.2.trans h2.2.symm)
-        simpa [Finset.erase_insert hn1, Finset.erase_insert hn2] using hi
-      exact congrArg (Prod.mk i₁) hs
-    · intro i hi
-      refine ⟨(i, t.erase i), ?_, rfl⟩
-      exact Finset.mem_filter.2 ⟨Finset.mem_filter.2
-        ⟨Finset.mem_product.2 ⟨Finset.mem_univ _, Finset.mem_univ _⟩,
-          by rw [Finset.card_erase_of_mem hi, htc, Nat.add_sub_cancel], Finset.notMem_erase _ _⟩,
-        Finset.insert_erase hi⟩
-  rw [hcongr, Finset.sum_const, nsmul_eq_mul, hcard]; norm_cast
-
-private lemma sum_mem_elemSymm (N k : ℕ) (x : Fin N → Bool) :
-    (∑ i : Fin N, ∑ s ∈ (Finset.univ : Finset (Finset (Fin N))).filter
-        (fun s => s.card = k + 1 ∧ i ∈ s), signVal (x i) * ∏ j ∈ s, signVal (x j)) =
-      ((N - k : ℕ) : ℝ) * elemSymm N k x := by
-  let A := ((Finset.univ : Finset (Fin N)) ×ˢ (Finset.univ : Finset (Finset (Fin N)))).filter
-    (fun p : Fin N × Finset (Fin N) => p.2.card = k + 1 ∧ p.1 ∈ p.2)
-  let B := (Finset.univ : Finset (Finset (Fin N))).filter (fun t => t.card = k)
-  have hprod : (∑ i : Fin N, ∑ s ∈ (Finset.univ : Finset (Finset (Fin N))).filter
-      (fun s => s.card = k + 1 ∧ i ∈ s), signVal (x i) * ∏ j ∈ s, signVal (x j)) =
-      ∑ p ∈ A, ∏ j ∈ p.2.erase p.1, signVal (x j) := by
-    simp_rw [Finset.sum_filter, ← Finset.sum_product', ← Finset.sum_filter]
-    refine Finset.sum_congr rfl fun p hp => ?_
-    have hi : p.1 ∈ p.2 := (Finset.mem_filter.1 hp).2.2
-    rw [← Finset.mul_prod_erase p.2 (fun j => signVal (x j)) hi, ← mul_assoc,
-      show signVal (x p.1) * signVal (x p.1) = 1 from by cases x p.1 <;> simp [signVal], one_mul]
-  have hmaps : ∀ p ∈ A, p.2.erase p.1 ∈ B := by
-    intro ⟨i, s⟩ hp
-    simp only [A, Finset.mem_filter, Finset.mem_product, Finset.mem_univ, true_and] at hp
-    simp only [B, Finset.mem_filter, Finset.mem_univ, true_and, Finset.card_erase_of_mem hp.2,
-      hp.1, Nat.add_sub_cancel]
-  rw [hprod, ← Finset.sum_fiberwise_of_maps_to hmaps, elemSymm, Finset.mul_sum]
-  refine Finset.sum_congr rfl fun t ht => ?_
-  have htc : t.card = k := (Finset.mem_filter.1 ht).2
-  have hcongr : ∑ p ∈ A with p.2.erase p.1 = t, ∏ j ∈ p.2.erase p.1, signVal (x j) =
-      ∑ _p ∈ A with _p.2.erase _p.1 = t, ∏ j ∈ t, signVal (x j) :=
-    Finset.sum_congr rfl fun p hp => by rw [(Finset.mem_filter.1 hp).2]
-  have hcard : (A.filter (fun p => p.2.erase p.1 = t)).card = N - k := by
-    rw [← show tᶜ.card = N - k by rw [Finset.card_compl, Fintype.card_fin, htc]]
-    refine Finset.card_bij (fun p _ => p.1) ?_ ?_ ?_
-    · intro p hp
-      simp only [Finset.mem_compl, ← (Finset.mem_filter.1 hp).2, Finset.notMem_erase,
-        not_false_eq_true]
-    · rintro ⟨i₁, s₁⟩ hp₁ ⟨i₂, s₂⟩ hp₂ (hieq : i₁ = i₂)
-      subst hieq
-      have h1 := Finset.mem_filter.1 hp₁
-      have h2 := Finset.mem_filter.1 hp₂
-      have hm1 : i₁ ∈ s₁ := (Finset.mem_filter.1 h1.1).2.2
-      have hm2 : i₁ ∈ s₂ := (Finset.mem_filter.1 h2.1).2.2
-      have hs : s₁ = s₂ := by
-        have hi := congrArg (fun u => insert i₁ u) (h1.2.trans h2.2.symm)
-        simpa [Finset.insert_erase hm1, Finset.insert_erase hm2] using hi
-      exact congrArg (Prod.mk i₁) hs
-    · intro i hi
-      have hni : i ∉ t := Finset.mem_compl.1 hi
-      refine ⟨(i, insert i t), ?_, rfl⟩
-      exact Finset.mem_filter.2 ⟨Finset.mem_filter.2
-        ⟨Finset.mem_product.2 ⟨Finset.mem_univ _, Finset.mem_univ _⟩,
-          by rw [Finset.card_insert_of_notMem hni, htc], Finset.mem_insert_self _ _⟩,
-        Finset.erase_insert hni⟩
-  rw [hcongr, Finset.sum_const, nsmul_eq_mul, hcard]
-
-private lemma normRadSum_mul_normSymm {N k : ℕ} (hN : 1 ≤ N) (x : Fin N → Bool) :
-    normRadSum N x * normSymm N (k + 1) x = normSymm N (k + 2) x +
-      ((k + 1 : ℕ) : ℝ) * (1 - (k : ℝ) / N) * normSymm N k x := by
-  have hkN_case : k ≤ N ∨ N < k := le_or_gt k N
-  have hsum_e : (∑ i : Fin N, signVal (x i)) * elemSymm N (k + 1) x =
-      (k + 2 : ℝ) * elemSymm N (k + 2) x + ((N - k : ℕ) : ℝ) * elemSymm N k x := by
-    rw [elemSymm, Finset.sum_mul]; simp_rw [Finset.mul_sum]
-    have hsplit : ∀ i : Fin N,
-        (∑ s ∈ (Finset.univ : Finset (Finset (Fin N))).filter (fun s => s.card = k + 1),
-            signVal (x i) * ∏ j ∈ s, signVal (x j)) =
-          (∑ s ∈ (Finset.univ : Finset (Finset (Fin N))).filter
-              (fun s => s.card = k + 1 ∧ i ∈ s), signVal (x i) * ∏ j ∈ s, signVal (x j)) +
-            (∑ s ∈ (Finset.univ : Finset (Finset (Fin N))).filter
-              (fun s => s.card = k + 1 ∧ i ∉ s), signVal (x i) * ∏ j ∈ s, signVal (x j)) := by
-      intro i; simp_rw [Finset.sum_filter, ← Finset.sum_add_distrib]
-      refine Finset.sum_congr rfl fun s _ => ?_
-      by_cases hc : s.card = k + 1 <;> by_cases hi : i ∈ s <;> simp [hc, hi]
-    simp_rw [hsplit, Finset.sum_add_distrib, sum_mem_elemSymm, sum_not_mem_elemSymm]
-    push_cast; ring
-  have hN0 : (N : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (by omega)
-  have hsq : (√(N : ℝ))⁻¹ * (√(N : ℝ))⁻¹ ^ (k + 1) = (N : ℝ)⁻¹ * (√(N : ℝ))⁻¹ ^ k := by
-    rw [pow_succ', ← mul_assoc]; congr 1
-    rw [← mul_inv, ← sq, Real.sq_sqrt (Nat.cast_nonneg N)]
-  rcases hkN_case with hkN | hgt
-  · have hNk : ((N - k : ℕ) : ℝ) / N = 1 - (k : ℝ) / N := by
-      rw [Nat.cast_sub hkN]; field_simp
-    calc
-      normRadSum N x * normSymm N (k + 1) x
-          = ((k + 1).factorial : ℝ) * ((√(N : ℝ))⁻¹ * (√(N : ℝ))⁻¹ ^ (k + 1)) *
-              ((∑ i : Fin N, signVal (x i)) * elemSymm N (k + 1) x) := by
-        simp only [normRadSum, normSymm]; ring
-      _ = ((k + 2).factorial : ℝ) * (√(N : ℝ))⁻¹ ^ (k + 2) * elemSymm N (k + 2) x +
-            ((k + 1 : ℕ) : ℝ) * (((N - k : ℕ) : ℝ) / N) *
-              ((k.factorial : ℝ) * (√(N : ℝ))⁻¹ ^ k * elemSymm N k x) := by
-        rw [hsum_e, mul_add]
-        have hsq2 : (√(N : ℝ))⁻¹ * (√(N : ℝ))⁻¹ ^ (k + 1) = (√(N : ℝ))⁻¹ ^ (k + 2) := by
-          rw [pow_succ']; ring
-        have hleft : ((k + 1).factorial : ℝ) * ((√(N : ℝ))⁻¹ * (√(N : ℝ))⁻¹ ^ (k + 1)) *
-              ((k + 2 : ℝ) * elemSymm N (k + 2) x) =
-            ((k + 2).factorial : ℝ) * (√(N : ℝ))⁻¹ ^ (k + 2) * elemSymm N (k + 2) x := by
-          rw [hsq2, Nat.factorial_succ (k + 1)]
-          simp only [Nat.cast_mul, Nat.cast_add, Nat.cast_one]; ring
-        have hright : ((k + 1).factorial : ℝ) * ((√(N : ℝ))⁻¹ * (√(N : ℝ))⁻¹ ^ (k + 1)) *
-              (((N - k : ℕ) : ℝ) * elemSymm N k x) =
-            ((k + 1 : ℕ) : ℝ) * (((N - k : ℕ) : ℝ) / N) *
-              ((k.factorial : ℝ) * (√(N : ℝ))⁻¹ ^ k * elemSymm N k x) := by
-          rw [hsq, Nat.factorial_succ k]
-          simp only [Nat.cast_mul, Nat.cast_add, Nat.cast_one, div_eq_mul_inv]; ring
-        rw [hleft, hright]
-      _ = _ := by simp only [normSymm, hNk]
-  · have he_zero (m : ℕ) (hm : N < m) : elemSymm N m x = 0 := by
-      simp only [elemSymm]
-      refine Finset.sum_eq_zero fun s hs => absurd (Finset.mem_filter.1 hs).2 ?_
-      have hcard : s.card ≤ N := by simpa using Finset.card_le_univ s
-      omega
-    simp [normSymm, he_zero k hgt, he_zero (k + 1) (by omega), he_zero (k + 2) (by omega)]
+private lemma sum_signVal_mul_elemSymm_mem (N k : ℕ) (x : Fin N → Bool) :
+    (∑ i : Fin N, ∑ s ∈ (Finset.powersetCard (k + 1) Finset.univ).filter (fun s => i ∈ s),
+        signVal (x i) * ∏ j ∈ s, signVal (x j)) = ((N - k : ℕ) : ℝ) * elemSymm N k x := by
+  simp_rw [Finset.sum_filter, ← Finset.sum_product']
+  have hrhs : ∀ t ∈ Finset.powersetCard k (Finset.univ : Finset (Fin N)),
+      ((N - k : ℕ) : ℝ) * ∏ j ∈ t, signVal (x j) = ∑ _i ∈ tᶜ, ∏ j ∈ t, signVal (x j) :=
+    fun t ht => by
+      rw [Finset.sum_const, Finset.card_compl, Fintype.card_fin,
+        (Finset.mem_powersetCard.1 ht).2, nsmul_eq_mul]
+  rw [← Finset.sum_filter, elemSymm, Finset.mul_sum, Finset.sum_congr rfl hrhs,
+    Finset.sum_sigma' (Finset.powersetCard k Finset.univ)
+      (fun t => tᶜ) (fun t _ => ∏ j ∈ t, signVal (x j))]
+  refine Finset.sum_nbij' (fun p => ⟨p.2.erase p.1, p.1⟩) (fun q => (q.2, insert q.2 q.1))
+    ?_ ?_ ?_ ?_ ?_
+  · rintro ⟨i, s⟩ h
+    simp only [Finset.mem_filter, Finset.mem_product, Finset.mem_univ, Finset.mem_powersetCard,
+      true_and, Finset.mem_sigma, Finset.subset_univ, Finset.mem_compl, Finset.notMem_erase,
+      not_false_eq_true, and_true] at h ⊢
+    rw [Finset.card_erase_of_mem h.2, h.1, Nat.add_sub_cancel]
+  · rintro ⟨t, i⟩ h
+    simp only [Finset.mem_sigma, Finset.mem_powersetCard, Finset.subset_univ, true_and,
+      Finset.mem_compl, Finset.mem_filter, Finset.mem_product, Finset.mem_univ,
+      Finset.mem_insert_self, and_true] at h ⊢
+    rw [Finset.card_insert_of_notMem h.2, h.1]
+  · rintro ⟨i, s⟩ h; ext <;> simp [(Finset.mem_filter.1 h).2]
+  · rintro ⟨t, i⟩ h; ext1 <;> simp [Finset.mem_compl.1 (Finset.mem_sigma.1 h).2]
+  · rintro ⟨i, s⟩ h
+    have hi : i ∈ s := (Finset.mem_filter.1 h).2
+    dsimp only
+    rw [← Finset.mul_prod_erase s _ hi, ← mul_assoc,
+      show signVal (x i) * signVal (x i) = 1 by cases x i <;> simp [signVal], one_mul]
 
 private noncomputable def krawPoly (N : ℕ) : ℕ → ℝ[X]
   | 0 => 1
@@ -850,14 +653,37 @@ private noncomputable def krawPoly (N : ℕ) : ℕ → ℝ[X]
 
 private lemma eval_krawPoly_normRadSum {N : ℕ} (hN : 1 ≤ N) (x : Fin N → Bool) :
     ∀ m : ℕ, (krawPoly N m).eval (normRadSum N x) = normSymm N m x
-  | 0 => by simp [krawPoly, normSymm, elemSymm_zero]
-  | 1 => by simp [krawPoly, normSymm, normRadSum, elemSymm_one]
-  | m + 2 => by
-      have ih1 := eval_krawPoly_normRadSum hN x (m + 1)
-      have ih0 := eval_krawPoly_normRadSum hN x m
+  | 0 => by simp [krawPoly, normSymm, elemSymm]
+  | 1 => by simp [krawPoly, normSymm, normRadSum, elemSymm, Finset.powersetCard_one]
+  | k + 2 => by
+      have ih1 := eval_krawPoly_normRadSum hN x (k + 1)
+      have ih0 := eval_krawPoly_normRadSum hN x k
       simp only [krawPoly, Polynomial.eval_sub, Polynomial.eval_mul, Polynomial.eval_X,
-        Polynomial.eval_C, ih1, ih0, normRadSum_mul_normSymm hN x]
-      ring
+        Polynomial.eval_C, ih1, ih0, sub_eq_iff_eq_add]
+      rcases le_or_gt k N with hkN | hgt
+      · have hN0 : (N : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (by omega)
+        have hsplit : (∑ i : Fin N, signVal (x i)) * elemSymm N (k + 1) x =
+            ((N - k : ℕ) : ℝ) * elemSymm N k x + (k + 2 : ℝ) * elemSymm N (k + 2) x := by
+          rw [elemSymm, Finset.sum_mul]
+          simp_rw [Finset.mul_sum]
+          have hs (i : Fin N) := (Finset.sum_filter_add_sum_filter_not
+            (Finset.powersetCard (k + 1) (Finset.univ : Finset (Fin N))) (fun s => i ∈ s)
+            (fun s => signVal (x i) * ∏ j ∈ s, signVal (x j))).symm
+          simp_rw [hs, Finset.sum_add_distrib, sum_signVal_mul_elemSymm_mem,
+            sum_signVal_mul_elemSymm_split]
+          push_cast; ring
+        have hmul : normRadSum N x * normSymm N (k + 1) x =
+            ((k + 1).factorial : ℝ) * (√(N : ℝ))⁻¹ ^ (k + 2) *
+              ((∑ i : Fin N, signVal (x i)) * elemSymm N (k + 1) x) := by
+          simp only [normRadSum, normSymm]; ring
+        rw [hmul, hsplit, Nat.cast_sub hkN]
+        simp only [normSymm, Nat.factorial_succ, pow_succ, Nat.cast_mul, Nat.cast_add, Nat.cast_one]
+        field_simp
+        rw [Real.sq_sqrt (Nat.cast_nonneg N)]
+        ring
+      · have hz (m : ℕ) (hm : N < m) : elemSymm N m x = 0 := by
+          rw [elemSymm, Finset.powersetCard_eq_empty.2 (by simpa), Finset.sum_empty]
+        simp [normSymm, hz k hgt, hz (k + 1) (by omega), hz (k + 2) (by omega)]
 
 private lemma krawPoly_natDegree_le (N : ℕ) : ∀ m : ℕ, (krawPoly N m).natDegree ≤ m
   | 0 => by simp [krawPoly]
@@ -865,9 +691,9 @@ private lemma krawPoly_natDegree_le (N : ℕ) : ∀ m : ℕ, (krawPoly N m).natD
   | m + 2 => by
       have ih1 := krawPoly_natDegree_le N (m + 1)
       have ih0 := krawPoly_natDegree_le N m
-      refine (Polynomial.natDegree_sub_le _ _).trans (max_le ?_ ?_)
-      · exact (Polynomial.natDegree_mul_le).trans (by simp; omega)
-      · exact (Polynomial.natDegree_C_mul_le _ _).trans (by omega)
+      dsimp only [krawPoly]
+      compute_degree
+      omega
 
 private lemma krawPoly_coeff_tendsto :
     ∀ (m k : ℕ), Tendsto (fun N : ℕ => (krawPoly N m).coeff k) atTop
@@ -883,7 +709,7 @@ private lemma krawPoly_coeff_tendsto :
             Polynomial.C ((m + 1 : ℕ) : ℝ) *
               (Polynomial.hermite m).map (Int.castRingHom ℝ) := by
         rw [Polynomial.hermite_succ, Polynomial.map_sub, Polynomial.map_mul, Polynomial.map_X,
-          ← Polynomial.derivative_map, Polynomial.derivative_map, Polynomial.derivative_hermite,
+          Polynomial.derivative_hermite,
           Polynomial.map_mul, Nat.add_sub_cancel]
         simp
       rw [hH]
@@ -1133,6 +959,7 @@ private lemma integrable_poly_norm_rpow_stdGaussian (R : ℂ[X]) {r : ℝ} (hr :
   · rw [Real.norm_of_nonneg (Real.rpow_nonneg (norm_nonneg _) _)]
     exact hbound z
 
+/-- Every complex polynomial belongs to `L^r(stdGaussian)` for all `0 < r`. -/
 theorem memLp_poly_stdGaussian (R : ℂ[X]) {r : ℝ} (hr : 0 < r) :
     MemLp (fun z : ℝ => R.eval (z : ℂ)) (ENNReal.ofReal r) stdGaussian := by
   have hmeas : AEStronglyMeasurable (fun z : ℝ => R.eval (z : ℂ)) stdGaussian :=
@@ -1158,276 +985,85 @@ private lemma eLpNorm_poly_stdGaussian_eq (R : ℂ[X]) {r : ℝ} (hr : 0 < r) :
   rw [toReal_eLpNorm, lpNorm_eq_integral_norm_rpow_toReal (ENNReal.ofReal_pos.2 hr).ne'
     ENNReal.ofReal_ne_top hmeas, ENNReal.toReal_ofReal hr.le]
 
-private lemma rpow_sub_min_le {f B : ℝ} (hf : 0 ≤ f) (hB : 0 < B) :
-    |f - min f B| ≤ f ^ 2 / B := by
-  rw [abs_of_nonneg (sub_nonneg.2 (min_le_left f B)), le_div_iff₀ hB]
-  rcases le_total f B with h | h
-  · rw [min_eq_left h, sub_self, zero_mul]; exact sq_nonneg f
-  · rw [min_eq_right h]; nlinarith
+private lemma integral_sub_min_le_of_sq_le {α : Type} [MeasurableSpace α] (μ : Measure α)
+    [IsFiniteMeasure μ] {g h : α → ℝ} {K B : ℝ} (hB : 0 < B) (hsq : ∀ a, g a ^ 2 ≤ K * h a)
+    (hg : Integrable g μ) (hh : Integrable h μ) :
+    |∫ a, g a ∂μ - ∫ a, min (g a) B ∂μ| ≤ (K * ∫ a, h a ∂μ) / B := by
+  have hm : Integrable (fun a => min (g a) B) μ := hg.inf (integrable_const B)
+  rw [← integral_sub hg hm, ← Real.norm_eq_abs, ← div_mul_eq_mul_div, ← integral_const_mul]
+  refine (norm_integral_le_integral_norm _).trans <| integral_mono (hg.sub hm).norm
+    (hh.const_mul _) fun a => ?_
+  rw [Real.norm_of_nonneg (sub_nonneg.2 (min_le_left _ _)), div_mul_eq_mul_div, le_div_iff₀ hB]
+  rcases le_total (g a) B with hle | hle
+  · rw [min_eq_left hle, sub_self, zero_mul]
+    exact (sq_nonneg _).trans (hsq a)
+  · rw [min_eq_right hle]
+    nlinarith [hsq a]
 
-private lemma expect_rpow_norm_poly_tail_le (f : ℝ → ℝ) (hf_nonneg : ∀ z, 0 ≤ f z)
-    (K B : ℝ) (hK : 0 ≤ K) (hB : 0 < B) (M : ℕ)
-    (hsq : ∀ z, f z ^ 2 ≤ K * (1 + z ^ (2 * (2 * M)))) (N : ℕ) :
-    |Finset.univ.expect (fun x : Fin N → Bool => f (normRadSum N x)) -
-        Finset.univ.expect (fun x : Fin N → Bool => min (f (normRadSum N x)) B)| ≤
-      (K / B) * (1 + 2 * ((4 * M).factorial : ℝ) * Real.exp (1 / 2)) := by
-  rw [← integral_bernoulliPi_eq_expect, ← integral_bernoulliPi_eq_expect,
-    ← integral_sub Integrable.of_finite Integrable.of_finite, ← Real.norm_eq_abs]
-  refine (norm_integral_le_integral_norm _).trans ?_
-  have hpt (x : Fin N → Bool) :
-      ‖f (normRadSum N x) - min (f (normRadSum N x)) B‖ ≤
-        (K / B) * (1 + normRadSum N x ^ (2 * (2 * M))) := by
-    rw [Real.norm_eq_abs]
-    refine (rpow_sub_min_le (hf_nonneg _) hB).trans ?_
-    rw [div_mul_eq_mul_div]
-    exact div_le_div_of_nonneg_right (hsq _) hB.le
-  have hint := integral_mono (μ := bernoulliPi N) Integrable.of_finite Integrable.of_finite hpt
-  rw [integral_const_mul, integral_add (integrable_const 1) Integrable.of_finite,
-    integral_const, probReal_univ, one_smul] at hint
-  simp_rw [integral_bernoulliPi_eq_expect] at hint
-  have hpow := expect_normRadSum_pow_le (2 * M) N
-  rw [show 2 * (2 * M) = 4 * M by ring] at hint hpow
-  rw [integral_bernoulliPi_eq_expect]
-  exact hint.trans (mul_le_mul_of_nonneg_left (by linarith) (div_nonneg hK hB.le))
-
-private lemma integral_rpow_norm_poly_tail_le (R : ℂ[X]) {r : ℝ} (hr : 0 ≤ r)
-    (K B : ℝ) (hB : 0 < B) (M : ℕ)
-    (hsq : ∀ z : ℝ, (‖R.eval (z : ℂ)‖ ^ r) ^ 2 ≤ K * (1 + z ^ (2 * (2 * M)))) :
-    |∫ z, ‖R.eval (z : ℂ)‖ ^ r ∂stdGaussian -
-        ∫ z, min (‖R.eval (z : ℂ)‖ ^ r) B ∂stdGaussian| ≤
-      (K / B) * ∫ z, (1 + z ^ (2 * (2 * M))) ∂stdGaussian := by
-  set f : ℝ → ℝ := fun z => ‖R.eval (z : ℂ)‖ ^ r
-  have hf_cont : Continuous f :=
-    (R.continuous.comp Complex.continuous_ofReal).norm.rpow_const (fun _ => Or.inr hr)
-  have hf_nonneg (z : ℝ) : 0 ≤ f z := Real.rpow_nonneg (norm_nonneg _) _
-  have hf_int := integrable_poly_norm_rpow_stdGaussian R hr
-  have hmin_int : Integrable (fun z : ℝ => min (f z) B) stdGaussian := by
-    refine (integrable_const B).mono' (hf_cont.min continuous_const).aestronglyMeasurable
-      (Eventually.of_forall fun z => ?_)
-    rw [Real.norm_of_nonneg (le_min (hf_nonneg z) hB.le)]
-    exact min_le_right _ _
-  have hgauss_int : Integrable (fun z : ℝ => 1 + z ^ (2 * (2 * M))) stdGaussian :=
-    (integrable_const 1).add (integrable_pow_two_stdGaussian (2 * M))
-  rw [← integral_sub hf_int hmin_int, ← Real.norm_eq_abs (∫ z, f z - min (f z) B ∂stdGaussian)]
-  refine (norm_integral_le_integral_norm _).trans ?_
-  have hpt (z : ℝ) : ‖f z - min (f z) B‖ ≤ (K / B) * (1 + z ^ (2 * (2 * M))) := by
-    rw [Real.norm_eq_abs]
-    refine (rpow_sub_min_le (hf_nonneg z) hB).trans ?_
-    rw [div_mul_eq_mul_div]
-    exact div_le_div_of_nonneg_right (hsq z) hB.le
-  refine (integral_mono (hf_int.sub hmin_int).norm (hgauss_int.const_mul _) hpt).trans_eq ?_
-  rw [integral_const_mul]
-
-private lemma tendsto_expect_rpow_norm_poly_fixed (R : ℂ[X]) {r : ℝ} (hr : 0 ≤ r) :
-    Tendsto (fun N : ℕ => Finset.univ.expect
-        (fun x : Fin N → Bool => ‖R.eval (normRadSum N x : ℂ)‖ ^ r))
+private lemma tendsto_expect_rpow_poly (R : ℂ[X]) {r : ℝ} (hr0 : 0 < r) :
+    Tendsto (fun N : ℕ => Finset.univ.expect fun x : Fin N → Bool =>
+        ‖R.eval (normRadSum N x : ℂ)‖ ^ r)
       atTop (𝓝 (∫ z : ℝ, ‖R.eval (z : ℂ)‖ ^ r ∂stdGaussian)) := by
   set f : ℝ → ℝ := fun z => ‖R.eval (z : ℂ)‖ ^ r
-  have hf_cont : Continuous f :=
-    (R.continuous.comp Complex.continuous_ofReal).norm.rpow_const (fun _ => Or.inr hr)
-  have hf_nonneg (z : ℝ) : 0 ≤ f z := Real.rpow_nonneg (norm_nonneg _) _
-  obtain ⟨C, M, _, hbound⟩ := poly_norm_rpow_le R hr
-  have hsq_bound (z : ℝ) : f z ^ 2 ≤ C ^ 2 * 4 * (1 + z ^ (2 * (2 * M))) := by
-    have hp := pow_le_pow_left₀ (hf_nonneg z) (hbound z) 2
-    have ha := pow_add_le_two_pow zero_le_one (even_two_mul M |>.pow_nonneg z) 2
-    rw [mul_pow] at hp
-    have hz : (z ^ (2 * M)) ^ 2 = z ^ (2 * (2 * M)) := by rw [← pow_mul]; ring_nf
-    rw [one_pow, hz] at ha
-    have hp' := mul_le_mul_of_nonneg_left ha (sq_nonneg C)
-    have h_eq : C ^ 2 * (2 ^ 2 * (1 + z ^ (2 * (2 * M)))) =
-        C ^ 2 * 4 * (1 + z ^ (2 * (2 * M))) := by ring
-    linarith [hp, hp', h_eq]
-  set K := C ^ 2 * 4
-  have hK : 0 ≤ K := by positivity
+  have hf0 (z : ℝ) : 0 ≤ f z := rpow_nonneg (norm_nonneg _) _
+  obtain ⟨K, M, hK, hbd⟩ := poly_norm_rpow_le R (by linarith : 0 ≤ 2 * r)
+  have hsq (z : ℝ) : f z ^ 2 ≤ K * (1 + z ^ (2 * M)) := by
+    simpa [f, ← rpow_natCast (n := 2), ← rpow_mul (norm_nonneg _), mul_comm] using hbd z
   rw [Metric.tendsto_atTop]
   intro ε hε
-  set C1 := K * (1 + 2 * ((4 * M).factorial : ℝ) * Real.exp (1 / 2))
-  set C2 := K * ∫ z, (1 + z ^ (2 * (2 * M))) ∂stdGaussian
-  have hC1 : 0 ≤ C1 := by positivity
-  have hpos_int : 0 ≤ ∫ z, (1 + z ^ (2 * (2 * M))) ∂stdGaussian :=
-    integral_nonneg (fun z =>
-      show (0 : ℝ) ≤ 1 + z ^ (2 * (2 * M)) by linarith [(even_two_mul (2 * M)).pow_nonneg z])
-  have hC2 : 0 ≤ C2 := mul_nonneg hK hpos_int
-  obtain ⟨B, hB1, hB_le1, hB_le2⟩ : ∃ B : ℝ, 0 < B ∧ C1 / B < ε / 3 ∧ C2 / B < ε / 3 := by
-    refine ⟨max 1 ((max C1 C2 + 1) * 3 / ε), by positivity, ?_, ?_⟩
-    · rw [div_lt_iff₀ (by positivity)]
-      have hmax : (max C1 C2 + 1) * 3 / ε ≤ max 1 ((max C1 C2 + 1) * 3 / ε) := le_max_right _ _
-      have hle : C1 < (max C1 C2 + 1) * 3 / ε * (ε / 3) := by
-        have : (max C1 C2 + 1) * 3 / ε * (ε / 3) = max C1 C2 + 1 := by field_simp
-        linarith [le_max_left C1 C2]
-      nlinarith [show (0 : ℝ) < ε / 3 by positivity]
-    · rw [div_lt_iff₀ (by positivity)]
-      have hmax : (max C1 C2 + 1) * 3 / ε ≤ max 1 ((max C1 C2 + 1) * 3 / ε) := le_max_right _ _
-      have hle : C2 < (max C1 C2 + 1) * 3 / ε * (ε / 3) := by
-        have : (max C1 C2 + 1) * 3 / ε * (ε / 3) = max C1 C2 + 1 := by field_simp
-        linarith [le_max_right C1 C2]
-      nlinarith [show (0 : ℝ) < ε / 3 by positivity]
+  set C1 := K * (1 + 2 * ((2 * M).factorial : ℝ) * Real.exp (1 / 2))
+  set C2 := K * ∫ z, (1 + z ^ (2 * M)) ∂stdGaussian
+  set B := max 1 ((max C1 C2 + 1) * 3 / ε)
+  have hB : 0 < B := by positivity
+  have hCB {C : ℝ} (hC : C ≤ max C1 C2) : C / B < ε / 3 := by
+    rw [div_lt_iff₀ hB]
+    have : (max C1 C2 + 1) * 3 / ε * (ε / 3) = max C1 C2 + 1 := by field_simp
+    nlinarith [le_max_right (1 : ℝ) ((max C1 C2 + 1) * 3 / ε)]
   let gB : BoundedContinuousFunction ℝ ℝ := BoundedContinuousFunction.mkOfBound
-    ⟨fun z => min (f z) B, hf_cont.min continuous_const⟩ B fun x y => by
+    ⟨fun z => min (f z) B,
+      ((R.continuous.comp Complex.continuous_ofReal).norm.rpow_const
+        fun _ => Or.inr hr0.le).min continuous_const⟩ B fun x y => by
       simp only [ContinuousMap.coe_mk, Real.dist_eq, abs_sub_le_iff]
-      constructor <;> linarith [le_min (hf_nonneg x) hB1.le, min_le_right (f x) B,
-        le_min (hf_nonneg y) hB1.le, min_le_right (f y) B]
-  obtain ⟨N0, hN0⟩ := Metric.tendsto_atTop.1 (tendsto_expect_inv_sqrt_mul_sum_signVal gB) (ε / 3)
-    (by positivity)
+      constructor <;> linarith [le_min (hf0 x) hB.le, min_le_right (f x) B,
+        le_min (hf0 y) hB.le, min_le_right (f y) B]
+  obtain ⟨N0, hN0⟩ := Metric.tendsto_atTop.1
+    (tendsto_expect_inv_sqrt_mul_sum_signVal gB) (ε / 3) (by positivity)
   refine ⟨N0, fun N hN => ?_⟩
-  have h1 := expect_rpow_norm_poly_tail_le f hf_nonneg K B hK hB1 M hsq_bound N
-  have h2 := integral_rpow_norm_poly_tail_le R hr K B hB1 M hsq_bound
+  have h1 := integral_sub_min_le_of_sq_le (bernoulliPi N) hB (fun x => hsq (normRadSum N x))
+    Integrable.of_finite Integrable.of_finite
+  simp_rw [integral_bernoulliPi_eq_expect] at h1
+  have h1' : |Finset.univ.expect (fun x => f (normRadSum N x)) -
+      Finset.univ.expect (fun x => min (f (normRadSum N x)) B)| ≤ C1 / B :=
+    h1.trans <| div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left (by
+      rw [Finset.expect_add_distrib, Finset.expect_const Finset.univ_nonempty]
+      linarith [expect_normRadSum_pow_le M N]) hK) hB.le
+  have h2 := integral_sub_min_le_of_sq_le stdGaussian hB hsq
+    (integrable_poly_norm_rpow_stdGaussian R hr0.le)
+    ((integrable_const 1).add (integrable_pow_two_stdGaussian M))
   have h3 := hN0 N hN
-  have hgB_eq : (fun x : Fin N → Bool => gB ((√↑N)⁻¹ * ∑ i : Fin N, signVal (x i))) =
-      fun x : Fin N → Bool => min (f (normRadSum N x)) B := by
-    ext x; simp [gB, normRadSum]
-  rw [hgB_eq, Real.dist_eq] at h3
-  have hgB_int : (∫ z, gB z ∂gaussianReal 0 1) = ∫ z, min (f z) B ∂stdGaussian := rfl
-  rw [hgB_int] at h3
-  rw [Real.dist_eq]
-  have ht1 : (K / B) * (1 + 2 * ((4 * M).factorial : ℝ) * Real.exp (1 / 2)) = C1 / B := by
-    dsimp [C1]; ring
-  have ht2 : (K / B) * ∫ z, (1 + z ^ (2 * (2 * M))) ∂stdGaussian = C2 / B := by
-    dsimp [C2]; ring
-  rw [ht1] at h1
-  rw [ht2, abs_sub_comm] at h2
-  have htri1 := abs_sub_le (Finset.univ.expect fun x => ‖R.eval (normRadSum N x : ℂ)‖ ^ r)
-    (Finset.univ.expect fun x => min (‖R.eval (normRadSum N x : ℂ)‖ ^ r) B)
-    (∫ z, ‖R.eval (z : ℂ)‖ ^ r ∂stdGaussian)
-  have htri2 := abs_sub_le
-    (Finset.univ.expect fun x => min (‖R.eval (normRadSum N x : ℂ)‖ ^ r) B)
-    (∫ z, min (‖R.eval (z : ℂ)‖ ^ r) B ∂stdGaussian)
-    (∫ z, ‖R.eval (z : ℂ)‖ ^ r ∂stdGaussian)
-  linarith
+  change |(Finset.univ.expect fun x => min (f (normRadSum N x)) B) -
+    ∫ z, min (f z) B ∂stdGaussian| < ε / 3 at h3
+  change |(Finset.univ.expect fun x => f (normRadSum N x)) - ∫ z, f z ∂stdGaussian| < ε
+  linarith [hCB (le_max_left C1 C2), hCB (le_max_right C1 C2),
+    abs_sub_le (Finset.univ.expect fun x => f (normRadSum N x))
+      (Finset.univ.expect fun x => min (f (normRadSum N x)) B) (∫ z, f z ∂stdGaussian),
+    abs_sub_le (Finset.univ.expect fun x => min (f (normRadSum N x)) B)
+      (∫ z, min (f z) B ∂stdGaussian) (∫ z, f z ∂stdGaussian),
+    abs_sub_comm (∫ z, f z ∂stdGaussian) (∫ z, min (f z) B ∂stdGaussian)]
 
-private lemma eLpNorm_normRadSum_rpow_bounded (d : ℕ) {r : ℝ} (hr : 1 ≤ r) :
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℕ,
-      (eLpNorm (fun x : Fin N → Bool => ((1 + |normRadSum N x| ^ d : ℝ) : ℂ))
-        (ENNReal.ofReal r) (bernoulliPi N)).toReal ≤ C := by
-  set m := Nat.ceil r + 1
-  have hm_pos : (0 : ℝ) < (2 * m : ℝ) := by positivity
-  have hrm : r ≤ 2 * (m : ℝ) := by
-    have h1 := Nat.le_ceil r
-    have h2 : (0 : ℝ) ≤ (Nat.ceil r : ℝ) := Nat.cast_nonneg _
-    dsimp only [m]; push_cast; linarith
-  set C := 2 * (1 + 2 * ((2 * (m * d)).factorial : ℝ) * Real.exp (1 / 2)) ^ ((2 * m : ℝ)⁻¹)
-  refine ⟨C, by positivity, fun N => ?_⟩
-  have hle_exp : eLpNorm (fun x : Fin N → Bool => ((1 + |normRadSum N x| ^ d : ℝ) : ℂ))
-      (ENNReal.ofReal r) (bernoulliPi N) ≤
-      eLpNorm (fun x : Fin N → Bool => ((1 + |normRadSum N x| ^ d : ℝ) : ℂ))
-        (ENNReal.ofReal (2 * (m : ℝ))) (bernoulliPi N) :=
-    eLpNorm_le_eLpNorm_of_exponent_le (ENNReal.ofReal_le_ofReal hrm)
-  have hlt_exp : eLpNorm (fun x : Fin N → Bool => ((1 + |normRadSum N x| ^ d : ℝ) : ℂ))
-      (ENNReal.ofReal (2 * (m : ℝ))) (bernoulliPi N) ≠ ∞ :=
-    (eLpNorm_lt_top_of_finite Measurable.of_discrete.aestronglyMeasurable).ne
-  have htoReal : (eLpNorm (fun x : Fin N → Bool => ((1 + |normRadSum N x| ^ d : ℝ) : ℂ))
-      (ENNReal.ofReal r) (bernoulliPi N)).toReal ≤
-      (eLpNorm (fun x : Fin N → Bool => ((1 + |normRadSum N x| ^ d : ℝ) : ℂ))
-        (ENNReal.ofReal (2 * (m : ℝ))) (bernoulliPi N)).toReal :=
-    ENNReal.toReal_mono hlt_exp hle_exp
-  refine htoReal.trans ?_
-  rw [toReal_eLpNorm, lpNorm_eq_integral_norm_rpow_toReal (ENNReal.ofReal_pos.2 hm_pos).ne'
-    ENNReal.ofReal_ne_top Measurable.of_discrete.aestronglyMeasurable,
-    ENNReal.toReal_ofReal hm_pos.le]
-  have hpt (x : Fin N → Bool) :
-      ‖((1 + |normRadSum N x| ^ d : ℝ) : ℂ)‖ ^ (2 * (m : ℝ)) ≤
-        2 ^ (2 * m) * (1 + normRadSum N x ^ (2 * (m * d))) := by
-    rw [Complex.norm_real, Real.norm_of_nonneg (by positivity),
-      show (2 * (m : ℝ)) = ((2 * m : ℕ) : ℝ) by push_cast; ring, Real.rpow_natCast]
-    have ha := pow_add_le_two_pow zero_le_one (pow_nonneg (abs_nonneg (normRadSum N x)) d)
-      (2 * m)
-    rw [one_pow, ← pow_mul (|normRadSum N x|) d (2 * m),
-      show d * (2 * m) = 2 * (m * d) by ring] at ha
-    have heven : |normRadSum N x| ^ (2 * (m * d)) = normRadSum N x ^ (2 * (m * d)) := by
-      rw [pow_mul, sq_abs, ← pow_mul]
-    rw [heven] at ha
-    exact ha
-  have hint := integral_mono (μ := bernoulliPi N) Integrable.of_finite Integrable.of_finite hpt
-  rw [integral_const_mul, integral_add (integrable_const 1) Integrable.of_finite, integral_const,
-    probReal_univ, one_smul] at hint
-  simp_rw [integral_bernoulliPi_eq_expect] at hint
-  have hpow := expect_normRadSum_pow_le (m * d) N
-  have hmul_le : (∫ x : Fin N → Bool,
-        ‖((1 + |normRadSum N x| ^ d : ℝ) : ℂ)‖ ^ (2 * (m : ℝ)) ∂bernoulliPi N) ≤
-      (2 : ℝ) ^ (2 * m) * (1 + 2 * ((2 * (m * d)).factorial : ℝ) * Real.exp (1 / 2)) := by
-    rw [integral_bernoulliPi_eq_expect]
-    exact hint.trans (mul_le_mul_of_nonneg_left (by linarith) (by positivity))
-  have hrpow := Real.rpow_le_rpow (integral_nonneg fun _ => Real.rpow_nonneg (norm_nonneg _) _)
-    hmul_le (inv_nonneg.2 hm_pos.le)
-  refine hrpow.trans_eq ?_
-  rw [Real.mul_rpow (by positivity) (by positivity), ← Real.rpow_natCast (2 : ℝ) (2 * m),
-    ← Real.rpow_mul (by positivity), show ((2 * m : ℕ) : ℝ) * (2 * (m : ℝ))⁻¹ = 1 by
-      push_cast; exact mul_inv_cancel₀ hm_pos.ne', Real.rpow_one]
-
-private lemma eLpNorm_poly_diff_normRadSum_le (R R' : ℂ[X]) (d : ℕ)
-    (hR : R.natDegree ≤ d) (hR' : R'.natDegree ≤ d) {r C : ℝ} (hr : 1 ≤ r)
-    (hCbound : ∀ N, (eLpNorm (fun x : Fin N → Bool => ((1 + |normRadSum N x| ^ d : ℝ) : ℂ))
-      (ENNReal.ofReal r) (bernoulliPi N)).toReal ≤ C) (N : ℕ) :
-    |(eLpNorm (fun x : Fin N → Bool => R'.eval (normRadSum N x : ℂ))
-        (ENNReal.ofReal r) (bernoulliPi N)).toReal -
-      (eLpNorm (fun x : Fin N → Bool => R.eval (normRadSum N x : ℂ))
-        (ENNReal.ofReal r) (bernoulliPi N)).toReal| ≤
-      (∑ k ∈ Finset.range (d + 1), ‖R'.coeff k - R.coeff k‖) * C := by
-  set ε := ∑ k ∈ Finset.range (d + 1), ‖R'.coeff k - R.coeff k‖
-  have hsub_deg : (R' - R).natDegree ≤ d := (Polynomial.natDegree_sub_le _ _).trans (max_le hR' hR)
-  have hpt_le (x : Fin N → Bool) :
-      ‖R'.eval (normRadSum N x : ℂ) - R.eval (normRadSum N x : ℂ)‖ ≤
-        ‖(ε : ℂ) * ((1 + |normRadSum N x| ^ d : ℝ) : ℂ)‖ := by
-    rw [← Polynomial.eval_sub]
-    have h1 := norm_poly_eval_le (R' - R) d hsub_deg (normRadSum N x)
-    simp only [Polynomial.coeff_sub] at h1
-    rw [Complex.norm_mul, Complex.norm_real, Complex.norm_real,
-      Real.norm_of_nonneg (Finset.sum_nonneg fun _ _ => norm_nonneg _),
-      Real.norm_of_nonneg (by positivity)]
-    exact h1
-  have h_eLp_sub :
-      eLpNorm (fun x : Fin N → Bool =>
-          R'.eval (normRadSum N x : ℂ) - R.eval (normRadSum N x : ℂ))
-        (ENNReal.ofReal r) (bernoulliPi N) ≤
-      ENNReal.ofReal ε * eLpNorm
-        (fun x : Fin N → Bool => ((1 + |normRadSum N x| ^ d : ℝ) : ℂ))
-        (ENNReal.ofReal r) (bernoulliPi N) := by
-    refine (eLpNorm_mono_ae Measurable.of_discrete.aestronglyMeasurable
-      (Eventually.of_forall hpt_le)).trans ?_
-    rw [show (fun x : Fin N → Bool => (ε : ℂ) * ((1 + |normRadSum N x| ^ d : ℝ) : ℂ)) =
-      (ε : ℂ) • (fun x => ((1 + |normRadSum N x| ^ d : ℝ) : ℂ)) from rfl]
-    refine eLpNorm_const_smul_le.trans_eq ?_
-    rw [← ENNReal.ofReal_toReal (eNorm_ne_top : ‖(ε : ℂ)‖ₑ ≠ ⊤), toReal_eNorm,
-      Complex.norm_real, Real.norm_of_nonneg (Finset.sum_nonneg fun _ _ => norm_nonneg _)]
-  have hr1 : 1 ≤ ENNReal.ofReal r := by simpa using ENNReal.ofReal_le_ofReal hr
-  have htri1 :
-      eLpNorm (fun x => R'.eval (normRadSum N x : ℂ)) (ENNReal.ofReal r) (bernoulliPi N) ≤
-        eLpNorm (fun x => R.eval (normRadSum N x : ℂ)) (ENNReal.ofReal r) (bernoulliPi N) +
-          eLpNorm (fun x => R'.eval (normRadSum N x : ℂ) - R.eval (normRadSum N x : ℂ))
-            (ENNReal.ofReal r) (bernoulliPi N) := by
-    rw [show (fun x : Fin N → Bool => R'.eval (normRadSum N x : ℂ)) =
-      (fun x => R.eval (normRadSum N x : ℂ)) +
-        (fun x => R'.eval (normRadSum N x : ℂ) - R.eval (normRadSum N x : ℂ)) from
-      funext fun x => by simp]
-    exact eLpNorm_add_le hr1
-  have htri2 :
-      eLpNorm (fun x => R.eval (normRadSum N x : ℂ)) (ENNReal.ofReal r) (bernoulliPi N) ≤
-        eLpNorm (fun x => R'.eval (normRadSum N x : ℂ)) (ENNReal.ofReal r) (bernoulliPi N) +
-          eLpNorm (fun x => R'.eval (normRadSum N x : ℂ) - R.eval (normRadSum N x : ℂ))
-            (ENNReal.ofReal r) (bernoulliPi N) := by
-    rw [show (fun x : Fin N → Bool => R.eval (normRadSum N x : ℂ)) =
-      (fun x => R'.eval (normRadSum N x : ℂ)) +
-        -(fun x => R'.eval (normRadSum N x : ℂ) - R.eval (normRadSum N x : ℂ)) from
-      funext fun x => by simp]
-    exact (eLpNorm_add_le hr1).trans_eq (by rw [eLpNorm_neg])
-  have hlt1 : ∀ (g : (Fin N → Bool) → ℂ),
-      eLpNorm g (ENNReal.ofReal r) (bernoulliPi N) ≠ ∞ := fun g =>
-    (eLpNorm_lt_top_of_finite Measurable.of_discrete.aestronglyMeasurable).ne
-  have hm1 := ENNReal.toReal_mono (ENNReal.add_ne_top.2 ⟨hlt1 _, hlt1 _⟩) htri1
-  have hm2 := ENNReal.toReal_mono (ENNReal.add_ne_top.2 ⟨hlt1 _, hlt1 _⟩) htri2
-  rw [ENNReal.toReal_add (hlt1 _) (hlt1 _)] at hm1 hm2
-  have hm3 := ENNReal.toReal_mono
-    (ENNReal.mul_ne_top ENNReal.ofReal_ne_top
-      (hlt1 (fun x => ((1 + |normRadSum N x| ^ d : ℝ) : ℂ))))
-    h_eLp_sub
-  rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal (Finset.sum_nonneg fun _ _ => norm_nonneg _)]
-    at hm3
-  have hε0 : 0 ≤ ε := Finset.sum_nonneg fun _ _ => norm_nonneg _
-  have hm4 := mul_le_mul_of_nonneg_left (hCbound N) hε0
-  have hm34 : (eLpNorm (fun x : Fin N → Bool =>
-        R'.eval (normRadSum N x : ℂ) - R.eval (normRadSum N x : ℂ))
-      (ENNReal.ofReal r) (bernoulliPi N)).toReal ≤ ε * C := hm3.trans hm4
-  rw [abs_sub_le_iff]; constructor <;> linarith
+private lemma tendsto_eLpNorm_poly_fixed (R : ℂ[X]) {r : ℝ} (hr0 : 0 < r) :
+    Tendsto (fun N : ℕ => (eLpNorm (fun x : Fin N → Bool => R.eval (normRadSum N x : ℂ))
+        (ENNReal.ofReal r) (bernoulliPi N)).toReal)
+      atTop
+      (𝓝 ((eLpNorm (fun z : ℝ => R.eval (z : ℂ)) (ENNReal.ofReal r) stdGaussian).toReal)) := by
+  have hnorm (N : ℕ) : (eLpNorm (fun x : Fin N → Bool => R.eval (normRadSum N x : ℂ))
+      (ENNReal.ofReal r) (bernoulliPi N)).toReal =
+      (Finset.univ.expect fun x : Fin N → Bool => ‖R.eval (normRadSum N x : ℂ)‖ ^ r) ^ r⁻¹ := by
+    rw [toReal_eLpNorm, lpNorm_eq_integral_norm_rpow_toReal (ENNReal.ofReal_pos.2 hr0).ne'
+      ENNReal.ofReal_ne_top Measurable.of_discrete.aestronglyMeasurable,
+      ENNReal.toReal_ofReal hr0.le, integral_bernoulliPi_eq_expect]
+  simp_rw [hnorm, eLpNorm_poly_stdGaussian_eq R hr0]
+  exact (tendsto_expect_rpow_poly R hr0).rpow_const (Or.inr (by positivity))
 
 private lemma tendsto_eLpNorm_poly_coeff (R : ℂ[X]) (R_N : ℕ → ℂ[X]) (d : ℕ)
     (hR : R.natDegree ≤ d) (hRN : ∀ N, (R_N N).natDegree ≤ d)
@@ -1438,35 +1074,51 @@ private lemma tendsto_eLpNorm_poly_coeff (R : ℂ[X]) (R_N : ℕ → ℂ[X]) (d 
       atTop
       (𝓝 ((eLpNorm (fun z : ℝ => R.eval (z : ℂ)) (ENNReal.ofReal r) stdGaussian).toReal)) := by
   have hr0 : 0 < r := by linarith
-  have hfixed : Tendsto (fun N : ℕ =>
-      (eLpNorm (fun x : Fin N → Bool => R.eval (normRadSum N x : ℂ))
-        (ENNReal.ofReal r) (bernoulliPi N)).toReal)
-      atTop
-      (𝓝 ((eLpNorm (fun z : ℝ => R.eval (z : ℂ)) (ENNReal.ofReal r) stdGaussian).toReal)) := by
-    have hnorm (N : ℕ) :
-        (eLpNorm (fun x : Fin N → Bool => R.eval (normRadSum N x : ℂ))
-            (ENNReal.ofReal r) (bernoulliPi N)).toReal =
-          (Finset.univ.expect
-            (fun x : Fin N → Bool => ‖R.eval (normRadSum N x : ℂ)‖ ^ r)) ^ r⁻¹ := by
-      rw [toReal_eLpNorm, lpNorm_eq_integral_norm_rpow_toReal (ENNReal.ofReal_pos.2 hr0).ne'
-        ENNReal.ofReal_ne_top Measurable.of_discrete.aestronglyMeasurable,
-        ENNReal.toReal_ofReal hr0.le, integral_bernoulliPi_eq_expect]
-    simp_rw [hnorm, eLpNorm_poly_stdGaussian_eq R hr0]
-    exact (tendsto_expect_rpow_norm_poly_fixed R hr0.le).rpow_const (Or.inr (by positivity))
-  obtain ⟨C, _, hCbound⟩ := eLpNorm_normRadSum_rpow_bounded d hr
-  set ε : ℕ → ℝ := fun N => ∑ k ∈ Finset.range (d + 1), ‖(R_N N).coeff k - R.coeff k‖
-  have hε : Tendsto (fun N => ε N * C) atTop (𝓝 (0 * C)) := by
-    refine Tendsto.mul ?_ tendsto_const_nhds
-    have h0 : (0 : ℝ) = ∑ _k ∈ Finset.range (d + 1), 0 := by simp
-    rw [h0]
+  have : Fact (1 ≤ ENNReal.ofReal r) := ⟨by simpa using ENNReal.ofReal_le_ofReal hr⟩
+  have hmem (N : ℕ) (g : (Fin N → Bool) → ℂ) : MemLp g (ENNReal.ofReal r) (bernoulliPi N) :=
+    (memLp_iff_eLpNorm_of_ne_zero (ENNReal.ofReal_pos.2 hr0).ne').2
+      (eLpNorm_lt_top_of_finite Measurable.of_discrete.aestronglyMeasurable)
+  let toL (N : ℕ) (P : ℂ[X]) : Lp ℂ (ENNReal.ofReal r) (bernoulliPi N) :=
+    (hmem N _).toLp (fun x => P.eval (normRadSum N x : ℂ))
+  have hLnorm (N : ℕ) (P : ℂ[X]) : ‖toL N P‖ =
+      (eLpNorm (fun x : Fin N → Bool => P.eval (normRadSum N x : ℂ))
+        (ENNReal.ofReal r) (bernoulliPi N)).toReal := by
+    rw [Lp.norm_def, eLpNorm_congr_ae (MemLp.coeFn_toLp _)]
+  simp_rw [← hLnorm]
+  have hdiff_tendsto : Tendsto (fun N => ∑ k ∈ Finset.range (d + 1),
+      ‖(R_N N).coeff k - R.coeff k‖ * ‖toL N (Polynomial.X ^ k)‖) atTop (𝓝 0) := by
+    rw [show (0 : ℝ) = ∑ _k ∈ Finset.range (d + 1), 0 by simp]
     refine tendsto_finsetSum _ fun k hk => ?_
-    simpa [sub_self] using ((ht k hk).sub_const (R.coeff k)).norm
-  rw [zero_mul] at hε
-  have hdiff (N : ℕ) := eLpNorm_poly_diff_normRadSum_le R (R_N N) d hR (hRN N) hr hCbound N
-  exact tendsto_of_tendsto_of_tendsto_of_le_of_le'
-    (by simpa using hfixed.sub hε) (by simpa using hfixed.add hε)
-    (Eventually.of_forall fun N => by linarith [(abs_le.1 (hdiff N)).1])
-    (Eventually.of_forall fun N => by linarith [(abs_le.1 (hdiff N)).2])
+    simpa [sub_self, zero_mul] using ((ht k hk).sub_const (R.coeff k)).norm.mul
+      (by simpa only [← hLnorm] using tendsto_eLpNorm_poly_fixed (Polynomial.X ^ k) hr0)
+  have hdiff (N : ℕ) : |‖toL N (R_N N)‖ - ‖toL N R‖| ≤ ∑ k ∈ Finset.range (d + 1),
+      ‖(R_N N).coeff k - R.coeff k‖ * ‖toL N (Polynomial.X ^ k)‖ := by
+    refine (abs_norm_sub_norm_le _ _).trans ?_
+    have heq : toL N (R_N N) - toL N R =
+        ∑ k ∈ Finset.range (d + 1), ((R_N N).coeff k - R.coeff k) • toL N (Polynomial.X ^ k) := by
+      ext1
+      filter_upwards [Lp.coeFn_sub (toL N (R_N N)) (toL N R), (hmem N _).coeFn_toLp,
+        (hmem N _).coeFn_toLp, Lp.coeFn_finsetSum (Finset.range (d + 1))
+          (fun k => ((R_N N).coeff k - R.coeff k) • toL N (Polynomial.X ^ k)),
+        ae_all_iff.2 fun k => (Lp.coeFn_smul ((R_N N).coeff k - R.coeff k)
+          (toL N (Polynomial.X ^ k))).trans (EventuallyEq.const_smul (MemLp.coeFn_toLp _) _)]
+        with x h1 h2 h3 h4 h5
+      rw [Pi.sub_apply] at h1
+      rw [h1]
+      dsimp only [toL] at h2 h3 ⊢
+      rw [h2, h3, h4, Finset.sum_apply, Finset.sum_congr rfl fun k _ => h5 k,
+        Polynomial.eval_eq_sum_range' (Nat.lt_succ_of_le (hRN N)),
+        Polynomial.eval_eq_sum_range' (Nat.lt_succ_of_le hR), ← Finset.sum_sub_distrib]
+      refine Finset.sum_congr rfl fun k _ => ?_
+      simp [sub_mul]
+    rw [heq]
+    simpa [norm_smul] using norm_sum_le (Finset.range (d + 1))
+      (fun k => ((R_N N).coeff k - R.coeff k) • toL N (Polynomial.X ^ k))
+  have hfix := by simpa only [← hLnorm] using tendsto_eLpNorm_poly_fixed R hr0
+  exact tendsto_of_tendsto_of_tendsto_of_le_of_le' (by simpa using hfix.sub hdiff_tendsto)
+    (by simpa using hfix.add hdiff_tendsto)
+    (.of_forall fun N => by linarith [(abs_le.1 (hdiff N)).1])
+    (.of_forall fun N => by linarith [(abs_le.1 (hdiff N)).2])
 
 /-- Action of `mehlerOp (I * ↑r)` on finite linear combinations of Hermite polynomials. -/
 theorem mehlerOp_hermite_sum (r x : ℝ) (d : ℕ) (c : ℕ → ℂ) :
@@ -1497,7 +1149,7 @@ theorem mehlerOp_hermite_sum (r x : ℝ) (d : ℕ) (c : ℕ → ℂ) :
 /-- **Beckner's Theorem 2 on polynomials** ([Beckner1975], eqs. `[7]`–`[8]`): for `1 < p ≤ 2`
 with Hölder conjugate `q` and `ω = I * √(p - 1)`, the Mehler operator `mehlerOp ω` is a
 contraction from `L^p(stdGaussian)` to `L^q(stdGaussian)` on complex polynomials. -/
-theorem eLpNorm_mehlerOp_poly_le {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
+theorem eLpNorm_mehlerOp_poly_le {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q) (P : ℂ[X]) :
     eLpNorm (mehlerOp (I * ↑(√(p - 1))) (fun y => P.eval (y : ℂ)))
         (ENNReal.ofReal q) stdGaussian ≤
@@ -1517,16 +1169,12 @@ theorem eLpNorm_mehlerOp_poly_le {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
       funext fun y => (hP_eval (y : ℂ)).symm
     rw [heq]
     exact mehlerOp_hermite_sum (√(p - 1)) x d c
-  have hP_deg : P_herm.natDegree ≤ d := by
-    refine (Polynomial.natDegree_sum_le _ _).trans (Finset.sup_le fun m hm => ?_)
-    refine (Polynomial.natDegree_C_mul_le _ _).trans ?_
-    rw [(Polynomial.hermite_monic m).natDegree_map, Polynomial.natDegree_hermite]
-    exact Nat.lt_succ_iff.1 (Finset.mem_range.1 hm)
-  have hQ_deg : Q_herm.natDegree ≤ d := by
-    refine (Polynomial.natDegree_sum_le _ _).trans (Finset.sup_le fun m hm => ?_)
-    refine (Polynomial.natDegree_C_mul_le _ _).trans ?_
-    rw [(Polynomial.hermite_monic m).natDegree_map, Polynomial.natDegree_hermite]
-    exact Nat.lt_succ_iff.1 (Finset.mem_range.1 hm)
+  have hdeg (a : ℕ → ℂ) : (∑ m ∈ Finset.range (d + 1),
+      Polynomial.C (a m) * (Polynomial.hermite m).map (Int.castRingHom ℂ)).natDegree ≤ d :=
+    (Polynomial.natDegree_sum_le _ _).trans <| Finset.sup_le fun m hm =>
+      (Polynomial.natDegree_C_mul_le _ _).trans <| by
+        rw [(Polynomial.hermite_monic m).natDegree_map, Polynomial.natDegree_hermite]
+        exact Nat.lt_succ_iff.1 (Finset.mem_range.1 hm)
   have hrad (N : ℕ) (hN : 1 ≤ N) :
       (eLpNorm (fun x : Fin N → Bool => (krawApprox d (fun m => ω ^ m * c m) N).eval
           (normRadSum N x : ℂ)) (ENNReal.ofReal q) (bernoulliPi N)).toReal ≤
@@ -1540,10 +1188,10 @@ theorem eLpNorm_mehlerOp_poly_le {p q : ℝ} (hp1 : 1 < p) (hp2 : p ≤ 2)
     rw [hfun]
     exact eLpNorm_rademacherOp_le hpq hp2 N _
   have hq1 : 1 ≤ q := by linarith [hpq.symm.lt]
-  have hp1' : 1 ≤ p := hp1.le
-  have htL := tendsto_eLpNorm_poly_coeff Q_herm (krawApprox d (fun m => ω ^ m * c m)) d hQ_deg
+  have hp1' : 1 ≤ p := hpq.lt.le
+  have htL := tendsto_eLpNorm_poly_coeff Q_herm (krawApprox d (fun m => ω ^ m * c m)) d (hdeg _)
     (krawApprox_natDegree_le d _) (fun k _ => krawApprox_coeff_tendsto d _ k) hq1
-  have htR := tendsto_eLpNorm_poly_coeff P_herm (krawApprox d c) d hP_deg
+  have htR := tendsto_eLpNorm_poly_coeff P_herm (krawApprox d c) d (hdeg c)
     (krawApprox_natDegree_le d c) (fun k _ => krawApprox_coeff_tendsto d c k) hp1'
   have htoReal : (eLpNorm (fun z : ℝ => Q_herm.eval (z : ℂ))
         (ENNReal.ofReal q) stdGaussian).toReal ≤

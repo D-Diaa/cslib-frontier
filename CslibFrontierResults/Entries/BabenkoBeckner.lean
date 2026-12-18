@@ -50,10 +50,12 @@ register_result "beckner-mehler-hermite-contraction" where
   scope := "Proves the sharp Gaussian Mehler operator contraction for ω = i √(p - 1) from L^p \
     to L^q (p⁻¹ + q⁻¹ = 1) with respect to the standard Gaussian measure stdGaussian. The \
     continuous linear operator mehlerCLM covers all 1 < p ≤ 2 via dense polynomial \
-    approximation (including p = 2 unitary/L² behavior); the pointwise integral bound \
+    approximation (including the p = 2 L² contraction); the pointwise integral bound \
     eLpNorm_mehlerOp_le assumes 1 < p < 2 and MemLp f 2 stdGaussian so the complex Mehler \
-    kernel is L²-integrable. General Nelson hypercontractive parameters |ω| ≤ √((p-1)/(q-1)) \
-    and multi-dimensional Ornstein–Uhlenbeck semigroups are not formalized separately."
+    kernel is L²-integrable. Only the imaginary parameter ω = i √(p - 1) is covered: Nelson's \
+    real hypercontractive parameters r ∈ [-1, 1] with |r| ≤ √((p-1)/(q-1)), other complex \
+    parameters ω ∈ ℂ (where |ω| ≤ √((p-1)/(q-1)) alone does not suffice), and \
+    multi-dimensional Ornstein–Uhlenbeck semigroups are not formalized."
 
 register_result "babenko-beckner-sharp-hausdorff-young" where
   title := "Babenko–Beckner sharp Hausdorff–Young inequality"
