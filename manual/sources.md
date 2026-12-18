@@ -8353,7 +8353,7 @@ Franz Mertens.
 DOI: [10.1515/crll.1874.78.46](https://doi.org/10.1515/crll.1874.78.46).
 Bibliographic metadata only (`references.bib`).
 The 1874 journal text was not inspected locally in this pass, so no internal equation, section, or page locators are claimed.
-Cited at topic level in [Mertens.lean](../CslibFrontier/Foundations/NumberTheory/Mertens.lean) as supporting background for unregistered intermediate steps toward `#18008` (not yet the registered cited endpoints: `sum_vonMangoldt_mul_div_eq_log_factorial`, `abs_sum_vonMangoldt_div_sub_log_le`, `mertens_first`, `mertens_second`, `tendsto_sum_primesLE_inv_sub_log_log`, `mertens_third_log`, coarse explicit product corollary `mertens_third_bounds`, and `tendsto_log_mul_prod_primesLE_one_sub_inv`).
+Cited at topic level in [Mertens.lean](../CslibFrontier/Foundations/NumberTheory/Mertens.lean) as supporting background for unregistered intermediate steps toward `#18008` (not yet the registered cited endpoints: `sum_vonMangoldt_mul_div_eq_log_factorial`, `abs_sum_vonMangoldt_div_sub_log_le`, `abs_sum_primesLE_log_div_sub_log_le`, `abs_sum_primesLE_inv_sub_log_log_sub_constant_le`, `tendsto_sum_primesLE_inv_sub_log_log`, `mertens_third_log`, coarse explicit product corollary `mertens_third_bounds`, and `tendsto_log_mul_prod_primesLE_one_sub_inv`).
 
 <a id="metcalfburton2011"></a>
 ## metcalfburton2011

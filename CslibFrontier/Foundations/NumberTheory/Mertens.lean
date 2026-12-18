@@ -58,10 +58,11 @@ explicit `Θ(1 / Real.log x)` product corollary rather than a tight `Real.exp (-
   Legendre–Chebyshev factorial identity `∑ n ∈ Icc 1 N, Λ n * ⌊N / n⌋ = Real.log (N!)`.
 * `Cslib.ForMathlib.NumberTheory.Mertens.abs_sum_vonMangoldt_div_sub_log_le`: supporting explicit
   von Mangoldt reciprocal estimate `|∑ n ∈ Icc 1 N, Λ n / n - Real.log N| ≤ 1` (`1 ≤ N`).
-* `Cslib.ForMathlib.NumberTheory.Mertens.mertens_first`: supporting explicit step toward Mertens'
-  first theorem, `|∑ p ∈ Nat.primesLE ⌊x⌋₊, Real.log p / p - Real.log x| ≤ 2` (`1 ≤ x`).
-* `Cslib.ForMathlib.NumberTheory.Mertens.mertens_second`: supporting explicit step toward Mertens'
-  second theorem,
+* `Cslib.ForMathlib.NumberTheory.Mertens.abs_sum_primesLE_log_div_sub_log_le`: supporting explicit
+  step toward Mertens' first theorem,
+  `|∑ p ∈ Nat.primesLE ⌊x⌋₊, Real.log p / p - Real.log x| ≤ 2` (`1 ≤ x`).
+* `Cslib.ForMathlib.NumberTheory.Mertens.abs_sum_primesLE_inv_sub_log_log_sub_constant_le`:
+  supporting explicit step toward Mertens' second theorem,
   `|∑ p ∈ Nat.primesLE ⌊x⌋₊, p⁻¹ - Real.log (Real.log x) - meisselMertensConstant| ≤ 4 / Real.log x`
   (`2 ≤ x`).
 * `Cslib.ForMathlib.NumberTheory.Mertens.tendsto_sum_primesLE_inv_sub_log_log`: `ℕ`-indexed
@@ -353,7 +354,7 @@ private theorem sum_vonMangoldt_sub_prime_log_div_le (N : ℕ) :
 /-- Unregistered supporting step toward `#18008` (not yet the registered cited endpoint), after
 `[Mertens1874]` and `[HardyWright2008]`: explicit bound
 `|∑ p ∈ Nat.primesLE ⌊x⌋₊, Real.log p / p - Real.log x| ≤ 2` for every real `x ≥ 1`. -/
-theorem mertens_first {x : ℝ} (hx : 1 ≤ x) :
+theorem abs_sum_primesLE_log_div_sub_log_le {x : ℝ} (hx : 1 ≤ x) :
     |∑ p ∈ Nat.primesLE ⌊x⌋₊, log p / (p : ℝ) - log x| ≤ 2 := by
   set N := ⌊x⌋₊
   have hN1 : 1 ≤ N := (Nat.one_le_floor_iff x).mpr hx
@@ -468,7 +469,8 @@ private lemma norm_mertensFirstErr_div_le {t : ℝ} (ht : 2 < t) :
       2 * (t * log t ^ 2)⁻¹ := by
   have hden : 0 < t * log t ^ 2 := mul_pos (by linarith) (sq_pos_of_pos (log_pos (by linarith)))
   rw [Real.norm_eq_abs, abs_div, abs_of_pos hden, div_eq_mul_inv]
-  exact mul_le_mul_of_nonneg_right (mertens_first (by linarith)) (inv_nonneg.mpr hden.le)
+  exact mul_le_mul_of_nonneg_right (abs_sum_primesLE_log_div_sub_log_le (by linarith))
+    (inv_nonneg.mpr hden.le)
 
 private lemma integrableOn_mertensFirstErr_div_Ioi {a : ℝ} (ha : 2 ≤ a) :
     IntegrableOn (fun t =>
@@ -510,7 +512,7 @@ private lemma abs_sum_primesLE_inv_sub_log_log_sub_integral_le {x : ℝ} (hx : 2
     linarith
   have hhead : |(S x - log x) / log x| ≤ 2 / log x := by
     rw [abs_div, abs_of_pos hlogx]
-    exact div_le_div_of_nonneg_right (mertens_first (by linarith)) hlogx.le
+    exact div_le_div_of_nonneg_right (abs_sum_primesLE_log_div_sub_log_le (by linarith)) hlogx.le
   obtain ⟨hint_g, hval⟩ := integral_Ioi_two_div_mul_log_sq hx
   have htail_bd : |∫ t in Set.Ioi x, f t| ≤ 2 / log x :=
     (Real.norm_eq_abs _ ▸ norm_integral_le_integral_norm f).trans
@@ -901,7 +903,7 @@ private lemma meisselMertensIntegral_eq_meisselMertensConstant :
 `[Mertens1874]` and `[MontgomeryVaughan2007]`: explicit bound
 `|∑ p ∈ Nat.primesLE ⌊x⌋₊, p⁻¹ - log (log x) - meisselMertensConstant| ≤ 4 / log x`
 for every real `x ≥ 2`. -/
-theorem mertens_second {x : ℝ} (hx : 2 ≤ x) :
+theorem abs_sum_primesLE_inv_sub_log_log_sub_constant_le {x : ℝ} (hx : 2 ≤ x) :
     |∑ p ∈ Nat.primesLE ⌊x⌋₊, (p : ℝ)⁻¹ - log (log x) - meisselMertensConstant| ≤ 4 / log x := by
   rw [← meisselMertensIntegral_eq_meisselMertensConstant]
   exact abs_sum_primesLE_inv_sub_log_log_sub_integral_le hx
@@ -916,7 +918,8 @@ theorem tendsto_sum_primesLE_inv_sub_log_log :
   obtain ⟨T, hT2, hT_lt⟩ := exists_large_inv_log_lt (by norm_num : (0 : ℝ) < 4) hε
   refine ⟨max 2 (⌊T⌋₊ + 1), fun N hN => ?_⟩
   have hm2 := Nat.floor_natCast (R := ℝ) N ▸
-    mertens_second (x := (N : ℝ)) (by exact_mod_cast (le_max_left 2 _).trans hN)
+    abs_sum_primesLE_inv_sub_log_log_sub_constant_le (x := (N : ℝ))
+      (by exact_mod_cast (le_max_left 2 _).trans hN)
   refine (Real.dist_eq _ _).trans_lt (hm2.trans_lt ((div_le_div_of_nonneg_left (by norm_num)
     (log_pos (by linarith)) (log_le_log (by linarith) ((Nat.lt_floor_add_one T).le.trans
       (by exact_mod_cast (le_max_right 2 (⌊T⌋₊ + 1)).trans hN)))).trans_lt hT_lt))
@@ -986,7 +989,7 @@ theorem mertens_third_log {x : ℝ} (hx : 2 ≤ x) :
     simp only [A, B, hlog_prod]
     unfold meisselMertensConstant
     ring]
-  linarith [mertens_second hx,
+  linarith [abs_sum_primesLE_inv_sub_log_log_sub_constant_le hx,
     abs_tsum_primes_gt_log_one_sub_inv_add_inv_le (Nat.le_floor (by exact_mod_cast hx)),
     show (4 : ℝ) / log x + 1 / log x = 5 / log x by ring]
 
@@ -1054,7 +1057,7 @@ theorem tendsto_log_mul_prod_primesLE_one_sub_inv :
 
 private example :
     |∑ p ∈ Nat.primesLE ⌊(100 : ℝ)⌋₊, log p / (p : ℝ) - log 100| ≤ 2 :=
-  mertens_first (by norm_num)
+  abs_sum_primesLE_log_div_sub_log_le (by norm_num)
 
 private example :
     exp (-9) / log 100 ≤ ∏ p ∈ Nat.primesLE ⌊(100 : ℝ)⌋₊, (1 - (p : ℝ)⁻¹) ∧
