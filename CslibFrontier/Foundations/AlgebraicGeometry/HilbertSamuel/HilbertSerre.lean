@@ -41,9 +41,12 @@ Hilbert–Serre rationality theorem.
 * `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.homogSubmodulePiece`,
   `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.homogQuotPiece`: canonical `ℕ`-gradings induced
   on a homogeneous submodule and its quotient.
-* `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.decompositionHomogSubmodule`,
+* `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.gradedSMul_homogSubmodule`,
+  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.gradedSMul_homogQuot`,
+  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.decompositionHomogSubmodule`,
   `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.decompositionHomogQuot`: induced
-  `DirectSum.Decomposition` instances on homogeneous submodules and quotients.
+  `SetLike.GradedSMul` and `DirectSum.Decomposition` instances on homogeneous submodules and
+  quotients.
 
 ## Main results
 
@@ -95,12 +98,14 @@ def poincareSeries (R : Type*) {M : Type*} [Ring R] [AddCommGroup M] [Module R M
     (ℳ : ℕ → Submodule R M) : PowerSeries ℤ :=
   PowerSeries.mk fun n => (gradedLength R ℳ n : ℤ)
 
+/-- The coefficient of `X ^ n` in `poincareSeries R ℳ` is `gradedLength R ℳ n`. -/
 @[simp]
 theorem poincareSeries_coeff (R : Type*) {M : Type*} [Ring R] [AddCommGroup M] [Module R M]
     (ℳ : ℕ → Submodule R M) (n : ℕ) :
     PowerSeries.coeff n (poincareSeries R ℳ) = (gradedLength R ℳ n : ℤ) :=
   PowerSeries.coeff_mk n _
 
+/-- Every coefficient of `poincareSeries R ℳ` is nonnegative. -/
 theorem poincareSeries_coeff_nonneg (R : Type*) {M : Type*} [Ring R] [AddCommGroup M] [Module R M]
     (ℳ : ℕ → Submodule R M) (n : ℕ) :
     0 ≤ PowerSeries.coeff n (poincareSeries R ℳ) := by
@@ -142,46 +147,28 @@ end LengthAndSeries
 
 section FiniteLengthPieces
 
-private lemma span_monomials_eq_top {R A : Type*} [CommRing R] [CommRing A] [Algebra R A]
-    {s : ℕ} (x : Fin s → A) (hx : Algebra.adjoin R (Set.range x) = ⊤) :
-    Submodule.span R { a : A | ∃ e : Fin s → ℕ, a = ∏ i : Fin s, x i ^ e i } = ⊤ := by
-  let S : Set A := { a : A | ∃ e : Fin s → ℕ, a = ∏ i : Fin s, x i ^ e i }
-  let B : Subalgebra R A :=
-    { carrier := Submodule.span R S
-      mul_mem' := by
-        intro a b ha hb
-        refine Submodule.span_induction (fun u hu => ?_)
-          (by rw [zero_mul]; exact Submodule.zero_mem _)
-          (fun u v _ _ hu hv => by rw [add_mul]; exact Submodule.add_mem _ hu hv)
-          (fun r u _ hu => by rw [Algebra.smul_mul_assoc]; exact Submodule.smul_mem _ r hu) ha
-        refine Submodule.span_induction (fun v hv => ?_)
-          (by rw [mul_zero]; exact Submodule.zero_mem _)
-          (fun v w _ _ hv hw => by rw [mul_add]; exact Submodule.add_mem _ hv hw)
-          (fun r v _ hv => by rw [Algebra.mul_smul_comm]; exact Submodule.smul_mem _ r hv) hb
-        obtain ⟨eu, rfl⟩ := hu
-        obtain ⟨ev, rfl⟩ := hv
-        refine Submodule.subset_span ⟨eu + ev, ?_⟩
-        rw [← Finset.prod_mul_distrib]
-        exact Finset.prod_congr rfl fun i _ => by rw [Pi.add_apply, pow_add]
-      one_mem' := Submodule.subset_span
-        ⟨0, by simp only [Pi.zero_apply, pow_zero, Finset.prod_const_one]⟩
-      add_mem' := fun ha hb => Submodule.add_mem _ ha hb
-      zero_mem' := Submodule.zero_mem _
-      algebraMap_mem' := fun r => by
-        rw [Algebra.algebraMap_eq_smul_one]
-        exact Submodule.smul_mem _ r (Submodule.subset_span
-          ⟨0, by simp only [Pi.zero_apply, pow_zero, Finset.prod_const_one]⟩) }
-  have hle : (⊤ : Subalgebra R A) ≤ B := by
-    rw [← hx, Algebra.adjoin_le_iff]
-    rintro _ ⟨i, rfl⟩
-    refine Submodule.subset_span ⟨Pi.single i 1, ?_⟩
-    rw [Finset.prod_eq_single i]
-    · simp only [Pi.single_eq_same, pow_one]
-    · intro j _ hj
-      simp only [Pi.single_eq_of_ne hj, pow_zero]
-    · intro hi
-      exact absurd (Finset.mem_univ i) hi
-  exact eq_top_iff.mpr fun a _ => hle trivial
+private lemma submodule_eq_top_of_smul_mem {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
+    [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
+    {s : ℕ} (x : Fin s → A) (hx_gen : Algebra.adjoin R (Set.range x) = ⊤)
+    (W : Submodule R M) (hx_stab : ∀ i, ∀ w ∈ W, x i • w ∈ W)
+    {U : Set M} (hUW : U ⊆ W) (hU : Submodule.span A U = ⊤) :
+    W = ⊤ := by
+  let S : Subalgebra R A :=
+    { carrier := { a : A | ∀ w ∈ W, a • w ∈ W }
+      mul_mem' := fun ha hb w hw => by rw [mul_smul]; exact ha _ (hb _ hw)
+      one_mem' := fun w hw => by rwa [one_smul]
+      add_mem' := fun ha hb w hw => by rw [add_smul]; exact W.add_mem (ha w hw) (hb w hw)
+      zero_mem' := fun w _ => by rw [zero_smul]; exact W.zero_mem
+      algebraMap_mem' := fun r w hw => by rw [algebraMap_smul]; exact W.smul_mem r hw }
+  have htop : (⊤ : Subalgebra R A) ≤ S :=
+    hx_gen ▸ Algebra.adjoin_le (by rintro _ ⟨i, rfl⟩; exact hx_stab i)
+  let W' : Submodule A M :=
+    { carrier := W
+      add_mem' := W.add_mem
+      zero_mem' := W.zero_mem
+      smul_mem' := fun a m hm => htop trivial m hm }
+  have hW' : W' = ⊤ := eq_top_iff.mpr (hU ▸ Submodule.span_le.mpr hUW)
+  exact eq_top_iff.mpr fun m _ => show m ∈ W' from hW' ▸ trivial
 
 private lemma prod_pow_mem_graded {R A : Type*} [CommRing R] [CommRing A] [Algebra R A]
     (𝒜 : ℕ → Submodule R A) [GradedAlgebra 𝒜]
@@ -232,36 +219,29 @@ private lemma span_monomial_smul_generators_eq_top {R A M : Type*} [CommRing R] 
     (T : Finset (ℕ × M)) (hT_span : Submodule.span A (Prod.snd '' (T : Set (ℕ × M))) = ⊤) :
     Submodule.span R { w : M | ∃ (e : Fin s → ℕ) (p : ℕ × M),
       p ∈ T ∧ w = (∏ i : Fin s, x i ^ e i) • p.2 } = ⊤ := by
+  classical
   let W : Submodule R M := Submodule.span R { w : M | ∃ (e : Fin s → ℕ) (p : ℕ × M),
     p ∈ T ∧ w = (∏ i : Fin s, x i ^ e i) • p.2 }
-  have hB := span_monomials_eq_top x hx_gen
-  have hsmul : ∀ (a : A) (m : M), m ∈ W → a • m ∈ W := by
-    intro a m hm
-    have ha : a ∈ Submodule.span R { a : A | ∃ e : Fin s → ℕ, a = ∏ i : Fin s, x i ^ e i } := by
-      rw [hB]; trivial
-    refine Submodule.span_induction (fun u hu => ?_) (by simp only [zero_smul, Submodule.zero_mem])
-      (fun u v _ _ hu hv => by rw [add_smul]; exact Submodule.add_mem _ hu hv)
-      (fun r u _ hu => by rw [smul_assoc]; exact W.smul_mem r hu) ha
-    obtain ⟨eu, rfl⟩ := hu
-    refine Submodule.span_induction (fun v hv => ?_) (by simp only [smul_zero, Submodule.zero_mem])
-      (fun v w _ _ hv hw => by rw [smul_add]; exact Submodule.add_mem _ hv hw)
-      (fun r v _ hv => by rw [smul_comm]; exact W.smul_mem r hv) hm
-    obtain ⟨ev, p, hpT, rfl⟩ := hv
-    rw [smul_smul, ← Finset.prod_mul_distrib]
-    refine Submodule.subset_span ⟨eu + ev, p, hpT, ?_⟩
-    congr 1
-    exact Finset.prod_congr rfl fun i _ => by rw [Pi.add_apply, pow_add]
-  let W' : Submodule A M :=
-    { carrier := W
-      add_mem' := fun ha hb => W.add_mem ha hb
-      zero_mem' := W.zero_mem
-      smul_mem' := hsmul }
-  have hW' : W' = ⊤ := by
-    rw [eq_top_iff, ← hT_span, Submodule.span_le]
-    rintro _ ⟨p, hp, rfl⟩
-    exact Submodule.subset_span ⟨0, p, hp, by
-      simp only [Pi.zero_apply, pow_zero, Finset.prod_const_one, one_smul]⟩
-  exact eq_top_iff.mpr fun m _ => show m ∈ W' from hW' ▸ trivial
+  refine submodule_eq_top_of_smul_mem x hx_gen W (fun i w hw => ?_) ?_ hT_span
+  · induction hw using Submodule.span_induction with
+    | mem _ h =>
+      obtain ⟨e, p, hpT, rfl⟩ := h
+      let e' : Fin s → ℕ := e + Pi.single i 1
+      have hprod : x i * ∏ j : Fin s, x j ^ e j = ∏ j : Fin s, x j ^ e' j := by
+        rw [← Finset.mul_prod_erase Finset.univ (fun j => x j ^ e j) (Finset.mem_univ i),
+          ← mul_assoc, ← pow_succ',
+          ← Finset.mul_prod_erase Finset.univ (fun j => x j ^ e' j) (Finset.mem_univ i)]
+        congr 1
+        · simp [e', Pi.single_eq_same]
+        · exact Finset.prod_congr rfl fun j hj => by
+            simp [e', Pi.single_eq_of_ne (Finset.ne_of_mem_erase hj)]
+      rw [smul_smul, hprod]
+      exact Submodule.subset_span ⟨e', p, hpT, rfl⟩
+    | zero => rw [smul_zero]; exact W.zero_mem
+    | add _ _ _ _ hu hv => rw [smul_add]; exact W.add_mem hu hv
+    | smul r _ _ hu => rw [smul_comm]; exact W.smul_mem r hu
+  · rintro _ ⟨p, hp, rfl⟩
+    exact Submodule.subset_span ⟨0, p, hp, by simp⟩
 
 private def gradedProj {R M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] (n : ℕ) : M →ₗ[R] ℳ n where
@@ -343,37 +323,19 @@ private lemma gradedPiece_subsingleton_of_annihilated {R A M : Type*} [CommRing 
     ∃ N : ℕ, ∀ n ≥ N, Subsingleton (ℳ n) := by
   classical
   obtain ⟨T, hT_hom, hT_span⟩ := exists_homog_generators (A := A) ℳ
+  let W : Submodule R M := Submodule.span R (Prod.snd '' (T : Set (ℕ × M)))
+  have hW : W = ⊤ := submodule_eq_top_of_smul_mem x hx_gen W
+    (fun i w _ => by rw [hann i w]; exact W.zero_mem) Submodule.subset_span hT_span
   refine ⟨T.sup Prod.fst + 1, fun n hn => ⟨fun z₁ z₂ => ?_⟩⟩
   have hz0 : ∀ z : ℳ n, z = 0 := fun z => by
-    have htop := span_monomial_smul_generators_eq_top x hx_gen T hT_span
-    have hz_mem : (z : M) ∈ (⊤ : Submodule R M) := trivial
-    rw [← htop] at hz_mem
-    have hz_map := Submodule.mem_map_of_mem (f := gradedProj ℳ n) hz_mem
+    have hz_map := Submodule.mem_map_of_mem (f := gradedProj ℳ n) (hW.symm ▸ trivial : (z : M) ∈ W)
     rw [gradedProj_apply_mem, Submodule.map_span] at hz_map
-    have hbot : Submodule.span R (gradedProj ℳ n '' { w : M | ∃ (e : Fin s → ℕ) (p : ℕ × M),
-        p ∈ T ∧ w = (∏ i : Fin s, x i ^ e i) • p.2 }) = ⊥ := by
+    have hbot : Submodule.span R (gradedProj ℳ n '' (Prod.snd '' (T : Set (ℕ × M)))) = ⊥ := by
       rw [Submodule.span_eq_bot]
-      rintro _ ⟨w, ⟨e, p, hpT, rfl⟩, rfl⟩
-      by_cases he : e = 0
-      · subst he
-        have hp_lt : p.1 < n := (Finset.le_sup hpT).trans_lt (Nat.lt_of_succ_le hn)
-        have h0 : (∏ i : Fin s, x i ^ (0 : Fin s → ℕ) i) • p.2 = p.2 := by
-          simp only [Pi.zero_apply, pow_zero, Finset.prod_const_one, one_smul]
-        rw [h0]
-        exact gradedProj_apply_ne ℳ hp_lt.ne (hT_hom p hpT)
-      · obtain ⟨i, hi⟩ := Function.ne_iff.mp he
-        have hpos : 0 < e i := Nat.pos_of_ne_zero hi
-        have hkill : (∏ j : Fin s, x j ^ e j) • p.2 = 0 := by
-          have hpow : x i ^ e i = x i ^ (e i - 1) * x i := by
-            rw [← pow_succ, Nat.sub_add_cancel hpos]
-          have hfac : ∏ j : Fin s, x j ^ e j =
-              (∏ j ∈ Finset.univ.erase i, x j ^ e j) * (x i ^ (e i - 1) * x i) := by
-            rw [← Finset.mul_prod_erase Finset.univ (fun j => x j ^ e j) (Finset.mem_univ i),
-              hpow, mul_comm (x i ^ (e i - 1) * x i)]
-          rw [hfac, mul_smul, mul_smul, hann i p.2, smul_zero, smul_zero]
-        rw [hkill, map_zero]
-    rw [hbot] at hz_map
-    exact (Submodule.mem_bot R).mp hz_map
+      rintro _ ⟨_, ⟨p, hpT, rfl⟩, rfl⟩
+      have hp_lt : p.1 < n := (Finset.le_sup hpT).trans_lt (Nat.lt_of_succ_le hn)
+      exact gradedProj_apply_ne ℳ hp_lt.ne (hT_hom p hpT)
+    exact (Submodule.mem_bot R).mp (hbot ▸ hz_map)
   exact (hz0 z₁).trans (hz0 z₂).symm
 
 end FiniteLengthPieces
@@ -392,94 +354,54 @@ def homogQuotPiece {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
     (ℳ : ℕ → Submodule R M) (N : Submodule A M) (n : ℕ) : Submodule R (M ⧸ N) :=
   (ℳ n).map (N.mkQ.restrictScalars R)
 
+/-- Membership characterization for `homogSubmodulePiece ℳ N n`. -/
 theorem mem_homogSubmodulePiece_iff {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
     [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
     (ℳ : ℕ → Submodule R M) (N : Submodule A M) (n : ℕ) (x : N) :
     x ∈ homogSubmodulePiece ℳ N n ↔ (x : M) ∈ ℳ n :=
   Iff.rfl
 
+/-- Membership characterization for `homogQuotPiece ℳ N n`. -/
 theorem mem_homogQuotPiece_iff {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
     [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
     (ℳ : ℕ → Submodule R M) (N : Submodule A M) (n : ℕ) (q : M ⧸ N) :
     q ∈ homogQuotPiece ℳ N n ↔ ∃ m ∈ ℳ n, Submodule.Quotient.mk m = q :=
   Submodule.mem_map
 
-open Classical in
-private def homogSubmoduleDecompMap {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
-    [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
+private lemma isInternal_homogSubmodulePiece {R A M : Type*} [CommRing R] [CommRing A]
+    [Algebra R A] [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ]
     (N : Submodule A M) (hN : N.IsHomogeneous ℳ) :
-    N →ₗ[R] ⨁ n, homogSubmodulePiece ℳ N n where
-  toFun x :=
-    { toFun := fun n =>
+    DirectSum.IsInternal (homogSubmodulePiece ℳ N) := by
+  classical
+  constructor
+  · rw [injective_iff_map_eq_zero]
+    intro d hd
+    rw [DirectSum.coeAddMonoidHom_eq_dfinsuppSum, DFinsupp.sum] at hd
+    have hval : (∑ n ∈ d.support, ((d n : N) : M)) = 0 := by
+      simpa only [Submodule.coe_sum, ZeroMemClass.coe_zero] using congrArg Subtype.val hd
+    refine DirectSum.ext fun k => Subtype.ext (Subtype.ext ?_)
+    have hproj := congrArg (fun w => (DirectSum.decompose ℳ w k : M)) hval
+    rw [DirectSum.decompose_sum, DirectSum.sum_apply, Submodule.coe_sum,
+      DirectSum.decompose_zero, DirectSum.zero_apply, ZeroMemClass.coe_zero] at hproj
+    have hsingle : ∀ n ∈ d.support, (DirectSum.decompose ℳ ((d n : N) : M) k : M) =
+        if n = k then ((d k : N) : M) else 0 := fun n _ => by
+      split_ifs with hnk
+      · subst hnk; exact DirectSum.decompose_of_mem_same ℳ (d n).property
+      · exact DirectSum.decompose_of_mem_ne ℳ (d n).property hnk
+    rw [Finset.sum_congr rfl hsingle, Finset.sum_ite_eq'] at hproj
+    by_cases hk : k ∈ d.support
+    · simpa only [hk, ↓reduceIte, DirectSum.zero_apply, ZeroMemClass.coe_zero] using hproj
+    · simp [DFinsupp.notMem_support_iff.mp hk]
+  · intro x
+    refine ⟨∑ n ∈ (DirectSum.decompose ℳ x.val).support,
+      DirectSum.of (fun i => homogSubmodulePiece ℳ N i) n
         ⟨⟨(DirectSum.decompose ℳ x.val n : M), hN n x.property⟩,
-          (DirectSum.decompose ℳ x.val n).property⟩
-      support' := Trunc.mk ⟨(DirectSum.decompose ℳ x.val).support.val, fun n =>
-        or_iff_not_imp_left.mpr fun hn => Subtype.ext (Subtype.ext (by
-          change (DirectSum.decompose ℳ x.val n : M) = 0
-          by_contra h0
-          exact hn (Finset.mem_val.mpr
-            (((DirectSum.decompose ℳ x.val).mem_support_toFun n).mpr
-              (fun h' => h0 (congrArg Subtype.val h'))))))⟩ }
-  map_add' x y := by
-    refine DirectSum.ext fun n => Subtype.ext (Subtype.ext ?_)
-    change (DirectSum.decompose ℳ (x.val + y.val) n : M) =
-      (DirectSum.decompose ℳ x.val n : M) + (DirectSum.decompose ℳ y.val n : M)
-    simp only [DirectSum.decompose_add, DirectSum.add_apply, Submodule.coe_add]
-  map_smul' r x := by
-    refine DirectSum.ext fun n => Subtype.ext (Subtype.ext ?_)
-    change (DirectSum.decompose ℳ (r • x.val) n : M) = r • (DirectSum.decompose ℳ x.val n : M)
-    simp only [DirectSum.decompose_smul, DirectSum.smul_apply, SetLike.val_smul]
-
-private lemma homogSubmoduleDecompMap_left_inv {R A M : Type*} [CommRing R] [CommRing A]
-    [Algebra R A] [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
-    (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ]
-    (N : Submodule A M) (hN : N.IsHomogeneous ℳ) :
-    (DirectSum.coeLinearMap (homogSubmodulePiece ℳ N)).comp
-        (homogSubmoduleDecompMap ℳ N hN) = LinearMap.id := by
-  classical
-  refine LinearMap.ext fun x => Subtype.ext ?_
-  change (DirectSum.coeLinearMap (homogSubmodulePiece ℳ N)
-    (homogSubmoduleDecompMap ℳ N hN x)).val = x.val
-  rw [DirectSum.coeLinearMap_eq_dfinsuppSum]
-  conv_rhs => rw [← DirectSum.sum_support_decompose ℳ x.val]
-  have hsupp : (homogSubmoduleDecompMap ℳ N hN x).support ⊆
-      (DirectSum.decompose ℳ x.val).support := by
-    intro n hn
-    rw [DFinsupp.mem_support_iff] at hn ⊢
-    intro h0
-    apply hn
-    refine Subtype.ext (Subtype.ext ?_)
-    change (DirectSum.decompose ℳ x.val n : M) = 0
-    exact congrArg Subtype.val h0
-  change (↑(∑ n ∈ (homogSubmoduleDecompMap ℳ N hN x).support,
-    (homogSubmoduleDecompMap ℳ N hN x n : N)) : M) = _
-  rw [Submodule.coe_sum, Finset.sum_subset hsupp]
-  · exact Finset.sum_congr rfl fun n _ => rfl
-  · intro n _ hnot
-    rw [DFinsupp.notMem_support_iff] at hnot
-    simp only [hnot, ZeroMemClass.coe_zero]
-
-private lemma homogSubmoduleDecompMap_right_inv {R A M : Type*} [CommRing R] [CommRing A]
-    [Algebra R A] [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
-    (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ]
-    (N : Submodule A M) (hN : N.IsHomogeneous ℳ) :
-    (homogSubmoduleDecompMap ℳ N hN).comp
-        (DirectSum.coeLinearMap (homogSubmodulePiece ℳ N)) = LinearMap.id := by
-  classical
-  refine DirectSum.linearMap_ext _ fun n => LinearMap.ext fun z =>
-    DirectSum.ext fun k => Subtype.ext (Subtype.ext ?_)
-  simp only [LinearMap.comp_apply, DirectSum.coeLinearMap_lof, LinearMap.id_apply]
-  change (DirectSum.decompose ℳ (z.val : M) k : M) =
-    (((DirectSum.lof R ℕ (fun i => homogSubmodulePiece ℳ N i) n z k :
-      homogSubmodulePiece ℳ N k) : N) : M)
-  by_cases hkn : k = n
-  · subst hkn
-    have hmem : (z.val : M) ∈ ℳ k := z.property
-    simp only [DirectSum.decompose_of_mem_same ℳ hmem, DirectSum.lof_eq_of, DirectSum.of_eq_same]
-  · have hmem : (z.val : M) ∈ ℳ n := z.property
-    simp only [DirectSum.decompose_of_mem_ne ℳ hmem (Ne.symm hkn), DirectSum.lof_eq_of,
-      DirectSum.of_eq_of_ne _ _ _ hkn, ZeroMemClass.coe_zero]
+          (DirectSum.decompose ℳ x.val n).property⟩, Subtype.ext ?_⟩
+    rw [map_sum, Submodule.coe_sum]
+    conv_rhs => rw [← DirectSum.sum_support_decompose ℳ x.val]
+    refine Finset.sum_congr rfl fun n _ => ?_
+    rw [DirectSum.coeAddMonoidHom_of]
 
 open Classical in
 /-- `DirectSum.Decomposition` induced on a homogeneous submodule `N ≤ M`. -/
@@ -489,12 +411,10 @@ def decompositionHomogSubmodule {R A M : Type*} [CommRing R] [CommRing A] [Algeb
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ]
     (N : Submodule A M) (hN : N.IsHomogeneous ℳ) :
     DirectSum.Decomposition (homogSubmodulePiece ℳ N) :=
-  DirectSum.Decomposition.ofLinearMap (homogSubmodulePiece ℳ N)
-    (homogSubmoduleDecompMap ℳ N hN)
-    (homogSubmoduleDecompMap_left_inv ℳ N hN)
-    (homogSubmoduleDecompMap_right_inv ℳ N hN)
+  (isInternal_homogSubmodulePiece ℳ N hN).chooseDecomposition
 
-theorem gradedSMul_homogSubmodule {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
+/-- Graded scalar multiplication induced on a submodule `N ≤ M`. -/
+instance gradedSMul_homogSubmodule {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
     (𝒜 : ℕ → Submodule R A)
     [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
     (ℳ : ℕ → Submodule R M) [SetLike.GradedSMul 𝒜 ℳ] (N : Submodule A M) :
@@ -559,7 +479,8 @@ def decompositionHomogQuot {R A M : Type*} [CommRing R] [CommRing A] [Algebra R 
     DirectSum.Decomposition (homogQuotPiece ℳ N) :=
   (isInternal_homogQuotPiece ℳ N hN).chooseDecomposition
 
-theorem gradedSMul_homogQuot {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
+/-- Graded scalar multiplication induced on the quotient `M ⧸ N`. -/
+instance gradedSMul_homogQuot {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
     (𝒜 : ℕ → Submodule R A)
     [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
     (ℳ : ℕ → Submodule R M) [SetLike.GradedSMul 𝒜 ℳ] (N : Submodule A M) :
@@ -612,36 +533,56 @@ theorem poincareSeries_eq_add_of_homogSubmodule {R A M : Type*} [CommRing R] [Co
   simp only [poincareSeries_coeff, map_add, gradedLength_eq_add_homogSubmodule_homogQuot ℳ N n
     (hfin n), Nat.cast_add]
 
+private lemma decompose_smul_eq_ite {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
+    (𝒜 : ℕ → Submodule R A) [AddCommGroup M] [Module R M] [Module A M]
+    (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] [SetLike.GradedSMul 𝒜 ℳ]
+    {d : ℕ} {y : A} (hy : y ∈ 𝒜 d) (x : M) (m : ℕ) :
+    (DirectSum.decompose ℳ (y • x) m : M) =
+      if d ≤ m then y • (DirectSum.decompose ℳ x (m - d) : M) else 0 := by
+  classical
+  have hsum : y • x = ∑ i ∈ (DirectSum.decompose ℳ x).support,
+      y • (DirectSum.decompose ℳ x i : M) := by
+    rw [← Finset.smul_sum, DirectSum.sum_support_decompose ℳ x]
+  rw [hsum, DirectSum.decompose_sum, DirectSum.sum_apply, Submodule.coe_sum]
+  have hsingle : ∀ i ∈ (DirectSum.decompose ℳ x).support,
+      (DirectSum.decompose ℳ (y • (DirectSum.decompose ℳ x i : M)) m : M) =
+        if i = m - d ∧ d ≤ m then y • (DirectSum.decompose ℳ x (m - d) : M) else 0 := by
+    intro i _
+    have hmem : y • (DirectSum.decompose ℳ x i : M) ∈ ℳ (d + i) :=
+      SetLike.GradedSMul.smul_mem hy (DirectSum.decompose ℳ x i).property
+    split_ifs with h
+    · rcases h with ⟨rfl, hdm⟩
+      rw [Nat.add_sub_cancel' hdm] at hmem
+      exact DirectSum.decompose_of_mem_same ℳ hmem
+    · exact DirectSum.decompose_of_mem_ne ℳ hmem (fun heq => h ⟨by omega, by omega⟩)
+  rw [Finset.sum_congr rfl hsingle]
+  split_ifs with hdm
+  · simp only [hdm, and_true, Finset.sum_ite_eq']
+    split_ifs with hmem
+    · rfl
+    · rw [DFinsupp.notMem_support_iff.mp hmem, ZeroMemClass.coe_zero, smul_zero]
+  · simp [hdm]
+
+private lemma decompose_smul_add {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
+    (𝒜 : ℕ → Submodule R A) [AddCommGroup M] [Module R M] [Module A M]
+    (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] [SetLike.GradedSMul 𝒜 ℳ]
+    {d : ℕ} {y : A} (hy : y ∈ 𝒜 d) (x : M) (n : ℕ) :
+    (DirectSum.decompose ℳ (y • x) (d + n) : M) = y • (DirectSum.decompose ℳ x n : M) := by
+  have h := decompose_smul_eq_ite 𝒜 ℳ hy x (d + n)
+  simp only [Nat.le_add_right, ite_true] at h
+  exact h.trans (congrArg (fun k => y • (DirectSum.decompose ℳ x k : M))
+    (Nat.add_sub_cancel_left d n))
+
 private lemma isHomogeneous_ker_lsmul {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
     (𝒜 : ℕ → Submodule R A) [AddCommGroup M] [Module R M] [Module A M]
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] [SetLike.GradedSMul 𝒜 ℳ]
     {d : ℕ} {y : A} (hy : y ∈ 𝒜 d) :
     (LinearMap.ker (LinearMap.lsmul A M y)).IsHomogeneous ℳ := by
-  classical
   intro k m hm
   rw [LinearMap.mem_ker, LinearMap.lsmul_apply] at hm ⊢
-  have hdec := DirectSum.sum_support_decompose ℳ m
-  have hsum : ∑ i ∈ (DirectSum.decompose ℳ m).support,
-      y • (DirectSum.decompose ℳ m i : M) = 0 := by
-    rw [← Finset.smul_sum, hdec, hm]
-  have hproj := congrArg (fun w => (DirectSum.decompose ℳ w (d + k) : M)) hsum
-  rw [DirectSum.decompose_sum, DirectSum.sum_apply, Submodule.coe_sum,
-    DirectSum.decompose_zero, DirectSum.zero_apply, ZeroMemClass.coe_zero] at hproj
-  have hsingle : ∀ i ∈ (DirectSum.decompose ℳ m).support,
-      (DirectSum.decompose ℳ (y • (DirectSum.decompose ℳ m i : M)) (d + k) : M) =
-        if i = k then y • (DirectSum.decompose ℳ m k : M) else 0 := by
-    intro i _
-    have hmem : y • (DirectSum.decompose ℳ m i : M) ∈ ℳ (d + i) :=
-      SetLike.GradedSMul.smul_mem hy (DirectSum.decompose ℳ m i).property
-    split_ifs with hik
-    · subst hik; exact DirectSum.decompose_of_mem_same ℳ hmem
-    · exact DirectSum.decompose_of_mem_ne ℳ hmem (fun heq => hik (Nat.add_left_cancel heq))
-  rw [Finset.sum_congr rfl hsingle] at hproj
-  by_cases hk : k ∈ (DirectSum.decompose ℳ m).support
-  · simp only [Finset.sum_ite_eq', hk, ↓reduceIte] at hproj
-    exact hproj
-  · rw [DFinsupp.notMem_support_iff] at hk
-    simp only [hk, ZeroMemClass.coe_zero, smul_zero]
+  have hdec := decompose_smul_add 𝒜 ℳ hy m k
+  rw [hm, DirectSum.decompose_zero, DirectSum.zero_apply, ZeroMemClass.coe_zero] at hdec
+  exact hdec.symm
 
 /-- Left multiplication by a homogeneous element `y ∈ 𝒜 d` has homogeneous image in `M`. -/
 theorem isHomogeneous_range_lsmul {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
@@ -649,21 +590,11 @@ theorem isHomogeneous_range_lsmul {R A M : Type*} [CommRing R] [CommRing A] [Alg
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] [SetLike.GradedSMul 𝒜 ℳ]
     {d : ℕ} {y : A} (hy : y ∈ 𝒜 d) :
     (LinearMap.range (LinearMap.lsmul A M y)).IsHomogeneous ℳ := by
-  classical
   rintro n _ ⟨m, rfl⟩
-  have hdec := DirectSum.sum_support_decompose ℳ m
-  have heq : LinearMap.lsmul A M y m =
-      ∑ i ∈ (DirectSum.decompose ℳ m).support, y • (DirectSum.decompose ℳ m i : M) := by
-    rw [← Finset.smul_sum, hdec, LinearMap.lsmul_apply]
-  rw [heq, DirectSum.decompose_sum, DirectSum.sum_apply, Submodule.coe_sum]
-  refine Submodule.sum_mem _ fun i _ => ?_
-  have hmem : y • (DirectSum.decompose ℳ m i : M) ∈ ℳ (d + i) :=
-    SetLike.GradedSMul.smul_mem hy (DirectSum.decompose ℳ m i).property
-  by_cases hdn : d + i = n
-  · rw [← hdn, DirectSum.decompose_of_mem_same ℳ hmem]
-    exact ⟨(DirectSum.decompose ℳ m i : M), rfl⟩
-  · rw [DirectSum.decompose_of_mem_ne ℳ hmem hdn]
-    exact Submodule.zero_mem _
+  rw [LinearMap.lsmul_apply, decompose_smul_eq_ite 𝒜 ℳ hy m n]
+  split_ifs
+  · exact ⟨_, rfl⟩
+  · exact Submodule.zero_mem _
 
 private lemma homogSubmodulePiece_range_lsmul_lt {R A M : Type*} [CommRing R] [CommRing A]
     [Algebra R A] (𝒜 : ℕ → Submodule R A)
@@ -671,24 +602,14 @@ private lemma homogSubmodulePiece_range_lsmul_lt {R A M : Type*} [CommRing R] [C
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] [SetLike.GradedSMul 𝒜 ℳ]
     {d m : ℕ} (hmd : m < d) {y : A} (hy : y ∈ 𝒜 d) :
     Subsingleton (homogSubmodulePiece ℳ (LinearMap.range (LinearMap.lsmul A M y)) m) := by
-  classical
   have hz0 : ∀ z : homogSubmodulePiece ℳ (LinearMap.range (LinearMap.lsmul A M y)) m, z = 0 := by
     rintro ⟨⟨w, x, hxw⟩, hwm⟩
     refine Subtype.ext (Subtype.ext ?_)
-    change w = 0
-    have hdec := DirectSum.sum_support_decompose ℳ x
-    have heq : w = ∑ i ∈ (DirectSum.decompose ℳ x).support,
-        y • (DirectSum.decompose ℳ x i : M) := by
-      rw [← hxw, ← Finset.smul_sum, hdec, LinearMap.lsmul_apply]
-    have hproj := congrArg (fun u => (DirectSum.decompose ℳ u m : M)) heq
+    have hdec := decompose_smul_eq_ite 𝒜 ℳ hy x m
     have hwm' : w ∈ ℳ m := hwm
-    rw [DirectSum.decompose_of_mem_same ℳ hwm', DirectSum.decompose_sum, DirectSum.sum_apply,
-      Submodule.coe_sum] at hproj
-    rw [hproj]
-    refine Finset.sum_eq_zero fun i _ => ?_
-    have hmem : y • (DirectSum.decompose ℳ x i : M) ∈ ℳ (d + i) :=
-      SetLike.GradedSMul.smul_mem hy (DirectSum.decompose ℳ x i).property
-    exact DirectSum.decompose_of_mem_ne ℳ hmem (by omega)
+    simp only [not_le_of_gt hmd, ite_false] at hdec
+    rw [← LinearMap.lsmul_apply, hxw, DirectSum.decompose_of_mem_same ℳ hwm'] at hdec
+    exact hdec
   exact ⟨fun a b => (hz0 a).trans (hz0 b).symm⟩
 
 private lemma lsmul_graded_surj {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
@@ -703,32 +624,12 @@ private lemma lsmul_graded_surj {R A M : Type*} [CommRing R] [CommRing A] [Algeb
           ℳ n →ₗ[R] LinearMap.range (LinearMap.lsmul A M y)).codRestrict
         (homogSubmodulePiece ℳ (LinearMap.range (LinearMap.lsmul A M y)) (d + n))
         fun z => SetLike.GradedSMul.smul_mem hy z.property) := by
-  classical
   rintro ⟨⟨w, x, hxw⟩, hwm⟩
-  have hwm' : w ∈ ℳ (d + n) := hwm
-  have hproj := congrArg (fun u => (DirectSum.decompose ℳ u (d + n) : M)) hxw.symm
-  have hxdec := DirectSum.sum_support_decompose ℳ x
-  have hsum : y • x = ∑ i ∈ (DirectSum.decompose ℳ x).support,
-      y • (DirectSum.decompose ℳ x i : M) := by
-    rw [← Finset.smul_sum, hxdec]
-  rw [LinearMap.lsmul_apply, hsum, DirectSum.decompose_sum, DirectSum.sum_apply,
-    Submodule.coe_sum, DirectSum.decompose_of_mem_same ℳ hwm'] at hproj
-  have hsingle : ∀ i ∈ (DirectSum.decompose ℳ x).support,
-      (DirectSum.decompose ℳ (y • (DirectSum.decompose ℳ x i : M)) (d + n) : M) =
-        if i = n then y • (DirectSum.decompose ℳ x n : M) else 0 := fun i _ => by
-    have hmem := SetLike.GradedSMul.smul_mem hy (DirectSum.decompose ℳ x i).property
-    split_ifs with hin
-    · subst hin; exact DirectSum.decompose_of_mem_same ℳ hmem
-    · exact DirectSum.decompose_of_mem_ne ℳ hmem (fun heq => hin (Nat.add_left_cancel heq))
-  rw [Finset.sum_congr rfl hsingle] at hproj
   refine ⟨DirectSum.decompose ℳ x n, Subtype.ext (Subtype.ext ?_)⟩
-  by_cases hn : n ∈ (DirectSum.decompose ℳ x).support
-  · simp only [Finset.sum_ite_eq', hn, ↓reduceIte] at hproj
-    exact hproj.symm
-  · have hn0 : DirectSum.decompose ℳ x n = 0 := DFinsupp.notMem_support_iff.mp hn
-    simp only [Finset.sum_ite_eq', hn, ↓reduceIte] at hproj
-    rw [hn0, map_zero]
-    simp only [ZeroMemClass.coe_zero, hproj]
+  have hdec := decompose_smul_add 𝒜 ℳ hy x n
+  have hwm' : w ∈ ℳ (d + n) := hwm
+  rw [← LinearMap.lsmul_apply, hxw, DirectSum.decompose_of_mem_same ℳ hwm'] at hdec
+  exact hdec.symm
 
 private lemma gradedLength_smul_add_eq {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
     (𝒜 : ℕ → Submodule R A)
@@ -777,7 +678,7 @@ private lemma gradedLength_smul_add_eq {R A M : Type*} [CommRing R] [CommRing A]
   dsimp only [K, Ry] at hlen h2
   omega
 
-/-- Exact Hilbert–Serre step identity for homogeneous multiplication by `y ∈ 𝒜 d` (`0 < d`):
+/-- Exact Hilbert–Serre step identity for homogeneous multiplication by `y ∈ 𝒜 d`:
 `(1 - X^d) * P(M, X) = P(M / yM, X) - X^d * P(ker(y • ·), X)`. -/
 theorem poincareSeries_smul_exact_eq {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
     (𝒜 : ℕ → Submodule R A)
@@ -806,7 +707,7 @@ theorem poincareSeries_smul_exact_eq {R A M : Type*} [CommRing R] [CommRing A] [
 
 end HomogSubAndQuot
 
-/-! ### 2. Hilbert–Serre theorem, canonical multiplicity, Hilbert polynomial, and Bézout degree -/
+/-! ### 2. The Hilbert–Serre rationality theorem -/
 
 section HilbertSerre
 
@@ -814,26 +715,20 @@ private lemma hilbert_serre_zero {R A : Type*} [CommRing R] [CommRing A] [Algebr
     {s : ℕ} (x : Fin s → A) (hx_gen : Algebra.adjoin R (Set.range x) = ⊤)
     {M : Type*} [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ]
-    [Module.Finite A M] (hann : ∀ i : Fin s, 0 ≤ i.val → ∀ w : M, x i • w = 0) :
+    [Module.Finite A M] (hann : ∀ i : Fin s, ∀ w : M, x i • w = 0) :
     ∃ f : Polynomial ℤ, (f : PowerSeries ℤ) =
       (∏ _i : Fin 0, (1 - (PowerSeries.X : PowerSeries ℤ) ^ 0)) * poincareSeries R ℳ := by
-  obtain ⟨N, hN⟩ := gradedPiece_subsingleton_of_annihilated ℳ x hx_gen
-    (fun i w => hann i (Nat.zero_le _) w)
+  obtain ⟨N, hN⟩ := gradedPiece_subsingleton_of_annihilated ℳ x hx_gen hann
   refine ⟨∑ n ∈ Finset.range N, Polynomial.monomial n (gradedLength R ℳ n : ℤ), ?_⟩
   rw [Finset.univ_eq_empty, Finset.prod_empty, one_mul]
   ext n
-  simp only [Polynomial.coeff_coe, Polynomial.finsetSum_coeff, Polynomial.coeff_monomial,
-    Finsupp.single_apply, poincareSeries_coeff]
-  by_cases hn : n < N
-  · rw [Finset.sum_eq_single n (fun b _ hbn => by split_ifs <;> first | rfl | omega)
-      (fun h => absurd (Finset.mem_range.mpr hn) h)]
-    split_ifs <;> first | rfl | omega
-  · have hge : N ≤ n := Nat.le_of_not_lt hn
-    have := hN n hge
+  rw [Polynomial.coeff_coe, Polynomial.finsetSum_coeff]
+  simp_rw [Polynomial.coeff_monomial, Finsupp.single_apply]
+  simp only [Finset.sum_ite_eq, Finset.mem_range, poincareSeries_coeff]
+  split_ifs with hn
+  · rfl
+  · have := hN n (not_lt.mp hn)
     rw [gradedLength_eq_zero_of_subsingleton, Nat.cast_zero]
-    exact Finset.sum_eq_zero fun b hb => by
-      have hbn : b ≠ n := by have := Finset.mem_range.mp hb; omega
-      split_ifs <;> first | rfl | omega
 
 private lemma hilbert_serre_ann_ker_quot {A M : Type*} [CommRing A]
     [AddCommGroup M] [Module A M] {s m : ℕ} (x : Fin s → A) (idx : Fin s)
@@ -873,7 +768,7 @@ private lemma hilbert_serre_aux {R A : Type*} [CommRing R] [IsArtinianRing R]
   | zero =>
     intro hm M _ _ _ _ ℳ _ _ _ hann
     simpa only [Finset.univ_eq_empty, Finset.prod_empty, one_mul] using
-      hilbert_serre_zero x hx_gen ℳ hann
+      hilbert_serre_zero x hx_gen ℳ fun i w => hann i (Nat.zero_le _) w
   | succ m ih =>
     classical
     intro hm M _ _ _ _ ℳ _ _ _ hann
@@ -886,14 +781,10 @@ private lemma hilbert_serre_aux {R A : Type*} [CommRing R] [IsArtinianRing R]
       length_gradedPiece_ne_top 𝒜 ℳ x k hk hx_hom hx_gen
     let K := LinearMap.ker (LinearMap.lsmul A M y)
     let Ry := LinearMap.range (LinearMap.lsmul A M y)
-    have hK_hom := isHomogeneous_ker_lsmul 𝒜 ℳ hy
-    have hRy_hom := isHomogeneous_range_lsmul 𝒜 ℳ hy
     let : DirectSum.Decomposition (homogSubmodulePiece ℳ K) :=
-      decompositionHomogSubmodule ℳ K hK_hom
-    have : SetLike.GradedSMul 𝒜 (homogSubmodulePiece ℳ K) := gradedSMul_homogSubmodule 𝒜 ℳ K
+      decompositionHomogSubmodule ℳ K (isHomogeneous_ker_lsmul 𝒜 ℳ hy)
     let : DirectSum.Decomposition (homogQuotPiece ℳ Ry) :=
-      decompositionHomogQuot ℳ Ry hRy_hom
-    have : SetLike.GradedSMul 𝒜 (homogQuotPiece ℳ Ry) := gradedSMul_homogQuot 𝒜 ℳ Ry
+      decompositionHomogQuot ℳ Ry (isHomogeneous_range_lsmul 𝒜 ℳ hy)
     have : Algebra.FiniteType R A := ⟨⟨Finset.univ.image x, by
       rw [Finset.coe_image, Finset.coe_univ, Set.image_univ]; exact hx_gen⟩⟩
     have : IsNoetherianRing A := Algebra.FiniteType.isNoetherianRing R A
@@ -910,9 +801,8 @@ private lemma hilbert_serre_aux {R A : Type*} [CommRing R] [IsArtinianRing R]
     have hprod_split :
         (∏ i : Fin (m + 1),
           (1 - (PowerSeries.X : PowerSeries ℤ) ^ k ⟨i.val, Nat.lt_of_lt_of_le i.isLt hm⟩)) =
-            P_m * (1 - (PowerSeries.X : PowerSeries ℤ) ^ d) := by
-      rw [Fin.prod_univ_castSucc]
-      rfl
+            P_m * (1 - (PowerSeries.X : PowerSeries ℤ) ^ d) :=
+      Fin.prod_univ_castSucc _
     rw [hprod_split, mul_assoc, hstep, mul_sub,
       mul_left_comm P_m ((PowerSeries.X : PowerSeries ℤ) ^ d), ← hfQ, ← hfK]
     simp only [Polynomial.coe_sub, Polynomial.coe_mul, Polynomial.coe_pow, Polynomial.coe_X]
@@ -932,11 +822,11 @@ theorem hilbert_serre_poincareSeries {R A M : Type*} [CommRing R] [IsArtinianRin
       (∏ i : Fin s, (1 - (PowerSeries.X : PowerSeries ℤ) ^ k i)) * poincareSeries R ℳ :=
   hilbert_serre_aux 𝒜 x k hk hx_hom hx_gen s le_rfl ℳ (fun i hi => absurd hi (not_le_of_gt i.isLt))
 
-/-- `Algebra.FiniteType` form of the Hilbert–Serre theorem: any finitely generated graded module
-over a finitely generated `ℕ`-graded `R`-algebra with `R ≃+* 𝒜 0` (via `Algebra.FiniteType`)
-has a rational Poincaré series. -/
-theorem hilbert_serre_of_finiteType {A M : Type*} [CommRing A]
-    (𝒜 : ℕ → Submodule ℤ A) [GradedAlgebra 𝒜] [IsArtinianRing (𝒜 0)]
+/-- `Algebra.FiniteType` form of the Hilbert–Serre theorem: any finitely generated graded
+`(𝒜 0)`-module over an `ℕ`-graded `R`-algebra `A` that is of finite type over an Artinian
+degree-`0` subring `𝒜 0` has a rational Poincaré series over `𝒜 0`. -/
+theorem hilbert_serre_of_finiteType {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
+    (𝒜 : ℕ → Submodule R A) [GradedAlgebra 𝒜] [IsArtinianRing (𝒜 0)]
     [Algebra.FiniteType (𝒜 0) A]
     [AddCommGroup M] [Module (𝒜 0) M] [Module A M]
     [IsScalarTower (𝒜 0) A M]

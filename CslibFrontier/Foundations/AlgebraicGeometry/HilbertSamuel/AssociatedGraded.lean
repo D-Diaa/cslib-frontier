@@ -33,37 +33,32 @@ radical equality.
 
 ## Main definitions
 
-* `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.AssocGradedSummand`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.AssocGraded`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.assocGradedPiece`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.decompositionAssocGraded`: homogeneous
+All definitions and results below live in `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel`:
+
+* `HilbertSamuel.AssocGradedSummand`, `HilbertSamuel.AssocGraded`,
+  `HilbertSamuel.assocGradedPiece`, `HilbertSamuel.decompositionAssocGraded`: homogeneous
   summands `F_n M / F_{n+1} M`, associated graded module `gr_F(M)`, and its direct-sum
   decomposition.
-* `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbertSamuelFunc`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.assocGradedPoincareSeries`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.samuelDim`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.samuelMultiplicity`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbertSamuelPoly`: Hilbert–Samuel function
-  `χ_F(n) = ℓ_R(M / F_n M)`, associated graded Poincaré series, Hilbert–Samuel dimension,
-  multiplicity, and `ℚ[X]` polynomial `P_F`.
+* `HilbertSamuel.hilbertSamuelFunc`, `HilbertSamuel.assocGradedPoincareSeries`,
+  `HilbertSamuel.samuelDim`, `HilbertSamuel.samuelMultiplicity`,
+  `HilbertSamuel.hilbertSamuelPoly`: Hilbert–Samuel function `χ_F(n) = ℓ_R(M / F_n M)`,
+  associated graded Poincaré series, Hilbert–Samuel dimension, multiplicity, and `ℚ[X]`
+  polynomial `P_F`.
 
 ## Main results
 
-* `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.assocGraded_serre_of_span`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.assocGraded_poincareSeries_rational`:
-  rationality of the associated graded Poincaré series and dimension bound by ideal generator
-  count.
+* `HilbertSamuel.assocGraded_serre_of_span`,
+  `HilbertSamuel.assocGraded_poincareSeries_rational`: rationality of the associated graded Poincaré
+  series and dimension bound by ideal generator count.
 * `HilbertSamuel.hilbertSamuel_polynomial_eval_eq`,
   `HilbertSamuel.hilbertSamuel_polynomial_natDegree_and_leadingCoeff`,
-  `HilbertSamuel.hilbertSamuel_polynomial_existsUnique`:
-  existence, uniqueness, degree, and leading coefficient of the Hilbert–Samuel polynomial `P_F`.
-* `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbertSamuel_filtration_independence`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbertSamuel_add_of_exact`: independence of
-  stable `q`-filtrations and short-exact-sequence additivity via Artin–Rees stability.
-* `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.samuelDim_le_of_surjective`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.isArtinianRing_quot_of_le_radical`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.samuelDim_eq_of_pow_le`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.samuelDim_eq_of_radical_eq`: surjection
+  `HilbertSamuel.hilbertSamuel_polynomial_existsUnique`: existence, uniqueness, degree, and leading
+  coefficient of the Hilbert–Samuel polynomial `P_F`.
+* `HilbertSamuel.hilbertSamuel_filtration_independence`,
+  `HilbertSamuel.hilbertSamuel_add_of_exact`: independence of stable `q`-filtrations and
+  short-exact-sequence additivity via Artin–Rees stability.
+* `HilbertSamuel.samuelDim_le_of_surjective`, `HilbertSamuel.isArtinianRing_quot_of_le_radical`,
+  `HilbertSamuel.samuelDim_eq_of_pow_le`, `HilbertSamuel.samuelDim_eq_of_radical_eq`: surjection
   monotonicity and radical invariance of Hilbert–Samuel dimension.
 
 ## References
@@ -197,6 +192,8 @@ def decompositionAssocGraded (R : Type*) {M : Type*} [CommRing R] [AddCommGroup 
         DirectSum.lof_eq_of, DirectSum.toAddMonoid_of, AddMonoidHom.coe_mk, ZeroHom.coe_mk,
         AddMonoidHom.id_apply])
 
+/-- Equating the `(R ⧸ q)`-module length of `assocGradedPiece R F n` with the `R`-module
+length of `(F.N n) ⧸ (F.N (n + 1)).comap (F.N n).subtype`. -/
 theorem gradedLength_assocGradedPiece_eq (R : Type*) {M : Type*} [CommRing R] [AddCommGroup M]
     [Module R M] {q : Ideal R} (F : q.Filtration M) (n : ℕ) :
     Module.length (R ⧸ q) (assocGradedPiece R F n) =
@@ -375,28 +372,20 @@ private lemma gradedSMul_assocGraded {R M : Type*} [CommRing R] [AddCommGroup M]
       Module.compHom (AssocGraded R F) (assocGradedAlgHom F a ha)
     SetLike.GradedSMul (MvPolynomial.homogeneousSubmodule (Fin s) (R ⧸ q))
       (assocGradedPiece R F) := by
-  let _ : Module (MvPolynomial (Fin s) (R ⧸ q)) (AssocGraded R F) :=
-    Module.compHom (AssocGraded R F) (assocGradedAlgHom F a ha)
-  refine ⟨fun d n p v hp hv => ?_⟩
-  rcases hv with ⟨x, rfl⟩
-  rw [MvPolynomial.mem_homogeneousSubmodule] at hp
+  let _ := Module.compHom (AssocGraded R F) (assocGradedAlgHom F a ha)
+  constructor
+  rintro d n p _ hp ⟨x, rfl⟩
   rw [p.as_sum, Finset.sum_smul]
   refine Submodule.sum_mem _ fun e he => ?_
-  have hdeg : e.degree = d := by
-    have hsum := hp.degree_eq_sum_deg_support he
-    rw [Finsupp.degree_eq_sum]
-    have hs : ∑ i : Fin s, e i = ∑ i ∈ e.support, e i :=
-      (Finsupp.sum_fintype e (fun _ n => n) (fun _ => rfl)).symm
-    omega
   change assocGradedAlgHom F a ha (AddMonoidAlgebra.single e (p.coeff e))
       (DirectSum.lof (R ⧸ q) ℕ (AssocGradedSummand R F) n x) ∈ assocGradedPiece R F (d + n)
   rw [assocGradedAlgHom_single, mul_apply_eq_comp, Algebra.algebraMap_eq_smul_one,
     LinearMap.smul_apply, one_apply_eq_self]
   dsimp only [monomOp]
-  rw [DirectSum.toModule_lof, LinearMap.coe_comp, Function.comp_apply]
-  refine Submodule.smul_mem _ _ ?_
-  rw [add_comm d n, ← hdeg]
-  exact ⟨shiftSMulSummand F a ha e n x, rfl⟩
+  rw [DirectSum.toModule_lof, LinearMap.coe_comp, Function.comp_apply, add_comm d n,
+    ← (DFunLike.congr_fun Finsupp.degree_eq_weight_one e).trans
+      (hp (MvPolynomial.mem_support_iff.mp he))]
+  exact Submodule.smul_mem _ _ ⟨shiftSMulSummand F a ha e n x, rfl⟩
 
 private lemma isScalarTower_assocGradedAlgHom {R M : Type*} [CommRing R] [AddCommGroup M]
     [Module R M] {q : Ideal R} (F : q.Filtration M) {s : ℕ} (a : Fin s → R)
@@ -404,8 +393,7 @@ private lemma isScalarTower_assocGradedAlgHom {R M : Type*} [CommRing R] [AddCom
     letI : Module (MvPolynomial (Fin s) (R ⧸ q)) (AssocGraded R F) :=
       Module.compHom (AssocGraded R F) (assocGradedAlgHom F a ha)
     IsScalarTower (R ⧸ q) (MvPolynomial (Fin s) (R ⧸ q)) (AssocGraded R F) :=
-  let _ : Module (MvPolynomial (Fin s) (R ⧸ q)) (AssocGraded R F) :=
-    Module.compHom (AssocGraded R F) (assocGradedAlgHom F a ha)
+  let _ := Module.compHom (AssocGraded R F) (assocGradedAlgHom F a ha)
   ⟨fun c p v => by
     change (assocGradedAlgHom F a ha (c • p)) v = c • (assocGradedAlgHom F a ha p) v
     rw [Algebra.smul_def, map_mul, mul_apply_eq_comp]
@@ -438,21 +426,16 @@ private lemma lof_mem_span_of_fg {R M : Type*} [CommRing R] [AddCommGroup M] [Mo
       Module.compHom (AssocGraded R F) (assocGradedAlgHom F a ha)
     DirectSum.lof (R ⧸ q) ℕ (AssocGradedSummand R F) k x ∈
       Submodule.span (MvPolynomial (Fin s) (R ⧸ q)) (S : Set (AssocGraded R F)) := by
-  let _ : Module (MvPolynomial (Fin s) (R ⧸ q)) (AssocGraded R F) :=
-    Module.compHom (AssocGraded R F) (assocGradedAlgHom F a ha)
-  have : IsScalarTower (R ⧸ q) (MvPolynomial (Fin s) (R ⧸ q)) (AssocGraded R F) :=
-    isScalarTower_assocGradedAlgHom F a ha
-  have hx : x ∈ Submodule.span (R ⧸ q) (S_k : Set (AssocGradedSummand R F k)) := by
-    rw [hSk]; trivial
-  let B := Submodule.span (MvPolynomial (Fin s) (R ⧸ q)) (S : Set (AssocGraded R F))
-  change DirectSum.lof (R ⧸ q) ℕ (AssocGradedSummand R F) k x ∈ B
+  let _ := Module.compHom (AssocGraded R F) (assocGradedAlgHom F a ha)
+  have := isScalarTower_assocGradedAlgHom F a ha
+  have hx : x ∈ Submodule.span (R ⧸ q) (S_k : Set (AssocGradedSummand R F k)) := hSk ▸ trivial
   induction hx using Submodule.span_induction with
   | mem y hy => exact Submodule.subset_span (hSB y hy)
   | zero => simp
-  | add y z _ _ hy hz => rw [map_add]; exact B.add_mem hy hz
-  | smul c y _ hy =>
+  | add _ _ _ _ hy hz => rw [map_add]; exact Submodule.add_mem _ hy hz
+  | smul c _ _ hy =>
     rw [map_smul, ← algebraMap_smul (MvPolynomial (Fin s) (R ⧸ q)) c]
-    exact B.smul_mem _ hy
+    exact Submodule.smul_mem _ _ hy
 
 private lemma lof_X_smul_mk {R M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
     {q : Ideal R} (F : q.Filtration M) {s : ℕ} (a : Fin s → R) (ha : ∀ i, a i ∈ q)
@@ -499,56 +482,38 @@ private lemma lof_succ_mem_of_stable {R M : Type*} [CommRing R] [AddCommGroup M]
   have haq : ∀ i, a i ∈ q := fun i => ha ▸ Ideal.subset_span ⟨i, rfl⟩
   let _ : Module (MvPolynomial (Fin s) (R ⧸ q)) (AssocGraded R F) :=
     Module.compHom (AssocGraded R F) (assocGradedAlgHom F a haq)
-  have : IsScalarTower (R ⧸ q) (MvPolynomial (Fin s) (R ⧸ q)) (AssocGraded R F) :=
-    isScalarTower_assocGradedAlgHom F a haq
+  have := isScalarTower_assocGradedAlgHom F a haq
   let B := Submodule.span (MvPolynomial (Fin s) (R ⧸ q)) (S : Set (AssocGraded R F))
   let π : F.N (m + 1) →ₗ[R] AssocGraded R F :=
     (DirectSum.lof (R ⧸ q) ℕ (AssocGradedSummand R F) (m + 1)).restrictScalars R ∘ₗ
       (assocGradedSummandEquivQuot R F (m + 1)).symm.toLinearMap ∘ₗ
       Submodule.mkQ ((F.N (m + 1 + 1)).comap (F.N (m + 1)).subtype)
+  have hsmul : ∀ (c : R) (z : F.N (m + 1)),
+      π (c • z) = (MvPolynomial.C (Ideal.Quotient.mk q c) : MvPolynomial (Fin s) (R ⧸ q)) •
+        π z := fun c z => by
+    rw [map_smul, ← algebraMap_smul (R ⧸ q) c (π z),
+      ← algebraMap_smul (MvPolynomial (Fin s) (R ⧸ q)), MvPolynomial.algebraMap_eq]
+    rfl
   obtain ⟨v⟩ := x
   induction v using Submodule.Quotient.induction_on with | _ mv =>
   change π mv ∈ B
-  have hmv : mv.val ∈ Ideal.span (Set.range a) • F.N m := by
-    rw [ha, hm]; exact mv.property
-  have hgoal : ∀ w (hw_mem : w ∈ Ideal.span (Set.range a) • F.N m),
-      ∀ hw : w ∈ F.N (m + 1), π ⟨w, hw⟩ ∈ B := by
-    intro w hw_mem
-    refine Submodule.smul_induction_on' hw_mem (fun r hr y hy hw => ?_)
-      (fun v₁ hv₁ v₂ hv₂ h₁ h₂ hw => ?_)
-    · rw [Ideal.mem_span_range_iff_exists_fun] at hr
-      rcases hr with ⟨c, rfl⟩
-      have hvec : (⟨(∑ i : Fin s, c i * a i) • y, hw⟩ : F.N (m + 1)) =
-          ∑ i : Fin s, ⟨(c i * a i) • y, hm ▸ Submodule.smul_mem_smul
-            (q.mul_mem_left (c i) (haq i)) hy⟩ := by
-        ext; simp only [Finset.sum_smul, Submodule.coe_sum]
-      rw [hvec, map_sum]
+  have hgoal : ∀ w (hw_mem : w ∈ Ideal.span (Set.range a) • F.N m) (hw : w ∈ F.N (m + 1)),
+      π ⟨w, hw⟩ ∈ B := fun w hw_mem => Submodule.smul_induction_on' hw_mem
+    (fun r hr y hy hw => by
+      obtain ⟨c, rfl⟩ := Ideal.mem_span_range_iff_exists_fun.mp hr
+      rw [show (⟨(∑ i : Fin s, c i * a i) • y, hw⟩ : F.N (m + 1)) =
+          ∑ i : Fin s, c i • ⟨a i • y, hm ▸ Submodule.smul_mem_smul (haq i) hy⟩ from by
+        ext; simp only [Finset.sum_smul, Submodule.coe_sum, SetLike.val_smul, mul_smul], map_sum]
       refine B.sum_mem fun i _ => ?_
-      have hX := lof_X_smul_mk F a haq m i y hy
-      have hsmul : π ⟨(c i * a i) • y, hm ▸ Submodule.smul_mem_smul
-          (q.mul_mem_left (c i) (haq i)) hy⟩ =
-          (MvPolynomial.C (Ideal.Quotient.mk q (c i)) : MvPolynomial (Fin s) (R ⧸ q)) •
-            ((MvPolynomial.X i : MvPolynomial (Fin s) (R ⧸ q)) •
-              DirectSum.lof (R ⧸ q) ℕ (AssocGradedSummand R F) m
-                ⟨Submodule.Quotient.mk ⟨y, hy⟩⟩) := by
-        rw [hX, ← MvPolynomial.algebraMap_eq, algebraMap_smul, ← map_smul]
-        refine congrArg (DirectSum.lof (R ⧸ q) ℕ (AssocGradedSummand R F) (m + 1)) ?_
-        apply AssocGradedSummand.ext
-        change Submodule.Quotient.mk ⟨(c i * a i) • y, _⟩ =
-          (c i • Submodule.Quotient.mk (⟨a i • y, by
-            rw [add_comm m 1]; exact F.pow_smul_le 1 m
-              (Submodule.smul_mem_smul (by simpa only [pow_one] using haq i) hy)⟩ : F.N (m + 1)) :
-            (F.N (m + 1)) ⧸ (F.N (m + 1 + 1)).comap (F.N (m + 1)).subtype)
-        rw [← Submodule.Quotient.mk_smul]
-        exact congrArg Submodule.Quotient.mk (Subtype.ext (mul_smul (c i) (a i) y))
-      rw [hsmul]
-      exact B.smul_mem _ (B.smul_mem _ (ih _))
-    · have hv₁' : v₁ ∈ F.N (m + 1) := by rw [← hm]; rw [ha] at hv₁; exact hv₁
-      have hv₂' : v₂ ∈ F.N (m + 1) := by rw [← hm]; rw [ha] at hv₂; exact hv₂
-      have hadd : (⟨v₁ + v₂, hw⟩ : F.N (m + 1)) = ⟨v₁, hv₁'⟩ + ⟨v₂, hv₂'⟩ := rfl
-      rw [hadd, map_add]
-      exact B.add_mem (h₁ hv₁') (h₂ hv₂')
-  exact hgoal mv.val hmv mv.property
+      rw [hsmul, show π ⟨a i • y, hm ▸ Submodule.smul_mem_smul (haq i) hy⟩ =
+          (MvPolynomial.X i : MvPolynomial (Fin s) (R ⧸ q)) • DirectSum.lof (R ⧸ q) ℕ
+            (AssocGradedSummand R F) m ⟨Submodule.Quotient.mk ⟨y, hy⟩⟩ from
+        (lof_X_smul_mk F a haq m i y hy).symm]
+      exact B.smul_mem _ (B.smul_mem _ (ih _)))
+    (fun v₁ hv₁ v₂ hv₂ h₁ h₂ hw =>
+      (map_add π ⟨v₁, hm ▸ Submodule.smul_mono_left ha.le hv₁⟩
+        ⟨v₂, hm ▸ Submodule.smul_mono_left ha.le hv₂⟩).symm ▸ B.add_mem (h₁ _) (h₂ _))
+  exact hgoal mv.val (by rw [ha, hm]; exact mv.property) mv.property
 
 private lemma finite_assocGraded_of_stable {R M : Type*} [CommRing R] [IsNoetherianRing R]
     [AddCommGroup M] [Module R M] [Module.Finite R M] {q : Ideal R} (F : q.Filtration M)
@@ -559,37 +524,31 @@ private lemma finite_assocGraded_of_stable {R M : Type*} [CommRing R] [IsNoether
     Module.Finite (MvPolynomial (Fin s) (R ⧸ q)) (AssocGraded R F) := by
   classical
   have haq : ∀ i, a i ∈ q := fun i => ha ▸ Ideal.subset_span ⟨i, rfl⟩
-  let _ : Module (MvPolynomial (Fin s) (R ⧸ q)) (AssocGraded R F) :=
-    Module.compHom (AssocGraded R F) (assocGradedAlgHom F a haq)
+  let _ := Module.compHom (AssocGraded R F) (assocGradedAlgHom F a haq)
   obtain ⟨n₀, hn₀⟩ := hF
   choose S_k hS_k using fun k => assocGradedSummand_fg F k
-  let S : Finset (AssocGraded R F) :=
-    (Finset.range (n₀ + 1)).biUnion fun k =>
-      (S_k k).image (DirectSum.lof (R ⧸ q) ℕ (AssocGradedSummand R F) k)
-  let B : Submodule (MvPolynomial (Fin s) (R ⧸ q)) (AssocGraded R F) :=
-    Submodule.span (MvPolynomial (Fin s) (R ⧸ q)) (S : Set (AssocGraded R F))
-  have hB_lof : ∀ n (x : AssocGradedSummand R F n),
-      DirectSum.lof (R ⧸ q) ℕ (AssocGradedSummand R F) n x ∈ B := by
-    intro n
-    induction n with
-    | zero =>
-      exact lof_mem_span_of_fg F a haq S 0 (S_k 0) (hS_k 0) fun y hy =>
-        Finset.mem_biUnion.mpr ⟨0, Finset.mem_range.mpr (Nat.zero_lt_succ _),
+  let S : Finset (AssocGraded R F) := (Finset.range (n₀ + 1)).biUnion fun k =>
+    (S_k k).image (DirectSum.lof (R ⧸ q) ℕ (AssocGradedSummand R F) k)
+  let B := Submodule.span (MvPolynomial (Fin s) (R ⧸ q)) (S : Set (AssocGraded R F))
+  suffices hB_lof : ∀ n (x : AssocGradedSummand R F n),
+      DirectSum.lof (R ⧸ q) ℕ (AssocGradedSummand R F) n x ∈ B by
+    rw [Module.finite_def, ← show B = ⊤ from eq_top_iff.mpr fun v _ => by
+      clear ‹v ∈ ⊤›
+      induction v using DirectSum.induction_on with
+      | zero => exact B.zero_mem
+      | of k x => exact hB_lof k x
+      | add _ _ h₁ h₂ => exact B.add_mem h₁ h₂]
+    exact Submodule.fg_span S.finite_toSet
+  intro n
+  induction n using Nat.strong_induction_on with
+  | ind n ih =>
+    rcases le_or_gt n n₀ with hn | hn
+    · exact lof_mem_span_of_fg F a haq S n (S_k n) (hS_k n) fun y hy =>
+        Finset.mem_biUnion.mpr ⟨n, Finset.mem_range.mpr (Nat.lt_succ_of_le hn),
           Finset.mem_image_of_mem _ hy⟩
-    | succ m ih =>
-      rcases le_or_gt (m + 1) n₀ with hm | hm
-      · exact lof_mem_span_of_fg F a haq S (m + 1) (S_k (m + 1)) (hS_k (m + 1)) fun y hy =>
-          Finset.mem_biUnion.mpr ⟨m + 1, Finset.mem_range.mpr (Nat.lt_succ_of_le hm),
-            Finset.mem_image_of_mem _ hy⟩
-      · exact lof_succ_mem_of_stable F a ha S m (hn₀ m (Nat.lt_succ_iff.mp hm)) ih
-  have hB_mem : ∀ v : AssocGraded R F, v ∈ B := fun v => by
-    induction v using DirectSum.induction_on with
-    | zero => exact B.zero_mem
-    | of k x => exact hB_lof k x
-    | add _ _ h₁ h₂ => exact B.add_mem h₁ h₂
-  have hB_top : B = ⊤ := eq_top_iff.mpr fun v _ => hB_mem v
-  rw [Module.finite_def, ← hB_top]
-  exact Submodule.fg_span S.finite_toSet
+    · obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_zero_of_lt hn)
+      exact lof_succ_mem_of_stable F a ha S m (hn₀ m (Nat.lt_succ_iff.mp hn))
+        (ih m (Nat.lt_succ_self m))
 
 /-- The Hilbert–Samuel function `χ_F(n) = ℓ_R(M / F_n M)` of a filtration `F`. -/
 def hilbertSamuelFunc (R : Type*) {M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
@@ -602,7 +561,8 @@ def assocGradedPoincareSeries (R : Type*) {M : Type*} [CommRing R] [AddCommGroup
   poincareSeries (R ⧸ q) (assocGradedPiece R F)
 
 /-- The Hilbert–Samuel dimension `d(M, F)` defined as the pole order at `t = 1` of the Poincaré
-series of `gr_F(M)` (equals `deg H_{M,F} + 1` on `gr_F(M)` and `deg P_{M,F}` on `M`). -/
+series of `gr_F(M)` (equals `deg H_{M,F} + 1` on `gr_F(M)` when `1 ≤ samuelDim R F`, and
+`deg P_{M,F}` on `M` when `F.N 0 = M` or `1 ≤ samuelDim R F`). -/
 def samuelDim (R : Type*) {M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
     {q : Ideal R} (F : q.Filtration M) : ℕ :=
   hilbertPoleOrder (assocGradedPoincareSeries R F)
@@ -625,28 +585,26 @@ def hilbertSamuelPoly (R : Type*) {M : Type*} [CommRing R] [AddCommGroup M] [Mod
 /-- Equational lemma for `hilbertSamuelFunc`. -/
 theorem hilbertSamuelFunc_eq (R : Type*) {M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
     {q : Ideal R} (F : q.Filtration M) (n : ℕ) :
-    hilbertSamuelFunc R F n = (Module.length R (M ⧸ F.N n)).toNat := by
-  rfl
+    hilbertSamuelFunc R F n = (Module.length R (M ⧸ F.N n)).toNat := by rfl
 
 /-- Equational lemma for `assocGradedPoincareSeries`. -/
 @[simp]
 theorem assocGradedPoincareSeries_eq (R : Type*) {M : Type*} [CommRing R] [AddCommGroup M]
     [Module R M] {q : Ideal R} (F : q.Filtration M) :
-    assocGradedPoincareSeries R F = poincareSeries (R ⧸ q) (assocGradedPiece R F) := by
-  rfl
+    assocGradedPoincareSeries R F = poincareSeries (R ⧸ q) (assocGradedPiece R F) := by rfl
 
 /-- Equational lemma for `samuelDim`. -/
 theorem samuelDim_eq (R : Type*) {M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
     {q : Ideal R} (F : q.Filtration M) :
-    samuelDim R F = hilbertPoleOrder (assocGradedPoincareSeries R F) := by
-  rfl
+    samuelDim R F = hilbertPoleOrder (assocGradedPoincareSeries R F) := by rfl
 
 /-- Equational lemma for `samuelMultiplicity`. -/
 theorem samuelMultiplicity_eq (R : Type*) {M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
     {q : Ideal R} (F : q.Filtration M) :
-    samuelMultiplicity R F = hilbertMultiplicity (assocGradedPoincareSeries R F) := by
-  rfl
+    samuelMultiplicity R F = hilbertMultiplicity (assocGradedPoincareSeries R F) := by rfl
 
+/-- Finite length of `gr_F(M)` pieces and rationality `(1 - X)^s * P(gr_F(M), X) ∈ ℤ[X]` from
+`s` generators of `q`, bounding `samuelDim R F ≤ s`. -/
 theorem assocGraded_serre_of_span {R M : Type*} [CommRing R] [IsNoetherianRing R]
     [AddCommGroup M] [Module R M] [Module.Finite R M] {q : Ideal R} [IsArtinianRing (R ⧸ q)]
     (F : q.Filtration M) (hF : F.Stable) {s : ℕ} (a : Fin s → R)
@@ -668,17 +626,15 @@ theorem assocGraded_serre_of_span {R M : Type*} [CommRing R] [IsNoetherianRing R
     finite_assocGraded_of_stable F hF a ha
   have hne : ∀ n, Module.length R (AssocGradedSummand R F n) ≠ ⊤ := fun n => by
     have hfin := length_gradedPiece_ne_top (MvPolynomial.homogeneousSubmodule (Fin s) (R ⧸ q))
-      (assocGradedPiece R F) (fun i => MvPolynomial.X i) (fun _ => 1)
-      (fun _ => Nat.zero_lt_one)
-      (fun i => MvPolynomial.isHomogeneous_X (R := R ⧸ q) (σ := Fin s) i)
-      MvPolynomial.adjoin_range_X n
+      (assocGradedPiece R F) MvPolynomial.X (fun _ => 1) (fun _ => Nat.zero_lt_one)
+      (fun i => MvPolynomial.isHomogeneous_X (R ⧸ q) i) MvPolynomial.adjoin_range_X n
     rwa [← (assocGradedPieceEquivSummand R F n).length_eq,
       ← Module.length_eq_of_surjective (R := R ⧸ q) (S := R) Ideal.Quotient.mk_surjective]
       at hfin
   obtain ⟨f, hf⟩ := hilbert_serre_poincareSeries
     (MvPolynomial.homogeneousSubmodule (Fin s) (R ⧸ q)) (assocGradedPiece R F)
-    (fun i => MvPolynomial.X i) (fun _ => 1) (fun _ => Nat.zero_lt_one)
-    (fun i => MvPolynomial.isHomogeneous_X (R := R ⧸ q) (σ := Fin s) i) MvPolynomial.adjoin_range_X
+    MvPolynomial.X (fun _ => 1) (fun _ => Nat.zero_lt_one)
+    (fun i => MvPolynomial.isHomogeneous_X (R ⧸ q) i) MvPolynomial.adjoin_range_X
   simp only [pow_one, Finset.prod_const, Finset.card_fin] at hf
   exact ⟨hne, ⟨f, hf.symm⟩, hilbertPoleOrder_le_of_mul_eq_poly hf.symm⟩
 
@@ -694,6 +650,8 @@ private lemma exists_fin_span_ideal {R : Type*} [CommRing R] [IsNoetherianRing R
   simp only [Set.mem_range, Finset.mem_coe]
   exact ⟨fun ⟨i, hi⟩ => hi ▸ (e.symm i).property, fun hx => ⟨e ⟨x, hx⟩, by simp⟩⟩
 
+/-- Finite-length pieces and rationality of `assocGradedPoincareSeries R F` for any stable
+`q`-filtration `F` when `R ⧸ q` is Artinian. -/
 theorem assocGraded_poincareSeries_rational {R M : Type*} [CommRing R] [IsNoetherianRing R]
     [AddCommGroup M] [Module R M] [Module.Finite R M] {q : Ideal R} [IsArtinianRing (R ⧸ q)]
     (F : q.Filtration M) (hF : F.Stable) :
@@ -704,6 +662,7 @@ theorem assocGraded_poincareSeries_rational {R M : Type*} [CommRing R] [IsNoethe
   obtain ⟨h1, ⟨f, hf⟩, _⟩ := assocGraded_serre_of_span F hF a ha
   exact ⟨h1, ⟨s, f, hf⟩⟩
 
+/-- One-step length recursion `ℓ_R(M / F_{n+1} M) = ℓ_R(F_n M / F_{n+1} M) + ℓ_R(M / F_n M)`. -/
 theorem length_quot_filtration_succ {R M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
     {q : Ideal R} (F : q.Filtration M) (n : ℕ) :
     Module.length R (M ⧸ F.N (n + 1)) =
@@ -820,6 +779,7 @@ private lemma hilbertSamuel_series_eq {R M : Type*} [CommRing R] [IsNoetherianRi
   simp only [num, Polynomial.coe_add, Polynomial.coe_mul, Polynomial.coe_pow,
     Polynomial.coe_sub, Polynomial.coe_one, Polynomial.coe_X, Polynomial.coe_C]
 
+/-- Eventually `hilbertSamuelFunc R F n` agrees with `(hilbertSamuelPoly R F).eval n`. -/
 theorem hilbertSamuel_polynomial_eval_eq {R M : Type*} [CommRing R] [IsNoetherianRing R]
     [AddCommGroup M] [Module R M] [Module.Finite R M] {q : Ideal R} [IsArtinianRing (R ⧸ q)]
     (F : q.Filtration M) (hF : F.Stable) (h0 : Module.length R (M ⧸ F.N 0) ≠ ⊤) :
@@ -864,7 +824,7 @@ private lemma hilbertSamuelPoly_zero_of_mult_zero {R M : Type*} [CommRing R] [Is
   have hd0 : samuelDim R F = 0 := by
     by_contra hdne
     have hpos :=
-      hilbertNumerator_eval_one_pos_of_poleOrder_pos hrat hnonneg (Nat.pos_of_ne_zero hdne)
+      hilbertNumerator_eval_one_pos_of_poleOrder_pos hnonneg (Nat.pos_of_ne_zero hdne)
     change 0 < (hilbertNumerator (assocGradedPoincareSeries R F)).eval 1 at hpos
     rw [← he_cast, he0] at hpos; omega
   have hP0 : assocGradedPoincareSeries R F = 0 :=
@@ -883,6 +843,8 @@ private lemma hilbertSamuelPoly_zero_of_mult_zero {R M : Type*} [CommRing R] [Is
   simp only [hH0, Polynomial.natDegree_zero, Polynomial.leadingCoeff_zero, hd0, he0,
     Nat.cast_zero, zero_div, and_self]
 
+/-- Degree `samuelDim R F` and leading coefficient `samuelMultiplicity R F / (samuelDim R F)!`
+of `hilbertSamuelPoly R F` when `1 ≤ samuelDim R F` or `F.N 0 = ⊤`. -/
 theorem hilbertSamuel_polynomial_natDegree_and_leadingCoeff {R M : Type*} [CommRing R]
     [IsNoetherianRing R] [AddCommGroup M] [Module R M] [Module.Finite R M] {q : Ideal R}
     [IsArtinianRing (R ⧸ q)] (F : q.Filtration M) (hF : F.Stable)
@@ -931,18 +893,27 @@ theorem hilbertSamuel_polynomial_natDegree_and_leadingCoeff {R M : Type*} [CommR
     simp only [Int.cast_natCast]; rfl
 
 /-- **Hilbert–Samuel polynomial theorem** (Atiyah–Macdonald 1969; Matsumura 1986):
-for a stable `q`-filtration `F` with `ℓ_R(M / F_0) < ∞`, there exists a
-unique polynomial `P_F ∈ ℚ[X]` matching `ℓ_R(M / F_n)` for all large `n`; when `F_0 = M` or
+for a stable `q`-filtration `F` with `ℓ_R(M / F_0) < ∞`, `hilbertSamuelPoly R F` is the unique
+polynomial in `ℚ[X]` matching `ℓ_R(M / F_n)` for all large `n`; moreover, when `F_0 = M` or
 `1 ≤ samuelDim R F`, it has degree `samuelDim R F` and leading coefficient
-`samuelMultiplicity R F / (samuelDim R F)!`. -/
+`samuelMultiplicity R F / (samuelDim R F)!` (see `hilbertSamuel_polynomial_eval_eq` and
+`hilbertSamuel_polynomial_natDegree_and_leadingCoeff`). -/
 theorem hilbertSamuel_polynomial_existsUnique {R M : Type*} [CommRing R] [IsNoetherianRing R]
     [AddCommGroup M] [Module R M] [Module.Finite R M] {q : Ideal R} [IsArtinianRing (R ⧸ q)]
     (F : q.Filtration M) (hF : F.Stable) (h0 : Module.length R (M ⧸ F.N 0) ≠ ⊤) :
-    ∃! H : Polynomial ℚ, ∃ N : ℕ, ∀ n ≥ N, (hilbertSamuelFunc R F n : ℚ) = H.eval (n : ℚ) := by
+    (∃ N : ℕ, ∀ n ≥ N, (hilbertSamuelFunc R F n : ℚ) = (hilbertSamuelPoly R F).eval (n : ℚ)) ∧
+      (∀ H : Polynomial ℚ,
+        (∃ N : ℕ, ∀ n ≥ N, (hilbertSamuelFunc R F n : ℚ) = H.eval (n : ℚ)) →
+        H = hilbertSamuelPoly R F) ∧
+      (1 ≤ samuelDim R F ∨ F.N 0 = ⊤ →
+        (hilbertSamuelPoly R F).natDegree = samuelDim R F ∧
+        (hilbertSamuelPoly R F).leadingCoeff =
+          (samuelMultiplicity R F : ℚ) / ((samuelDim R F).factorial : ℚ)) := by
   obtain ⟨N, hN⟩ := hilbertSamuel_polynomial_eval_eq F hF h0
-  exact ⟨hilbertSamuelPoly R F, ⟨N, hN⟩, fun H ⟨N', hN'⟩ =>
-    poly_eq_of_eventually_eval_eq ⟨max N N', fun n hn => by
-      rw [← hN' n ((le_max_right _ _).trans hn), ← hN n ((le_max_left _ _).trans hn)]⟩⟩
+  refine ⟨⟨N, hN⟩, fun H ⟨N', hN'⟩ =>
+      poly_eq_of_eventually_eval_eq ⟨max N N', fun n hn => by
+        rw [← hN' n ((le_max_right _ _).trans hn), ← hN n ((le_max_left _ _).trans hn)]⟩,
+    fun hcase => hilbertSamuel_polynomial_natDegree_and_leadingCoeff F hF hcase⟩
 
 /-- Monotonicity of `hilbertSamuelFunc` under filtration submodule inclusion. -/
 theorem hilbertSamuelFunc_le_of_le {R M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
@@ -962,8 +933,10 @@ theorem hilbertSamuelFunc_le_of_le {R M : Type*} [CommRing R] [AddCommGroup M] [
 /-- Degree comparison for polynomials in `ℚ[X]` from an asymptotic linear-argument bound. -/
 theorem natDegree_le_of_comp_le {P₁ P₂ : Polynomial ℚ} {k n₀ : ℕ} (hk : 1 ≤ k)
     (h2 : ∃ N : ℕ, ∀ n ≥ N, P₂.eval (n : ℚ) ≤ P₁.eval ((k * n + n₀ : ℕ) : ℚ))
-    (hP₂ : P₂ ≠ 0) (hnn₂ : ∃ N : ℕ, ∀ n ≥ N, 0 ≤ P₂.eval (n : ℚ)) :
+    (hnn₂ : ∃ N : ℕ, ∀ n ≥ N, 0 ≤ P₂.eval (n : ℚ)) :
     P₂.natDegree ≤ P₁.natDegree := by
+  by_cases hP₂ : P₂ = 0
+  · subst hP₂; simp
   obtain ⟨N₂, hN₂⟩ := h2
   let lin : Polynomial ℚ := Polynomial.C (k : ℚ) * Polynomial.X + Polynomial.C (n₀ : ℚ)
   let Q₁ : Polynomial ℚ := P₁.comp lin
@@ -1041,25 +1014,19 @@ private lemma natDegree_and_lc_eq_of_shift_le {P₁ P₂ : Polynomial ℚ} {n₀
     ⟨N₁, fun n hn => by simpa only [one_mul] using (hN₁ n hn).2⟩
   have h2' : ∃ N : ℕ, ∀ n ≥ N, P₂.eval (n : ℚ) ≤ P₁.eval ((1 * n + n₀ : ℕ) : ℚ) :=
     ⟨N₂, fun n hn => by simpa only [one_mul] using (hN₂ n hn).2⟩
-  rcases eq_or_ne P₁ 0 with rfl | hP₁
-  · have hP₂0 : P₂ = 0 := poly_eq_of_eventually_eval_eq ⟨N₂, fun n hn => by
-      have hn2 := hN₂ n hn; simp only [Polynomial.eval_zero] at hn2 ⊢; linarith⟩
-    rw [hP₂0]; exact ⟨rfl, rfl⟩
-  · rcases eq_or_ne P₂ 0 with rfl | hP₂
-    · have hP₁0 : P₁ = 0 := poly_eq_of_eventually_eval_eq ⟨N₁, fun n hn => by
-        have hn1 := hN₁ n hn; simp only [Polynomial.eval_zero] at hn1 ⊢; linarith⟩
-      exact absurd hP₁0 hP₁
-    · have hd1 : P₂.natDegree ≤ P₁.natDegree :=
-        natDegree_le_of_comp_le le_rfl h2' hP₂ ⟨N₂, fun n hn => (hN₂ n hn).1⟩
-      have hd2 : P₁.natDegree ≤ P₂.natDegree :=
-        natDegree_le_of_comp_le le_rfl h1' hP₁ ⟨N₁, fun n hn => (hN₁ n hn).1⟩
-      have hdeg := le_antisymm hd2 hd1
-      have hlc1 : P₂.leadingCoeff ≤ P₁.leadingCoeff :=
-        leadingCoeff_le_of_shift_le ⟨N₂, fun n hn => (hN₂ n hn).2⟩ hdeg
-      have hlc2 : P₁.leadingCoeff ≤ P₂.leadingCoeff :=
-        leadingCoeff_le_of_shift_le ⟨N₁, fun n hn => (hN₁ n hn).2⟩ hdeg.symm
-      exact ⟨hdeg, le_antisymm hlc2 hlc1⟩
+  have hd1 : P₂.natDegree ≤ P₁.natDegree :=
+    natDegree_le_of_comp_le le_rfl h2' ⟨N₂, fun n hn => (hN₂ n hn).1⟩
+  have hd2 : P₁.natDegree ≤ P₂.natDegree :=
+    natDegree_le_of_comp_le le_rfl h1' ⟨N₁, fun n hn => (hN₁ n hn).1⟩
+  have hdeg := le_antisymm hd2 hd1
+  have hlc1 : P₂.leadingCoeff ≤ P₁.leadingCoeff :=
+    leadingCoeff_le_of_shift_le ⟨N₂, fun n hn => (hN₂ n hn).2⟩ hdeg
+  have hlc2 : P₁.leadingCoeff ≤ P₂.leadingCoeff :=
+    leadingCoeff_le_of_shift_le ⟨N₁, fun n hn => (hN₁ n hn).2⟩ hdeg.symm
+  exact ⟨hdeg, le_antisymm hlc2 hlc1⟩
 
+/-- Invariance of `samuelDim` and `samuelMultiplicity` across stable `q`-filtrations with
+`F.N 0 = ⊤`. -/
 theorem hilbertSamuel_filtration_independence {R M : Type*} [CommRing R] [IsNoetherianRing R]
     [AddCommGroup M] [Module R M] [Module.Finite R M] {q : Ideal R} [IsArtinianRing (R ⧸ q)]
     (F F' : q.Filtration M) (hF : F.Stable) (hF' : F'.Stable)
@@ -1207,14 +1174,13 @@ theorem stable_comap_of_injective {R M' M : Type*} [CommRing R] [IsNoetherianRin
 
 /-- Exact-sequence additivity of `hilbertSamuelFunc` using the induced comap filtration. -/
 theorem hilbertSamuelFunc_add_of_exact {R M' M M'' : Type*} [CommRing R] [IsNoetherianRing R]
-    [AddCommGroup M'] [Module R M'] [Module.Finite R M']
+    [AddCommGroup M'] [Module R M']
     [AddCommGroup M] [Module R M] [Module.Finite R M]
-    [AddCommGroup M''] [Module R M''] [Module.Finite R M'']
+    [AddCommGroup M''] [Module R M'']
     {q : Ideal R} [IsArtinianRing (R ⧸ q)] (f : M' →ₗ[R] M) (g : M →ₗ[R] M'')
     (F' : q.Filtration M')
     (hF'_eq : ∀ n, F'.N n = ((q.stableFiltration (⊤ : Submodule R M)).N n).comap f)
-    (hg : Function.Surjective g) (hfg : Function.Exact f g)
-    (hF' : F'.Stable) (hF'0 : F'.N 0 = ⊤) (n : ℕ) :
+    (hg : Function.Surjective g) (hfg : Function.Exact f g) (n : ℕ) :
     hilbertSamuelFunc R (q.stableFiltration (⊤ : Submodule R M)) n =
       hilbertSamuelFunc R F' n +
         hilbertSamuelFunc R (q.stableFiltration (⊤ : Submodule R M'')) n := by
@@ -1262,16 +1228,16 @@ theorem hilbertSamuelFunc_add_of_exact {R M' M M'' : Type*} [CommRing R] [IsNoet
   have hadd := Module.length_eq_add_of_exact fb gb hfb_inj hgb_surj hex
   have hfin := (length_quot_filtration_ne_top_of_top F (q.stableFiltration_stable ⊤)
     (by simp [F])).1 n
-  have hfin' := (length_quot_filtration_ne_top_of_top F' hF' hF'0).1 n
-  have hfin'' := (length_quot_filtration_ne_top_of_top F'' (q.stableFiltration_stable ⊤)
-    (by simp [F''])).1 n
+  obtain ⟨hfin', hfin''⟩ := WithTop.add_ne_top.mp (hadd ▸ hfin)
   rw [← ENat.natCast_toNat hfin, ← ENat.natCast_toNat hfin', ← ENat.natCast_toNat hfin''] at hadd
   exact_mod_cast hadd
 
+/-- Additivity of `samuelDim` and `samuelMultiplicity` along a short exact sequence of finitely
+generated `R`-modules (via Artin–Rees stability). -/
 theorem hilbertSamuel_add_of_exact {R M' M M'' : Type*} [CommRing R] [IsNoetherianRing R]
-    [AddCommGroup M'] [Module R M'] [Module.Finite R M']
+    [AddCommGroup M'] [Module R M']
     [AddCommGroup M] [Module R M] [Module.Finite R M]
-    [AddCommGroup M''] [Module R M''] [Module.Finite R M'']
+    [AddCommGroup M''] [Module R M'']
     {q : Ideal R} [IsArtinianRing (R ⧸ q)] (f : M' →ₗ[R] M) (g : M →ₗ[R] M'')
     (hf : Function.Injective f) (hg : Function.Surjective g) (hfg : Function.Exact f g) :
     samuelDim R (q.stableFiltration (⊤ : Submodule R M)) =
@@ -1282,6 +1248,10 @@ theorem hilbertSamuel_add_of_exact {R M' M M'' : Type*} [CommRing R] [IsNoetheri
         samuelMultiplicity R (q.stableFiltration (⊤ : Submodule R M)) =
           samuelMultiplicity R (q.stableFiltration (⊤ : Submodule R M')) +
             samuelMultiplicity R (q.stableFiltration (⊤ : Submodule R M''))) := by
+  have : Module.Finite R (LinearMap.range f) :=
+    Module.Finite.iff_fg.mpr (IsNoetherian.noetherian _)
+  have : Module.Finite R M' := Module.Finite.equiv (LinearEquiv.ofInjective f hf).symm
+  have : Module.Finite R M'' := Module.Finite.of_surjective g hg
   let F := q.stableFiltration (⊤ : Submodule R M)
   let F'' := q.stableFiltration (⊤ : Submodule R M'')
   let F'₀ := q.stableFiltration (⊤ : Submodule R M')
@@ -1300,7 +1270,7 @@ theorem hilbertSamuel_add_of_exact {R M' M M'' : Type*} [CommRing R] [IsNoetheri
     rw [Polynomial.eval_add, ← hN n ((le_max_left _ _).trans hn),
       ← hN' n ((le_max_left _ _).trans ((le_max_right _ _).trans hn)),
       ← hN'' n ((le_max_right _ _).trans ((le_max_right _ _).trans hn))]
-    have hfun := hilbertSamuelFunc_add_of_exact f g F' hF'_eq hg hfg hF'_st hF'0 n
+    have hfun := hilbertSamuelFunc_add_of_exact f g F' hF'_eq hg hfg n
     exact_mod_cast hfun
   have hdl := hilbertSamuel_polynomial_natDegree_and_leadingCoeff F (q.stableFiltration_stable ⊤)
     (Or.inr hF0)
@@ -1316,23 +1286,24 @@ theorem hilbertSamuel_add_of_exact {R M' M M'' : Type*} [CommRing R] [IsNoetheri
   rw [hind.1, hind.2] at hres
   exact hres
 
+/-- Monotonicity of `samuelDim` under surjective `R`-linear maps. -/
 theorem samuelDim_le_of_surjective {R M M'' : Type*} [CommRing R] [IsNoetherianRing R]
     [AddCommGroup M] [Module R M] [Module.Finite R M]
-    [AddCommGroup M''] [Module R M''] [Module.Finite R M'']
+    [AddCommGroup M''] [Module R M'']
     {q : Ideal R} [IsArtinianRing (R ⧸ q)] (g : M →ₗ[R] M'') (hg : Function.Surjective g) :
     samuelDim R (q.stableFiltration (⊤ : Submodule R M'')) ≤
       samuelDim R (q.stableFiltration (⊤ : Submodule R M)) := by
-  have : Module.Finite R (LinearMap.ker g) := Module.Finite.iff_fg.mpr (IsNoetherian.noetherian _)
   have hadd := hilbertSamuel_add_of_exact (q := q) (LinearMap.ker g).subtype g Subtype.val_injective
     hg (LinearMap.exact_iff.mpr (Submodule.range_subtype _).symm)
   rw [hadd.1]
   exact le_max_right _ _
 
-/-- A prime ideal of `R ⧸ q` whose comap in `R` is maximal is itself maximal. -/
+/-- An ideal of `R ⧸ q` whose comap in `R` is maximal is itself maximal. -/
 theorem quot_isMaximal_of_comap {R : Type*} [CommRing R] {q : Ideal R}
-    {P : Ideal (R ⧸ q)} (hP : P.IsPrime) (hmax : (P.comap (Ideal.Quotient.mk q)).IsMaximal) :
+    {P : Ideal (R ⧸ q)} (hmax : (P.comap (Ideal.Quotient.mk q)).IsMaximal) :
     P.IsMaximal := by
-  refine ⟨⟨hP.ne_top, fun Q hPQ => ?_⟩⟩
+  have hne : P ≠ ⊤ := fun htop => hmax.ne_top (htop ▸ Ideal.comap_top)
+  refine ⟨⟨hne, fun Q hPQ => ?_⟩⟩
   have hsub : P.comap (Ideal.Quotient.mk q) < Q.comap (Ideal.Quotient.mk q) := by
     refine lt_of_le_not_ge (fun x hx => hPQ.le (Ideal.mem_comap.mpr hx)) ?_
     obtain ⟨y, hyQ, hyP⟩ := not_le_iff_exists_mem_notMem.mp hPQ.not_ge
@@ -1342,6 +1313,7 @@ theorem quot_isMaximal_of_comap {R : Type*} [CommRing R] {q : Ideal R}
   have h1 : (1 : R) ∈ Q.comap (Ideal.Quotient.mk q) := hQtop ▸ Submodule.mem_top
   exact (Ideal.eq_top_iff_one Q).mpr ((map_one (Ideal.Quotient.mk q)) ▸ Ideal.mem_comap.mp h1)
 
+/-- If `R` is Noetherian, `R ⧸ q₁` is Artinian, and `√q₁ ≤ √q₂`, then `R ⧸ q₂` is Artinian. -/
 theorem isArtinianRing_quot_of_le_radical {R : Type*} [CommRing R] [IsNoetherianRing R]
     {q₁ q₂ : Ideal R} [IsArtinianRing (R ⧸ q₁)] (hq : q₁.radical ≤ q₂.radical) :
     IsArtinianRing (R ⧸ q₂) := by
@@ -1368,90 +1340,77 @@ theorem isArtinianRing_quot_of_le_radical {R : Type*} [CommRing R] [IsNoetherian
             exact hq₁p hx)
       rw [← hcomap]
       exact Ideal.comap_isMaximal_of_surjective _ Ideal.Quotient.mk_surjective
-    exact quot_isMaximal_of_comap hP hp_max
+    exact quot_isMaximal_of_comap hp_max
   have : IsNoetherianRing (R ⧸ q₂) := Ideal.Quotient.isNoetherianRing q₂
   exact IsNoetherianRing.isArtinianRing_of_krullDimLE_zero
 
-private lemma natDegree_eq_of_comp_le {P₁ P₂ : Polynomial ℚ} {k₁ k₂ : ℕ}
-    (hk₁ : 1 ≤ k₁) (hk₂ : 1 ≤ k₂)
-    (hnn1 : ∃ N : ℕ, ∀ n ≥ N, 0 ≤ P₁.eval (n : ℚ))
-    (hnn2 : ∃ N : ℕ, ∀ n ≥ N, 0 ≤ P₂.eval (n : ℚ))
-    (hbd1 : ∃ N : ℕ, ∀ n ≥ N, P₁.eval (n : ℚ) ≤ P₂.eval ((k₁ * n + 0 : ℕ) : ℚ))
-    (hbd2 : ∃ N : ℕ, ∀ n ≥ N, P₂.eval (n : ℚ) ≤ P₁.eval ((k₂ * n + 0 : ℕ) : ℚ)) :
-    P₁.natDegree = P₂.natDegree := by
-  have hbd1' := hbd1
-  have hbd2' := hbd2
-  obtain ⟨N₁, hN₁⟩ := hnn1
-  obtain ⟨N₂, hN₂⟩ := hnn2
-  obtain ⟨M₁, hM₁⟩ := hbd1
-  obtain ⟨M₂, hM₂⟩ := hbd2
-  rcases eq_or_ne P₁ 0 with rfl | hP₁
-  · have hP₂0 : P₂ = 0 := poly_eq_of_eventually_eval_eq ⟨max N₂ M₂, fun n hn => by
-      have h0 := hN₂ n ((le_max_left _ _).trans hn)
-      have h1 := hM₂ n ((le_max_right _ _).trans hn)
-      simp only [Polynomial.eval_zero] at h1 ⊢
-      linarith⟩
-    rw [hP₂0]
-  · rcases eq_or_ne P₂ 0 with rfl | hP₂
-    · have hP₁0 : P₁ = 0 := poly_eq_of_eventually_eval_eq ⟨max N₁ M₁, fun n hn => by
-        have h0 := hN₁ n ((le_max_left _ _).trans hn)
-        have h1 := hM₁ n ((le_max_right _ _).trans hn)
-        simp only [Polynomial.eval_zero] at h1 ⊢
-        linarith⟩
-      exact absurd hP₁0 hP₁
-    · exact le_antisymm
-        (natDegree_le_of_comp_le hk₁ hbd1' hP₁ ⟨N₁, hN₁⟩)
-        (natDegree_le_of_comp_le hk₂ hbd2' hP₂ ⟨N₂, hN₂⟩)
-
+/-- Invariance of `samuelDim` between mutually power-bounded ideals `q₂ ^ k₁ ≤ q₁` and
+`q₁ ^ k₂ ≤ q₂`. -/
 theorem samuelDim_eq_of_pow_le {R M : Type*} [CommRing R] [IsNoetherianRing R]
     [AddCommGroup M] [Module R M] [Module.Finite R M] {q₁ q₂ : Ideal R}
-    [IsArtinianRing (R ⧸ q₁)] [IsArtinianRing (R ⧸ q₂)]
-    {k₁ k₂ : ℕ} (hk₁ : 1 ≤ k₁) (hk₂ : 1 ≤ k₂) (hq₁ : q₂ ^ k₁ ≤ q₁) (hq₂ : q₁ ^ k₂ ≤ q₂) :
+    [IsArtinianRing (R ⧸ q₁)]
+    {k₁ k₂ : ℕ} (hq₁ : q₂ ^ k₁ ≤ q₁) (hq₂ : q₁ ^ k₂ ≤ q₂) :
     samuelDim R (q₁.stableFiltration (⊤ : Submodule R M)) =
       samuelDim R (q₂.stableFiltration (⊤ : Submodule R M)) := by
-  let F₁ := q₁.stableFiltration (⊤ : Submodule R M)
-  let F₂ := q₂.stableFiltration (⊤ : Submodule R M)
-  have hfin1 :=
-    (length_quot_filtration_ne_top_of_top F₁ (q₁.stableFiltration_stable ⊤) (by simp [F₁])).1
-  have hfin2 :=
-    (length_quot_filtration_ne_top_of_top F₂ (q₂.stableFiltration_stable ⊤) (by simp [F₂])).1
-  obtain ⟨N₁, hN₁⟩ := hilbertSamuel_polynomial_eval_eq F₁ (q₁.stableFiltration_stable ⊤) (hfin1 0)
-  obtain ⟨N₂, hN₂⟩ := hilbertSamuel_polynomial_eval_eq F₂ (q₂.stableFiltration_stable ⊤) (hfin2 0)
-  have hdl1 := hilbertSamuel_polynomial_natDegree_and_leadingCoeff F₁ (q₁.stableFiltration_stable ⊤)
-    (Or.inr (by simp [F₁]))
-  have hdl2 := hilbertSamuel_polynomial_natDegree_and_leadingCoeff F₂ (q₂.stableFiltration_stable ⊤)
-    (Or.inr (by simp [F₂]))
-  have hle12 : ∀ n, F₂.N (k₁ * n) ≤ F₁.N n := fun n => by
-    change q₂ ^ (k₁ * n) • ⊤ ≤ q₁ ^ n • ⊤; rw [pow_mul]
-    exact Submodule.smul_mono_left (Ideal.pow_right_mono hq₁ n)
-  have hle21 : ∀ n, F₁.N (k₂ * n) ≤ F₂.N n := fun n => by
-    change q₁ ^ (k₂ * n) • ⊤ ≤ q₂ ^ n • ⊤; rw [pow_mul]
-    exact Submodule.smul_mono_left (Ideal.pow_right_mono hq₂ n)
-  have hdeg := natDegree_eq_of_comp_le hk₁ hk₂
-    ⟨N₁, fun n hn => by rw [← hN₁ n hn]; exact Nat.cast_nonneg _⟩
-    ⟨N₂, fun n hn => by rw [← hN₂ n hn]; exact Nat.cast_nonneg _⟩
-    ⟨max N₁ N₂, fun n hn => by
-      rw [add_zero, ← hN₁ n ((le_max_left _ _).trans hn),
-        ← hN₂ (k₁ * n) (((le_max_right _ _).trans hn).trans (Nat.le_mul_of_pos_left _ hk₁))]
-      exact Nat.cast_le.mpr (hilbertSamuelFunc_le_of_le F₂ F₁ (hle12 n) (hfin2 (k₁ * n)))⟩
-    ⟨max N₁ N₂, fun n hn => by
-      rw [add_zero, ← hN₂ n ((le_max_right _ _).trans hn),
-        ← hN₁ (k₂ * n) (((le_max_left _ _).trans hn).trans (Nat.le_mul_of_pos_left _ hk₂))]
-      exact Nat.cast_le.mpr (hilbertSamuelFunc_le_of_le F₁ F₂ (hle21 n) (hfin1 (k₂ * n)))⟩
-  rw [← hdl1.1, ← hdl2.1, hdeg]
+  by_cases hk₁ : k₁ = 0
+  · subst hk₁
+    rw [pow_zero q₂, Ideal.one_eq_top] at hq₁
+    have hq₁_top : q₁ = ⊤ := top_unique hq₁
+    have hq₂_top : q₂ = ⊤ := (Ideal.eq_top_iff_one q₂).mpr
+      (hq₂ (one_pow (M := R) k₂ ▸ Ideal.pow_mem_pow ((Ideal.eq_top_iff_one q₁).mp hq₁_top) k₂))
+    rw [hq₁_top, hq₂_top]
+  by_cases hk₂ : k₂ = 0
+  · subst hk₂
+    rw [pow_zero q₁, Ideal.one_eq_top] at hq₂
+    have hq₂_top : q₂ = ⊤ := top_unique hq₂
+    have hq₁_top : q₁ = ⊤ := (Ideal.eq_top_iff_one q₁).mpr
+      (hq₁ (one_pow (M := R) k₁ ▸ Ideal.pow_mem_pow ((Ideal.eq_top_iff_one q₂).mp hq₂_top) k₁))
+    rw [hq₁_top, hq₂_top]
+  have hk₁_pos : 1 ≤ k₁ := Nat.pos_of_ne_zero hk₁
+  have hk₂_pos : 1 ≤ k₂ := Nat.pos_of_ne_zero hk₂
+  have hrad : q₁.radical ≤ q₂.radical := by
+    have hle : q₁ ≤ q₂.radical := fun x hx => ⟨k₂, hq₂ (Ideal.pow_mem_pow hx k₂)⟩
+    exact (Ideal.radical_mono hle).trans_eq (Ideal.radical_idem q₂)
+  have : IsArtinianRing (R ⧸ q₂) := isArtinianRing_quot_of_le_radical hrad
+  have hdeg_le : ∀ {p₁ p₂ : Ideal R} {k : ℕ} [IsArtinianRing (R ⧸ p₁)] [IsArtinianRing (R ⧸ p₂)],
+      1 ≤ k → p₂ ^ k ≤ p₁ →
+      (hilbertSamuelPoly R (p₁.stableFiltration (⊤ : Submodule R M))).natDegree ≤
+        (hilbertSamuelPoly R (p₂.stableFiltration (⊤ : Submodule R M))).natDegree := by
+    intro p₁ p₂ k _ _ hk hle
+    have hfin1 := (length_quot_filtration_ne_top_of_top
+      (p₁.stableFiltration (⊤ : Submodule R M)) (p₁.stableFiltration_stable ⊤) (by simp)).1
+    have hfin2 := (length_quot_filtration_ne_top_of_top
+      (p₂.stableFiltration (⊤ : Submodule R M)) (p₂.stableFiltration_stable ⊤) (by simp)).1
+    obtain ⟨N₁, hN₁⟩ :=
+      hilbertSamuel_polynomial_eval_eq _ (p₁.stableFiltration_stable ⊤) (hfin1 0)
+    obtain ⟨N₂, hN₂⟩ :=
+      hilbertSamuel_polynomial_eval_eq _ (p₂.stableFiltration_stable ⊤) (hfin2 0)
+    refine natDegree_le_of_comp_le (n₀ := 0) hk ⟨max N₁ N₂, fun n hn => ?_⟩
+      ⟨N₁, fun n hn => (hN₁ n hn) ▸ Nat.cast_nonneg _⟩
+    rw [add_zero, ← hN₁ n ((le_max_left _ _).trans hn),
+      ← hN₂ (k * n) (((le_max_right _ _).trans hn).trans (Nat.le_mul_of_pos_left _ hk))]
+    refine Nat.cast_le.mpr (hilbertSamuelFunc_le_of_le _ _ ?_ (hfin2 (k * n)))
+    change p₂ ^ (k * n) • (⊤ : Submodule R M) ≤ p₁ ^ n • ⊤
+    rw [pow_mul]
+    exact Submodule.smul_mono_left (Ideal.pow_right_mono hle n)
+  have hdl1 := hilbertSamuel_polynomial_natDegree_and_leadingCoeff
+    (q₁.stableFiltration (⊤ : Submodule R M)) (q₁.stableFiltration_stable ⊤) (Or.inr (by simp))
+  have hdl2 := hilbertSamuel_polynomial_natDegree_and_leadingCoeff
+    (q₂.stableFiltration (⊤ : Submodule R M)) (q₂.stableFiltration_stable ⊤) (Or.inr (by simp))
+  rw [← hdl1.1, ← hdl2.1]
+  exact le_antisymm (hdeg_le hk₁_pos hq₁) (hdeg_le hk₂_pos hq₂)
 
+/-- Invariance of `samuelDim` under equality of radicals `q₁.radical = q₂.radical`. -/
 theorem samuelDim_eq_of_radical_eq {R M : Type*} [CommRing R] [IsNoetherianRing R]
     [AddCommGroup M] [Module R M] [Module.Finite R M] {q₁ q₂ : Ideal R}
-    [IsArtinianRing (R ⧸ q₁)] [IsArtinianRing (R ⧸ q₂)] (hq : q₁.radical = q₂.radical) :
+    [IsArtinianRing (R ⧸ q₁)] (hq : q₁.radical = q₂.radical) :
     samuelDim R (q₁.stableFiltration (⊤ : Submodule R M)) =
       samuelDim R (q₂.stableFiltration (⊤ : Submodule R M)) := by
   obtain ⟨k₁, hk₁⟩ := Ideal.exists_pow_le_of_le_radical_of_fg
     (hq ▸ Ideal.le_radical : q₂ ≤ q₁.radical) (IsNoetherian.noetherian q₂)
   obtain ⟨k₂, hk₂⟩ := Ideal.exists_pow_le_of_le_radical_of_fg
     (hq.symm ▸ Ideal.le_radical : q₁ ≤ q₂.radical) (IsNoetherian.noetherian q₁)
-  exact samuelDim_eq_of_pow_le (le_max_right k₁ 1) (le_max_right k₂ 1)
-    ((Ideal.pow_le_pow_right (le_max_left k₁ 1)).trans hk₁)
-    ((Ideal.pow_le_pow_right (le_max_left k₂ 1)).trans hk₂)
+  exact samuelDim_eq_of_pow_le hk₁ hk₂
 
 end HilbertSamuel
 end Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel

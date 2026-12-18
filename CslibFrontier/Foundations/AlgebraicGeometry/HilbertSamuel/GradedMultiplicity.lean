@@ -18,7 +18,9 @@ import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.Polynomial.Div
 import Mathlib.Algebra.Ring.GeomSum
 import Mathlib.RingTheory.Artinian.Module
+import Mathlib.RingTheory.GradedAlgebra.Homogeneous.Ideal
 import Mathlib.RingTheory.HopkinsLevitzki
+import Mathlib.RingTheory.PowerSeries.Inverse
 import Mathlib.RingTheory.PowerSeries.WellKnown
 import Mathlib.RingTheory.QuotSMulTop
 import Mathlib.Tactic.Ring
@@ -46,19 +48,22 @@ Bézout degree formulas.
   existence and uniqueness of the reduced denominator order and numerator `(1 - X)^d * P = g`.
 * `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.gradedHilbertPoly_natDegree_and_leadingCoeff`,
   `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbertPoly_graded_existsUnique`: unique
-  Hilbert polynomial `H_M ∈ ℚ[X]` of degree `d - 1` and leading coefficient `e(M) / (d - 1)!`.
+  Hilbert polynomial `H_M = gradedHilbertPoly (poincareSeries R ℳ) ∈ ℚ[X]` of degree `d - 1` and
+  leading coefficient `e(M) / (d - 1)!` when `1 ≤ d`.
 * `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.poincareSeries_eq_add_of_gradedExact`,
   `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.gradedHilbertPoly_add_of_exact`,
   `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbertMultiplicity_add_of_exact`:
   additivity of Poincaré series, Hilbert polynomials, dimension, and multiplicity on homogeneous
   short exact sequences.
-* `HilbertSamuel.hilbert_hypersurface_section_bezout`,
-  `HilbertSamuel.hilbert_complete_intersection_bezout`,
-  `HilbertSamuel.poincareSeries_mvPolynomial`,
-  `HilbertSamuel.length_eq_hilbertMultiplicity_of_poleOrder_zero`,
-  `HilbertSamuel.bezout_mvPolynomial_complete_intersection`:
+* `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbert_hypersurface_section_bezout`,
+  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbert_complete_intersection_bezout`,
+  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.poincareSeries_mvPolynomial`:
   Bézout-type multiplicity scaling `e(M / fM) = δ · e(M)` and complete-intersection degree
   `∏ δ_j`.
+* `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.length_eq_hilbertMultiplicity_of_poleOrder_zero`
+  and `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.bezout_mvPolynomial_complete_intersection`,
+  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.bezout_mvPolynomial_complete_intersection_dim`:
+  total length at pole order `0` and polynomial complete-intersection degree/dimension `∏ δ_j`.
 
 ## References
 
@@ -91,11 +96,9 @@ private lemma one_sub_X_dvd_of_eval_one_eq_zero {R : Type*} [CommRing R] {f : Po
   simp only [map_one]
   ring
 
-private lemma isUnit_one_sub_X_powerSeries (R : Type*) [CommRing R] :
-    IsUnit (1 - PowerSeries.X : PowerSeries R) :=
-  ⟨⟨1 - PowerSeries.X, PowerSeries.mk 1,
-    by rw [mul_comm]; exact PowerSeries.mk_one_mul_one_sub_eq_one R,
-    PowerSeries.mk_one_mul_one_sub_eq_one R⟩, rfl⟩
+private lemma isUnit_one_sub_X_pow (R : Type*) [Ring R] {δ : ℕ} (hδ : 0 < δ) :
+    IsUnit (1 - PowerSeries.X ^ δ : PowerSeries R) :=
+  PowerSeries.isUnit_iff_constantCoeff.mpr (by simp [hδ.ne'])
 
 private lemma exists_reduced_oneSub_aux {P : PowerSeries ℤ} :
     ∀ (s : ℕ) (f : Polynomial ℤ),
@@ -116,7 +119,8 @@ private lemma exists_reduced_oneSub_aux {P : PowerSeries ℤ} :
         rw [← mul_assoc, ← pow_succ', hf, hf']
         simp only [Polynomial.coe_mul, Polynomial.coe_sub, Polynomial.coe_one, Polynomial.coe_X]
       have hred : (1 - PowerSeries.X) ^ s * P = (f' : PowerSeries ℤ) :=
-        (isUnit_one_sub_X_powerSeries ℤ).mul_left_cancel hcast
+        (pow_one (PowerSeries.X : PowerSeries ℤ) ▸
+          isUnit_one_sub_X_pow ℤ Nat.zero_lt_one).mul_left_cancel hcast
       obtain ⟨d, g, hds, hdg, hcond⟩ := ih f' hred
       exact ⟨d, g, Nat.le_succ_of_le hds, hdg, hcond⟩
     · exact ⟨s + 1, f, le_rfl, hf, Or.inr h1⟩
@@ -180,6 +184,7 @@ theorem gradedHilbertPoly_eq_zero_of_poleOrder_zero {P : PowerSeries ℤ}
   dsimp only [gradedHilbertPoly]
   rw [h, Polynomial.hilbertPoly_zero_right]
 
+/-- Specification of `hilbertPoleOrder` and `hilbertNumerator` for a rational power series `P`. -/
 theorem hilbertPoleOrder_spec {P : PowerSeries ℤ}
     (hrat : ∃ (s : ℕ) (f : Polynomial ℤ), (1 - PowerSeries.X) ^ s * P = (f : PowerSeries ℤ)) :
     (1 - PowerSeries.X) ^ hilbertPoleOrder P * P = (hilbertNumerator P : PowerSeries ℤ) ∧
@@ -188,6 +193,8 @@ theorem hilbertPoleOrder_spec {P : PowerSeries ℤ}
   split_ifs
   exact (existsUnique_reduced_oneSub_factor hrat).choose_spec.1
 
+/-- Uniqueness characterization of `hilbertPoleOrder` and `hilbertNumerator` from a reduced
+representation `(1 - X) ^ d * P = g` with `d = 0 ∨ g(1) ≠ 0`. -/
 theorem eq_hilbertPoleOrder_and_numerator {P : PowerSeries ℤ} {d : ℕ} {g : Polynomial ℤ}
     (hdg : (1 - PowerSeries.X) ^ d * P = (g : PowerSeries ℤ)) (hcond : d = 0 ∨ g.eval 1 ≠ 0) :
     hilbertPoleOrder P = d ∧ hilbertNumerator P = g := by
@@ -264,6 +271,8 @@ theorem poly_eq_of_eventually_eval_eq {H₁ H₂ : Polynomial ℚ}
   rw [← neg_sub H₁ H₂, Polynomial.leadingCoeff_neg] at hpos₂
   linarith
 
+/-- A representation `(1 - X) ^ s * P = f` bounds the canonical pole order
+`hilbertPoleOrder P ≤ s`. -/
 theorem hilbertPoleOrder_le_of_mul_eq_poly {P : PowerSeries ℤ} {s : ℕ} {f : Polynomial ℤ}
     (hf : (1 - PowerSeries.X) ^ s * P = (f : PowerSeries ℤ)) :
     hilbertPoleOrder P ≤ s := by
@@ -325,12 +334,30 @@ private lemma gradedHilbertPoly_natDegree_eq {P : PowerSeries ℤ}
   rw [Polynomial.natDegree_hilbertPoly_of_ne_zero_of_rootMultiplicity_lt hq_ne (hrm ▸ hd),
     hrm, Nat.sub_zero]
 
-/-- A rational nonnegative Poincaré series of pole order at least `1` has positive numerator
-value at `1`. -/
+private lemma rational_of_poleOrder_pos {P : PowerSeries ℤ} (hd : 1 ≤ hilbertPoleOrder P) :
+    ∃ (s : ℕ) (f : Polynomial ℤ), (1 - PowerSeries.X) ^ s * P = (f : PowerSeries ℤ) := by
+  by_contra h
+  have hd0 : hilbertPoleOrder P = 0 := by simp [hilbertPoleOrder, h]
+  omega
+
+private lemma poly_eq_zero_of_coeff_nonneg_of_eval_one {f : Polynomial ℤ}
+    (hnonneg : ∀ i, 0 ≤ f.coeff i) (hev : f.eval 1 = 0) : f = 0 := by
+  have hsum0 : ∑ i ∈ f.support, f.coeff i = 0 := by
+    simpa only [Polynomial.eval_eq_sum, Polynomial.sum_def, one_pow, mul_one] using hev
+  ext i
+  rw [Polynomial.coeff_zero]
+  have hle : f.coeff i ≤ ∑ j ∈ f.support, f.coeff j := by
+    by_cases hi : i ∈ f.support
+    · exact Finset.single_le_sum (fun j _ => hnonneg j) hi
+    · rw [Polynomial.notMem_support_iff.mp hi]
+      exact Finset.sum_nonneg fun j _ => hnonneg j
+  exact le_antisymm (hle.trans_eq hsum0) (hnonneg i)
+
+/-- A nonnegative Poincaré series of pole order at least `1` has positive numerator value at `1`. -/
 theorem hilbertNumerator_eval_one_pos_of_poleOrder_pos {P : PowerSeries ℤ}
-    (hrat : ∃ (s : ℕ) (f : Polynomial ℤ), (1 - PowerSeries.X) ^ s * P = (f : PowerSeries ℤ))
     (hnonneg : ∀ n, 0 ≤ P.coeff n) (hd : 1 ≤ hilbertPoleOrder P) :
     0 < (hilbertNumerator P).eval 1 := by
+  have hrat := rational_of_poleOrder_pos hd
   set d : ℕ := hilbertPoleOrder P
   set g : Polynomial ℤ := hilbertNumerator P
   set H : Polynomial ℚ := gradedHilbertPoly P
@@ -375,8 +402,10 @@ private lemma hilbertNumerator_eval_one_nonneg {P : PowerSeries ℤ}
       rw [← Polynomial.coeff_coe, ← hdg]
     rw [hci]
     exact hnonneg i
-  · exact (hilbertNumerator_eval_one_pos_of_poleOrder_pos hrat hnonneg hdpos).le
+  · exact (hilbertNumerator_eval_one_pos_of_poleOrder_pos hnonneg hdpos).le
 
+/-- Integer-cast identity `(hilbertMultiplicity P : ℤ) = (hilbertNumerator P).eval 1` for
+rational nonnegative series `P`. -/
 theorem hilbertMultiplicity_cast_eq {P : PowerSeries ℤ}
     (hrat : ∃ (s : ℕ) (f : Polynomial ℤ), (1 - PowerSeries.X) ^ s * P = (f : PowerSeries ℤ))
     (hnonneg : ∀ n, 0 ≤ P.coeff n) :
@@ -384,6 +413,8 @@ theorem hilbertMultiplicity_cast_eq {P : PowerSeries ℤ}
   unfold hilbertMultiplicity
   exact Int.natAbs_of_nonneg (hilbertNumerator_eval_one_nonneg hrat hnonneg)
 
+/-- A rational nonnegative power series `P` has `hilbertMultiplicity P = 0` if and only if
+`P = 0`. -/
 theorem hilbertMultiplicity_eq_zero_iff {P : PowerSeries ℤ}
     (hrat : ∃ (s : ℕ) (f : Polynomial ℤ), (1 - PowerSeries.X) ^ s * P = (f : PowerSeries ℤ))
     (hnonneg : ∀ n, 0 ≤ P.coeff n) :
@@ -395,40 +426,31 @@ theorem hilbertMultiplicity_eq_zero_iff {P : PowerSeries ℤ}
     rcases Nat.eq_zero_or_pos (hilbertPoleOrder P) with hd0 | hdpos
     · obtain ⟨hdg, _⟩ := hilbertPoleOrder_spec hrat
       rw [hd0, pow_zero, one_mul] at hdg
-      have hci_nonneg : ∀ i, 0 ≤ (hilbertNumerator P).coeff i := fun i => by
-        have := hnonneg i; rwa [hdg, Polynomial.coeff_coe] at this
-      ext n
-      rw [map_zero (PowerSeries.coeff n)]
-      have hle : (hilbertNumerator P).coeff n ≤ ∑ i ∈ (hilbertNumerator P).support,
-          (hilbertNumerator P).coeff i := by
-        by_cases hn : n ∈ (hilbertNumerator P).support
-        · exact Finset.single_le_sum (fun i _ => hci_nonneg i) hn
-        · rw [Polynomial.notMem_support_iff.mp hn]
-          exact Finset.sum_nonneg fun i _ => hci_nonneg i
-      have hsum0 : ∑ i ∈ (hilbertNumerator P).support, (hilbertNumerator P).coeff i = 0 := by
-        simpa only [Polynomial.eval_eq_sum, Polynomial.sum_def, one_pow, mul_one] using hez
-      have hci0 : (hilbertNumerator P).coeff n ≤ 0 := hle.trans_eq hsum0
-      have hc0 : (hilbertNumerator P).coeff n = 0 := le_antisymm hci0 (hci_nonneg n)
-      rwa [hdg, Polynomial.coeff_coe]
-    · exact absurd hez (hilbertNumerator_eval_one_pos_of_poleOrder_pos hrat hnonneg hdpos).ne'
+      have hf0 := poly_eq_zero_of_coeff_nonneg_of_eval_one (fun i => by
+        have := hnonneg i; rwa [hdg, Polynomial.coeff_coe] at this) hez
+      rw [hf0, Polynomial.coe_zero] at hdg
+      exact hdg
+    · exact absurd hez (hilbertNumerator_eval_one_pos_of_poleOrder_pos hnonneg hdpos).ne'
   · rintro rfl
     have h0 : hilbertPoleOrder 0 = 0 ∧ hilbertNumerator 0 = 0 :=
       eq_hilbertPoleOrder_and_numerator (by simp only [mul_zero, Polynomial.coe_zero]) (Or.inl rfl)
     dsimp only [hilbertMultiplicity]
     simp only [h0.2, Polynomial.eval_zero, Int.natAbs_zero]
 
+/-- Degree and leading coefficient of `gradedHilbertPoly P` for a nonnegative series `P` with
+`1 ≤ hilbertPoleOrder P`. -/
 theorem gradedHilbertPoly_natDegree_and_leadingCoeff {P : PowerSeries ℤ}
-    (hrat : ∃ (s : ℕ) (f : Polynomial ℤ), (1 - PowerSeries.X) ^ s * P = (f : PowerSeries ℤ))
     (hnonneg : ∀ n, 0 ≤ P.coeff n) (hd : 1 ≤ hilbertPoleOrder P) :
     gradedHilbertPoly P ≠ 0 ∧
       (gradedHilbertPoly P).natDegree = hilbertPoleOrder P - 1 ∧
       (gradedHilbertPoly P).leadingCoeff =
         (hilbertMultiplicity P : ℚ) / (((hilbertPoleOrder P - 1).factorial : ℕ) : ℚ) := by
+  have hrat := rational_of_poleOrder_pos hd
   set d : ℕ := hilbertPoleOrder P
   set g : Polynomial ℤ := hilbertNumerator P
   set H : Polynomial ℚ := gradedHilbertPoly P
   set q : Polynomial ℚ := g.map (Int.castRingHom ℚ)
-  have hpos := hilbertNumerator_eval_one_pos_of_poleOrder_pos hrat hnonneg hd
+  have hpos := hilbertNumerator_eval_one_pos_of_poleOrder_pos hnonneg hd
   have hdeg : H.natDegree = d - 1 := gradedHilbertPoly_natDegree_eq hd hpos.ne'
   have hH_coeff :
       H.coeff (d - 1) = (hilbertMultiplicity P : ℚ) / (((d - 1).factorial : ℕ) : ℚ) := by
@@ -453,10 +475,10 @@ theorem gradedHilbertPoly_natDegree_and_leadingCoeff {P : PowerSeries ℤ}
 
 /-- **Hilbert polynomial theorem for standard-graded modules** (Atiyah–Macdonald 1969;
 Matsumura 1986): if `A` is generated over an Artinian ring `R` by `s`
-homogeneous degree-`1` elements and `M` is finitely generated, there exists a unique polynomial
-`H_M ∈ ℚ[X]` (namely `gradedHilbertPoly (poincareSeries R ℳ)`) matching `ℓ_R(ℳ n)` for all
-sufficiently large `n`, of degree `d(M) - 1 ≤ s - 1` and leading coefficient `e(M) / (d(M) - 1)!`
-whenever `1 ≤ d(M)`. -/
+homogeneous degree-`1` elements and `M` is finitely generated, then `d(M) ≤ s` and
+`H_M = gradedHilbertPoly (poincareSeries R ℳ)` is the unique polynomial in `ℚ[X]` matching
+`ℓ_R(ℳ n)` for all sufficiently large `n`; whenever `1 ≤ d(M)`, `H_M ≠ 0` has degree `d(M) - 1`
+and leading coefficient `e(M) / (d(M) - 1)!`. -/
 theorem hilbertPoly_graded_existsUnique {R A M : Type*} [CommRing R] [IsArtinianRing R]
     [CommRing A] [Algebra R A] (𝒜 : ℕ → Submodule R A) [GradedAlgebra 𝒜]
     [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
@@ -464,15 +486,26 @@ theorem hilbertPoly_graded_existsUnique {R A M : Type*} [CommRing R] [IsArtinian
     [Module.Finite A M] {s : ℕ} (x : Fin s → A) (hx_hom : ∀ i, x i ∈ 𝒜 1)
     (hx_gen : Algebra.adjoin R (Set.range x) = ⊤) :
     hilbertPoleOrder (poincareSeries R ℳ) ≤ s ∧
-      ∃! H : Polynomial ℚ, ∃ N : ℕ, ∀ n ≥ N, (gradedLength R ℳ n : ℚ) = H.eval (n : ℚ) := by
+      (∃ N : ℕ, ∀ n ≥ N, (gradedLength R ℳ n : ℚ) =
+        (gradedHilbertPoly (poincareSeries R ℳ)).eval (n : ℚ)) ∧
+      (∀ H : Polynomial ℚ,
+        (∃ N : ℕ, ∀ n ≥ N, (gradedLength R ℳ n : ℚ) = H.eval (n : ℚ)) →
+        H = gradedHilbertPoly (poincareSeries R ℳ)) ∧
+      (1 ≤ hilbertPoleOrder (poincareSeries R ℳ) →
+        gradedHilbertPoly (poincareSeries R ℳ) ≠ 0 ∧
+        (gradedHilbertPoly (poincareSeries R ℳ)).natDegree =
+          hilbertPoleOrder (poincareSeries R ℳ) - 1 ∧
+        (gradedHilbertPoly (poincareSeries R ℳ)).leadingCoeff =
+          (hilbertMultiplicity (poincareSeries R ℳ) : ℚ) /
+            (((hilbertPoleOrder (poincareSeries R ℳ) - 1).factorial : ℕ) : ℚ)) := by
   obtain ⟨f, hf⟩ := hilbert_serre_poincareSeries 𝒜 ℳ x (fun _ => 1)
     (fun _ => Nat.zero_lt_one) hx_hom hx_gen
   simp only [pow_one, Finset.prod_const, Finset.card_fin] at hf
   have hrat : ∃ (k : ℕ) (g : Polynomial ℤ),
       (1 - PowerSeries.X) ^ k * poincareSeries R ℳ = (g : PowerSeries ℤ) :=
     ⟨s, f, hf.symm⟩
-  refine ⟨hilbertPoleOrder_le_of_mul_eq_poly hf.symm,
-    gradedHilbertPoly (poincareSeries R ℳ), ?_, ?_⟩
+  refine ⟨hilbertPoleOrder_le_of_mul_eq_poly hf.symm, ?_, ?_,
+    fun hd => gradedHilbertPoly_natDegree_and_leadingCoeff (poincareSeries_coeff_nonneg R ℳ) hd⟩
   · refine ⟨(hilbertNumerator (poincareSeries R ℳ)).natDegree + 1, fun n hn => ?_⟩
     rw [gradedHilbertPoly_eval_eq hrat (Nat.lt_of_succ_le hn), poincareSeries_coeff]
     rfl
@@ -587,6 +620,8 @@ private lemma gradedLength_eq_add_of_gradedExact {R A M' M M'' : Type*}
     ne_top_of_le_ne_top (hfin n) (Module.length_le_of_surjective gR hgR)
   exact gradedLength_eq_add_of_exact fR gR hfR hgR hfgR hfin' hfin''
 
+/-- Additivity of Poincaré series along a degree-preserving short exact sequence of graded
+modules. -/
 theorem poincareSeries_eq_add_of_gradedExact {R A M' M M'' : Type*} [CommRing R]
     [CommRing A] [Algebra R A] [AddCommGroup M'] [Module R M'] [Module A M']
     [IsScalarTower R A M'] [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
@@ -667,6 +702,7 @@ private lemma mul_oneSub_pow_of_le {P : PowerSeries ℤ} {d₀ : ℕ}
   simp only [Polynomial.coe_mul, Polynomial.coe_pow, Polynomial.coe_sub, Polynomial.coe_one,
     Polynomial.coe_X]
 
+/-- Pole order and multiplicity behavior under addition of rational nonnegative power series. -/
 theorem hilbertPoleOrder_eq_max_and_multiplicity_of_add {P P' P'' : PowerSeries ℤ}
     (hP : P = P' + P'')
     (hrat' : ∃ (s : ℕ) (f : Polynomial ℤ), (1 - PowerSeries.X) ^ s * P' = (f : PowerSeries ℤ))
@@ -701,12 +737,12 @@ theorem hilbertPoleOrder_eq_max_and_multiplicity_of_add {P P' P'' : PowerSeries 
       split_ifs with heq hgt
       · have hd1 : 1 ≤ d₁ := by omega
         have hd2 : 1 ≤ d₂ := by omega
-        exact (add_pos (hilbertNumerator_eval_one_pos_of_poleOrder_pos hrat' hnonneg' hd1)
-          (hilbertNumerator_eval_one_pos_of_poleOrder_pos hrat'' hnonneg'' hd2)).ne'
+        exact (add_pos (hilbertNumerator_eval_one_pos_of_poleOrder_pos hnonneg' hd1)
+          (hilbertNumerator_eval_one_pos_of_poleOrder_pos hnonneg'' hd2)).ne'
       · have hd1 : 1 ≤ d₁ := by omega
-        exact (hilbertNumerator_eval_one_pos_of_poleOrder_pos hrat' hnonneg' hd1).ne'
+        exact (hilbertNumerator_eval_one_pos_of_poleOrder_pos hnonneg' hd1).ne'
       · have hd2 : 1 ≤ d₂ := by omega
-        exact (hilbertNumerator_eval_one_pos_of_poleOrder_pos hrat'' hnonneg'' hd2).ne'
+        exact (hilbertNumerator_eval_one_pos_of_poleOrder_pos hnonneg'' hd2).ne'
   obtain ⟨hd_eq, hg_eq⟩ := eq_hilbertPoleOrder_and_numerator hdg₀ hcond
   have he_eq : (hilbertMultiplicity P : ℤ) = g₀.eval 1 := by
     rw [hilbertMultiplicity_cast_eq ⟨d₀, g₀, hdg₀⟩ hnonneg, hg_eq]
@@ -725,6 +761,8 @@ theorem hilbertPoleOrder_eq_max_and_multiplicity_of_add {P P' P'' : PowerSeries 
       dsimp only [g₀]; rw [hev]; simp only [hlt.ne, not_lt_of_gt hlt, ↓reduceIte]
     omega
 
+/-- Additivity of pole order and multiplicity on a degree-preserving short exact sequence of
+finitely generated graded modules over a standard-graded Artinian-base algebra. -/
 theorem hilbertMultiplicity_add_of_exact {R A M' M M'' : Type*} [CommRing R] [IsArtinianRing R]
     [CommRing A] [Algebra R A] [AddCommGroup M'] [Module R M'] [Module A M']
     [IsScalarTower R A M'] [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
@@ -733,8 +771,7 @@ theorem hilbertMultiplicity_add_of_exact {R A M' M M'' : Type*} [CommRing R] [Is
     (ℳ' : ℕ → Submodule R M') [DirectSum.Decomposition ℳ'] [SetLike.GradedSMul 𝒜 ℳ']
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] [SetLike.GradedSMul 𝒜 ℳ]
     (ℳ'' : ℕ → Submodule R M'') [DirectSum.Decomposition ℳ''] [SetLike.GradedSMul 𝒜 ℳ'']
-    [Module.Finite A M'] [Module.Finite A M] [Module.Finite A M'']
-    {s : ℕ} (x : Fin s → A) (hx_hom : ∀ i, x i ∈ 𝒜 1)
+    [Module.Finite A M] {s : ℕ} (x : Fin s → A) (hx_hom : ∀ i, x i ∈ 𝒜 1)
     (hx_gen : Algebra.adjoin R (Set.range x) = ⊤)
     (f : M' →ₗ[A] M) (g : M →ₗ[A] M'')
     (hf : Function.Injective f) (hg : Function.Surjective g) (hfg : Function.Exact f g)
@@ -746,6 +783,15 @@ theorem hilbertMultiplicity_add_of_exact {R A M' M M'' : Type*} [CommRing R] [Is
         hilbertMultiplicity (poincareSeries R ℳ) =
           hilbertMultiplicity (poincareSeries R ℳ') +
             hilbertMultiplicity (poincareSeries R ℳ'')) := by
+  classical
+  have : Algebra.FiniteType R A := ⟨⟨Finset.univ.image x, by
+    rw [Finset.coe_image, Finset.coe_univ, Set.image_univ]; exact hx_gen⟩⟩
+  have : IsNoetherianRing A := Algebra.FiniteType.isNoetherianRing R A
+  have : IsNoetherian A M := inferInstance
+  have : Module.Finite A (LinearMap.range f) :=
+    Module.Finite.iff_fg.mpr (IsNoetherian.noetherian _)
+  have : Module.Finite A M' := Module.Finite.equiv (LinearEquiv.ofInjective f hf).symm
+  have : Module.Finite A M'' := Module.Finite.of_surjective g hg
   have hfin : ∀ n, Module.length R (ℳ n) ≠ ⊤ :=
     length_gradedPiece_ne_top 𝒜 ℳ x (fun _ => 1) (fun _ => Nat.zero_lt_one) hx_hom hx_gen
   have hP := poincareSeries_eq_add_of_gradedExact ℳ' ℳ ℳ'' f g hf hg hfg hf_hom hg_hom hfin
@@ -782,19 +828,6 @@ private lemma poincareSeries_ne_zero_of_nontrivial {R : Type*} {M : Type*} [Ring
   obtain ⟨x, y, hxy⟩ := exists_pair_ne M
   exact hxy ((hM x).trans (hM y).symm)
 
-private lemma eq_zero_of_one_sub_X_pow_mul_eq_zero {δ : ℕ} (hδ : 0 < δ) {P : PowerSeries ℤ}
-    (h0 : (1 - PowerSeries.X ^ δ) * P = 0) : P = 0 := by
-  ext n
-  rw [map_zero]
-  induction n using Nat.strong_induction_on with
-  | ind n ih =>
-    have hc := congrArg (PowerSeries.coeff n) h0
-    rw [sub_mul, one_mul, map_sub, map_zero, sub_eq_zero, PowerSeries.coeff_X_pow_mul'] at hc
-    split_ifs at hc with hle
-    · rw [hc]
-      exact ih (n - δ) (Nat.sub_lt (lt_of_lt_of_le hδ hle) hδ)
-    · exact hc
-
 private lemma poleOrder_pos_of_one_sub_pow_mul_ne_zero {P P' : PowerSeries ℤ}
     (hrat : ∃ (s : ℕ) (f : Polynomial ℤ), (1 - PowerSeries.X) ^ s * P = (f : PowerSeries ℤ))
     (hnonneg' : ∀ n, 0 ≤ P'.coeff n) (hP_ne : P ≠ 0) {δ : ℕ} (hδ : 0 < δ)
@@ -808,24 +841,12 @@ private lemma poleOrder_pos_of_one_sub_pow_mul_ne_zero {P P' : PowerSeries ℤ}
   have hf' : (f' : PowerSeries ℤ) = P' := by
     rw [Polynomial.coe_mul, Polynomial.coe_sub, Polynomial.coe_one, Polynomial.coe_pow,
       Polynomial.coe_X, ← hdg, hrel]
-  have hsum0 : ∑ i ∈ f'.support, f'.coeff i = 0 := by
-    have hev : f'.eval 1 = 0 := by
-      simp only [f', Polynomial.eval_mul, Polynomial.eval_sub, Polynomial.eval_one,
-        Polynomial.eval_pow, Polynomial.eval_X, one_pow, sub_self, zero_mul]
-    simpa only [Polynomial.eval_eq_sum, Polynomial.sum_def, one_pow, mul_one] using hev
-  have hcoeff0 : ∀ n, P'.coeff n = 0 := fun n => by
-    have hnonneg_f : ∀ i, 0 ≤ f'.coeff i := fun i => by
-      rw [← Polynomial.coeff_coe, hf']; exact hnonneg' i
-    have hle : f'.coeff n ≤ ∑ i ∈ f'.support, f'.coeff i := by
-      by_cases hn : n ∈ f'.support
-      · exact Finset.single_le_sum (fun i _ => hnonneg_f i) hn
-      · rw [Polynomial.notMem_support_iff.mp hn]
-        exact Finset.sum_nonneg fun i _ => hnonneg_f i
-    rw [← hf', Polynomial.coeff_coe]
-    exact le_antisymm (hle.trans_eq hsum0) (hnonneg_f n)
-  have hP'0 : P' = 0 := by ext n; rw [hcoeff0 n, map_zero]
+  have hf'0 := poly_eq_zero_of_coeff_nonneg_of_eval_one
+    (fun i => by rw [← Polynomial.coeff_coe, hf']; exact hnonneg' i)
+    (by simp [f'])
+  have hP'0 : P' = 0 := by rw [← hf', hf'0, Polynomial.coe_zero]
   rw [hP'0] at hrel
-  exact hP_ne (eq_zero_of_one_sub_X_pow_mul_eq_zero hδ hrel)
+  exact hP_ne ((isUnit_one_sub_X_pow ℤ hδ).mul_left_cancel (hrel.trans (mul_zero _).symm))
 
 private lemma hilbertPoleOrder_and_mult_mul_one_sub_pow {P P' : PowerSeries ℤ}
     (hrat : ∃ (s : ℕ) (f : Polynomial ℤ), (1 - PowerSeries.X) ^ s * P = (f : PowerSeries ℤ))
@@ -862,7 +883,7 @@ private lemma hilbertPoleOrder_and_mult_mul_one_sub_pow {P P' : PowerSeries ℤ}
   have hQg_ne : (Q * g).eval 1 ≠ 0 := by
     rw [Polynomial.eval_mul, hQ_eval]
     exact mul_ne_zero (Int.natCast_ne_zero.mpr hδ.ne')
-      ((hilbertNumerator_eval_one_pos_of_poleOrder_pos hrat hnonneg hd_pos).ne')
+      ((hilbertNumerator_eval_one_pos_of_poleOrder_pos hnonneg hd_pos).ne')
   obtain ⟨hd'_eq, hg'_eq⟩ := eq_hilbertPoleOrder_and_numerator hrel' (Or.inr hQg_ne)
   have hmult' : (hilbertMultiplicity P' : ℤ) = (Q * g).eval 1 := by
     rw [hilbertMultiplicity_cast_eq ⟨d - 1, Q * g, hrel'⟩ hnonneg', hg'_eq]
@@ -870,6 +891,14 @@ private lemma hilbertPoleOrder_and_mult_mul_one_sub_pow {P P' : PowerSeries ℤ}
   rw [Polynomial.eval_mul, hQ_eval, ← hmult] at hmult'
   refine ⟨hd_pos, hd'_eq, ?_⟩
   exact_mod_cast hmult'
+
+/-- Identification of `LinearMap.range (LinearMap.lsmul A M r)` with `r • (⊤ : Submodule A M)`. -/
+theorem range_lsmul_eq_smul_top {A M : Type*} [CommRing A] [AddCommGroup M] [Module A M]
+    (r : A) :
+    LinearMap.range (LinearMap.lsmul A M r) = r • (⊤ : Submodule A M) := by
+  ext m
+  simp only [LinearMap.mem_range, LinearMap.lsmul_apply, Submodule.mem_smul_pointwise_iff_exists,
+    Submodule.mem_top, true_and]
 
 /-- **Bézout hyperplane/hypersurface section theorem** (Atiyah–Macdonald 1969; Hartshorne 1977):
 if `f ∈ 𝒜 δ` (`δ ≥ 1`) is homogeneous and `M`-regular on a
@@ -883,11 +912,9 @@ theorem hilbert_hypersurface_section_bezout {R A M : Type*} [CommRing R] [IsArti
     (hx_gen : Algebra.adjoin R (Set.range x) = ⊤)
     {δ : ℕ} (hδ : 0 < δ) {f : A} (hf_hom : f ∈ 𝒜 δ) (hreg : IsSMulRegular M f) :
     1 ≤ hilbertPoleOrder (poincareSeries R ℳ) ∧
-      hilbertPoleOrder
-          (poincareSeries R (homogQuotPiece ℳ (LinearMap.range (LinearMap.lsmul A M f)))) =
+      hilbertPoleOrder (poincareSeries R (homogQuotPiece ℳ (f • (⊤ : Submodule A M)))) =
         hilbertPoleOrder (poincareSeries R ℳ) - 1 ∧
-      hilbertMultiplicity
-          (poincareSeries R (homogQuotPiece ℳ (LinearMap.range (LinearMap.lsmul A M f)))) =
+      hilbertMultiplicity (poincareSeries R (homogQuotPiece ℳ (f • (⊤ : Submodule A M)))) =
         δ * hilbertMultiplicity (poincareSeries R ℳ) := by
   have hfin : ∀ n, Module.length R (ℳ n) ≠ ⊤ :=
     length_gradedPiece_ne_top 𝒜 ℳ x (fun _ => 1) (fun _ => Nat.zero_lt_one) hx_hom hx_gen
@@ -897,10 +924,8 @@ theorem hilbert_hypersurface_section_bezout {R A M : Type*} [CommRing R] [IsArti
   simp only [pow_one, Finset.prod_const, Finset.card_fin] at hfp
   have hrat : ∃ (t : ℕ) (g : Polynomial ℤ),
       (1 - PowerSeries.X) ^ t * poincareSeries R ℳ = (g : PowerSeries ℤ) := ⟨s, fp, hfp.symm⟩
-  have hker_bot : LinearMap.ker (LinearMap.lsmul A M f) = ⊥ := by
-    ext m
-    simp only [LinearMap.mem_ker, LinearMap.lsmul_apply, Submodule.mem_bot]
-    exact ⟨fun h => hreg (by simpa only [smul_zero] using h), fun h => by rw [h, smul_zero]⟩
+  have hker_bot : LinearMap.ker (LinearMap.lsmul A M f) = ⊥ :=
+    (isSMulRegular_iff_ker_lsmul_eq_bot M f).mp hreg
   have hsub_K : Subsingleton (LinearMap.ker (LinearMap.lsmul A M f)) := by
     rw [hker_bot]
     exact inferInstance
@@ -908,16 +933,9 @@ theorem hilbert_hypersurface_section_bezout {R A M : Type*} [CommRing R] [IsArti
       poincareSeries R (homogSubmodulePiece ℳ (LinearMap.ker (LinearMap.lsmul A M f))) = 0 :=
     poincareSeries_eq_zero_of_subsingleton R _
   have hstep := poincareSeries_smul_exact_eq 𝒜 ℳ hf_hom hfin
-  rw [hP_K, mul_zero, sub_zero] at hstep
+  rw [hP_K, mul_zero, sub_zero, range_lsmul_eq_smul_top f] at hstep
   exact hilbertPoleOrder_and_mult_mul_one_sub_pow hrat (poincareSeries_coeff_nonneg R ℳ)
     (poincareSeries_coeff_nonneg R _) hP_ne hδ hstep
-
-private lemma range_lsmul_eq_smul_top {A M : Type*} [CommRing A] [AddCommGroup M] [Module A M]
-    (r : A) :
-    LinearMap.range (LinearMap.lsmul A M r) = r • (⊤ : Submodule A M) := by
-  ext m
-  simp only [LinearMap.mem_range, LinearMap.lsmul_apply, Submodule.mem_smul_pointwise_iff_exists,
-    Submodule.mem_top, true_and]
 
 private lemma poincareSeries_quotOfListCons {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
     [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
@@ -998,14 +1016,11 @@ private lemma hilbert_complete_intersection_bezout_list {R A M : Type*} [CommRin
       have hnt_M : Nontrivial M := Function.Surjective.nontrivial
         ((Ideal.ofList (r :: rs) • (⊤ : Submodule A M)).mkQ_surjective)
       have h1 := hilbert_hypersurface_section_bezout 𝒜 ℳ x hx_hom hx_gen hδ_pos hr_hom hreg_r
-      rw [range_lsmul_eq_smul_top r] at h1
       have hhom_r : (r • (⊤ : Submodule A M)).IsHomogeneous ℳ := by
         rw [← range_lsmul_eq_smul_top r]
         exact isHomogeneous_range_lsmul 𝒜 ℳ hr_hom
       let : DirectSum.Decomposition (homogQuotPiece ℳ (r • (⊤ : Submodule A M))) :=
         decompositionHomogQuot ℳ (r • (⊤ : Submodule A M)) hhom_r
-      have : SetLike.GradedSMul 𝒜 (homogQuotPiece ℳ (r • (⊤ : Submodule A M))) :=
-        gradedSMul_homogQuot 𝒜 ℳ (r • (⊤ : Submodule A M))
       have : Module.Finite A (QuotSMulTop r M) := Module.Finite.quotient A (r • (⊤ : Submodule A M))
       have ih_res := ih (homogQuotPiece ℳ (r • (⊤ : Submodule A M))) δs' hfor' hreg_rs
       rw [poincareSeries_quotOfListCons ℳ r rs]
@@ -1045,107 +1060,6 @@ theorem hilbert_complete_intersection_bezout {R A M : Type*} [CommRing R] [IsArt
     (List.ofFn f) (List.ofFn δ) hfor hreg
   simpa only [List.length_ofFn, List.prod_ofFn] using hres
 
-private lemma mvPolynomial_killLast_homog (R : Type*) [CommRing R] (m n : ℕ)
-    (p : MvPolynomial (Fin (m + 1)) R)
-    (hp : p ∈ MvPolynomial.homogeneousSubmodule (Fin (m + 1)) R n) :
-    MvPolynomial.aeval (Fin.lastCases (0 : MvPolynomial (Fin m) R) MvPolynomial.X) p ∈
-      MvPolynomial.homogeneousSubmodule (Fin m) R n := by
-  rw [MvPolynomial.mem_homogeneousSubmodule] at hp ⊢
-  nth_rw 1 [p.as_sum]
-  rw [map_sum]
-  refine MvPolynomial.IsHomogeneous.sum _ _ _ fun d hd => ?_
-  have hd_deg : d.degree = n := by
-    rw [Finsupp.degree_eq_weight_one]
-    exact hp (MvPolynomial.mem_support_iff.mp hd)
-  rw [MvPolynomial.monomial_eq, map_mul, Finsupp.prod, map_prod]
-  simp only [MvPolynomial.aeval_C, MvPolynomial.algebraMap_eq, map_pow, MvPolynomial.aeval_X]
-  have hprod_fin : ∏ i ∈ d.support,
-      (Fin.lastCases (motive := fun _ => MvPolynomial (Fin m) R)
-        (0 : MvPolynomial (Fin m) R) MvPolynomial.X i) ^ d i =
-      ∏ i : Fin (m + 1), (Fin.lastCases (motive := fun _ => MvPolynomial (Fin m) R)
-        (0 : MvPolynomial (Fin m) R) MvPolynomial.X i) ^ d i :=
-    Finset.prod_subset (Finset.subset_univ d.support) fun i _ hi => by
-      rw [Finsupp.notMem_support_iff.mp hi, pow_zero]
-  rw [hprod_fin, Fin.prod_univ_castSucc]
-  simp only [Fin.lastCases_castSucc, Fin.lastCases_last]
-  by_cases hlast : d (Fin.last m) = 0
-  · rw [hlast, pow_zero, mul_one]
-    have hsum : ∑ i : Fin m, d (Fin.castSucc i) = n := by
-      have hdeg_sum : d.degree = ∑ i : Fin (m + 1), d i := by
-        rw [Finsupp.degree_eq_weight_one, Finsupp.weight_apply, Finsupp.sum]
-        simp only [smul_eq_mul, mul_one]
-        exact Finset.sum_subset (Finset.subset_univ d.support) fun i _ hi =>
-          Finsupp.notMem_support_iff.mp hi
-      rw [← hd_deg, hdeg_sum, Fin.sum_univ_castSucc, hlast, add_zero]
-    rw [← hsum]
-    have h0 : 0 + ∑ i : Fin m, d (Fin.castSucc i) = ∑ i : Fin m, d (Fin.castSucc i) := zero_add _
-    rw [← h0]
-    refine MvPolynomial.IsHomogeneous.mul (MvPolynomial.isHomogeneous_C _ _) ?_
-    exact MvPolynomial.IsHomogeneous.prod Finset.univ _ _ fun i _ => by
-      simpa only [one_mul] using (MvPolynomial.isHomogeneous_X R i).pow (d (Fin.castSucc i))
-  · rw [zero_pow hlast, mul_zero, mul_zero]
-    exact MvPolynomial.isHomogeneous_zero _ _ _
-
-private lemma mvPolynomial_split_last (R : Type*) [CommRing R] (m : ℕ)
-    (p : MvPolynomial (Fin (m + 1)) R) :
-    ∃ q r, p = MvPolynomial.X (Fin.last m) * q + MvPolynomial.rename Fin.castSucc r := by
-  induction p using MvPolynomial.induction_on with
-  | C c => exact ⟨0, MvPolynomial.C c, by simp only [mul_zero, zero_add, MvPolynomial.rename_C]⟩
-  | add p₁ p₂ ih₁ ih₂ =>
-    obtain ⟨q₁, r₁, rfl⟩ := ih₁
-    obtain ⟨q₂, r₂, rfl⟩ := ih₂
-    exact ⟨q₁ + q₂, r₁ + r₂, by rw [map_add]; ring⟩
-  | mul_X p j ih =>
-    obtain ⟨q, r, rfl⟩ := ih
-    refine Fin.lastCases ?_ (fun i => ?_) j
-    · refine ⟨MvPolynomial.X (Fin.last m) * q + MvPolynomial.rename Fin.castSucc r, 0, ?_⟩
-      simp only [map_zero, add_zero, mul_comm]
-    · refine ⟨q * MvPolynomial.X (Fin.castSucc i), r * MvPolynomial.X i, ?_⟩
-      simp only [map_mul, MvPolynomial.rename_X]
-      ring
-
-private lemma mvPolynomial_killLast_ker (R : Type*) [CommRing R] (m : ℕ) :
-    let killLast : MvPolynomial (Fin (m + 1)) R →ₐ[R] MvPolynomial (Fin m) R :=
-      MvPolynomial.aeval (Fin.lastCases 0 MvPolynomial.X)
-    LinearMap.ker killLast.toLinearMap =
-      (LinearMap.range (LinearMap.lsmul (MvPolynomial (Fin (m + 1)) R)
-        (MvPolynomial (Fin (m + 1)) R) (MvPolynomial.X (Fin.last m)))).restrictScalars R ∧
-      (∀ q, killLast (MvPolynomial.rename Fin.castSucc q) = q) := by
-  intro killLast
-  have hkl : ∀ q : MvPolynomial (Fin m) R, killLast (MvPolynomial.rename Fin.castSucc q) = q :=
-    fun q => by
-      induction q using MvPolynomial.induction_on with
-      | C c => simp only [killLast, MvPolynomial.rename_C, MvPolynomial.aeval_C,
-          MvPolynomial.algebraMap_eq]
-      | add p₁ p₂ ih₁ ih₂ => simp only [map_add, ih₁, ih₂]
-      | mul_X p i ih =>
-        simp only [killLast, map_mul, MvPolynomial.rename_X, MvPolynomial.aeval_X,
-          Fin.lastCases_castSucc] at ih ⊢
-        rw [ih]
-  refine ⟨?_, hkl⟩
-  ext p
-  rw [LinearMap.mem_ker, AlgHom.toLinearMap_apply]
-  change killLast p = 0 ↔ p ∈ LinearMap.range _
-  rw [LinearMap.mem_range]
-  constructor
-  · intro hp
-    obtain ⟨q, r, rfl⟩ := mvPolynomial_split_last R m p
-    have hr0 : r = 0 := by
-      have hkm :
-          killLast (MvPolynomial.X (Fin.last m) * q + MvPolynomial.rename Fin.castSucc r) = 0 :=
-        hp
-      rw [map_add, map_mul, show killLast (MvPolynomial.X (Fin.last m)) = 0 from by
-        simp only [killLast, MvPolynomial.aeval_X, Fin.lastCases_last],
-        zero_mul, zero_add, hkl] at hkm
-      exact hkm
-    refine ⟨q, ?_⟩
-    change MvPolynomial.X (Fin.last m) * q = _
-    rw [hr0, map_zero, add_zero]
-  · rintro ⟨q, rfl⟩
-    change killLast (MvPolynomial.X (Fin.last m) * q) = 0
-    rw [map_mul, show killLast (MvPolynomial.X (Fin.last m)) = 0 from by
-      simp only [killLast, MvPolynomial.aeval_X, Fin.lastCases_last], zero_mul]
-
 private lemma poincareSeries_mvPolynomial_succ (R : Type*) [CommRing R] [IsArtinianRing R] (m : ℕ) :
     (1 - PowerSeries.X) * poincareSeries R (MvPolynomial.homogeneousSubmodule (Fin (m + 1)) R) =
       poincareSeries R (MvPolynomial.homogeneousSubmodule (Fin m) R) := by
@@ -1153,35 +1067,45 @@ private lemma poincareSeries_mvPolynomial_succ (R : Type*) [CommRing R] [IsArtin
   let B := MvPolynomial (Fin m) R
   let : GradedAlgebra (MvPolynomial.homogeneousSubmodule (Fin (m + 1)) R) :=
     MvPolynomial.gradedAlgebra
-  let f : A := MvPolynomial.X (Fin.last m)
-  have hf_hom : f ∈ MvPolynomial.homogeneousSubmodule (Fin (m + 1)) R 1 :=
-    MvPolynomial.isHomogeneous_X R (Fin.last m)
+  let f : A := MvPolynomial.X 0
   have hfin : ∀ n, Module.length R (MvPolynomial.homogeneousSubmodule (Fin (m + 1)) R n) ≠ ⊤ :=
     fun n => by
       have : Module.Finite R (MvPolynomial.homogeneousSubmodule (Fin (m + 1)) R n) :=
         Module.Finite.iff_fg.mpr (MvPolynomial.homogeneousSubmodule_fg (Fin (m + 1)) R n)
       exact Module.length_ne_top
-  have hreg : IsSMulRegular A f := fun p₁ p₂ h => MvPolynomial.X_mul_cancel_left_iff.mp h
-  have hker_bot : LinearMap.ker (LinearMap.lsmul A A f) = ⊥ := by
-    ext p
-    simp only [LinearMap.mem_ker, LinearMap.lsmul_apply, Submodule.mem_bot]
-    exact ⟨fun h => hreg (by simpa only [smul_zero] using h), fun h => by rw [h, smul_zero]⟩
   have hsub_K : Subsingleton (LinearMap.ker (LinearMap.lsmul A A f)) := by
-    rw [hker_bot]; exact inferInstance
+    rw [(isSMulRegular_iff_ker_lsmul_eq_bot A f).mp fun _ _ h =>
+      MvPolynomial.X_mul_cancel_left_iff.mp h]
+    exact inferInstance
   have hstep := poincareSeries_smul_exact_eq (MvPolynomial.homogeneousSubmodule (Fin (m + 1)) R)
-    (MvPolynomial.homogeneousSubmodule (Fin (m + 1)) R) hf_hom hfin
+    (MvPolynomial.homogeneousSubmodule (Fin (m + 1)) R) (MvPolynomial.isHomogeneous_X R 0) hfin
   rw [poincareSeries_eq_zero_of_subsingleton R
     (homogSubmodulePiece (MvPolynomial.homogeneousSubmodule (Fin (m + 1)) R)
       (LinearMap.ker (LinearMap.lsmul A A f))), mul_zero, sub_zero, pow_one] at hstep
   rw [hstep]
-  let killLast : A →ₐ[R] B :=
-    MvPolynomial.aeval (Fin.lastCases (0 : B) MvPolynomial.X)
-  obtain ⟨hker_eq, hkill_lift⟩ := mvPolynomial_killLast_ker R m
-  have hsurj : Function.Surjective killLast.toLinearMap := fun q =>
-    ⟨MvPolynomial.rename Fin.castSucc q, hkill_lift q⟩
+  let kill0 : A →ₗ[R] B :=
+    ((Polynomial.lcoeff B 0).restrictScalars R).comp (MvPolynomial.finSuccEquiv R m).toLinearMap
+  have hkill_lift : ∀ q : B, kill0 (MvPolynomial.rename Fin.succ q) = q := fun q => by
+    have hfin_ren : MvPolynomial.finSuccEquiv R m (MvPolynomial.rename Fin.succ q) =
+        Polynomial.C q := by
+      induction q using MvPolynomial.induction_on with
+      | C c => simp [MvPolynomial.finSuccEquiv_apply]
+      | add p₁ p₂ ih₁ ih₂ => simp [ih₁, ih₂]
+      | mul_X p i ih => simp [ih, MvPolynomial.finSuccEquiv_X_succ]
+    simp [kill0, hfin_ren]
+  have hker_eq : LinearMap.ker kill0 =
+      (LinearMap.range (LinearMap.lsmul A A f)).restrictScalars R := by
+    ext p
+    change (MvPolynomial.finSuccEquiv R m p).coeff 0 = 0 ↔ ∃ q : A, f * q = p
+    rw [← Polynomial.X_dvd_iff]
+    refine ⟨fun ⟨q', hq'⟩ => ⟨(MvPolynomial.finSuccEquiv R m).symm q',
+        (MvPolynomial.finSuccEquiv R m).injective (by
+          rw [map_mul, MvPolynomial.finSuccEquiv_X_zero, AlgEquiv.apply_symm_apply, hq'])⟩,
+      fun ⟨q, hq⟩ => ⟨MvPolynomial.finSuccEquiv R m q, by
+        rw [← hq, map_mul, MvPolynomial.finSuccEquiv_X_zero]⟩⟩
   let eqv : (A ⧸ LinearMap.range (LinearMap.lsmul A A f)) ≃ₗ[R] B :=
     (Submodule.quotEquivOfEq _ _ hker_eq.symm).trans
-      (killLast.toLinearMap.quotKerEquivOfSurjective hsurj)
+      (kill0.quotKerEquivOfSurjective fun q => ⟨MvPolynomial.rename Fin.succ q, hkill_lift q⟩)
   ext n
   simp only [poincareSeries_coeff]
   congr 1
@@ -1190,16 +1114,16 @@ private lemma poincareSeries_mvPolynomial_succ (R : Type*) [CommRing R] [IsArtin
       MvPolynomial.homogeneousSubmodule (Fin m) R n := by
     ext q
     simp only [Submodule.mem_map, LinearEquiv.coe_toLinearMap, mem_homogQuotPiece_iff]
-    constructor
-    · rintro ⟨_, ⟨p, hp, rfl⟩, rfl⟩
-      exact mvPolynomial_killLast_homog R m n p hp
-    · intro hq
-      refine ⟨Submodule.Quotient.mk (MvPolynomial.rename Fin.castSucc q),
-        ⟨_, hq.rename_isHomogeneous, rfl⟩, ?_⟩
-      exact hkill_lift q
+    exact ⟨fun ⟨_, ⟨p, hp, rfl⟩, hq⟩ => by
+        rw [← hq]
+        exact MvPolynomial.IsHomogeneous.finSuccEquiv_coeff_isHomogeneous hp 0 n (zero_add n),
+      fun hq => ⟨Submodule.Quotient.mk (MvPolynomial.rename Fin.succ q),
+        ⟨_, hq.rename_isHomogeneous, rfl⟩, hkill_lift q⟩⟩
   exact gradedLength_eq_of_linearEquiv
     ((eqv.submoduleMap _).trans (LinearEquiv.ofEq _ _ he_map))
 
+/-- The Poincaré series of `R[X_0, ..., X_{m-1}]` satisfies
+`(1 - X)^m * P(R[X_0, ..., X_{m-1}], X) = ℓ_R(R)`. -/
 theorem poincareSeries_mvPolynomial (R : Type*) [CommRing R] [IsArtinianRing R] (m : ℕ) :
     (1 - PowerSeries.X) ^ m *
         poincareSeries R (MvPolynomial.homogeneousSubmodule (Fin m) R) =
@@ -1216,89 +1140,34 @@ theorem poincareSeries_mvPolynomial (R : Type*) [CommRing R] [IsArtinianRing R] 
           invFun := fun r => ⟨MvPolynomial.C r, MvPolynomial.isHomogeneous_C _ r⟩
           map_add' := fun a b => by
             change (a.val + b.val).coeff 0 = a.val.coeff 0 + b.val.coeff 0
-            rw [AddMonoidAlgebra.coeff_add]
-            rfl
+            rw [AddMonoidAlgebra.coeff_add]; rfl
           map_smul' := fun r a => AddMonoidAlgebra.coeff_smul_apply r a.val 0
           left_inv := fun ⟨p, _⟩ => Subtype.ext (MvPolynomial.eq_C_of_isEmpty p).symm
           right_inv := fun r => by simp only [MvPolynomial.coeff_C, ↓reduceIte] }
       simp only [gradedLength_eq, eqv.length_eq]
     · have hn0 : n ≠ 0 := hn.ne'
       simp only [hn0, ↓reduceIte]
-      have hsub : Subsingleton (MvPolynomial.homogeneousSubmodule (Fin 0) R n) := ⟨fun a b => by
-        have ha : a.val = 0 := by
-          have ha0 : a.val.IsHomogeneous 0 := by
-            rw [MvPolynomial.eq_C_of_isEmpty a.val]
-            exact MvPolynomial.isHomogeneous_C _ _
-          by_contra hne
-          exact hn0 (ha0.inj_right a.property hne).symm
-        have hb : b.val = 0 := by
-          have hb0 : b.val.IsHomogeneous 0 := by
-            rw [MvPolynomial.eq_C_of_isEmpty b.val]
-            exact MvPolynomial.isHomogeneous_C _ _
-          by_contra hne
-          exact hn0 (hb0.inj_right b.property hne).symm
-        exact Subtype.ext (ha.trans hb.symm)⟩
+      have h0 : ∀ a : MvPolynomial.homogeneousSubmodule (Fin 0) R n, a.val = 0 := fun a => by
+        have ha0 : a.val.IsHomogeneous 0 :=
+          (MvPolynomial.eq_C_of_isEmpty a.val).symm ▸ MvPolynomial.isHomogeneous_C _ _
+        by_contra hne
+        exact hn0 (ha0.inj_right a.property hne).symm
+      have : Subsingleton (MvPolynomial.homogeneousSubmodule (Fin 0) R n) :=
+        ⟨fun a b => Subtype.ext ((h0 a).trans (h0 b).symm)⟩
       rw [gradedLength_eq_zero_of_subsingleton, Nat.cast_zero]
   | succ m ih =>
     rw [pow_succ, mul_assoc, poincareSeries_mvPolynomial_succ, ih]
 
-private lemma length_fin_pi {R : Type*} [Ring R] :
-    ∀ {N : ℕ} (F : Fin N → Type*) [∀ i, AddCommGroup (F i)] [∀ i, Module R (F i)],
-      Module.length R ((i : Fin N) → F i) = ∑ i : Fin N, Module.length R (F i) := by
-  intro N
-  induction N with
-  | zero =>
-    intro F _ _
-    simp only [Finset.univ_eq_empty, Finset.sum_empty]
-    exact Module.length_eq_zero
-  | succ k ih =>
-    intro F _ _
-    let eqv : ((i : Fin (k + 1)) → F i) ≃ₗ[R] F 0 × ((i : Fin k) → F i.succ) :=
-      { toFun := fun f => (f 0, fun i => f i.succ)
-        invFun := fun p => Fin.cons p.1 p.2
-        map_add' := fun f g => rfl
-        map_smul' := fun r f => rfl
-        left_inv := fun f => funext (Fin.cases rfl fun i => rfl)
-        right_inv := fun ⟨a, b⟩ => Prod.ext rfl rfl }
-    let inl : F 0 →ₗ[R] F 0 × ((i : Fin k) → F i.succ) := LinearMap.inl R _ _
-    let snd : (F 0 × ((i : Fin k) → F i.succ)) →ₗ[R] ((i : Fin k) → F i.succ) :=
-      LinearMap.snd R _ _
-    have hex : Function.Exact inl snd := by
-      rw [LinearMap.exact_iff]
-      ext ⟨a, b⟩
-      simp only [LinearMap.mem_ker, LinearMap.mem_range, inl, snd, LinearMap.snd_apply,
-        LinearMap.inl_apply, Prod.ext_iff]
-      exact ⟨fun hb => ⟨a, rfl, hb.symm⟩, fun ⟨x, hx1, hx2⟩ => hx2 ▸ rfl⟩
-    rw [eqv.length_eq, Module.length_eq_add_of_exact inl snd LinearMap.inl_injective
-      LinearMap.snd_surjective hex, ih (fun i => F i.succ), Fin.sum_univ_succ]
-
-private lemma toNat_sum_fin_aux {ι : Type*} (s : Finset ι) (f : ι → ℕ∞)
-    (hf : ∀ i ∈ s, f i ≠ ⊤) :
-    (∑ i ∈ s, f i ≠ ⊤) ∧ (∑ i ∈ s, f i).toNat = ∑ i ∈ s, (f i).toNat := by
-  classical
-  induction s using Finset.induction_on with
-  | empty =>
-    rw [Finset.sum_empty, Finset.sum_empty, ENat.toNat_zero]
-    exact ⟨(WithTop.coe_zero (α := ℕ)).symm ▸ WithTop.coe_ne_top, rfl⟩
-  | insert a s ha ih =>
-    have hfa := hf a (Finset.mem_insert_self a s)
-    obtain ⟨hs_ne, hs_eq⟩ := ih fun i hi => hf i (Finset.mem_insert_of_mem hi)
-    rw [Finset.sum_insert ha, Finset.sum_insert ha]
-    refine ⟨WithTop.add_ne_top.mpr ⟨hfa, hs_ne⟩, ?_⟩
-    rw [ENat.toNat_add hfa hs_ne, hs_eq]
-
-private lemma toNat_sum_fin {ι : Type*} (s : Finset ι) (f : ι → ℕ∞) (hf : ∀ i ∈ s, f i ≠ ⊤) :
-    (∑ i ∈ s, f i).toNat = ∑ i ∈ s, (f i).toNat :=
-  (toNat_sum_fin_aux s f hf).2
-
-theorem length_eq_hilbertMultiplicity_of_poleOrder_zero {R M : Type*} [CommRing R]
+/-- For a rational graded module whose Poincaré series has pole order `0`, the total `R`-module
+length equals `hilbertMultiplicity (poincareSeries R ℳ)`. -/
+theorem length_eq_hilbertMultiplicity_of_poleOrder_zero {R M : Type*} [Ring R]
     [AddCommGroup M] [Module R M]
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ]
     (hfin : ∀ n, Module.length R (ℳ n) ≠ ⊤)
     (hzero : hilbertPoleOrder (poincareSeries R ℳ) = 0)
     (hrat : ∃ (s : ℕ) (f : Polynomial ℤ),
       (1 - PowerSeries.X) ^ s * poincareSeries R ℳ = (f : PowerSeries ℤ)) :
-    (Module.length R M).toNat = hilbertMultiplicity (poincareSeries R ℳ) := by
+    Module.length R M = (hilbertMultiplicity (poincareSeries R ℳ) : ℕ∞) := by
   classical
   let P := poincareSeries R ℳ
   let g := hilbertNumerator P
@@ -1310,11 +1179,8 @@ theorem length_eq_hilbertMultiplicity_of_poleOrder_zero {R M : Type*} [CommRing 
       rw [← poincareSeries_coeff R ℳ n, hdg, Polynomial.coeff_coe]
       exact_mod_cast Polynomial.coeff_eq_zero_of_natDegree_lt (Nat.lt_of_succ_le hn)
     have hlen0 : Module.length R (ℳ n) = 0 := by
-      rcases eq_or_ne (Module.length R (ℳ n)) ⊤ with htop | hne
-      · exact absurd htop (hfin n)
-      · rw [← ENat.natCast_toNat hne, show (Module.length R (ℳ n)).toNat = 0 from by
-          rw [gradedLength_eq] at hcoeff
-          exact_mod_cast hcoeff, Nat.cast_zero]
+      rw [← ENat.natCast_toNat (hfin n), show (Module.length R (ℳ n)).toNat = 0 from by
+        rw [gradedLength_eq] at hcoeff; exact_mod_cast hcoeff, Nat.cast_zero]
     exact Module.length_eq_zero_iff.mp hlen0
   let eqv₁ : M ≃ₗ[R] ⨁ n : ℕ, ℳ n := DirectSum.decomposeLinearEquiv ℳ
   let eqv₂ : (⨁ n : ℕ, ℳ n) ≃ₗ[R] ((i : Fin N) → ℳ i.val) :=
@@ -1341,25 +1207,25 @@ theorem length_eq_hilbertMultiplicity_of_poleOrder_zero {R M : Type*} [CommRing 
             exact DirectSum.of_eq_of_ne _ _ _ (fun h => hij (Fin.ext h.symm)))
           (fun h => absurd (Finset.mem_univ _) h)]
         simp only [DirectSum.lof_eq_of, DirectSum.of_eq_same] }
-  have hlenM : Module.length R M = ∑ i : Fin N, Module.length R (ℳ i.val) := by
-    rw [(eqv₁.trans eqv₂).length_eq, length_fin_pi]
-  have hsum : (Module.length R M).toNat = ∑ i : Fin N, gradedLength R ℳ i.val := by
-    rw [hlenM, toNat_sum_fin _ _ fun i _ => hfin i.val]
-    simp only [gradedLength_eq]
+  have hlenM : Module.length R M = ((∑ i : Fin N, gradedLength R ℳ i.val : ℕ) : ℕ∞) := by
+    rw [(eqv₁.trans eqv₂).length_eq, Module.length_pi_of_fintype, Nat.cast_sum]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [gradedLength_eq, ENat.natCast_toNat (hfin i.val)]
   have hev : (hilbertMultiplicity P : ℤ) = ∑ i : Fin N, (gradedLength R ℳ i.val : ℤ) := by
     rw [hilbertMultiplicity_cast_eq hrat (poincareSeries_coeff_nonneg R ℳ),
       Polynomial.eval_eq_sum_range' (Nat.lt_succ_self g.natDegree), ← Fin.sum_univ_eq_sum_range]
     refine Finset.sum_congr rfl fun i _ => ?_
     simp only [one_pow, mul_one, ← Polynomial.coeff_coe]
     rw [← hdg, poincareSeries_coeff]
-  have hsum_cast : ((Module.length R M).toNat : ℤ) = (hilbertMultiplicity P : ℤ) := by
-    rw [hev, hsum, Nat.cast_sum]
-  exact_mod_cast hsum_cast
+  have hnat : hilbertMultiplicity P = ∑ i : Fin N, gradedLength R ℳ i.val := by
+    exact_mod_cast hev
+  rw [hlenM, hnat]
 
 /-- **Bézout's degree theorem for polynomial complete intersections**: over a field `K`, for any
 homogeneous regular sequence `f_0, ..., f_{r-1}` in `K[X_0, ..., X_{m-1}]` of degrees `δ_j ≥ 1`,
-`r ≤ m`, the quotient has pole order `m - r` and multiplicity `∏ j, δ_j` (and when `r = m`,
-`dim_K(K[X] / (f)) = ∏ j, δ_j`). -/
+`r ≤ m`, the quotient has pole order `m - r` and multiplicity `∏ j, δ_j` (see
+`bezout_mvPolynomial_complete_intersection_dim` for the zero-dimensional `r = m` length and
+dimension identity). -/
 theorem bezout_mvPolynomial_complete_intersection (K : Type*) [Field K] {m r : ℕ}
     (f : Fin r → MvPolynomial (Fin m) K) (δ : Fin r → ℕ) (hδ : ∀ j, 0 < δ j)
     (hf_hom : ∀ j, f j ∈ MvPolynomial.homogeneousSubmodule (Fin m) K (δ j))
@@ -1394,6 +1260,54 @@ theorem bezout_mvPolynomial_complete_intersection (K : Type*) [Field K] {m r : �
     (MvPolynomial.homogeneousSubmodule (Fin m) K) x hx_hom hx_gen f δ hδ hf_hom hreg
   rw [hd_base, hm_eq, mul_one] at hci
   exact ⟨hci.1, by omega, hci.2.2⟩
+
+/-- Zero-dimensional Bézout corollary (`r = m`): for a homogeneous regular sequence of length `m`
+in `K[X_0, ..., X_{m-1}]` of degrees `δ_j ≥ 1`, the quotient has `K`-length and `K`-vector-space
+dimension `∏ j, δ_j`. -/
+theorem bezout_mvPolynomial_complete_intersection_dim (K : Type*) [Field K] {m : ℕ}
+    (f : Fin m → MvPolynomial (Fin m) K) (δ : Fin m → ℕ) (hδ : ∀ j, 0 < δ j)
+    (hf_hom : ∀ j, f j ∈ MvPolynomial.homogeneousSubmodule (Fin m) K (δ j))
+    (hreg : RingTheory.Sequence.IsRegular (MvPolynomial (Fin m) K) (List.ofFn f)) :
+    let N : Submodule (MvPolynomial (Fin m) K) (MvPolynomial (Fin m) K) :=
+      Ideal.ofList (List.ofFn f) • (⊤ : Submodule (MvPolynomial (Fin m) K)
+        (MvPolynomial (Fin m) K))
+    Module.length K (MvPolynomial (Fin m) K ⧸ N) = (∏ j : Fin m, δ j : ℕ∞) ∧
+      Module.finrank K (MvPolynomial (Fin m) K ⧸ N) = ∏ j : Fin m, δ j := by
+  let A := MvPolynomial (Fin m) K
+  let 𝒜 := MvPolynomial.homogeneousSubmodule (Fin m) K
+  let : GradedAlgebra 𝒜 := MvPolynomial.gradedAlgebra
+  let I : Ideal A := Ideal.ofList (List.ofFn f)
+  let N : Submodule A A := I • (⊤ : Submodule A A)
+  have hNI : N = I := by dsimp only [N]; rw [smul_eq_mul, Ideal.mul_top]
+  have hI_hom : I.IsHomogeneous 𝒜 := by
+    have hspan : I = Ideal.span (Set.range f) := by
+      simp only [I, Ideal.ofList, List.mem_ofFn]
+      congr 1
+    rw [hspan]
+    exact Ideal.homogeneous_span 𝒜 (Set.range f) (fun _ ⟨j, hj⟩ => hj ▸ ⟨δ j, hf_hom j⟩)
+  have hN_hom : N.IsHomogeneous 𝒜 := by rw [hNI]; exact hI_hom
+  let : DirectSum.Decomposition (homogQuotPiece 𝒜 N) := decompositionHomogQuot 𝒜 N hN_hom
+  have : Module.Finite A (A ⧸ N) := Module.Finite.quotient A N
+  have hfin : ∀ n, Module.length K (homogQuotPiece 𝒜 N n) ≠ ⊤ :=
+    length_gradedPiece_ne_top 𝒜 (homogQuotPiece 𝒜 N) MvPolynomial.X (fun _ => 1)
+      (fun _ => Nat.zero_lt_one) (fun i => MvPolynomial.isHomogeneous_X K i)
+      MvPolynomial.adjoin_range_X
+  obtain ⟨f_serre, hf_serre⟩ := hilbert_serre_poincareSeries 𝒜 (homogQuotPiece 𝒜 N)
+    MvPolynomial.X (fun _ => 1) (fun _ => Nat.zero_lt_one)
+    (fun i => MvPolynomial.isHomogeneous_X K i) MvPolynomial.adjoin_range_X
+  simp only [pow_one, Finset.prod_const, Finset.card_fin] at hf_serre
+  obtain ⟨_, hpole, hmult⟩ := bezout_mvPolynomial_complete_intersection K f δ hδ hf_hom hreg
+  rw [Nat.sub_self] at hpole
+  have hlen : Module.length K (A ⧸ N) = ((∏ j : Fin m, δ j : ℕ) : ℕ∞) := by
+    rw [length_eq_hilbertMultiplicity_of_poleOrder_zero (homogQuotPiece 𝒜 N) hfin hpole
+      ⟨m, f_serre, hf_serre.symm⟩, hmult]
+  have hlen_ne : Module.length K (A ⧸ N) ≠ ⊤ := by rw [hlen]; exact ENat.natCast_ne_top _
+  have : IsNoetherian K (A ⧸ N) :=
+    (isFiniteLength_iff_isNoetherian_isArtinian.mp (Module.length_ne_top_iff.mp hlen_ne)).1
+  have : Module.Finite K (A ⧸ N) := Module.IsNoetherian.finite K (A ⧸ N)
+  have hfinrank : Module.finrank K (A ⧸ N) = ∏ j : Fin m, δ j := by
+    exact_mod_cast (Module.length_eq_finrank K (A ⧸ N)).symm.trans hlen
+  exact ⟨hlen.trans (Nat.cast_prod δ Finset.univ), hfinrank⟩
 
 end BezoutDegree
 end Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel
