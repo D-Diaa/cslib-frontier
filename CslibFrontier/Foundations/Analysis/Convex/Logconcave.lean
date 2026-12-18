@@ -11,26 +11,28 @@ public import CslibFrontier.Init
 public import Mathlib.Analysis.Convex.Function
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 public import Mathlib.MeasureTheory.Integral.Bochner.Basic
-public import Mathlib.MeasureTheory.Measure.Haar.Unique
-public import Mathlib.MeasureTheory.Measure.Real
+public import Mathlib.MeasureTheory.Measure.Haar.OfBasis
 import CslibFrontier.Foundations.Probability.Gaussian.LipschitzConcentration
-import CslibFrontier.Tactic.ENNRealToReal
+import Mathlib.Algebra.Module.LinearMap.DivisionRing
+import Mathlib.Analysis.Convex.Deriv
 import Mathlib.Analysis.Convex.Measure
-import Mathlib.Analysis.Convex.Slope
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
-import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.Set
+import Mathlib.MeasureTheory.Integral.DominatedConvergence
+import Mathlib.MeasureTheory.Integral.Layercake
 import Mathlib.MeasureTheory.Integral.Prod
 import Mathlib.MeasureTheory.Measure.Haar.InnerProductSpace
-import Mathlib.MeasureTheory.Measure.Haar.NormedSpace
+import Mathlib.MeasureTheory.Measure.Haar.Unique
 import Mathlib.MeasureTheory.Measure.Lebesgue.EqHaar
 
 /-!
 # Geometry of log-concave functions
 
-This module formalizes log-concave functions on real vector spaces and their core geometric
-properties from Lovász–Vempala [LovaszVempala2007] (author-hosted March 2005 version, §§2.1, 5.1,
-5.2, and 5.4):
+This module establishes core geometric and analytic properties of log-concave functions on real
+vector spaces and finite-dimensional real normed spaces, after Lovász–Vempala [LovaszVempala2007]
+(author-hosted March 2005 version, §§2.1, 5.1, 5.2, and 5.4). These declarations are unregistered
+foundational Mathlib-candidate statements (pending independent non-author source verification
+before any `CslibFrontierResults/` registration), rather than registered results-inventory entries:
 
 * `Cslib.ForMathlib.Analysis.IsLogconcave`: nonnegative `f : E → ℝ` satisfying
   `f x ^ (1 - t) * f y ^ t ≤ f ((1 - t) • x + t • y)` for all `x, y` and `t ∈ [0, 1]`, equivalent
@@ -38,17 +40,20 @@ properties from Lovász–Vempala [LovaszVempala2007] (author-hosted March 2005 
 * Closure under nonnegative scalar multiplication, products, pointwise minima, restriction to
   convex sets, precomposition with affine maps, and automatic null-measurability with respect to
   additive Haar measures in finite dimensions.
-* Theorem 5.1 (via `MeasureTheory.prekopa_leindler`, imported privately): log-concavity is
-  preserved by marginals, convolutions, convex-set translates, multivariate distribution functions
-  `z ↦ ∫ x in Set.Iic z, f x`, exponential-scale superlevel volumes
-  `u ↦ μ.real {x | Real.exp u ≤ f x}`, and pushforwards under surjective affine maps.
+* Closure under marginals, convolutions, and cumulative distribution functions
+  `z ↦ ∫ x in Set.Iic z, f x ∂μ` (via `MeasureTheory.prekopa_leindler`, imported privately;
+  after [LovaszVempala2007], Theorem 5.1, p. 14 within §5.1, pp. 13–14).
+* Existence of an integrable log-concave density for the pushforward of a measure with an
+  integrable log-concave density along any surjective affine map.
 * Exponential tail decay for integrable 1D log-concave functions and existence of the centroid
   `∫ x, f x • x ∂μ` in finite dimensions.
-* Lemma 5.4 and Lemma 5.12 (Grünbaum's inequality): every closed halfspace containing the centroid
-  of a log-concave probability density has probability at least `Real.exp (-1)`.
+* Grünbaum's halfspace lower bound (after [LovaszVempala2007], Lemma 5.4, p. 16 and Lemma 5.12,
+  p. 24): every closed halfspace containing the centroid of a log-concave probability density has
+  integral at least `Real.exp (-1)`.
 
-All theorems about integration and measure are stated for arbitrary finite-dimensional real normed
-spaces equipped with additive Haar measures, without requiring an inner product structure.
+All higher-dimensional integration and measure theorems are stated for arbitrary finite-dimensional
+real normed spaces equipped with additive Haar measures, without requiring an inner product
+structure (while the 1D exponential-decay and halfline tail bounds specialize to `(ℝ, volume)`).
 
 ## Main definitions
 
@@ -58,23 +63,30 @@ spaces equipped with additive Haar measures, without requiring an inner product 
 ## Main results
 
 * `Cslib.ForMathlib.Analysis.isLogconcave_iff_convex_support_concaveOn_log`: equivalence with
-  convex support and concavity of `Real.log ∘ f` on the support ([LovaszVempala2007], §2.1, p. 3).
-* `Cslib.ForMathlib.Analysis.IsLogconcave.marginal`: log-concavity of marginals
-  ([LovaszVempala2007], Theorem 5.1, p. 14).
+  convex support and concavity of `Real.log ∘ f` on the support (after [LovaszVempala2007], §2.1,
+  p. 3).
+* `Cslib.ForMathlib.Analysis.IsLogconcave.marginal`: log-concavity of marginals (unregistered
+  foundational step after [LovaszVempala2007], Theorem 5.1, p. 14).
 * `Cslib.ForMathlib.Analysis.IsLogconcave.convolution`: log-concavity of convolutions of integrable
-  log-concave functions ([LovaszVempala2007], Theorem 5.1, p. 14).
+  log-concave functions (unregistered foundational step after [LovaszVempala2007], Theorem 5.1,
+  p. 14).
 * `Cslib.ForMathlib.Analysis.IsLogconcave.setIntegral_Iic`: log-concavity of the distribution
-  function `z ↦ ∫ x in Set.Iic z, f x ∂μ` ([LovaszVempala2007], Theorem 5.1, pp. 13–14).
-* `Cslib.ForMathlib.Analysis.IsLogconcave.exists_density_map_affineMap`: pushforward of a
-  log-concave measure under a surjective affine map admits an integrable log-concave density.
+  function `z ↦ ∫ x in Set.Iic z, f x ∂μ` (unregistered foundational step after
+  [LovaszVempala2007], Theorem 5.1, p. 14 within §5.1, pp. 13–14).
+* `Cslib.ForMathlib.Analysis.IsLogconcave.exists_density_map_affineMap`: pushforward of a measure
+  with an integrable log-concave density under a surjective affine map admits an integrable
+  log-concave density.
 * `Cslib.ForMathlib.Analysis.IsLogconcave.exists_exp_decay`: global exponential decay of integrable
   1D log-concave functions.
+* `Cslib.ForMathlib.Analysis.IsLogconcave.exists_le_mul_exp`: supporting exponential upper bound
+  for 1D log-concave functions at an interior point of the support.
 * `Cslib.ForMathlib.Analysis.IsLogconcave.exp_neg_one_le_setIntegral_Iic_mean` and
-  `Cslib.ForMathlib.Analysis.IsLogconcave.exp_neg_one_le_setIntegral_Ici_mean`: 1D halfline lower
-  bound `Real.exp (-1)` at the mean ([LovaszVempala2007], Lemma 5.4, p. 16).
+  `Cslib.ForMathlib.Analysis.IsLogconcave.exp_neg_one_le_setIntegral_Ici_mean`: 1D upper- and
+  reflected lower-tail bounds `Real.exp (-1)` at the mean (unregistered foundational steps after
+  [LovaszVempala2007], Lemma 5.4, p. 16, which states `P(X ≥ E X) ≥ 1 / e`).
 * `Cslib.ForMathlib.Analysis.IsLogconcave.exp_neg_one_le_setIntegral_halfspace`: finite-dimensional
-  halfspace lower bound `Real.exp (-1)` around the centroid ([LovaszVempala2007], Lemma 5.12,
-  p. 24).
+  halfspace lower bound `Real.exp (-1)` around the centroid (unregistered foundational step after
+  [LovaszVempala2007], Lemma 5.12, p. 24).
 
 ## References
 
@@ -169,21 +181,6 @@ theorem IsLogconcave.convex_superlevel {f : E → ℝ} (hf : IsLogconcave f) (c 
         (rpow_nonneg hc.le _) (rpow_nonneg (hf.nonneg x) _)
     _ ≤ f (a • x + b • y) := hle
 
-/-- Restricting a log-concave function to a convex set preserves log-concavity. -/
-theorem IsLogconcave.indicator {f : E → ℝ} (hf : IsLogconcave f) {s : Set E} (hs : Convex ℝ s) :
-    IsLogconcave (s.indicator f) := by
-  refine isLogconcave_of_Ioo (fun x => Set.indicator_nonneg (fun y _ => hf.nonneg y) x)
-    fun x y t ht => ?_
-  by_cases hx : x ∈ s
-  · by_cases hy : y ∈ s
-    · simp only [indicator_of_mem hx, indicator_of_mem hy,
-        indicator_of_mem (hs hx hy (sub_nonneg.2 ht.2.le) ht.1.le (sub_add_cancel 1 t))]
-      exact hf.rpow_mul_le x y t ⟨ht.1.le, ht.2.le⟩
-    · rw [indicator_of_notMem hy, zero_rpow ht.1.ne', mul_zero]
-      exact Set.indicator_nonneg (fun z _ => hf.nonneg z) _
-  · rw [indicator_of_notMem hx, zero_rpow (sub_pos.2 ht.2).ne', zero_mul]
-    exact Set.indicator_nonneg (fun z _ => hf.nonneg z) _
-
 /-- The indicator of a convex set times `exp ∘ g` for a concave function `g` is log-concave. -/
 theorem isLogconcave_indicator_exp {s : Set E} {g : E → ℝ} (hg : ConcaveOn ℝ s g) :
     IsLogconcave (s.indicator (fun x => exp (g x))) := by
@@ -210,7 +207,7 @@ theorem IsLogconcave.const_mul {f : E → ℝ} (hf : IsLogconcave f) {c : ℝ} (
   exact mul_le_mul_of_nonneg_left (hf.rpow_mul_le x y t ⟨ht.1.le, ht.2.le⟩) hc
 
 /-- The pointwise product of two log-concave functions is log-concave
-([LovaszVempala2007], §5.1, p. 14). -/
+(after [LovaszVempala2007], §5.1, p. 14). -/
 theorem IsLogconcave.mul {f g : E → ℝ} (hf : IsLogconcave f) (hg : IsLogconcave g) :
     IsLogconcave (fun x => f x * g x) := by
   refine ⟨fun x => mul_nonneg (hf.nonneg x) (hg.nonneg x), fun x y t ht => ?_⟩
@@ -218,6 +215,13 @@ theorem IsLogconcave.mul {f g : E → ℝ} (hf : IsLogconcave f) (hg : IsLogconc
     mul_mul_mul_comm]
   exact mul_le_mul (hf.rpow_mul_le x y t ht) (hg.rpow_mul_le x y t ht)
     (mul_nonneg (rpow_nonneg (hg.nonneg x) _) (rpow_nonneg (hg.nonneg y) _)) (hf.nonneg _)
+
+/-- Restricting a log-concave function to a convex set preserves log-concavity. -/
+theorem IsLogconcave.indicator {f : E → ℝ} (hf : IsLogconcave f) {s : Set E} (hs : Convex ℝ s) :
+    IsLogconcave (s.indicator f) := by
+  convert hf.mul (isLogconcave_indicator_one hs) using 1
+  ext x
+  by_cases hx : x ∈ s <;> simp [hx]
 
 /-- The pointwise minimum of two log-concave functions is log-concave
 ([LovaszVempala2007], §5.1, p. 14). -/
@@ -257,17 +261,8 @@ variable {E F : Type*}
 /-- Every log-concave function on a finite-dimensional real normed space is null-measurable with
 respect to any additive Haar measure, since its superlevel sets are convex. -/
 theorem IsLogconcave.nullMeasurable {f : E → ℝ} (hf : IsLogconcave f) (μ : Measure E)
-    [μ.IsAddHaarMeasure] : NullMeasurable f μ := by
-  intro s hs
-  rw [BorelSpace.measurable_eq (α := ℝ), borel_eq_generateFrom_Ici] at hs
-  induction s, hs using MeasurableSpace.generateFrom_induction with
-  | hC u hu =>
-    rcases hu with ⟨c, rfl⟩
-    exact (hf.convex_superlevel c).nullMeasurableSet μ
-  | empty => exact nullMeasurableSet_empty
-  | compl u _ ih => exact ih.compl
-  | iUnion u _ ih =>
-    simpa only [preimage_iUnion] using NullMeasurableSet.iUnion ih
+    [μ.IsAddHaarMeasure] : NullMeasurable f μ :=
+  nullMeasurable_of_Ici fun c => (hf.convex_superlevel c).nullMeasurableSet μ
 
 private theorem prekopa_leindler_addHaar (μ : Measure F) [μ.IsAddHaarMeasure]
     {f g h : F → ℝ≥0∞} (hh : AEMeasurable h μ) {a b : ℝ} (ha : 0 < a) (hb : 0 < b)
@@ -314,9 +309,9 @@ private theorem IsLogconcave.lintegral_marginal {G : Type*} [AddCommGroup G] [Mo
     ← ENNReal.ofReal_mul (rpow_nonneg (hf.nonneg (x, z)) _)]
   exact ENNReal.ofReal_le_ofReal (hf.rpow_mul_le (x, z) (y, w) t ⟨ht.1.le, ht.2.le⟩)
 
-/-- **Lovász–Vempala Theorem 5.1 (marginals)**: if `f : G × F → ℝ` is log-concave and every fiber
-`y ↦ f (x, y)` is integrable with respect to an additive Haar measure `ν`, then the marginal
-`x ↦ ∫ y, f (x, y) ∂ν` is log-concave ([LovaszVempala2007], Theorem 5.1, p. 14). -/
+/-- If `f : G × F → ℝ` is log-concave and every fiber `y ↦ f (x, y)` is integrable with respect
+to an additive Haar measure `ν`, then the marginal `x ↦ ∫ y, f (x, y) ∂ν` is log-concave
+(unregistered foundational step after [LovaszVempala2007], Theorem 5.1, p. 14). -/
 theorem IsLogconcave.marginal {G : Type*} [AddCommGroup G] [Module ℝ G]
     {f : G × F → ℝ} (hf : IsLogconcave f) {ν : Measure F} [ν.IsAddHaarMeasure]
     (hint : ∀ x, Integrable (fun y => f (x, y)) ν) :
@@ -374,21 +369,16 @@ theorem IsLogconcave.integrable_prod_right {f : E × F → ℝ} (hf : IsLogconca
     have himg : 0 < μ {w | g w = ⊤} := by
       refine lt_of_lt_of_le ?_ (measure_mono hsub)
       have himg_eq : (fun u => (2 : ℝ)⁻¹ • (x + u)) '' {u | 0 < g u} =
-          (2 : ℝ)⁻¹ • ((fun u => x + u) '' {u | 0 < g u}) := by
-        ext w
-        constructor
-        · rintro ⟨u, hu, rfl⟩
-          exact ⟨x + u, ⟨u, hu, rfl⟩, rfl⟩
-        · rintro ⟨_, ⟨u, hu, rfl⟩, rfl⟩
-          exact ⟨u, hu, rfl⟩
+          (2 : ℝ)⁻¹ • ((fun u => x + u) '' {u | 0 < g u}) :=
+        (Set.image_image (fun w => (2 : ℝ)⁻¹ • w) (fun u => x + u) {u | 0 < g u}).symm
       rw [himg_eq, Measure.addHaar_smul, image_add_left, measure_preimage_add]
       exact ENNReal.mul_pos (ENNReal.ofReal_pos.2 (by positivity)).ne' hg_pos
     exact (measure_eq_top_of_lintegral_ne_top hg_meas hg_int.ne).not_gt himg
   exact (hasFiniteIntegral_iff_ofReal (.of_forall fun _ => hf.nonneg _)).2 hfin.lt_top
 
-/-- **Lovász–Vempala Theorem 5.1 (convolutions)**: the convolution of two integrable log-concave
-functions with respect to an additive Haar measure `μ` is log-concave
-([LovaszVempala2007], Theorem 5.1, p. 14). -/
+/-- The convolution of two integrable log-concave functions with respect to an additive Haar
+measure `μ` is log-concave (unregistered foundational step after [LovaszVempala2007], Theorem 5.1,
+p. 14). -/
 theorem IsLogconcave.convolution {f g : E → ℝ} (hf : IsLogconcave f) (hg : IsLogconcave g)
     {μ : Measure E} [μ.IsAddHaarMeasure] (hfi : Integrable f μ) (hgi : Integrable g μ) :
     IsLogconcave (fun z => ∫ x, f x * g (z - x) ∂μ) := by
@@ -403,10 +393,7 @@ theorem IsLogconcave.convolution {f g : E → ℝ} (hf : IsLogconcave f) (hg : I
   rcases hg_nn.eq_or_lt with hg0 | hgpos
   · have hz (z : E) : ∫ x, f x * g (z - x) ∂μ = 0 := by
       refine integral_eq_zero_of_ae ?_
-      have hsub : MeasurePreserving (fun x : E => z - x) μ μ := by
-        simpa [Function.comp_def, sub_eq_add_neg] using
-          (measurePreserving_add_left μ z).comp (Measure.measurePreserving_neg μ)
-      have hae := hsub.quasiMeasurePreserving.ae_eq_comp
+      have hae := (Measure.measurePreserving_sub_left μ z).quasiMeasurePreserving.ae_eq_comp
         ((integral_eq_zero_iff_of_nonneg hg.nonneg hgi).1 hg0.symm)
       filter_upwards [hae] with x hx
       dsimp only [Function.comp_apply, Pi.zero_apply] at hx ⊢
@@ -425,15 +412,8 @@ theorem IsLogconcave.convolution {f g : E → ℝ} (hf : IsLogconcave f) (hg : I
       measurable_invFun := (measurable_fst.add measurable_snd).prodMk measurable_snd }
   have hmp : MeasurePreserving ψ (μ.prod μ) (μ.prod μ) := measurePreserving_sub_prod μ μ
   have hk_int : Integrable k (μ.prod μ) := by
-    refine ⟨(hk_lc.nullMeasurable _).aemeasurable.aestronglyMeasurable,
-      (hasFiniteIntegral_iff_ofReal (.of_forall hk_lc.nonneg)).2 ?_⟩
-    have hfin := (hasFiniteIntegral_iff_ofReal
-      (.of_forall fun p : E × E => mul_nonneg (hg.nonneg p.1) (hf.nonneg p.2))).1
-      (hgi.mul_prod hfi).hasFiniteIntegral
-    have hlin := hmp.lintegral_comp_emb ψ.measurableEmbedding
-      (fun p : E × E => ENNReal.ofReal (g p.1 * f p.2))
-    simpa only [k, ψ, MeasurableEquiv.coe_mk, Equiv.coe_fn_mk, mul_comm (g _)] using
-      hlin.trans_lt hfin
+    have hcomp := (hmp.integrable_comp_emb ψ.measurableEmbedding).2 (hgi.mul_prod hfi)
+    exact hcomp.congr (.of_forall fun p => mul_comm _ _)
   have hk_pos : 0 < ∫ p, k p ∂(μ.prod μ) := by
     have hprod_eq : ∫ p, k p ∂(μ.prod μ) = ∫ p, g p.1 * f p.2 ∂(μ.prod μ) := by
       simpa only [k, ψ, MeasurableEquiv.coe_mk, Equiv.coe_fn_mk, mul_comm (g _)] using
@@ -442,9 +422,7 @@ theorem IsLogconcave.convolution {f g : E → ℝ} (hf : IsLogconcave f) (hg : I
     exact mul_pos hgpos hfpos
   exact hk_lc.marginal (hk_lc.integrable_prod_right hk_int hk_pos)
 
-/-- Integrating an integrable log-concave function over translates `{x | z - x ∈ s}` of a convex
-set `s` yields a log-concave function of `z`. -/
-theorem IsLogconcave.setIntegral_sub_mem {f : E → ℝ} (hf : IsLogconcave f) {μ : Measure E}
+private theorem IsLogconcave.setIntegral_sub_mem {f : E → ℝ} (hf : IsLogconcave f) {μ : Measure E}
     [μ.IsAddHaarMeasure] (hfi : Integrable f μ) {s : Set E} (hs : Convex ℝ s) :
     IsLogconcave (fun z => ∫ x in {x | z - x ∈ s}, f x ∂μ) := by
   let k : E × E → ℝ := fun p => s.indicator (fun _ => (1 : ℝ)) (p.1 - p.2) * f p.2
@@ -468,9 +446,9 @@ theorem IsLogconcave.setIntegral_sub_mem {f : E → ℝ} (hf : IsLogconcave f) {
     by_cases hx : z - x ∈ s <;> simp [k, hx]
   simpa only [heq] using hk.marginal hint
 
-/-- **Lovász–Vempala Theorem 5.1 (distribution function)**: for an integrable log-concave function
-`f`, its cumulative distribution function `z ↦ ∫ x in Set.Iic z, f x ∂μ` is log-concave
-([LovaszVempala2007], Theorem 5.1, pp. 13–14). -/
+/-- For an integrable log-concave function `f`, its cumulative distribution function
+`z ↦ ∫ x in Set.Iic z, f x ∂μ` is log-concave (unregistered foundational step after
+[LovaszVempala2007], Theorem 5.1, p. 14 within §5.1, pp. 13–14). -/
 theorem IsLogconcave.setIntegral_Iic [PartialOrder E] [IsOrderedAddMonoid E] [PosSMulMono ℝ E]
     {f : E → ℝ} (hf : IsLogconcave f) {μ : Measure E} [μ.IsAddHaarMeasure] (hfi : Integrable f μ) :
     IsLogconcave (fun z => ∫ x in Iic z, f x ∂μ) := by
@@ -480,61 +458,9 @@ theorem IsLogconcave.setIntegral_Iic [PartialOrder E] [IsOrderedAddMonoid E] [Po
     simp [sub_nonneg]
   simpa only [heq] using h
 
-/-- For a log-concave function `f`, the volume `u ↦ μ.real {x | Real.exp u ≤ f x}` of its
-exponential-scale superlevel sets is log-concave. -/
-theorem IsLogconcave.measureReal_superlevel_exp {f : E → ℝ} (hf : IsLogconcave f)
-    {μ : Measure E} [μ.IsAddHaarMeasure] :
-    IsLogconcave (fun u : ℝ => μ.real {x | exp u ≤ f x}) := by
-  let S : Set (ℝ × E) := {p | exp p.1 ≤ f p.2}
-  have hS : Convex ℝ S := by
-    rintro ⟨u, x⟩ hu ⟨v, y⟩ hv a b ha hb hab
-    have hle := hf.rpow_mul_le x y b ⟨hb, by linarith⟩
-    rw [show 1 - b = a by linarith] at hle
-    change exp (a * u + b * v) ≤ f (a • x + b • y)
-    calc exp (a * u + b * v) = exp u ^ a * exp v ^ b := by
-          rw [exp_add, ← exp_mul, ← exp_mul, mul_comm u, mul_comm v]
-      _ ≤ f x ^ a * f y ^ b := mul_le_mul (rpow_le_rpow (exp_pos u).le hu ha)
-          (rpow_le_rpow (exp_pos v).le hv hb) (rpow_nonneg (exp_pos v).le _)
-          (rpow_nonneg (hf.nonneg x) _)
-      _ ≤ f (a • x + b • y) := hle
-  let V : ℝ → ℝ≥0∞ := fun u => μ {x | exp u ≤ f x}
-  have hV_eq (u : ℝ) :
-      ∫⁻ x, ENNReal.ofReal (S.indicator (fun _ => (1 : ℝ)) (u, x)) ∂μ = V u := by
-    have heq : (fun x => ENNReal.ofReal (S.indicator (fun _ => (1 : ℝ)) (u, x))) =
-        {x | exp u ≤ f x}.indicator (fun _ => (1 : ℝ≥0∞)) := by
-      ext x
-      by_cases hx : exp u ≤ f x <;> simp [S, hx]
-    rw [heq, lintegral_indicator_const₀ ((hf.convex_superlevel (exp u)).nullMeasurableSet μ),
-      one_mul]
-  refine isLogconcave_of_Ioo (fun _ => ENNReal.toReal_nonneg) fun u v t ht => ?_
-  by_cases hu0 : μ.real {x | exp u ≤ f x} = 0
-  · rw [hu0, zero_rpow (sub_pos.2 ht.2).ne', zero_mul]
-    exact ENNReal.toReal_nonneg
-  by_cases hv0 : μ.real {x | exp v ≤ f x} = 0
-  · rw [hv0, zero_rpow ht.1.ne', mul_zero]
-    exact ENNReal.toReal_nonneg
-  have hu_top : V u ≠ ⊤ := fun h => hu0 (by simp [Measure.real, V, h])
-  have hv_top : V v ≠ ⊤ := fun h => hv0 (by simp [Measure.real, V, h])
-  let w : ℝ := (1 - t) * u + t * v
-  have hV_anti : Antitone V := fun a b hab =>
-    measure_mono fun x hx => (exp_le_exp.2 hab).trans hx
-  have hmin_le : Min.min u v ≤ w := by
-    rcases le_total u v with h | h <;> [rw [min_eq_left h]; rw [min_eq_right h]] <;>
-      nlinarith [ht.1, ht.2]
-  have hmin_top : V (Min.min u v) ≠ ⊤ := by
-    rcases le_total u v with h | h <;> [rw [min_eq_left h]; rw [min_eq_right h]]
-    · exact hu_top
-    · exact hv_top
-  have hw_top : V w ≠ ⊤ := ne_top_of_le_ne_top hmin_top (hV_anti hmin_le)
-  have hV_le : V u ^ (1 - t) * V v ^ t ≤ V w := by
-    simpa only [hV_eq, smul_eq_mul] using
-      (isLogconcave_indicator_one hS).lintegral_marginal μ u v ht
-  dsimp only [Measure.real, V, w] at *
-  rw [smul_eq_mul]
-  ennreal_to_real using hV_le
-
-/-- Pushforward of an integrable log-concave measure along a surjective affine map admits an
-integrable log-concave density with respect to any additive Haar measure on the codomain. -/
+/-- Pushforward of a measure with an integrable log-concave density along a surjective affine map
+admits an integrable log-concave density with respect to any additive Haar measure on the
+codomain. -/
 theorem IsLogconcave.exists_density_map_affineMap {f : E → ℝ} (hf : IsLogconcave f)
     {μ : Measure E} {ν : Measure F} [μ.IsAddHaarMeasure] [ν.IsAddHaarMeasure]
     (hfi : Integrable f μ) (φ : E →ᵃ[ℝ] F) (hφ : Function.Surjective φ) :
@@ -615,15 +541,8 @@ private theorem exists_right_exp_decay {f : ℝ → ℝ} (hf : IsLogconcave f) (
   have hlt : f (a + R) < f a / 2 := by
     by_contra hge
     push Not at hge
-    have hlow : ∀ x ∈ Icc a (a + R), f a / 2 ≤ f x := fun x hx => by
-      have ht : (x - a) / R ∈ Icc (0 : ℝ) 1 := ⟨div_nonneg (by linarith [hx.1]) hR.le,
-        (div_le_one hR).2 (by linarith [hx.2])⟩
-      have hpt : (1 - (x - a) / R) • a + ((x - a) / R) • (a + R) = x := by
-        simp only [smul_eq_mul]
-        field_simp
-        ring
-      exact hpt ▸ hf.convex_superlevel (f a / 2) (by dsimp; linarith) hge (sub_nonneg.2 ht.2) ht.1
-        (sub_add_cancel 1 _)
+    have hlow : ∀ x ∈ Icc a (a + R), f a / 2 ≤ f x := fun _ hx =>
+      (hf.convex_superlevel (f a / 2)).ordConnected.out (by dsimp; linarith) hge hx
     have hint_le : ∫ _ in Icc a (a + R), f a / 2 ≤ ∫ t, f t :=
       (setIntegral_mono_on integrableOn_const hfi.integrableOn measurableSet_Icc hlow).trans
         (setIntegral_le_integral hfi (.of_forall hf.nonneg))
@@ -681,15 +600,8 @@ private theorem le_of_dist_pos_of_isLogconcave {f : ℝ → ℝ} (hf : IsLogconc
     (setIntegral_mono_on integrableOn_const hfi.integrableOn measurableSet_Icc hseg).trans
       (setIntegral_le_integral hfi (.of_forall hf.nonneg))
   have hvol : δ / 2 ≤ volume.real (uIcc ((p + x) / 2) x) := by
-    rw [Measure.real, uIcc, Real.volume_Icc,
-      ENNReal.toReal_ofReal (by linarith [min_le_max (a := (p + x) / 2) (b := x)])]
-    rcases le_total p x with hpx | hpx
-    · rw [max_eq_right (by linarith), min_eq_left (by linarith)]
-      rw [abs_of_nonneg (by linarith)] at hdist
-      linarith
-    · rw [max_eq_left (by linarith), min_eq_right (by linarith)]
-      rw [abs_of_nonpos (by linarith)] at hdist
-      linarith
+    rw [Real.volume_real_interval, show x - (p + x) / 2 = (x - p) / 2 by ring, abs_div, abs_two]
+    linarith
   rw [setIntegral_const, smul_eq_mul] at hint_le
   have hsq : √(m * f x) ≤ 2 * (∫ t, f t) / δ := by
     rw [le_div_iff₀ hδ]
@@ -699,33 +611,27 @@ private theorem le_of_dist_pos_of_isLogconcave {f : ℝ → ℝ} (hf : IsLogconc
     pow_le_pow_left₀ (sqrt_nonneg _) hsq 2
 
 private theorem exists_bddAbove_of_integrable {f : ℝ → ℝ} (hf : IsLogconcave f)
-    (hfi : Integrable f) : BddAbove (range f) := by
-  by_cases h0 : ∃ x₁ x₂, x₁ < x₂ ∧ 0 < f x₁ ∧ 0 < f x₂
-  · rcases h0 with ⟨x₁, x₂, h12, hf1, hf2⟩
-    let δ : ℝ := (x₂ - x₁) / 2
-    let m : ℝ := min (f x₁) (f x₂)
-    have hδ : 0 < δ := half_pos (sub_pos.2 h12)
-    have hm : 0 < m := lt_min hf1 hf2
-    refine ⟨max m ((2 * (∫ t, f t) / δ) ^ 2 / m), ?_⟩
-    rintro _ ⟨x, rfl⟩
+    (hfi : Integrable f) {a : ℝ} (ha : 0 < f a) : ∃ M, 0 ≤ M ∧ ∀ x, f x ≤ M := by
+  by_cases h0 : ∃ b, b ≠ a ∧ 0 < f b
+  · rcases h0 with ⟨b, hba, hfb⟩
+    let δ : ℝ := |b - a| / 2
+    let m : ℝ := min (f a) (f b)
+    have hδ : 0 < δ := half_pos (abs_pos.2 (sub_ne_zero.2 hba))
+    have hm : 0 < m := lt_min ha hfb
+    refine ⟨max m ((2 * (∫ t, f t) / δ) ^ 2 / m), by positivity, fun x => ?_⟩
     by_cases hle : f x ≤ m
     · exact hle.trans (le_max_left _ _)
     push Not at hle
     refine le_trans ?_ (le_max_right _ _)
-    by_cases hx : x₁ + δ ≤ x
+    rcases le_total δ |x - a| with hxa | hxa
+    · exact le_of_dist_pos_of_isLogconcave hf hfi hδ hm hle hxa (min_le_left _ _)
     · exact le_of_dist_pos_of_isLogconcave hf hfi hδ hm hle
-        (by rw [abs_of_nonneg (by linarith)]; linarith) (min_le_left _ _)
-    · exact le_of_dist_pos_of_isLogconcave hf hfi hδ hm hle
-        (by dsimp only [δ] at hx ⊢; rw [abs_of_neg (by linarith)]; linarith) (min_le_right _ _)
-  · by_cases h1 : ∃ x₁, 0 < f x₁
-    · rcases h1 with ⟨x₁, hx₁⟩
-      refine ⟨f x₁, ?_⟩
-      rintro _ ⟨x, rfl⟩
-      rcases lt_trichotomy x x₁ with h | rfl | h
-      · exact le_of_not_gt fun hx => h0 ⟨x, x₁, h, by linarith, hx₁⟩
-      · exact le_rfl
-      · exact le_of_not_gt fun hx => h0 ⟨x₁, x, h, hx₁, by linarith⟩
-    · exact ⟨0, by rintro _ ⟨x, rfl⟩; exact le_of_not_gt fun hx => h1 ⟨x, hx⟩⟩
+        (by rw [abs_sub_comm x b]; dsimp only [δ] at hxa ⊢; linarith [abs_sub_le b x a])
+        (min_le_right _ _)
+  · refine ⟨f a, ha.le, fun x => ?_⟩
+    by_cases hx : x = a
+    · simp [hx]
+    · exact (le_of_not_gt fun hfx => h0 ⟨x, hx, hfx⟩).trans ha.le
 
 /-- Every integrable 1D log-concave function decays exponentially at infinity: there exist
 `C ≥ 0` and `c > 0` such that `f x ≤ C * Real.exp (-c * |x|)` for all `x : ℝ`. -/
@@ -738,55 +644,29 @@ theorem IsLogconcave.exists_exp_decay {f : ℝ → ℝ} (hf : IsLogconcave f) (h
       hf.comp_affineMap (-(LinearMap.id (R := ℝ) (M := ℝ))).toAffineMap
     obtain ⟨R₂, c₂, hR₂, hc₂, hd₂⟩ := exists_right_exp_decay hneg_lc hfi.comp_neg
       (a := -a) (by simpa using hfa)
-    obtain ⟨M, hM⟩ := exists_bddAbove_of_integrable hf hfi
+    obtain ⟨M, hMnn, hM⟩ := exists_bddAbove_of_integrable hf hfi hfa
     let R : ℝ := max R₁ R₂
     let c : ℝ := Min.min c₁ c₂
-    have hR : 0 < R := lt_max_of_lt_left hR₁
+    have hR : 0 ≤ R := hR₁.le.trans (le_max_left R₁ R₂)
     have hc : 0 < c := lt_min hc₁ hc₂
-    have hMnn : 0 ≤ M := (hf.nonneg a).trans (hM ⟨a, rfl⟩)
-    let C : ℝ := max M (f a) * exp (c * (|a| + R))
-    refine ⟨C, c, by positivity, hc, fun x => ?_⟩
+    refine ⟨M * exp (c * (|a| + R)), c, by positivity, hc, fun x => ?_⟩
+    rw [mul_assoc, ← exp_add]
     by_cases hx : R ≤ |x - a|
-    · have hxa : |x| - |a| ≤ |x - a| := abs_sub_abs_le_abs_sub x a
-      have hexp : exp (-c * |x - a|) ≤ exp (c * (|a| + R)) * exp (-c * |x|) := by
-        rw [← exp_add]
-        exact exp_le_exp.2 (by nlinarith)
-      have hdecay : f x ≤ f a * exp (-c * |x - a|) := by
+    · have hdecay : f x ≤ f a * exp (-c * |x - a|) := by
         rcases le_or_gt a x with hax | hax
-        · have h1 : a + R₁ ≤ x := by
-            rw [abs_of_nonneg (by linarith)] at hx
-            linarith [le_max_left R₁ R₂]
-          have hc1 : c ≤ c₁ := min_le_left c₁ c₂
-          rw [abs_of_nonneg (by linarith)]
-          exact (hd₁ x h1).trans
-            (mul_le_mul_of_nonneg_left (exp_le_exp.2 (by nlinarith)) hfa.le)
-        · have h2 : -a + R₂ ≤ -x := by
-            rw [abs_of_neg (by linarith)] at hx
-            linarith [le_max_right R₁ R₂]
-          have hc2 : c ≤ c₂ := min_le_right c₁ c₂
-          have h2' : f x ≤ f a * exp (-c₂ * (-x - -a)) := by simpa using hd₂ (-x) h2
-          rw [abs_of_neg (by linarith)]
-          exact h2'.trans
-            (mul_le_mul_of_nonneg_left (exp_le_exp.2 (by nlinarith)) hfa.le)
-      calc f x ≤ f a * (exp (c * (|a| + R)) * exp (-c * |x|)) :=
-            hdecay.trans (mul_le_mul_of_nonneg_left hexp hfa.le)
-        _ = f a * exp (c * (|a| + R)) * exp (-c * |x|) := (mul_assoc ..).symm
-        _ ≤ C * exp (-c * |x|) := by
-            dsimp only [C]
-            gcongr
-            exact le_max_right _ _
+        · rw [abs_of_nonneg (sub_nonneg.2 hax)] at hx ⊢
+          exact (hd₁ x (by linarith [le_max_left R₁ R₂])).trans
+            (mul_le_mul_of_nonneg_left (exp_le_exp.2 (by nlinarith [min_le_left c₁ c₂])) hfa.le)
+        · rw [abs_of_neg (sub_neg.2 hax)] at hx ⊢
+          have h2 : f x ≤ f a * exp (-c₂ * (a - x)) := by
+            simpa [sub_eq_add_neg, add_comm] using hd₂ (-x) (by linarith [le_max_right R₁ R₂])
+          exact h2.trans
+            (mul_le_mul_of_nonneg_left (exp_le_exp.2 (by nlinarith [min_le_right c₁ c₂])) hfa.le)
+      exact hdecay.trans (mul_le_mul (hM a) (exp_le_exp.2
+        (by nlinarith [abs_sub_abs_le_abs_sub x a])) (exp_pos _).le hMnn)
     · push Not at hx
-      have habs : |x| ≤ |a| + R := by linarith [abs_sub_abs_le_abs_sub x a]
-      have h1 : (1 : ℝ) ≤ exp (c * (|a| + R)) * exp (-c * |x|) := by
-        rw [← exp_add, one_le_exp_iff]
-        nlinarith
-      calc f x ≤ M * 1 := by simpa using hM ⟨x, rfl⟩
-        _ ≤ M * (exp (c * (|a| + R)) * exp (-c * |x|)) := mul_le_mul_of_nonneg_left h1 hMnn
-        _ = M * exp (c * (|a| + R)) * exp (-c * |x|) := (mul_assoc ..).symm
-        _ ≤ C * exp (-c * |x|) := by
-            dsimp only [C]
-            gcongr
-            exact le_max_left _ _
+      simpa using mul_le_mul (hM x) (one_le_exp_iff.2
+        (by nlinarith [abs_sub_abs_le_abs_sub x a])) zero_le_one hMnn
   · exact ⟨0, 1, le_rfl, one_pos, fun x => by simp [le_of_not_gt fun hx => ha ⟨x, hx⟩]⟩
 
 private theorem integrable_abs_mul_of_isLogconcave {f : ℝ → ℝ} (hf : IsLogconcave f)
@@ -794,19 +674,15 @@ private theorem integrable_abs_mul_of_isLogconcave {f : ℝ → ℝ} (hf : IsLog
   obtain ⟨C, c, hC, hc, hdec⟩ := hf.exists_exp_decay hfi
   let c' : ℝ := c / 2
   have hc' : 0 < c' := half_pos hc
-  have hpos : IntegrableOn (fun x : ℝ => exp (-c' * |x|)) (Ioi 0) :=
-    (integrableOn_exp_mul_Ioi (neg_lt_zero.2 hc') 0).congr_fun
-      (fun x hx => by rw [abs_of_pos hx]) measurableSet_Ioi
-  have hneg : IntegrableOn (fun x : ℝ => exp (-c' * |x|)) (Iic 0) :=
-    (integrableOn_exp_mul_Iic hc' 0).congr_fun
-      (fun x hx => by rw [abs_of_nonpos hx, mul_neg, neg_mul, neg_neg]) measurableSet_Iic
   have hdom : Integrable (fun x : ℝ => C / c' * exp (-c' * |x|)) := by
-    have hall : IntegrableOn (fun x : ℝ => exp (-c' * |x|)) univ := by
-      rw [← Iic_union_Ioi (a := (0 : ℝ))]
-      exact hneg.union hpos
-    exact (integrableOn_univ.1 hall).const_mul _
-  refine hdom.mono' (continuous_abs.aestronglyMeasurable.mul
-    (hf.nullMeasurable volume).aemeasurable.aestronglyMeasurable) (.of_forall fun x => ?_)
+    refine (integrableOn_univ.1 ?_).const_mul _
+    rw [← Iic_union_Ioi (a := (0 : ℝ))]
+    exact ((integrableOn_exp_mul_Iic hc' 0).congr_fun
+      (fun x hx => by rw [abs_of_nonpos hx, neg_mul_neg]) measurableSet_Iic).union
+      ((integrableOn_exp_mul_Ioi (neg_lt_zero.2 hc') 0).congr_fun
+        (fun x hx => by rw [abs_of_pos hx]) measurableSet_Ioi)
+  refine hdom.mono' (continuous_abs.aestronglyMeasurable.mul hfi.aestronglyMeasurable)
+    (.of_forall fun x => ?_)
   rw [Real.norm_of_nonneg (mul_nonneg (abs_nonneg x) (hf.nonneg x))]
   have hlin : |x| ≤ exp (c' * |x|) / c' :=
     (le_div_iff₀ hc').2 (by linarith [add_one_le_exp (c' * |x|)])
@@ -819,53 +695,26 @@ private theorem integrable_abs_mul_of_isLogconcave {f : ℝ → ℝ} (hf : IsLog
         dsimp only [c']
         ring
 
-private theorem linearMap_toAffineMap_surjective {E : Type*} [AddCommGroup E] [Module ℝ E]
-    {ℓ : E →ₗ[ℝ] ℝ} (h0 : ℓ ≠ 0) : Function.Surjective ℓ.toAffineMap := by
-  obtain ⟨v, hv⟩ : ∃ v, ℓ v ≠ 0 := by
-    by_contra h
-    exact h0 (LinearMap.ext fun x => by_contra fun hx => h ⟨x, hx⟩)
-  exact fun r => ⟨(r / ℓ v) • v, by simp [map_smul, div_mul_cancel₀ r hv]⟩
-
 private theorem integrable_abs_linear_mul {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
     {f : E → ℝ} (hf : IsLogconcave f) {μ : Measure E} [μ.IsAddHaarMeasure]
     (hfi : Integrable f μ) (ℓ : E →ₗ[ℝ] ℝ) : Integrable (fun x => |ℓ x| * f x) μ := by
   by_cases h0 : ℓ = 0
   · simp [h0]
-  obtain ⟨g, hg_lc, hg_int, hmap⟩ := hf.exists_density_map_affineMap (ν := volume) hfi
-    ℓ.toAffineMap (linearMap_toAffineMap_surjective h0)
-  have hℓ_cont : Continuous ℓ := LinearMap.continuous_of_finiteDimensional ℓ
-  have hfin := (hasFiniteIntegral_iff_ofReal
-    (.of_forall fun t => mul_nonneg (abs_nonneg t) (hg_lc.nonneg t))).1
-    (integrable_abs_mul_of_isLogconcave hg_lc hg_int).hasFiniteIntegral
-  refine ⟨(continuous_abs.comp hℓ_cont).aestronglyMeasurable.mul
-    (hf.nullMeasurable μ).aemeasurable.aestronglyMeasurable, ?_⟩
-  refine (hasFiniteIntegral_iff_ofReal
-    (.of_forall fun x => mul_nonneg (abs_nonneg _) (hf.nonneg x))).2 ?_
-  have hfm : AEMeasurable (fun x => ENNReal.ofReal (f x)) μ :=
-    (hf.nullMeasurable μ).aemeasurable.ennreal_ofReal
-  have hgm : AEMeasurable (fun t => ENNReal.ofReal (g t)) volume :=
-    (hg_lc.nullMeasurable volume).aemeasurable.ennreal_ofReal
-  have h1 : ∫⁻ t, ENNReal.ofReal |t| ∂((μ.withDensity (fun x => ENNReal.ofReal (f x))).map ℓ) =
-      ∫⁻ x, ENNReal.ofReal |ℓ x| ∂(μ.withDensity (fun x => ENNReal.ofReal (f x))) :=
-    lintegral_map (ENNReal.measurable_ofReal.comp continuous_abs.measurable) hℓ_cont.measurable
-  change ∫⁻ t, ENNReal.ofReal |t| ∂((μ.withDensity (fun x => ENNReal.ofReal (f x))).map
-      ℓ.toAffineMap) = _ at h1
-  rw [hmap] at h1
-  have h1l : ∫⁻ t, ENNReal.ofReal |t| ∂(volume.withDensity (fun t => ENNReal.ofReal (g t))) =
-      ∫⁻ t, ENNReal.ofReal (g t) * ENNReal.ofReal |t| :=
-    lintegral_withDensity_eq_lintegral_mul₀' hgm (by fun_prop)
-  have h1r : ∫⁻ x, ENNReal.ofReal |ℓ x| ∂(μ.withDensity (fun x => ENNReal.ofReal (f x))) =
-      ∫⁻ x, ENNReal.ofReal (f x) * ENNReal.ofReal |ℓ x| ∂μ :=
-    lintegral_withDensity_eq_lintegral_mul₀' hfm (by fun_prop)
-  rw [h1l, h1r] at h1
-  calc ∫⁻ x, ENNReal.ofReal (|ℓ x| * f x) ∂μ
-      = ∫⁻ x, ENNReal.ofReal (f x) * ENNReal.ofReal |ℓ x| ∂μ := by
-        simp_rw [ENNReal.ofReal_mul (abs_nonneg _), mul_comm]
-    _ = ∫⁻ t, ENNReal.ofReal (g t) * ENNReal.ofReal |t| := h1.symm
-    _ = ∫⁻ t, ENNReal.ofReal (|t| * g t) := by
-        simp_rw [ENNReal.ofReal_mul (abs_nonneg _), mul_comm]
-    _ < ⊤ := hfin
+  obtain ⟨g, hg_lc, hg_int, hmap⟩ :=
+    hf.exists_density_map_affineMap (ν := volume) hfi ℓ.toAffineMap (ℓ.surjective h0)
+  have h1 : Integrable (fun t : ℝ => |t|)
+      ((μ.withDensity (fun x => ENNReal.ofReal (f x))).map ℓ) := by
+    rw [show (μ.withDensity (fun x => ENNReal.ofReal (f x))).map ℓ =
+        volume.withDensity (fun t => ENNReal.ofReal (g t)) from hmap,
+      integrable_withDensity_iff_integrable_smul₀' hg_int.aemeasurable.ennreal_ofReal
+        (.of_forall fun _ => ENNReal.ofReal_lt_top)]
+    exact (integrable_abs_mul_of_isLogconcave hg_lc hg_int).congr
+      (.of_forall fun t => by simp [ENNReal.toReal_ofReal (hg_lc.nonneg t), mul_comm])
+  have h2 := h1.comp_measurable (LinearMap.continuous_of_finiteDimensional ℓ).measurable
+  rw [integrable_withDensity_iff_integrable_smul₀' hfi.aemeasurable.ennreal_ofReal
+    (.of_forall fun _ => ENNReal.ofReal_lt_top)] at h2
+  exact h2.congr (.of_forall fun x => by simp [ENNReal.toReal_ofReal (hf.nonneg x), mul_comm])
 
 /-- Every integrable log-concave function on a finite-dimensional real normed space has an
 integrable first moment `x ↦ f x • x`, ensuring existence of the centroid (whose definition is
@@ -875,61 +724,20 @@ theorem IsLogconcave.integrable_smul_id {E : Type*} [NormedAddCommGroup E] [Norm
     {f : E → ℝ} (hf : IsLogconcave f) {μ : Measure E} [μ.IsAddHaarMeasure] (hfi : Integrable f μ) :
     Integrable (fun x => f x • x) μ := by
   let b := Module.finBasis ℝ E
-  let C : ℝ := ‖b.equivFunL.symm.toContinuousLinearMap‖
-  have hsum : Integrable (fun x => C * ∑ i, |b.coord i x| * f x) μ :=
-    (integrable_finsetSum Finset.univ fun i _ =>
-      integrable_abs_linear_mul hf hfi (b.coord i)).const_mul C
-  refine hsum.mono' ((hf.nullMeasurable μ).aemeasurable.aestronglyMeasurable.smul
-    continuous_id.aestronglyMeasurable) (.of_forall fun x => ?_)
-  rw [norm_smul, Real.norm_of_nonneg (hf.nonneg x)]
-  have hpi : ‖b.equivFunL x‖ ≤ ∑ i, |b.coord i x| :=
-    (pi_norm_le_iff_of_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _)).2 fun i => by
-      simpa [Real.norm_eq_abs] using
-        Finset.single_le_sum (f := fun j => |b.coord j x|) (fun _ _ => abs_nonneg _)
-          (Finset.mem_univ i)
-  have hnx : ‖x‖ ≤ C * ∑ i, |b.coord i x| := by
-    calc ‖x‖ = ‖b.equivFunL.symm.toContinuousLinearMap (b.equivFunL x)‖ := by simp
-      _ ≤ C * ‖b.equivFunL x‖ := b.equivFunL.symm.toContinuousLinearMap.le_opNorm _
-      _ ≤ C * ∑ i, |b.coord i x| := mul_le_mul_of_nonneg_left hpi (norm_nonneg _)
-  rw [← Finset.sum_mul, mul_comm (f x), ← mul_assoc]
-  exact mul_le_mul_of_nonneg_right hnx (hf.nonneg x)
+  have heq : (fun x => ∑ i, (f x * b.coord i x) • b i) = fun x => f x • x := by
+    ext x
+    simp_rw [← smul_smul, ← Finset.smul_sum, b.coord_apply, b.sum_repr]
+  rw [← heq]
+  refine integrable_finsetSum Finset.univ fun i _ =>
+    ((integrable_abs_linear_mul hf hfi (b.coord i)).mul_const ‖b i‖).mono'
+      ((hfi.aestronglyMeasurable.mul
+        (b.coord i).continuous_of_finiteDimensional.aestronglyMeasurable).smul_const _)
+      (.of_forall fun x => ?_)
+  rw [norm_smul, Real.norm_eq_abs, abs_mul, abs_of_nonneg (hf.nonneg x), mul_comm (f x)]
 
 end DecayAndCentroid
 
 section Grunbaum
-
-private theorem lintegral_cdf_Iic_zero {f : ℝ → ℝ} (hnn : ∀ x, 0 ≤ f x) (hfi : Integrable f) :
-    ∫⁻ x in Iic (0 : ℝ), ENNReal.ofReal (∫ t in Iic x, f t) =
-      ∫⁻ t in Iic (0 : ℝ), ENNReal.ofReal (-t) * ENNReal.ofReal (f t) := by
-  have hmeas : AEMeasurable (fun p : ℝ × ℝ =>
-      (if p.2 ≤ p.1 then (1 : ℝ≥0∞) else 0) * ENNReal.ofReal (f p.2))
-      ((volume.restrict (Iic 0)).prod (volume.restrict (Iic 0))) :=
-    (Measurable.ite (measurableSet_le measurable_snd measurable_fst) measurable_const
-      measurable_const).aemeasurable.mul
-      ((hfi.aemeasurable.ennreal_ofReal.mono_measure Measure.restrict_le_self)
-        |>.comp_quasiMeasurePreserving Measure.quasiMeasurePreserving_snd)
-  calc ∫⁻ x in Iic (0 : ℝ), ENNReal.ofReal (∫ t in Iic x, f t)
-      = ∫⁻ x in Iic (0 : ℝ),
-          ∫⁻ t in Iic (0 : ℝ), (if t ≤ x then (1 : ℝ≥0∞) else 0) * ENNReal.ofReal (f t) := by
-        refine setLIntegral_congr_fun measurableSet_Iic fun x hx => ?_
-        rw [ofReal_integral_eq_lintegral_ofReal hfi.integrableOn (.of_forall hnn),
-          ← lintegral_indicator measurableSet_Iic, ← lintegral_indicator measurableSet_Iic]
-        refine lintegral_congr fun t => ?_
-        by_cases ht : t ≤ x
-        · simp [ht, ht.trans hx]
-        · simp [ht, indicator_apply]
-    _ = ∫⁻ t in Iic (0 : ℝ),
-          ∫⁻ x in Iic (0 : ℝ), (if t ≤ x then (1 : ℝ≥0∞) else 0) * ENNReal.ofReal (f t) :=
-        lintegral_lintegral_swap hmeas
-    _ = ∫⁻ t in Iic (0 : ℝ), ENNReal.ofReal (-t) * ENNReal.ofReal (f t) := by
-        refine setLIntegral_congr_fun measurableSet_Iic fun t _ => ?_
-        rw [show (fun x => (if t ≤ x then (1 : ℝ≥0∞) else 0) * ENNReal.ofReal (f t)) =
-            (Ici t).indicator (fun _ => ENNReal.ofReal (f t)) by
-              ext x
-              by_cases hx : t ≤ x <;> simp [hx],
-          lintegral_indicator measurableSet_Ici, lintegral_const, Measure.restrict_apply_univ,
-          Measure.restrict_apply measurableSet_Ici, Ici_inter_Iic, Real.volume_Icc, zero_sub,
-          mul_comm]
 
 private theorem lintegral_Ioi_zero_eq_Iic_neg (u : ℝ → ℝ≥0∞) :
     ∫⁻ x in Ioi (0 : ℝ), u x = ∫⁻ x in Iic (0 : ℝ), u (-x) := by
@@ -941,225 +749,160 @@ private theorem lintegral_Ioi_zero_eq_Iic_neg (u : ℝ → ℝ≥0∞) :
   rw [hpre] at hmp
   exact hmp.symm.trans (setLIntegral_congr Iio_ae_eq_Iic)
 
+private theorem lintegral_cdf_Iic_zero {f : ℝ → ℝ} (hnn : ∀ x, 0 ≤ f x) (hfi : Integrable f)
+    (hxm : Integrable (fun x => x * f x)) :
+    ∫⁻ x in Iic (0 : ℝ), ENNReal.ofReal (∫ t in Iic x, f t) =
+      ENNReal.ofReal (∫ t in Iic (0 : ℝ), (-t) * f t) := by
+  let ν : Measure ℝ := (volume.restrict (Iic (0 : ℝ))).withDensity (fun t => ENNReal.ofReal (f t))
+  have h1 : ∫⁻ s in Ioi (0 : ℝ), ν {t | s ≤ -t} =
+      ∫⁻ x in Iic (0 : ℝ), ENNReal.ofReal (∫ t in Iic x, f t) := by
+    rw [lintegral_Ioi_zero_eq_Iic_neg]
+    refine setLIntegral_congr_fun measurableSet_Iic fun x hx => ?_
+    rw [show {t : ℝ | -x ≤ -t} = Iic x from Set.ext fun _ => neg_le_neg_iff,
+      withDensity_apply _ measurableSet_Iic, Measure.restrict_restrict measurableSet_Iic,
+      inter_eq_left.2 (Iic_subset_Iic.2 hx),
+      ← ofReal_integral_eq_lintegral_ofReal hfi.integrableOn (.of_forall hnn)]
+  have h2 := lintegral_eq_lintegral_meas_le ν (withDensity_absolutelyContinuous
+    (volume.restrict (Iic (0 : ℝ))) _ ((ae_restrict_mem measurableSet_Iic).mono fun t ht =>
+      neg_nonneg.2 ht.out)) continuous_neg.measurable.aemeasurable
+  have h3 := lintegral_withDensity_eq_lintegral_mul₀' (μ := volume.restrict (Iic (0 : ℝ)))
+    (hfi.aemeasurable.ennreal_ofReal.mono_measure Measure.restrict_le_self)
+    continuous_neg.measurable.ennreal_ofReal.aemeasurable
+  rw [← h1, ← h2, h3, setLIntegral_congr_fun measurableSet_Iic fun t ht => by
+      rw [Pi.mul_apply, mul_comm, ← ENNReal.ofReal_mul (neg_nonneg.2 ht)],
+    ← ofReal_integral_eq_lintegral_ofReal
+      (hxm.neg.integrableOn.congr_fun (fun _ _ => (neg_mul _ _).symm) measurableSet_Iic)
+      (ae_restrict_of_forall_mem measurableSet_Iic fun _ ht =>
+        mul_nonneg (neg_nonneg.2 ht) (hnn _))]
+
 private theorem lintegral_cdf_balance {f : ℝ → ℝ} (hnn : ∀ x, 0 ≤ f x) (hfi : Integrable f)
     (hxm : Integrable (fun x => x * f x)) (hf1 : ∫ t, f t = 1) (hmean : ∫ t, t * f t = 0) :
     ∫⁻ x in Iic (0 : ℝ), ENNReal.ofReal (∫ t in Iic x, f t) =
       ∫⁻ x in Ioi (0 : ℝ), ENNReal.ofReal (1 - ∫ t in Iic x, f t) := by
   have hccdf (x : ℝ) : 1 - ∫ t in Iic x, f t = ∫ t in Iic (-x), f (-t) := by
     rw [integral_comp_neg_Iic, neg_neg]
-    have hadd := integral_add_compl (s := Iic x) measurableSet_Iic hfi
-    rw [compl_Iic, hf1] at hadd
-    linarith
-  have hrhs : ∫⁻ x in Ioi (0 : ℝ), ENNReal.ofReal (1 - ∫ t in Iic x, f t) =
-      ∫⁻ t in Ioi (0 : ℝ), ENNReal.ofReal t * ENNReal.ofReal (f t) := by
-    calc _ = ∫⁻ x in Iic (0 : ℝ), ENNReal.ofReal (∫ t in Iic x, f (-t)) := by
-          rw [lintegral_Ioi_zero_eq_Iic_neg]
-          simp_rw [hccdf, neg_neg]
-      _ = ∫⁻ t in Iic (0 : ℝ), ENNReal.ofReal (-t) * ENNReal.ofReal (f (-t)) :=
-          lintegral_cdf_Iic_zero (fun x => hnn (-x)) hfi.comp_neg
-      _ = _ := (lintegral_Ioi_zero_eq_Iic_neg
-          fun t => ENNReal.ofReal t * ENNReal.ofReal (f t)).symm
-  rw [lintegral_cdf_Iic_zero hnn hfi, hrhs]
-  have hsplit := integral_add_compl (s := Iic (0 : ℝ)) measurableSet_Iic hxm
-  rw [compl_Iic, hmean] at hsplit
-  have hxm_neg : Integrable (fun t => (-t) * f t) (volume.restrict (Iic (0 : ℝ))) :=
-    hxm.neg.integrableOn.congr_fun (fun t _ => (neg_mul t (f t)).symm) measurableSet_Iic
-  have hl := ofReal_integral_eq_lintegral_ofReal hxm_neg
-    ((ae_restrict_mem measurableSet_Iic).mono fun t ht => mul_nonneg (neg_nonneg.2 ht.out) (hnn t))
-  have hr := ofReal_integral_eq_lintegral_ofReal hxm.integrableOn
-    ((ae_restrict_mem measurableSet_Ioi).mono fun t ht => mul_nonneg ht.out.le (hnn t))
-  rw [setLIntegral_congr_fun measurableSet_Iic fun t ht =>
-        (ENNReal.ofReal_mul (neg_nonneg.2 ht)).symm,
-    setLIntegral_congr_fun measurableSet_Ioi fun t ht =>
-        (ENNReal.ofReal_mul ht.le).symm, ← hl, ← hr]
-  congr 1
-  simp only [neg_mul, integral_neg]
-  linarith
+    linarith [compl_Iic (a := x) ▸ (integral_add_compl measurableSet_Iic hfi).trans hf1]
+  simp_rw [lintegral_cdf_Iic_zero hnn hfi hxm, lintegral_Ioi_zero_eq_Iic_neg, hccdf, neg_neg]
+  rw [lintegral_cdf_Iic_zero (fun x => hnn (-x)) hfi.comp_neg
+    (by simpa [neg_mul] using hxm.neg.comp_neg),
+    integral_comp_neg_Iic (f := fun t => t * f t), neg_zero]
+  have hadd := (integral_add_compl (s := Iic (0 : ℝ)) measurableSet_Iic hxm).trans hmean
+  simp only [compl_Iic, neg_mul, integral_neg] at hadd ⊢
+  exact congrArg ENNReal.ofReal (by linarith)
 
-private theorem exists_cdf_exp_upper {G : ℝ → ℝ} (hG_lc : IsLogconcave G)
-    (hG_mono : Monotone G) (hG0_pos : 0 < G 0) (hG0_lt : G 0 < 1)
-    (hG_neg : ∃ a < 0, 0 < G a) (hG_top : Tendsto G atTop (𝓝 1)) :
-    ∃ c : ℝ, 0 < c ∧ ∀ x, G x ≤ G 0 * exp (c * x) := by
-  let S : Set ℝ := Function.support G
-  have hconv : ConvexOn ℝ S (fun x => -log (G x)) :=
-    (isLogconcave_iff_convex_support_concaveOn_log.1 hG_lc).2.2.neg
-  have hslope_le {a y : ℝ} (ha : a < 0) (haS : a ∈ S) (hy : 0 < y) :
-      (log (G y) - log (G 0)) / y ≤ (log (G 0) - log (G a)) / (-a) := by
-    have hyS : y ∈ S := (hG0_pos.trans_le (hG_mono hy.le)).ne'
-    have hsm := hconv.slope_mono_adjacent haS hyS ha hy
-    linarith [show (-log (G 0) - -log (G a)) / (0 - a) = -((log (G 0) - log (G a)) / -a) by ring,
-      show (-log (G y) - -log (G 0)) / (y - 0) = -((log (G y) - log (G 0)) / y) by ring]
-  let Rset : Set ℝ := {s | ∃ y > 0, s = (log (G y) - log (G 0)) / y}
-  have hne : Rset.Nonempty := ⟨(log (G 1) - log (G 0)) / 1, 1, one_pos, rfl⟩
-  obtain ⟨a₀, ha₀, hGa₀⟩ := hG_neg
-  have hbdd : BddAbove Rset := ⟨(log (G 0) - log (G a₀)) / (-a₀), by
-    rintro _ ⟨y, hy, rfl⟩
-    exact hslope_le ha₀ hGa₀.ne' hy⟩
-  let c : ℝ := sSup Rset
-  have hc_pos : 0 < c := by
-    obtain ⟨y, hy⟩ := ((hG_top.eventually (Ioi_mem_nhds hG0_lt)).and (eventually_gt_atTop 0)).exists
-    exact lt_of_lt_of_le (div_pos (sub_pos.2 (log_lt_log hG0_pos hy.1)) hy.2)
-      (le_csSup hbdd ⟨y, hy.2, rfl⟩)
-  refine ⟨c, hc_pos, fun x => ?_⟩
-  rcases (hG_lc.nonneg x).eq_or_lt with hx0 | hxpos
-  · rw [← hx0]
-    positivity
-  rw [← log_le_log_iff hxpos (mul_pos hG0_pos (exp_pos _)), log_mul hG0_pos.ne' (exp_pos _).ne',
-    log_exp]
-  rcases lt_trichotomy x 0 with hx | rfl | hx
-  · have hle : c ≤ (log (G 0) - log (G x)) / (-x) := csSup_le hne fun _ ⟨y, hy, heq⟩ =>
-      heq ▸ hslope_le hx hxpos.ne' hy
-    rw [le_div_iff₀ (neg_pos.2 hx)] at hle
-    linarith
-  · simp
-  · have hle := (div_le_iff₀ hx).1 (le_csSup hbdd ⟨x, hx, rfl⟩)
-    linarith
+/-- A 1D log-concave function `f : ℝ → ℝ` with `x₀` in the interior of its support admits a
+supporting exponential upper bound `f x ≤ f x₀ * Real.exp (c * (x - x₀))` for all `x : ℝ`. -/
+theorem IsLogconcave.exists_le_mul_exp {f : ℝ → ℝ} (hf : IsLogconcave f) {x₀ : ℝ}
+    (hx₀ : x₀ ∈ interior (Function.support f)) :
+    ∃ c : ℝ, ∀ x : ℝ, f x ≤ f x₀ * exp (c * (x - x₀)) := by
+  have hx₀_pos : 0 < f x₀ := lt_of_le_of_ne (hf.nonneg x₀) (Ne.symm (interior_subset hx₀))
+  let φ : ℝ → ℝ := fun x => -log (f x)
+  have hconv : ConvexOn ℝ (Function.support f) φ :=
+    (isLogconcave_iff_convex_support_concaveOn_log.1 hf).2.2.neg
+  let c := -derivWithin φ (Ioi x₀) x₀
+  have hlin : ConvexOn ℝ (Function.support f) (fun x => c * x) :=
+    ⟨hconv.1, fun x _ y _ a b _ _ hab => by
+      simp only [smul_eq_mul]
+      linarith [show a * (c * x) + b * (c * y) = c * (a * x + b * y) by ring]⟩
+  have hmin : IsMinOn (fun x => φ x + c * x) (Function.support f) x₀ := by
+    refine (hconv.add hlin).isMinOn_of_rightDeriv_eq_zero hx₀
+      (HasDerivWithinAt.derivWithin ?_ (uniqueDiffWithinAt_Ioi x₀))
+    simpa [c] using (hconv.hasDerivWithinAt_rightDeriv_of_mem_interior hx₀).add
+      ((hasDerivAt_id x₀).const_mul c).hasDerivWithinAt
+  refine ⟨c, fun x => ?_⟩
+  by_cases hx : 0 < f x
+  · have hmx : φ x₀ + c * x₀ ≤ φ x + c * x := hmin hx.ne'
+    rw [← exp_log hx, ← exp_log hx₀_pos, ← exp_add]
+    exact exp_le_exp.2 (by dsimp only [φ] at hmx; linarith)
+  · exact (not_lt.1 hx).trans (by positivity)
 
 private theorem setIntegral_Iic_zero_pos_of_mean_zero {f : ℝ → ℝ} (hnn : ∀ x, 0 ≤ f x)
     (hfi : Integrable f) (hxm : Integrable (fun x => x * f x))
     (hf1 : ∫ x, f x = 1) (hmean : ∫ x, x * f x = 0) : 0 < ∫ x in Iic (0 : ℝ), f x := by
   refine lt_of_le_of_ne (integral_nonneg hnn) fun h0 => ?_
-  have hae_le : ∀ᵐ t ∂(volume.restrict (Iic (0 : ℝ))), f t = 0 :=
-    (setIntegral_eq_zero_iff_of_nonneg_ae (.of_forall hnn) hfi.integrableOn).1 h0.symm
-  have h0_le : ∫ t in Iic (0 : ℝ), t * f t = 0 :=
-    integral_eq_zero_of_ae (hae_le.mono fun t ht => by
-      dsimp only [Pi.zero_apply]
-      rw [ht, mul_zero])
-  have h0_gt : ∫ t in Ioi (0 : ℝ), t * f t = 0 := by
-    have hadd := integral_add_compl (s := Iic (0 : ℝ)) measurableSet_Iic hxm
-    rw [compl_Iic, hmean, h0_le, zero_add] at hadd
-    exact hadd
-  have hae_gt : ∀ᵐ t ∂(volume.restrict (Ioi (0 : ℝ))), t * f t = 0 :=
-    (setIntegral_eq_zero_iff_of_nonneg_ae
-      ((ae_restrict_mem measurableSet_Ioi).mono fun t ht => mul_nonneg ht.out.le (hnn t))
-      hxm.integrableOn).1 h0_gt
-  have hae_f : f =ᵐ[volume] 0 := by
-    filter_upwards [(ae_restrict_iff' measurableSet_Iic).1 hae_le,
-      (ae_restrict_iff' measurableSet_Ioi).1 hae_gt] with t h1 h2
-    by_cases ht : t ≤ 0
-    · exact h1 ht
-    · exact (mul_eq_zero.1 (h2 (not_le.1 ht))).resolve_left (not_le.1 ht).ne'
-  linarith [integral_eq_zero_of_ae hae_f]
-
-private theorem integral_neg_real (u : ℝ → ℝ) : ∫ x, u (-x) = ∫ x, u x :=
-  (Measure.measurePreserving_neg (volume : Measure ℝ)).integral_comp
-    (MeasurableEquiv.neg ℝ).measurableEmbedding u
+  have hle := (setIntegral_eq_zero_iff_of_nonneg_ae (.of_forall hnn) hfi.integrableOn).1 h0.symm
+  have hgt := (setIntegral_eq_zero_iff_of_nonneg_ae
+    ((ae_restrict_mem measurableSet_Ioi).mono fun _ ht => mul_nonneg ht.out.le (hnn _))
+    hxm.integrableOn).1 <| by
+    have h0' : ∫ t in Iic (0 : ℝ), t * f t = 0 :=
+      integral_eq_zero_of_ae (hle.mono fun _ ht => mul_eq_zero_of_right _ ht)
+    linarith [compl_Iic (a := (0 : ℝ)) ▸ (integral_add_compl measurableSet_Iic hxm).trans hmean]
+  exact one_ne_zero <| hf1.symm.trans <| integral_eq_zero_of_ae <|
+    ((ae_restrict_iff' measurableSet_Iic).1 hle).mp <|
+      ((ae_restrict_iff' measurableSet_Ioi).1 hgt).mono fun t h2 h1 =>
+        (le_or_gt t 0).elim h1 fun ht => (mul_eq_zero.1 (h2 ht)).resolve_left ht.ne'
 
 private theorem exp_neg_one_le_setIntegral_Iic_zero {f : ℝ → ℝ} (hf : IsLogconcave f)
     (hfi : Integrable f) (hf1 : ∫ x, f x = 1) (hmean : ∫ x, x * f x = 0) :
     exp (-1) ≤ ∫ x in Iic (0 : ℝ), f x := by
   let G : ℝ → ℝ := fun x => ∫ t in Iic x, f t
-  have hG_lc : IsLogconcave G := hf.setIntegral_Iic hfi
-  have hG_mono : Monotone G := fun x y hxy =>
-    setIntegral_mono_set hfi.integrableOn (.of_forall hf.nonneg)
-      (.of_forall fun _ ht => ht.trans hxy)
-  have hG_le1 (x : ℝ) : G x ≤ 1 :=
-    (setIntegral_le_integral hfi (.of_forall hf.nonneg)).trans_eq hf1
+  rcases le_or_gt 1 (G 0) with hG0 | hG0_lt
+  · exact (exp_le_one_iff.2 (by norm_num)).trans hG0
+  have hG_mono : Monotone G := fun _ _ hxy => setIntegral_mono_set
+    hfi.integrableOn (.of_forall hf.nonneg) (.of_forall fun _ ht => ht.trans hxy)
   have hxm : Integrable (fun x => x * f x) := by
     simpa [smul_eq_mul, mul_comm] using hf.integrable_smul_id hfi
   have hG0_pos : 0 < G 0 := setIntegral_Iic_zero_pos_of_mean_zero hf.nonneg hfi hxm hf1 hmean
-  have hG0_lt : G 0 < 1 := by
-    have hneg_pos := setIntegral_Iic_zero_pos_of_mean_zero (f := fun x => f (-x))
-      (fun x => hf.nonneg (-x)) hfi.comp_neg
-      (by simpa [neg_mul] using hxm.neg.comp_neg)
-      ((integral_neg_real f).trans hf1)
-      (by simpa [neg_mul, integral_neg, hmean] using integral_neg_real (fun t => (-t) * f t))
-    rw [integral_comp_neg_Iic, neg_zero] at hneg_pos
-    have hadd := integral_add_compl (s := Iic (0 : ℝ)) measurableSet_Iic hfi
-    rw [compl_Iic, hf1] at hadd
-    change G 0 + ∫ t in Ioi (0 : ℝ), f t = 1 at hadd
-    linarith
-  have hIic_meas (a : ℝ) : AEStronglyMeasurable ((Iic a).indicator f) volume :=
-    (hf.nullMeasurable volume).aemeasurable.aestronglyMeasurable.indicator measurableSet_Iic
-  have hIic_bound (a t : ℝ) : ‖(Iic a).indicator f t‖ ≤ f t := by
-    rw [Real.norm_of_nonneg (indicator_nonneg (fun _ _ => hf.nonneg _) t)]
-    exact indicator_le_self' (fun _ _ => hf.nonneg _) t
-  have hG_neg : ∃ a < 0, 0 < G a := by
-    have hlim : Tendsto G (𝓝[<] 0) (𝓝 (G 0)) := by
-      have hae : ∀ᵐ t, Tendsto (fun a => (Iic a).indicator f t) (𝓝[<] 0)
-          (𝓝 ((Iic (0 : ℝ)).indicator f t)) := by
-        filter_upwards [compl_mem_ae_iff.2 (measure_singleton (0 : ℝ))] with t ht
-        rcases lt_or_gt_of_ne (mem_compl_singleton_iff.1 ht) with ht0 | ht0
-        · rw [indicator_of_mem ht0.le]
-          exact tendsto_const_nhds.congr' (Filter.eventually_of_mem (Ico_mem_nhdsLT ht0)
-            fun a ha => (indicator_of_mem ha.1 f).symm)
-        · rw [indicator_of_notMem (not_le.2 ht0)]
-          exact tendsto_const_nhds.congr' (eventually_nhdsWithin_of_forall fun a ha =>
-            (indicator_of_notMem (not_le.2 (ha.trans ht0)) f).symm)
-      simpa only [G, integral_indicator measurableSet_Iic] using
-        tendsto_integral_filter_of_dominated_convergence (fun t => f t) (.of_forall hIic_meas)
-          (.of_forall fun a => .of_forall (hIic_bound a)) hfi hae
-    exact ((hlim.eventually (Ioi_mem_nhds hG0_pos)).and self_mem_nhdsWithin).exists.imp
-      fun _ h => ⟨h.2, h.1⟩
+  obtain ⟨a, hGa, ha⟩ := ((((hfi.integrableOn.continuousOn_Iic_primitive_Iic (a₀ := (0 : ℝ)) 0
+    le_rfl).mono Iio_subset_Iic_self).tendsto.eventually (Ioi_mem_nhds hG0_pos)).and
+    self_mem_nhdsWithin).exists
   have hG_top : Tendsto G atTop (𝓝 1) := by
-    have hlim := tendsto_integral_filter_of_dominated_convergence (fun t => f t)
-      (.of_forall hIic_meas) (.of_forall fun a => .of_forall (hIic_bound a)) hfi
-      (.of_forall fun t => tendsto_const_nhds.congr'
-        ((eventually_ge_atTop t).mono fun x hx => (indicator_of_mem hx f).symm))
-    simpa only [G, integral_indicator measurableSet_Iic, hf1] using hlim
-  obtain ⟨c, hc, hG_exp⟩ := exists_cdf_exp_upper hG_lc hG_mono hG0_pos hG0_lt hG_neg hG_top
-  let r : ℝ := c⁻¹
-  have hr : 0 < r := inv_pos.2 hc
-  have h1G_meas : AEMeasurable (fun x => ENNReal.ofReal (1 - G x)) volume :=
-    (aemeasurable_const.sub (hG_lc.nullMeasurable volume).aemeasurable).ennreal_ofReal
-  have hlow : ENNReal.ofReal r ≤ ∫⁻ x in Iic r, ENNReal.ofReal (G x) := by
-    rw [← Iic_union_Ioc_eq_Iic hr.le, lintegral_union measurableSet_Ioc (Iic_disjoint_Ioc le_rfl),
+    simpa only [G, iUnion_Iic, setIntegral_univ, hf1] using tendsto_setIntegral_of_monotone
+      (fun _ => measurableSet_Iic) (fun _ _ h => Iic_subset_Iic.2 h) hfi.integrableOn
+  obtain ⟨c, hG_exp⟩ := (hf.setIntegral_Iic hfi).exists_le_mul_exp <| mem_interior_iff_mem_nhds.2 <|
+    mem_of_superset (Ioi_mem_nhds ha) fun _ hy => (hGa.trans_le (hG_mono hy.le)).ne'
+  obtain ⟨y, hy1, hy2⟩ :=
+    ((hG_top.eventually (Ioi_mem_nhds hG0_lt)).and (eventually_gt_atTop 0)).exists
+  have hc : 0 < c := pos_of_mul_pos_left
+    (one_lt_exp_iff.1 (by nlinarith [show G y ≤ G 0 * exp (c * y) by simpa using hG_exp y])) hy2.le
+  have hlow : ENNReal.ofReal c⁻¹ ≤ ∫⁻ x in Iic c⁻¹, ENNReal.ofReal (G x) := by
+    rw [← Iic_union_Ioc_eq_Iic (inv_pos.2 hc).le,
+      lintegral_union measurableSet_Ioc (Iic_disjoint_Ioc le_rfl),
       lintegral_cdf_balance hf.nonneg hfi hxm hf1 hmean,
-      ← Ioc_union_Ioi_eq_Ioi hr.le, lintegral_union measurableSet_Ioi Ioc_disjoint_Ioi_same,
-      add_right_comm, ← lintegral_add_left' h1G_meas.restrict]
-    refine le_trans (le_of_eq ?_) le_self_add
-    calc ENNReal.ofReal r = ∫⁻ _ in Ioc 0 r, (1 : ℝ≥0∞) := by simp [Real.volume_Ioc]
-      _ = ∫⁻ x in Ioc 0 r, (ENNReal.ofReal (1 - G x) + ENNReal.ofReal (G x)) := by
-          refine setLIntegral_congr_fun measurableSet_Ioc fun x _ => ?_
-          rw [← ENNReal.ofReal_add (sub_nonneg.2 (hG_le1 x)) (hG_lc.nonneg x)]
-          simp
-  have hup : ∫⁻ x in Iic r, ENNReal.ofReal (G x) ≤ ENNReal.ofReal (G 0 * exp 1 / c) := by
-    calc ∫⁻ x in Iic r, ENNReal.ofReal (G x)
-        ≤ ∫⁻ x in Iic r, ENNReal.ofReal (G 0 * exp (c * x)) :=
-          setLIntegral_mono_ae' measurableSet_Iic (.of_forall fun x _ =>
-            ENNReal.ofReal_le_ofReal (hG_exp x))
-      _ = ENNReal.ofReal (∫ x in Iic r, G 0 * exp (c * x)) :=
-          (ofReal_integral_eq_lintegral_ofReal
-            ((integrableOn_exp_mul_Iic hc r).const_mul (G 0))
-            (.of_forall fun _ => by positivity)).symm
-      _ = ENNReal.ofReal (G 0 * exp 1 / c) := by
-          rw [integral_const_mul, integral_exp_mul_Iic hc r, mul_inv_cancel₀ hc.ne', mul_div_assoc]
-  have hineq := (ENNReal.ofReal_le_ofReal_iff (by positivity)).1 (hlow.trans hup)
-  rw [show r = 1 / c from (one_div c).symm, div_le_div_iff_of_pos_right hc] at hineq
-  rw [exp_neg]
-  exact (inv_le_iff_one_le_mul₀ (exp_pos 1)).2 (by linarith)
+      ← Ioc_union_Ioi_eq_Ioi (inv_pos.2 hc).le,
+      lintegral_union measurableSet_Ioi Ioc_disjoint_Ioi_same, add_right_comm,
+      ← lintegral_add_left' (f := fun x => ENNReal.ofReal (1 - G x))
+        (aemeasurable_const.sub hG_mono.measurable.aemeasurable).ennreal_ofReal.restrict]
+    refine le_trans ?_ le_self_add
+    simpa [Real.volume_Ioc] using (setLIntegral_one (Ioc 0 c⁻¹) (μ := volume)).symm.trans_le
+      (setLIntegral_mono' measurableSet_Ioc fun x _ => by
+        simpa using ENNReal.ofReal_add_le (p := 1 - G x) (q := G x))
+  have hup : ∫⁻ x in Iic c⁻¹, ENNReal.ofReal (G x) ≤ ENNReal.ofReal (G 0 * exp 1 / c) :=
+    (setLIntegral_mono_ae' measurableSet_Iic (.of_forall fun x _ =>
+      ENNReal.ofReal_le_ofReal (by simpa using hG_exp x))).trans_eq <| by
+      rw [← ofReal_integral_eq_lintegral_ofReal
+          ((integrableOn_exp_mul_Iic hc c⁻¹).const_mul (G 0)) (.of_forall fun _ => by positivity),
+        integral_const_mul, integral_exp_mul_Iic hc c⁻¹, mul_inv_cancel₀ hc.ne', mul_div_assoc]
+  have hineq := mul_le_mul_of_nonneg_right
+    ((ENNReal.ofReal_le_ofReal_iff (by positivity)).1 (hlow.trans hup)) hc.le
+  rw [inv_mul_cancel₀ hc.ne', div_mul_cancel₀ _ hc.ne'] at hineq
+  exact (exp_neg 1).symm ▸ (inv_le_iff_one_le_mul₀ (exp_pos 1)).2 hineq
 
-/-- **Lovász–Vempala Lemma 5.4 (1D lower tail)**: for every integrable log-concave probability
-density `f : ℝ → ℝ`, the left halfline `(-∞, μ]` ending at the mean `μ = ∫ t, t * f t` carries
-mass at least `Real.exp (-1)` ([LovaszVempala2007], Lemma 5.4, p. 16). -/
+/-- For every integrable log-concave probability density `f : ℝ → ℝ`, the left halfline
+`(-∞, μ]` ending at the mean `μ = ∫ t, t * f t` carries mass at least `Real.exp (-1)`
+(unregistered foundational step, reflected lower-tail form after [LovaszVempala2007], Lemma 5.4,
+p. 16, which states the upper-tail form `P(X ≥ E X) ≥ 1 / e`). -/
 theorem IsLogconcave.exp_neg_one_le_setIntegral_Iic_mean {f : ℝ → ℝ} (hf : IsLogconcave f)
     (hfi : Integrable f) (hf1 : ∫ x, f x = 1) :
     exp (-1) ≤ ∫ x in Iic (∫ t, t * f t), f x := by
   let m : ℝ := ∫ t, t * f t
-  let g : ℝ → ℝ := fun x => f (x + m)
-  have hg_lc : IsLogconcave g :=
-    hf.comp_affineMap (AffineMap.id ℝ ℝ + AffineMap.const ℝ ℝ m)
-  have hg_int : Integrable g := hfi.comp_add_right m
-  have hg1 : ∫ x, g x = 1 := (integral_add_right_eq_self f m).trans hf1
   have hxm : Integrable (fun t => t * f t) := by
     simpa [smul_eq_mul, mul_comm] using hf.integrable_smul_id hfi
-  have hg_mean : ∫ x, x * g x = 0 := by
-    have hshift : ∫ x, (x + m - m) * f (x + m) = ∫ t, (t - m) * f t :=
-      integral_add_right_eq_self (fun t => (t - m) * f t) m
-    simp only [add_sub_cancel_right] at hshift
-    rw [hshift, show (fun t => (t - m) * f t) = fun t => t * f t - m * f t by ext; ring,
-      integral_sub hxm (hfi.const_mul m), integral_const_mul, hf1, mul_one, sub_self]
-  have hshift_Iic : ∫ x in Iic (0 : ℝ), g x = ∫ x in Iic m, f x := by
-    have hpre : (fun x : ℝ => x + m) ⁻¹' Iic m = Iic 0 := by
-      ext x
-      simp
-    simpa only [hpre] using (measurePreserving_add_right volume m).setIntegral_preimage_emb
+  have hg_mean : ∫ x, x * f (x + m) = 0 := by
+    have hsub : ∫ t, (t - m) * f t = 0 := by
+      simp [sub_mul, integral_sub hxm (hfi.const_mul m), integral_const_mul, hf1, m]
+    simpa [add_sub_cancel_right] using
+      (integral_add_right_eq_self (fun t => (t - m) * f t) m).trans hsub
+  have hshift_Iic : ∫ x in Iic (0 : ℝ), f (x + m) = ∫ x in Iic m, f x := by
+    simpa using (measurePreserving_add_right volume m).setIntegral_preimage_emb
       (MeasurableEquiv.addRight m).measurableEmbedding f (Iic m)
-  exact hshift_Iic ▸ exp_neg_one_le_setIntegral_Iic_zero hg_lc hg_int hg1 hg_mean
+  exact hshift_Iic ▸ exp_neg_one_le_setIntegral_Iic_zero
+    (hf.comp_affineMap (AffineMap.id ℝ ℝ + AffineMap.const ℝ ℝ m)) (hfi.comp_add_right m)
+    ((integral_add_right_eq_self f m).trans hf1) hg_mean
 
-/-- **Lovász–Vempala Lemma 5.4 (1D upper tail)**: for every integrable log-concave probability
-density `f : ℝ → ℝ`, the right halfline `[μ, ∞)` starting at the mean `μ = ∫ t, t * f t` carries
-mass at least `Real.exp (-1)` ([LovaszVempala2007], Lemma 5.4, p. 16). -/
+/-- For every integrable log-concave probability density `f : ℝ → ℝ`, the right halfline
+`[μ, ∞)` starting at the mean `μ = ∫ t, t * f t` carries mass at least `Real.exp (-1)`
+(unregistered foundational step after [LovaszVempala2007], Lemma 5.4, p. 16). -/
 theorem IsLogconcave.exp_neg_one_le_setIntegral_Ici_mean {f : ℝ → ℝ} (hf : IsLogconcave f)
     (hfi : Integrable f) (hf1 : ∫ x, f x = 1) :
     exp (-1) ≤ ∫ x in Ici (∫ t, t * f t), f x := by
@@ -1167,17 +910,17 @@ theorem IsLogconcave.exp_neg_one_le_setIntegral_Ici_mean {f : ℝ → ℝ} (hf :
   have hg_lc : IsLogconcave g :=
     hf.comp_affineMap (-(LinearMap.id (R := ℝ) (M := ℝ))).toAffineMap
   have hg_int : Integrable g := hfi.comp_neg
-  have hg1 : ∫ x, g x = 1 := (integral_neg_real f).trans hf1
+  have hg1 : ∫ x, g x = 1 := (integral_neg_eq_self f volume).trans hf1
   have hgm : ∫ t, t * g t = -(∫ t, t * f t) := by
-    simpa [g, neg_mul, integral_neg] using integral_neg_real (fun t => (-t) * f t)
+    simpa [g, neg_mul, integral_neg] using integral_neg_eq_self (fun t => (-t) * f t) volume
   have hres := hg_lc.exp_neg_one_le_setIntegral_Iic_mean hg_int hg1
   rw [hgm, integral_comp_neg_Iic, neg_neg] at hres
   exact hres.trans_eq integral_Ici_eq_integral_Ioi.symm
 
-/-- **Lovász–Vempala Lemma 5.12 (Grünbaum's inequality)**: for every integrable log-concave
-probability density `f : E → ℝ` on a finite-dimensional real normed space (with additive Haar
-measure `μ`), any closed halfspace `{x | c ≤ ℓ x}` containing the centroid `∫ y, f y • y ∂μ` has
-integral at least `Real.exp (-1)` ([LovaszVempala2007], Lemma 5.12, p. 24). -/
+/-- For every integrable log-concave probability density `f : E → ℝ` on a finite-dimensional real
+normed space (with additive Haar measure `μ`), any closed halfspace `{x | c ≤ ℓ x}` containing the
+centroid `∫ y, f y • y ∂μ` has integral at least `Real.exp (-1)` (unregistered foundational step
+after [LovaszVempala2007], Lemma 5.12, p. 24). -/
 theorem IsLogconcave.exp_neg_one_le_setIntegral_halfspace {E : Type*}
     [NormedAddCommGroup E] [NormedSpace ℝ E] [FiniteDimensional ℝ E]
     [MeasurableSpace E] [BorelSpace E] {f : E → ℝ} (hf : IsLogconcave f)
@@ -1192,15 +935,15 @@ theorem IsLogconcave.exp_neg_one_le_setIntegral_halfspace {E : Type*}
   · simp only [h0, LinearMap.zero_apply, le_refl, ofPred_true, Measure.restrict_univ, hf1]
     exact exp_le_one_iff.2 (by norm_num)
   obtain ⟨g, hg_lc, hg_int, hmap⟩ := hf.exists_density_map_affineMap (ν := volume) hfi
-    ℓ.toAffineMap (linearMap_toAffineMap_surjective h0)
+    ℓ.toAffineMap (ℓ.surjective h0)
   have hℓ_cont : Continuous ℓ := LinearMap.continuous_of_finiteDimensional ℓ
   let νf := μ.withDensity (fun x => ENNReal.ofReal (f x))
   let νg := volume.withDensity (fun t => ENNReal.ofReal (g t))
   have hmap' : νf.map ℓ = νg := hmap
   have hfm : AEMeasurable (fun x => ENNReal.ofReal (f x)) μ :=
-    (hf.nullMeasurable μ).aemeasurable.ennreal_ofReal
+    hfi.aemeasurable.ennreal_ofReal
   have hgm : AEMeasurable (fun t => ENNReal.ofReal (g t)) volume :=
-    (hg_lc.nullMeasurable volume).aemeasurable.ennreal_ofReal
+    hg_int.aemeasurable.ennreal_ofReal
   have hset (s : Set ℝ) (hs : MeasurableSet s) :
       ∫ t in s, g t = ∫ x in ℓ ⁻¹' s, f x ∂μ := by
     have hm_eq := congrArg (fun m => m s) hmap'
@@ -1289,25 +1032,18 @@ private example :
           ext x
           by_cases hx : (-1 : ℝ) ≤ x <;> simp [f, hx],
       integral_indicator measurableSet_Ici, integral_Ici_eq_integral_Ioi]
-    have hlim := intervalIntegral_tendsto_integral_Ioi (-1 : ℝ) hxm tendsto_id
-    have heval (b : ℝ) : ∫ x in (-1 : ℝ)..b, x * exp (-(x + 1)) = -(b + 1) * exp (-(b + 1)) := by
-      have hd : ∀ x ∈ uIcc (-1 : ℝ) b,
-          HasDerivAt (fun t => -(t + 1) * exp (-(t + 1))) (x * exp (-(x + 1))) x := fun x _ => by
-        have h1 : HasDerivAt (fun t => -(t + 1)) (-1) x := ((hasDerivAt_id x).add_const 1).neg
-        exact (h1.mul h1.exp).congr_deriv (by ring)
-      rw [intervalIntegral.integral_eq_sub_of_hasDerivAt hd
-        ((continuous_id.mul (by fun_prop)).intervalIntegrable _ _)]
-      simp
-    simp_rw [heval] at hlim
+    have hd : ∀ x ∈ Ici (-1 : ℝ),
+        HasDerivAt (fun t => -(t + 1) * exp (-(t + 1))) (x * exp (-(x + 1))) x := fun x _ => by
+      have h1 : HasDerivAt (fun t => -(t + 1)) (-1) x := ((hasDerivAt_id x).add_const 1).neg
+      exact (h1.mul h1.exp).congr_deriv (by ring)
     have h0 : Tendsto (fun u : ℝ => u * exp (-u)) atTop (𝓝 0) := by
       simpa using tendsto_pow_mul_exp_neg_atTop_nhds_zero 1
-    have hshift : Tendsto (fun x : ℝ => x + 1) atTop atTop :=
-      tendsto_id.atTop_add tendsto_const_nhds
     have h0' : Tendsto (fun x : ℝ => -(x + 1) * exp (-(x + 1))) atTop (𝓝 0) := by
-      have ht := (h0.comp hshift).neg
+      have ht := (h0.comp (tendsto_id.atTop_add tendsto_const_nhds :
+        Tendsto (fun x : ℝ => x + 1) atTop atTop)).neg
       rw [neg_zero] at ht
-      exact ht.congr fun x => by dsimp only [Function.comp_apply, Pi.neg_apply]; rw [neg_mul]
-    exact tendsto_nhds_unique hlim h0'
+      exact ht.congr fun x => by dsimp only [Function.comp_apply, Pi.neg_apply, id_eq]; ring_nf
+    simpa using integral_Ioi_of_hasDerivAt_of_tendsto' hd hxm h0'
   exact ⟨hlc, hf1, hmean, htail⟩
 
 end Witnesses
