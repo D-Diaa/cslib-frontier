@@ -3909,6 +3909,14 @@ John D. Dixon and Brian Mortimer.
 Graduate Texts in Mathematics 163, Springer, New York, 1996 (bibliography key `DixonMortimer1996`). https://doi.org/10.1007/978-1-4612-0731-3 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
 Cited in [SupportTheorem.lean](../CslibFrontier/Computability/Circuit/Boolean/SymmetricCircuit/SupportTheorem.lean) for Bochert's bound and small-index subgroup structure in symmetric groups.
 
+<a id="dlmf"></a>
+## dlmf
+
+National Institute of Standards and Technology (NIST).
+*NIST Digital Library of Mathematical Functions* (bibliography key `DLMF`). https://dlmf.nist.gov/ . Chapter 19 (Elliptic Integrals, §§19.8 and 19.12, Release 1.2.8 of 2026-09-15 in `references.bib`) is cited in [AGMIntegral.lean](../CslibFrontier/Foundations/Analysis/SpecialFunctions/AGMIntegral.lean), [AGMAsymptotics.lean](../CslibFrontier/Foundations/Analysis/SpecialFunctions/AGMAsymptotics.lean), [ArithmeticGeometricMean.lean](../CslibFrontier/Foundations/Analysis/SpecialFunctions/ArithmeticGeometricMean.lean), and [SharpFilterOrder.lean](../CslibFrontier/Foundations/Analysis/ExtremalLength/SharpFilterOrder.lean) (Chapter 19 pages were not re-checked in this pass).
+Chapter 5 (Gamma Function) was checked firsthand on 2026-12-18 UTC against https://dlmf.nist.gov/5.2 , https://dlmf.nist.gov/5.4 , https://dlmf.nist.gov/5.5 , https://dlmf.nist.gov/5.6 , and https://dlmf.nist.gov/5.11 (Version 1.2.9, release date 2026-12-15): §5.2(i) Eq. 5.2.1 (Euler integral representation for `Re z > 0`), §5.4(i) Eq. 5.4.4 (`|Γ(1/2 + iy)|² = π / cosh(π y)`) and Eq. 5.4.6 (`Γ(1/2) = π^{1/2}`), §5.5(i) Eq. 5.5.1 (`Γ(z + 1) = z Γ(z)`) and §5.5(ii) Eq. 5.5.3 (reflection formula), §5.6(ii) Eq. 5.6.6 (`|Γ(x + iy)| ≤ |Γ(x)|` for `x ≠ 0, -1, ...`) and Eq. 5.6.9 (half-plane upper bound), and §5.11(i)–(ii) Eqs. 5.11.3 and 5.11.10–5.11.11 (Stirling expansions and error bounds in `|ph z| ≤ π / 2`).
+Cited in [StripBounds.lean](../CslibFrontier/Foundations/Analysis/SpecialFunctions/Gamma/StripBounds.lean) (`norm_le_Gamma_re` for `0 < z.re` via Eq. 5.2.1, `norm_le_strip`, and explicit-constant right-half-plane Stirling and `Gammaℝ` finite-order bounds) and [CriticalLineDecay.lean](../CslibFrontier/Foundations/Analysis/SpecialFunctions/Gamma/CriticalLineDecay.lean) (`gamma_half_vertical_norm_sq` matching Eq. 5.4.4, and `gamma_half_vertical_norm_le_exp`).
+
 <a id="dodisrabin2007"></a>
 ## dodisrabin2007
 
