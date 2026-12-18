@@ -8440,6 +8440,14 @@ Or Meir.
 *Computational Complexity* 29(1), article 4, 2020 (bibliography key `Meir2020`). https://doi.org/10.1007/s00037-020-00194-8 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem numbers are attributed here.
 Cited in [XorPeriodAndMuxSensitivityKRW.lean](../CslibFrontier/Computability/Communication/XorPeriodAndMuxSensitivityKRW.lean) for the multiplexor KRW relation `KWMuxCompose`.
 
+<a id="mellin1910"></a>
+## mellin1910
+
+Hjalmar Mellin.
+"Abriß einer einheitlichen Theorie der Gamma- und der hypergeometrischen Funktionen."
+*Mathematische Annalen* 68, 305–337, 1910 (bibliography key `Mellin1910`). http://resolver.sub.uni-goettingen.de/purl?PID=PPN235181684_0068|LOG_0032 . Checked against the GDZ digitized scan (`PPN235181684_0068/LOG_0032`, 34 PDF pages, SHA-256 `e8b057b1d7b263e860183b6b0c52594761d6e69f44aadc899e5d15b1a255df11`) for section 7 eqs. (42)–(43) (printed p. 317, PDF p. 14), section 8 Satz I–II eqs. (44)–(54) (printed pp. 318–321, PDF pp. 15–18), and section 8 Satz I'–II' eqs. (55)–(63) (printed pp. 321–323, PDF pp. 18–20).
+Cited in [BilateralInversion.lean](../CslibFrontier/Foundations/Analysis/LaplaceTransform/BilateralInversion.lean) for vertical-line Mellin and bilateral Laplace inversion (`laplaceIntegralCpowTrunc_tendsto_of_integrable_local_quotient`, `laplaceInvLineTrunc_tendsto_laplaceTransformBilateral_eq`, `continuous_laplaceIntegral_verticalLine_add_of_integrable`, `continuous_laplaceIntegral_verticalLine_of_integrable`), obtained from Mellin's `t^{-z}` formula under the exponential change of variables `t = exp (-y)` (`f (log x)`) under global weighted `L^1` integrability and a local quotient integrability condition around `log x` (in place of Mellin's analyticity / `|t^z F(z)|` integrability conditions).
+
 <a id="menger27"></a>
 ## menger27
 
@@ -10077,6 +10085,14 @@ In [OrderMatching.lean](../CslibFrontier/GameTheory/PredictionMarket/OrderMatchi
 In [IndivisibleMatching.lean](../CslibFrontier/GameTheory/PredictionMarket/IndivisibleMatching.lean), Example 26.4 (`exampleTwoEventOrders_mem_IndivisibleOrderMatching`), native `NP`-completeness of `O(log n)`-event indivisible matching for every nontrivial state bound `2 ≤ C * 2 ^ c` (`LogBoundedIndivisibleOrderMatching_npComplete`, Theorem 26.7(i)), and native `Σ₂ᵖ`-completeness of general indivisible matching (`IndivisibleOrderMatching_sigmaPComplete_two`, Theorem 26.7(ii)) are proved on `encOrderList`; for Theorem 26.6(i), `LogBoundedDivisibleOrderMatching C c` reduces unconditionally in polynomial time to `LPFeasibility` (`polyTimeReducible_LogBoundedDivisibleOrderMatching_LPFeasibility`), placing it unconditionally in `NP ∩ coNP`, while unconditional `P`-membership awaits `LPFeasibility ∈ P` under [#7789](https://github.com/cslib-community/cslib-frontier/issues/7789).
 In [BayesianNetworkMarket.lean](../CslibFrontier/GameTheory/PredictionMarket/BayesianNetworkMarket.lean), §26.3 (p. 658) and §26.3.2 (pp. 661–662) formalize the `2 ^ m` complete-market security lower bound (`complete_market_card_ge`), Bayesian network DAG factorizations (`BayesNetDAG`, `BNCPT`, `BNCPT.sum_jointProb_eq_one`, `BNCPT.sum_jointProb_event_eq`), exact `∑ k, 2 ^ |pa(k)| ≤ m * 2 ^ D` compact security counts, CARA Arrow–Debreu equilibrium optimality and Pareto optimality (`caraEqAllocation_paretoOptimal`), operational completeness of moralized family-clique markets (`cara_bnFamily_operationallyComplete`) and moral-DAG conditional markets (`cara_bnCond_operationallyComplete_of_isMoral`), and the 3-node collider sharpness counterexample (`collider_caraEq_notMem_bnCondSpan`).
 In [BooleanAggregation.lean](../CslibFrontier/GameTheory/PredictionMarket/BooleanAggregation.lean), initial common knowledge is taken to be the positive-probability support `priorSupport P = {y | 0 < P y}` so that every conditional expectation on `Sʳ` has strictly positive conditioning mass, and `commonKnowledge f P x r` indexes the common-knowledge set `Sʳ` after `r` rounds of trading so that `Sⁿ = S^∞` and `roundPrice f P Sⁿ x = f x` after at most `n` rounds.
+
+<a id="perron1908"></a>
+## perron1908
+
+Oskar Perron.
+"Zur Theorie der Dirichletschen Reihen."
+*Journal für die reine und angewandte Mathematik* 134, 95–143, 1908 (bibliography key `Perron1908`). http://resolver.sub.uni-goettingen.de/purl?PID=PPN243919689_0134|LOG_0008 . Checked against the GDZ digitized scan (`PPN243919689_0134/LOG_0008`, 50 PDF pages, SHA-256 `2870f800d242b9ed616f1b3d0cd88307ae755bd0a160ed7e1a8aaa22be24ba59`) for section 5 eqs. (34)–(38) (printed pp. 122–124, PDF pp. 29–31), specifically eq. (35) on printed p. 122 (PDF p. 29) for the symmetric principal-value vertical-line limit `lim_{h -> infty} int_{a-ih}^{a+ih}`.
+Cited in [DirichletSincKernel.lean](../CslibFrontier/Foundations/Analysis/LaplaceTransform/DirichletSincKernel.lean) (`fourierInvTrunc`, `fourierInvTrunc_tendsto_of_sinc_kernel`, `sinc_kernel_tendsto_of_integrable_local_quotient`) and [BilateralInversion.lean](../CslibFrontier/Foundations/Analysis/LaplaceTransform/BilateralInversion.lean) (`laplaceInvLineTrunc`, `laplaceIntegralCpowTrunc`, `laplaceIntegralCpowTrunc_tendsto_of_integrable_local_quotient`) for the symmetric principal-value vertical-line truncation on `(-T)..T`; Perron's specific Dirichlet-series partial-sum evaluation for `(n / x)^s / s` lies beyond these continuous `L^1` / local-quotient inversion statements.
 
 <a id="perron1927"></a>
 ## perron1927

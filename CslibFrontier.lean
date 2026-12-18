@@ -3588,6 +3588,7 @@ public import CslibFrontier.Computability.Probabilistic.BoundedUniform
 public import CslibFrontier.Foundations.Combinatorics.PartitionCount.Basic
 public import CslibFrontier.Foundations.Analysis.Lattice.ClassicalSphericalDesigns
 public import CslibFrontier.Probability.PMF.RealExpect
+public import CslibFrontier.Foundations.Analysis.LaplaceTransform.BilateralInversion
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.StrongProduct
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.ConfigurationGraph.RadixRounds
 public import CslibFrontier.Crypto.Computational.SakaiKasaharaIBE
@@ -9621,6 +9622,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Wo
 public import CslibFrontier.Foundations.Data.MvPolynomial.LowestComponent
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Vertices
 public import CslibFrontier.Computability.Complexity.Problems.SAT.Planar.PairedGeometry
+public import CslibFrontier.Foundations.Analysis.LaplaceTransform.DirichletSincKernel
 public import CslibFrontier.Crypto.Computational.PointchevalSandersSig.Word
 public import CslibFrontier.Crypto.Protocols.Cipher.LubyRackoff
 public import CslibFrontier.Crypto.Computational.StrongRSA
