@@ -32,7 +32,7 @@ open Cslib.Crypto.SIS.MR07
 namespace Cslib.Crypto.LWE.ExtendedLWE
 
 public section
-instance countable_gridLattice (m q : ℕ) : Countable (gridLattice m q) :=
+scoped instance countable_gridLattice (m q : ℕ) : Countable (gridLattice m q) :=
   TopologicalSpace.separableSpace_iff_countable.mp inferInstance
 
 /-! ## Section 2: Unimodular Basis, Grid Lattice, and Measure Product Helpers -/
@@ -208,9 +208,9 @@ private lemma map_prod_assoc {α β γ : Type*} [MeasurableSpace α] [Measurable
     · simp [ha]
   rw [hin, lintegral_indicator hA, setLIntegral_const, mul_comm]
 
-instance instIsProbabilityMeasureVolumeUnitAddCircle :
+scoped instance instIsProbabilityMeasureVolumeUnitAddCircle :
     IsProbabilityMeasure (volume : Measure UnitAddCircle) :=
-  ⟨by simp [AddCircle.measure_univ]⟩
+  isProbabilityMeasure_volume_unitAddCircle
 
 lemma map_prod_assoc_symm {α β γ : Type*} [MeasurableSpace α] [MeasurableSpace β]
     [MeasurableSpace γ] (μ₁ : Measure α) (μ₂ : Measure β) (μ₃ : Measure γ)
@@ -245,15 +245,14 @@ private lemma map_prod_swap_mid {α₁ α₂ β₁ β₂ : Type*} [MeasurableSpa
     ← Measure.prod_apply hA, ← Measure.prod_apply hB]
 
 lemma prod_map_right {α β γ : Type*} [MeasurableSpace α] [MeasurableSpace β]
-    [MeasurableSpace γ] (μ : Measure α) (ν : Measure β) [IsProbabilityMeasure ν]
+    [MeasurableSpace γ] (μ : Measure α) (ν : Measure β) [IsFiniteMeasure ν]
     {g : β → γ} (hg : Measurable g) :
     μ.prod (ν.map g) = (μ.prod ν).map (Prod.map id g) := by
-  have _ : IsProbabilityMeasure (ν.map g) :=
-    (Measure.isProbabilityMeasure_map_iff hg.aemeasurable).mpr inferInstance
+  have _ : IsFiniteMeasure (ν.map g) := Measure.isFiniteMeasure_map ν g
   rw [← Measure.map_prod_map μ ν measurable_id hg, Measure.map_id]
 
 lemma prod_map_left {α β γ : Type*} [MeasurableSpace α] [MeasurableSpace β]
-    [MeasurableSpace γ] (μ : Measure α) (ν : Measure β) [IsProbabilityMeasure ν]
+    [MeasurableSpace γ] (μ : Measure α) (ν : Measure β) [SigmaFinite ν]
     {f : α → γ} (hf : Measurable f) :
     (μ.map f).prod ν = (μ.prod ν).map (Prod.map f id) := by
   rw [← Measure.map_prod_map μ ν hf measurable_id, Measure.map_id]
@@ -316,7 +315,7 @@ private lemma pi_prod_eq_map_pi_prod {α β : Type*} [MeasurableSpace α] [Measu
   rw [Measure.prod_apply (hS i)]
 
 /-- Equivalence splitting `Fin m → α` into head (`j = 0`) and tail (`Fin (m - 1)`). -/
-@[expose] noncomputable def finProdTailSplit {α : Type*} (m : ℕ) [NeZero m] :
+@[expose] def finProdTailSplit {α : Type*} (m : ℕ) [NeZero m] :
     (α × (Fin (m - 1) → α)) ≃ (Fin m → α) :=
   { toFun := fun p j => if hj : j.val = 0 then p.fst else p.snd ⟨j.val - 1, by omega⟩
     invFun := fun a => (a ⟨0, NeZero.pos m⟩, fun k => a ⟨k.val + 1, by omega⟩)
@@ -332,7 +331,7 @@ private lemma pi_prod_eq_map_pi_prod {α β : Type*} [MeasurableSpace α] [Measu
       · congr 1; exact Fin.ext (by dsimp; omega) }
 
 /-- Sum equivalence splitting `Fin m` into `0` (`Unit`) and `Fin (m - 1)`. -/
-@[expose] noncomputable def unitFinPredEquiv (m : ℕ) [NeZero m] : Unit ⊕ Fin (m - 1) ≃ Fin m where
+@[expose] def unitFinPredEquiv (m : ℕ) [NeZero m] : Unit ⊕ Fin (m - 1) ≃ Fin m where
   toFun := Sum.elim (fun _ => ⟨0, NeZero.pos m⟩) (fun k => ⟨k.val + 1, by omega⟩)
   invFun j := if hj : j.val = 0 then Sum.inl () else Sum.inr ⟨j.val - 1, by omega⟩
   left_inv x := by rcases x with _ | k <;> simp
@@ -669,12 +668,12 @@ private lemma isProbabilityMeasure_extLWERedStep {m n : ℕ} (q : ℕ) (z : Fin 
     inferInstance
 
 /-- Reduction Markov kernel mapping first-is-errorless LWE samples `(a'_j, b'_j)_{j < m}` to
-`extLWE` samples `(a_i, b_i)_{i < m}, hint` using quality-`ξ` unimodular basis `U`. -/
-@[expose] noncomputable def extLWERedKernel {m n : ℕ} (q : ℕ) (_z : Fin m → ℤ)
+`extLWE` samples `(a_i, b_i)_{i < m}, hint` using quality-`ξ` unimodular basis `U` and hint `z`. -/
+@[expose] noncomputable def extLWERedKernel {m n : ℕ} (q : ℕ) (z : Fin m → ℤ)
     {ξ α s_p : ℝ} (U : Matrix (Fin m) (Fin m) ℤ) (hs_p : 0 < s_p)
     (x_fe : Fin m → (Fin n → ZMod q) × UnitAddCircle) :
     Measure ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) :=
-  (gaussianVec (sigmaF ξ α U)).bind fun f => extLWERedStep q _z U hs_p (x_fe, f)
+  (gaussianVec (sigmaF ξ α U)).bind fun f => extLWERedStep q z U hs_p (x_fe, f)
 
 lemma measurable_extLWERedKernel {m n : ℕ} (q : ℕ) [NeZero q] (z : Fin m → ℤ)
     {ξ α s_p : ℝ} (U : Matrix (Fin m) (Fin m) ℤ) (hs_p : 0 < s_p) :

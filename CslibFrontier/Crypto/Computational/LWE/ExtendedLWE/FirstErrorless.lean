@@ -18,10 +18,6 @@ public import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.SmithNormalForm
 import CslibFrontier.Probability.PMF.ToMeasure
-import CslibFrontier.Probability.PMF.Uniform
-import Mathlib.Data.Nat.Factorization.Basic
-import Mathlib.Data.ZMod.Units
-import Mathlib.MeasureTheory.Constructions.Pi
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -102,11 +98,8 @@ namespace Cslib.Crypto.LWE.ExtendedLWE
 private instance instDiscreteMeasurableSpaceZMod (q : ℕ) : DiscreteMeasurableSpace (ZMod q) :=
   ⟨fun _ => trivial⟩
 
-private instance instMeasurableSingletonClassUnitAddCircle :
-    MeasurableSingletonClass UnitAddCircle :=
-  inferInstance
-
-private theorem isProbabilityMeasure_volume_unitAddCircle :
+/-- `volume` on `UnitAddCircle` is a probability measure. -/
+theorem isProbabilityMeasure_volume_unitAddCircle :
     IsProbabilityMeasure (volume : Measure UnitAddCircle) := by
   have _ : Fact ((0 : ℝ) < 1) := ⟨zero_lt_one⟩
   exact ⟨by simp [AddCircle.measure_univ]⟩
@@ -194,8 +187,8 @@ end ZModCircle
 
 section BadEventBounds
 
-/-- Greatest common divisor of the canonical `{0, ..., q - 1}` coordinates of
-`a : Fin n → ZMod q`. -/
+/-- Greatest common divisor of the canonical `ZMod.val` representatives of `a : Fin n → ZMod q`.
+-/
 @[expose] def vecGcd {n q : ℕ} (a : Fin n → ZMod q) : ℕ :=
   Finset.univ.gcd fun i => (a i).val
 
@@ -547,7 +540,7 @@ instance isProbabilityMeasure_lweUnif (k m q : ℕ) [NeZero q] :
     Measure.pi fun _ : Fin m => torusLWELaw q s φ
 
 /-- Packed `Fin m`-tuple uniform first-is-errorless LWE distribution (`1 ≤ m`): coordinate `0` lies
-in `T_q^n × T_q` and coordinates `1..m-1` lie in `T_q^n × T`. -/
+in `ℤ_q^n × ℤ_q` and coordinates `1..m-1` lie in `ℤ_q^n × T`. -/
 @[expose] noncomputable def firstErrorlessUnifVec (n m q : ℕ) [NeZero q] [NeZero m] :
     Measure (Fin m → (Fin n → ZMod q) × UnitAddCircle) :=
   (firstErrorlessUnif n (m - 1) q).map fun p =>
@@ -556,7 +549,7 @@ in `T_q^n × T_q` and coordinates `1..m-1` lie in `T_q^n × T`. -/
       omega⟩
 
 /-- Packed `Fin m`-tuple fixed-secret first-is-errorless LWE distribution (`1 ≤ m`): coordinate `0`
-is errorless and coordinates `1..m-1` carry error `φ`. -/
+is errorless over `ℤ_q^n × ℤ_q` and coordinates `1..m-1` carry error `φ`. -/
 @[expose] noncomputable def firstErrorlessRealVec {n : ℕ} (m q : ℕ) [NeZero q] [NeZero m]
     (s : Fin n → ZMod q) (φ : Measure UnitAddCircle) :
     Measure (Fin m → (Fin n → ZMod q) × UnitAddCircle) :=
@@ -1026,7 +1019,7 @@ private theorem map_firstErrorlessTransform_pi {k m q : ℕ} [NeZero q]
       Measure.pi fun _ : Fin m => ν' from congrArg Measure.pi (funext fun _ => hsingle),
     Measure.dirac_prod]
 
-/-- **Lemma 4.3 (Uniform case conditioned on coprime `a'`)**: pushing `lweUnif k m q` through
+/-- **Lemma 4.3 (Uniform case conditioned on invertible `U`)**: pushing `lweUnif k m q` through
 `firstErrorlessRedKernel U a'` gives `firstErrorlessUnifAt m q a'` identically. -/
 theorem firstErrorless_cond_unif_eq {k m q : ℕ} [NeZero q]
     (a' : Fin (k + 1) → ZMod q) (U : Matrix (Fin (k + 1)) (Fin (k + 1)) (ZMod q))
@@ -1245,7 +1238,7 @@ private theorem measurable_integral_redKernel {k m q : ℕ} [NeZero q]
   exact hA_meas.comp ((measurable_firstErrorlessTransform U a').comp
     (measurable_const.prodMk measurable_id))
 
-/-- `firstErrorlessReduceDist` preserves `[0, 1]`-boundedness and measurability of `A`. -/
+/-- `firstErrorlessReduceDist` preserves `[0, 1]`-boundedness of `A`. -/
 theorem firstErrorlessReduceDist_mem_Icc {k m q : ℕ} [NeZero q]
     (Ufn : ∀ a' : Fin (k + 1) → ZMod q, Nat.Coprime (vecGcd a') q →
       Matrix (Fin (k + 1)) (Fin (k + 1)) (ZMod q))

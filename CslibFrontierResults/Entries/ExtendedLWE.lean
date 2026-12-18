@@ -29,7 +29,8 @@ register_result "blprs13-first-errorless-lwe" where
     k >= 0 (lifting to k + 1), sample count m >= 0, modulus q >= 1, and probability noise \
     measure phi on UnitAddCircle, with arbitrary measurable [0, 1]-bounded distinguisher A and \
     unimodular completion oracle Ufn. Proves exact advantage loss at most \
-    sum_{p prime, p | q} p^(-(k+1)) <= 2^(-(k+1)+2) without runtime bounds."
+    sum_{p prime, p | q} p^(-(k+1)) for all k >= 0 (firstErrorless_advantage_le), and \
+    <= 2^(-(k+1)+2) whenever k >= 1 (firstErrorless_advantage_le_two_pow), without runtime bounds."
   review := .recorded
 
 register_result "blprs13-extended-lwe" where
@@ -38,8 +39,8 @@ register_result "blprs13-extended-lwe" where
   sources := [
     { paper := BrakerskiLangloisPeikertRegevStehle2013, theorem := "Lemmas 4.7 and 4.8",
       locator := "Full version (arXiv:1306.0281v1 / ePrint 2013/069, 23 pp.), \
-        Section 2 Lemma 2.5 p. 7 and Section 4.2 Def. 4.4--4.5, Claim 4.6, \
-        Lemmas 4.7--4.8, pp. 15--17" }
+        Section 2 Lemma 2.5 p. 7 and Lemma 2.10 p. 9, Section 4.2 Def. 4.4--4.5, Claim 4.6, \
+        Lemmas 4.7--4.8, pp. 14--17" }
   ]
   theorems := [
     Cslib.Crypto.LWE.ExtendedLWE.firstErrorlessToExtLWE,
@@ -56,11 +57,13 @@ register_result "blprs13-extended-lwe" where
     Cslib.Crypto.LWE.ExtendedLWE.smoothingParameter_gridLattice_le
   ]
   scope := "Distributional reductions over Fin n -> ZMod q and gridLattice m q = q^(-1) Z^m \
-    for arbitrary n, m >= 1, q >= 1, quality-xi unimodular basis U (HasBasisQuality z xi), \
-    smoothing loss epsilon in (0, 1/2], and arbitrary secret law s_dist : PMF (Fin n -> ZMod q). \
-    Lemma 4.7 achieves total-variation advantage loss at most 4 * epsilon (tighter than BLPRS13's \
-    33 * epsilon / 2) for fixed z, arbitrary s_dist, two-stage adaptive stage1/stage2, \
-    log-threshold smoothing via Lemma 2.5, and binary z in {0, 1}^m (xi = 2 via Claim 4.6). \
-    Lemma 4.8 bounds t-secret extLWE advantage by t single-secret advantages for fixed and \
-    two-stage adaptive distinguishers; runtime bounds are outside this distributional scope."
+    for arbitrary n >= 0, m >= 1, q >= 1, quality-xi unimodular basis U (IsQualityBasis z xi U \
+    for fixed z, HasBasisQuality z xi for averaged z, and a.e. HasBasisQuality p.1 xi for \
+    adaptive stage1), smoothing loss epsilon in (0, 1/2], and arbitrary secret law \
+    s_dist : PMF (Fin n -> ZMod q). Lemma 4.7 achieves total-variation advantage loss at most \
+    4 * epsilon (tighter than BLPRS13's 33 * epsilon / 2) for fixed z, arbitrary s_dist, \
+    two-stage adaptive stage1/stage2, log-threshold smoothing via Lemma 2.5, and binary \
+    z in {0, 1}^m (xi = 2 via Claim 4.6). Lemma 4.8 bounds t-secret extLWE advantage by t \
+    single-secret advantages for fixed and two-stage adaptive distinguishers; runtime bounds are \
+    outside this distributional scope."
   review := .recorded

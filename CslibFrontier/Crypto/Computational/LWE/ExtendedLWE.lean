@@ -29,8 +29,9 @@ Definition 4.4) and the two core reductions of Section 4.2:
    (`firstErrorlessRealVec` / `firstErrorlessUnifVec` with continuous Gaussian noise
    `torusGaussian α`) to `extLWE` (`discreteGaussian (gridLattice m q) t 0` with
    `t = √((ξ * α)^2 + s_p^2)`), given a quality-`ξ` unimodular basis `U` (`IsQualityBasis z ξ U`).
-   Both real and uniform distributions match within total variation `4 * ε` (half-L1 advantage loss
-   `≤ 4 * ε ≤ 9 * ε / 2 ≤ 33 * ε / 2`), covering fixed-`z` and two-stage adaptive adversaries,
+   Both real and uniform distributions match within total variation `4 * ε` (so the half-L1
+   statistical advantage loss per side is at most `2 * ε`, summing to at most
+   `4 * ε ≤ 9 * ε / 2 ≤ 33 * ε / 2`), covering fixed-`z` and two-stage adaptive adversaries,
    together with the log-threshold corollary (`firstErrorlessToExtLWE_of_log_le`) and binary-`z`
    specialization (`firstErrorlessToExtLWE_binary`).
 3. **Lemma 4.8 (`extLWEHyb`)**: multi-secret hybrid (`t = 1 → t ≥ 1`) over any secret distribution
@@ -50,18 +51,18 @@ namespace Cslib.Crypto.LWE.ExtendedLWE
 
 public section
 /-- Pullback distinguisher on `FirstErrorless` induced by applying `extLWERedKernel` before `D`. -/
-noncomputable def extLWEReduceDist {m n : ℕ} (q : ℕ) (z : Fin m → ℤ) {ξ α s_p : ℝ}
+noncomputable def extLWEReduceDist {m n : ℕ} (q : ℕ) (z : Fin m → ℤ) (ξ α : ℝ) {s_p : ℝ}
     (U : Matrix (Fin m) (Fin m) ℤ) (hs_p : 0 < s_p)
     (D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ)
     (x_fe : Fin m → (Fin n → ZMod q) × UnitAddCircle) : ℝ :=
   ∫ y, D y ∂extLWERedKernel q z (ξ := ξ) (α := α) U hs_p x_fe
 
-lemma measurable_extLWEReduceDist {m n : ℕ} (q : ℕ) [NeZero q] (z : Fin m → ℤ) {ξ α s_p : ℝ}
-    (U : Matrix (Fin m) (Fin m) ℤ) (hs_p : 0 < s_p)
-    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ} (_ : Measurable D)
+lemma measurable_extLWEReduceDist {m n : ℕ} (q : ℕ) [NeZero q] (z : Fin m → ℤ) (ξ α : ℝ)
+    {s_p : ℝ} (U : Matrix (Fin m) (Fin m) ℤ) (hs_p : 0 < s_p)
+    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
     (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
-    Measurable (extLWEReduceDist (n := n) q z (ξ := ξ) (α := α) U hs_p D) := by
-  have heq : extLWEReduceDist (n := n) q z (ξ := ξ) (α := α) U hs_p D =
+    Measurable (extLWEReduceDist (n := n) q z ξ α U hs_p D) := by
+  have heq : extLWEReduceDist (n := n) q z ξ α U hs_p D =
       fun x_fe => (∑' y : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ,
         ENNReal.ofReal (D y) *
           extLWERedKernel q z (ξ := ξ) (α := α) U hs_p x_fe {y}).toReal := by
@@ -84,11 +85,11 @@ lemma measurable_extLWEReduceDist {m n : ℕ} (q : ℕ) [NeZero q] (z : Fin m �
       (measurable_extLWERedKernel q z U hs_p))
   exact hm_tsum.ennreal_toReal
 
-lemma extLWEReduceDist_mem_Icc {m n : ℕ} (q : ℕ) [NeZero q] (z : Fin m → ℤ) {ξ α s_p : ℝ}
-    (U : Matrix (Fin m) (Fin m) ℤ) (hs_p : 0 < s_p)
+lemma extLWEReduceDist_mem_Icc {m n : ℕ} (q : ℕ) [NeZero q] (z : Fin m → ℤ) (ξ α : ℝ)
+    {s_p : ℝ} (U : Matrix (Fin m) (Fin m) ℤ) (hs_p : 0 < s_p)
     {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
     (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) (x_fe : Fin m → (Fin n → ZMod q) × UnitAddCircle) :
-    extLWEReduceDist q z (ξ := ξ) (α := α) U hs_p D x_fe ∈ Set.Icc 0 1 := by
+    extLWEReduceDist q z ξ α U hs_p D x_fe ∈ Set.Icc 0 1 := by
   unfold extLWEReduceDist
   refine ⟨integral_nonneg fun y => (hD_bd y).1, ?_⟩
   have hle : ∫ y, D y ∂extLWERedKernel q z (ξ := ξ) (α := α) U hs_p x_fe ≤
@@ -104,12 +105,13 @@ lemma extLWEReduceDist_mem_Icc {m n : ℕ} (q : ℕ) [NeZero q] (z : Fin m → �
 private lemma integral_bind_extLWERedKernel {n m q : ℕ} [NeZero q]
     (z : Fin m → ℤ) {ξ α s_p : ℝ} (U : Matrix (Fin m) (Fin m) ℤ) (hs_p : 0 < s_p)
     (ρ : Measure (Fin m → (Fin n → ZMod q) × UnitAddCircle)) [IsProbabilityMeasure ρ]
-    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ} (hD_meas : Measurable D)
+    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
     (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
     ∫ y, D y ∂((extLWERedKernel q z (ξ := ξ) (α := α) U hs_p) ∘ₘ ρ) =
-      ∫ x, extLWEReduceDist q z (ξ := ξ) (α := α) U hs_p D x ∂ρ := by
-  have hmeas_int : Measurable fun x => extLWEReduceDist q z (ξ := ξ) (α := α) U hs_p D x :=
-    measurable_extLWEReduceDist q z U hs_p hD_meas hD_bd
+      ∫ x, extLWEReduceDist q z ξ α U hs_p D x ∂ρ := by
+  have hD_meas : Measurable D := measurable_of_countable D
+  have hmeas_int : Measurable fun x => extLWEReduceDist q z ξ α U hs_p D x :=
+    measurable_extLWEReduceDist q z ξ α U hs_p hD_bd
   have hLHS : ∫ y, D y ∂((extLWERedKernel q z (ξ := ξ) (α := α) U hs_p) ∘ₘ ρ) =
       (∫⁻ y, ENNReal.ofReal (D y)
         ∂((extLWERedKernel q z (ξ := ξ) (α := α) U hs_p) ∘ₘ ρ)).toReal :=
@@ -120,47 +122,48 @@ private lemma integral_bind_extLWERedKernel {n m q : ℕ} [NeZero q]
     refine Integrable.of_bound hD_meas.aestronglyMeasurable 1
       (Filter.Eventually.of_forall fun y => ?_)
     rw [Real.norm_eq_abs, abs_of_nonneg (hD_bd y).1]; exact (hD_bd y).2
-  have hRHS_int : Integrable (fun x => extLWEReduceDist q z (ξ := ξ) (α := α) U hs_p D x) ρ :=
+  have hRHS_int : Integrable (fun x => extLWEReduceDist q z ξ α U hs_p D x) ρ :=
     Integrable.of_bound hmeas_int.aestronglyMeasurable 1 (Filter.Eventually.of_forall fun x => by
-      have hx := extLWEReduceDist_mem_Icc q z (ξ := ξ) (α := α) U hs_p hD_bd x
+      have hx := extLWEReduceDist_mem_Icc q z ξ α U hs_p hD_bd x
       rw [Real.norm_eq_abs, abs_of_nonneg hx.1]; exact hx.2)
   have hmD : Measurable fun y => ENNReal.ofReal (D y) := ENNReal.measurable_ofReal.comp hD_meas
   rw [hLHS, Measure.lintegral_bind (measurable_extLWERedKernel q z U hs_p).aemeasurable
     hmD.aemeasurable]
   have hcongr :
       (∫⁻ x, ∫⁻ y, ENNReal.ofReal (D y) ∂extLWERedKernel q z (ξ := ξ) (α := α) U hs_p x ∂ρ) =
-        ∫⁻ x, ENNReal.ofReal (extLWEReduceDist q z (ξ := ξ) (α := α) U hs_p D x) ∂ρ := by
+        ∫⁻ x, ENNReal.ofReal (extLWEReduceDist q z ξ α U hs_p D x) ∂ρ := by
     refine lintegral_congr fun x => ?_
     exact (ofReal_integral_eq_lintegral_ofReal (hD_int x)
       (Filter.Eventually.of_forall fun y => (hD_bd y).1)).symm
   rw [hcongr, ← ofReal_integral_eq_lintegral_ofReal hRHS_int
       (Filter.Eventually.of_forall fun x =>
-        (extLWEReduceDist_mem_Icc q z (ξ := ξ) (α := α) U hs_p hD_bd x).1),
+        (extLWEReduceDist_mem_Icc q z ξ α U hs_p hD_bd x).1),
     ENNReal.toReal_ofReal (integral_nonneg fun x =>
-      (extLWEReduceDist_mem_Icc q z (ξ := ξ) (α := α) U hs_p hD_bd x).1)]
+      (extLWEReduceDist_mem_Icc q z ξ α U hs_p hD_bd x).1)]
 
 /-- **Lemma 4.7 (Fixed secret & fixed `z`, [BrakerskiLangloisPeikertRegevStehle2013],
 p. 13–14)**: reduction from first-is-errorless LWE with noise `torusGaussian α` to `extLWE` with
 discrete Gaussian error `discreteGaussian (gridLattice m q) t 0` where
 `t = √((ξ * α) ^ 2 + s_p ^ 2)`.
-Both real and uniform distributions are within `4 * ε` in total variation, so the half-L1
-distinguishing loss is at most `4 * ε ≤ 9 * ε / 2 ≤ 33 * ε / 2`. -/
+Both real and uniform distributions are within `4 * ε` in full-L1 `tvDist` (`≤ 2 * ε` statistical
+loss per side), so the advantage loss is at most `4 * ε ≤ 9 * ε / 2 ≤ 33 * ε / 2`. -/
 theorem firstErrorlessToExtLWE {n m q : ℕ} [NeZero q] [NeZero m] (s : Fin n → ZMod q)
     {z : Fin m → ℤ} {ξ α s_p ε : ℝ} (hξ : 0 < ξ) (hα : 0 < α) (hs_p : 0 < s_p)
     (hε : 0 < ε) (hεhalf : ε ≤ 1 / 2)
     (hη_s : ZLattice.smoothingParameter (gridLattice m q) ε ≤ s_p)
     (hη_α : 1 < m → ZLattice.smoothingParameter (gridLattice (m - 1) q) ε ≤ α)
     (U : Matrix (Fin m) (Fin m) ℤ) (hU : IsQualityBasis z ξ U)
-    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ} (hD_meas : Measurable D)
+    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
     (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
     let t := √((ξ * α) ^ 2 + s_p ^ 2)
     have ht : 0 < t := Real.sqrt_pos.mpr (by positivity)
     |∫ y, D y ∂extLWERealSample m q s ht z - ∫ y, D y ∂extLWEUnifSample n m q ht z| ≤
-      |∫ x, extLWEReduceDist q z (ξ := ξ) (α := α) U hs_p D x
+      |∫ x, extLWEReduceDist q z ξ α U hs_p D x
           ∂firstErrorlessRealVec m q s (torusGaussian α) -
-        ∫ x, extLWEReduceDist q z (ξ := ξ) (α := α) U hs_p D x
+        ∫ x, extLWEReduceDist q z ξ α U hs_p D x
           ∂firstErrorlessUnifVec n m q| + 4 * ε := by
   intro t ht
+  have hD_meas : Measurable D := measurable_of_countable D
   let μ_r := (extLWERedKernel q z (ξ := ξ) (α := α) U hs_p) ∘ₘ
     (firstErrorlessRealVec m q s (torusGaussian α))
   let μ_u := (extLWERedKernel q z (ξ := ξ) (α := α) U hs_p) ∘ₘ (firstErrorlessUnifVec n m q)
@@ -185,8 +188,8 @@ theorem firstErrorlessToExtLWE {n m q : ℕ} [NeZero q] [NeZero m] (s : Fin n �
       μ_u (extLWEUnifSample n m q ht z) hD_meas hD_bd
     linarith
   rw [← integral_bind_extLWERedKernel z U hs_p (firstErrorlessRealVec m q s (torusGaussian α))
-      hD_meas hD_bd,
-    ← integral_bind_extLWERedKernel z U hs_p (firstErrorlessUnifVec n m q) hD_meas hD_bd]
+      hD_bd,
+    ← integral_bind_extLWERedKernel z U hs_p (firstErrorlessUnifVec n m q) hD_bd]
   linarith [abs_sub_le (∫ y, D y ∂extLWERealSample m q s ht z) (∫ y, D y ∂μ_r)
     (∫ y, D y ∂extLWEUnifSample n m q ht z),
     abs_sub_le (∫ y, D y ∂μ_r) (∫ y, D y ∂μ_u) (∫ y, D y ∂extLWEUnifSample n m q ht z)]
@@ -227,22 +230,23 @@ private lemma pmf_bind_fintype_integral {α Ω : Type*} [Fintype α] [Measurable
     ENNReal.toReal_ofReal (Finset.sum_nonneg fun a _ =>
       mul_nonneg ENNReal.toReal_nonneg (integral_nonneg fun y => (hD_bd y).1))]
 
-private lemma firstErrorlessToExtLWE_avg_witness {n m q : ℕ} [NeZero q] [NeZero m]
+private lemma firstErrorlessToExtLWE_kernel_bounds {n m q : ℕ} [NeZero q] [NeZero m]
     (s_dist : PMF (Fin n → ZMod q)) {z : Fin m → ℤ} {ξ α s_p ε : ℝ} (hξ : 0 < ξ) (hα : 0 < α)
     (hs_p : 0 < s_p) (hε : 0 < ε) (hεhalf : ε ≤ 1 / 2)
     (hη_s : ZLattice.smoothingParameter (gridLattice m q) ε ≤ s_p)
     (hη_α : 1 < m → ZLattice.smoothingParameter (gridLattice (m - 1) q) ε ≤ α)
     (U : Matrix (Fin m) (Fin m) ℤ) (hU : IsQualityBasis z ξ U)
-    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ} (hD_meas : Measurable D)
+    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
     (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
     let t := √((ξ * α) ^ 2 + s_p ^ 2)
     have ht : 0 < t := Real.sqrt_pos.mpr (by positivity)
-    let B := extLWEReduceDist (n := n) q z (ξ := ξ) (α := α) U hs_p D
-    extLWEAdvantage m q s_dist ht z D ≤
-      |∫ x, B x ∂((fun s => firstErrorlessRealVec m q s (torusGaussian α)) ∘ₘ s_dist.toMeasure) -
-        ∫ x, B x ∂firstErrorlessUnifVec n m q| + 4 * ε := by
-  intro t ht B
-  let μ_fe_real := (fun s => firstErrorlessRealVec m q s (torusGaussian α)) ∘ₘ s_dist.toMeasure
+    let μ_fe_real := (fun s => firstErrorlessRealVec m q s (torusGaussian α)) ∘ₘ s_dist.toMeasure
+    let B := extLWEReduceDist (n := n) q z ξ α U hs_p D
+    |∫ y, D y ∂extLWERealAvg m q s_dist ht z - ∫ x, B x ∂μ_fe_real| ≤ 2 * ε ∧
+    |∫ y, D y ∂extLWEUnifSample n m q ht z -
+        ∫ x, B x ∂firstErrorlessUnifVec n m q| ≤ 2 * ε := by
+  intro t ht μ_fe_real B
+  have hD_meas : Measurable D := measurable_of_countable D
   let μ_r_avg := (extLWERedKernel q z (ξ := ξ) (α := α) U hs_p) ∘ₘ μ_fe_real
   let μ_u := (extLWERedKernel q z (ξ := ξ) (α := α) U hs_p) ∘ₘ (firstErrorlessUnifVec n m q)
   let κ₁ : (Fin n → ZMod q) → Measure ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) :=
@@ -252,9 +256,6 @@ private lemma firstErrorlessToExtLWE_avg_witness {n m q : ℕ} [NeZero q] [NeZer
     fun s => extLWERealSample m q s ht z
   have _ : IsProbabilityMeasure μ_fe_real := ⟨by
     rw [Measure.bind_apply MeasurableSet.univ (measurable_of_countable _).aemeasurable]; simp⟩
-  have _ : IsProbabilityMeasure μ_r_avg := ⟨by
-    rw [Measure.bind_apply MeasurableSet.univ (measurable_extLWERedKernel q z U hs_p).aemeasurable]
-    simp⟩
   have _ : IsProbabilityMeasure μ_u := ⟨by
     rw [Measure.bind_apply MeasurableSet.univ (measurable_extLWERedKernel q z U hs_p).aemeasurable]
     simp⟩
@@ -297,11 +298,42 @@ private lemma firstErrorlessToExtLWE_avg_witness {n m q : ℕ} [NeZero q] [NeZer
     have htv_u := tvDist_extLWERedKernel_unif_le (n := n) hξ hα hs_p hε hεhalf hη_s hη_α U hU
     linarith [Cslib.ForMathlib.MeasureTheory.abs_integral_sub_le_tvDist_div_two
       μ_u (extLWEUnifSample n m q ht z) hD_meas hD_bd]
-  rw [extLWEAdvantage, ← integral_bind_extLWERedKernel z U hs_p μ_fe_real hD_meas hD_bd,
-    ← integral_bind_extLWERedKernel z U hs_p (firstErrorlessUnifVec n m q) hD_meas hD_bd]
-  linarith [abs_sub_le (∫ y, D y ∂extLWERealAvg m q s_dist ht z) (∫ y, D y ∂μ_r_avg)
-    (∫ y, D y ∂extLWEUnifSample n m q ht z),
-    abs_sub_le (∫ y, D y ∂μ_r_avg) (∫ y, D y ∂μ_u) (∫ y, D y ∂extLWEUnifSample n m q ht z)]
+  rw [integral_bind_extLWERedKernel z U hs_p μ_fe_real hD_bd] at h1
+  rw [integral_bind_extLWERedKernel z U hs_p (firstErrorlessUnifVec n m q) hD_bd] at h2
+  exact ⟨h1, abs_sub_comm (∫ x, B x ∂firstErrorlessUnifVec n m q) _ ▸ h2⟩
+
+private lemma firstErrorlessToExtLWE_avg_witness {n m q : ℕ} [NeZero q] [NeZero m]
+    (s_dist : PMF (Fin n → ZMod q)) {z : Fin m → ℤ} {ξ α s_p ε : ℝ} (hξ : 0 < ξ) (hα : 0 < α)
+    (hs_p : 0 < s_p) (hε : 0 < ε) (hεhalf : ε ≤ 1 / 2)
+    (hη_s : ZLattice.smoothingParameter (gridLattice m q) ε ≤ s_p)
+    (hη_α : 1 < m → ZLattice.smoothingParameter (gridLattice (m - 1) q) ε ≤ α)
+    (U : Matrix (Fin m) (Fin m) ℤ) (hU : IsQualityBasis z ξ U)
+    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
+    (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
+    let t := √((ξ * α) ^ 2 + s_p ^ 2)
+    have ht : 0 < t := Real.sqrt_pos.mpr (by positivity)
+    let B := extLWEReduceDist (n := n) q z ξ α U hs_p D
+    extLWEAdvantage m q s_dist ht z D ≤
+      |∫ x, B x ∂((fun s => firstErrorlessRealVec m q s (torusGaussian α)) ∘ₘ s_dist.toMeasure) -
+        ∫ x, B x ∂firstErrorlessUnifVec n m q| + 4 * ε := by
+  intro t ht B
+  obtain ⟨h1, h2⟩ := firstErrorlessToExtLWE_kernel_bounds s_dist hξ hα hs_p hε hεhalf hη_s hη_α U
+    hU hD_bd
+  rw [extLWEAdvantage]
+  let μ_fe_real :=
+    (fun s => firstErrorlessRealVec m q s (torusGaussian α)) ∘ₘ s_dist.toMeasure
+  have h2' : |∫ x, B x ∂firstErrorlessUnifVec n m q -
+      ∫ y, D y ∂extLWEUnifSample n m q ht z| ≤ 2 * ε := by
+    rw [abs_sub_comm]; exact h2
+  calc |∫ y, D y ∂extLWERealAvg m q s_dist ht z - ∫ y, D y ∂extLWEUnifSample n m q ht z|
+      ≤ |∫ y, D y ∂extLWERealAvg m q s_dist ht z - ∫ x, B x ∂μ_fe_real| +
+          |∫ x, B x ∂μ_fe_real - ∫ y, D y ∂extLWEUnifSample n m q ht z| := abs_sub_le _ _ _
+    _ ≤ 2 * ε + (|∫ x, B x ∂μ_fe_real - ∫ x, B x ∂firstErrorlessUnifVec n m q| +
+          |∫ x, B x ∂firstErrorlessUnifVec n m q - ∫ y, D y ∂extLWEUnifSample n m q ht z|) :=
+          add_le_add h1 (abs_sub_le _ _ _)
+    _ ≤ 2 * ε + (|∫ x, B x ∂μ_fe_real - ∫ x, B x ∂firstErrorlessUnifVec n m q| + 2 * ε) :=
+          add_le_add le_rfl (add_le_add le_rfl h2')
+    _ = |∫ x, B x ∂μ_fe_real - ∫ x, B x ∂firstErrorlessUnifVec n m q| + 4 * ε := by ring
 
 /-- **Lemma 4.7 (Averaged over arbitrary `s_dist`, [BrakerskiLangloisPeikertRegevStehle2013],
 p. 13–14)**: for any secret distribution `s_dist : PMF (Fin n → ZMod q)` and
@@ -313,7 +345,7 @@ theorem firstErrorlessToExtLWE_avg {n m q : ℕ} [NeZero q] [NeZero m]
     (hη_s : ZLattice.smoothingParameter (gridLattice m q) ε ≤ s_p)
     (hη_α : 1 < m → ZLattice.smoothingParameter (gridLattice (m - 1) q) ε ≤ α)
     (hz : HasBasisQuality z ξ)
-    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ} (hD_meas : Measurable D)
+    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
     (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
     let t := √((ξ * α) ^ 2 + s_p ^ 2)
     have ht : 0 < t := Real.sqrt_pos.mpr (by positivity)
@@ -324,10 +356,10 @@ theorem firstErrorlessToExtLWE_avg {n m q : ℕ} [NeZero q] [NeZero m]
           ∫ x, B x ∂firstErrorlessUnifVec n m q| + 4 * ε := by
   classical
   obtain ⟨U, hU⟩ := hz
-  exact ⟨extLWEReduceDist (n := n) q z (ξ := ξ) (α := α) U hs_p D,
-    measurable_extLWEReduceDist q z U hs_p hD_meas hD_bd,
-    extLWEReduceDist_mem_Icc q z U hs_p hD_bd,
-    firstErrorlessToExtLWE_avg_witness s_dist hξ hα hs_p hε hεhalf hη_s hη_α U hU hD_meas hD_bd⟩
+  exact ⟨extLWEReduceDist (n := n) q z ξ α U hs_p D,
+    measurable_extLWEReduceDist q z ξ α U hs_p hD_bd,
+    extLWEReduceDist_mem_Icc q z ξ α U hs_p hD_bd,
+    firstErrorlessToExtLWE_avg_witness s_dist hξ hα hs_p hε hεhalf hη_s hη_α U hU hD_bd⟩
 
 private lemma measurable_eval_countable {Γ α β : Type*} [MeasurableSpace Γ]
     [Countable α] [MeasurableSpace α] [MeasurableSingletonClass α]
@@ -353,93 +385,136 @@ private lemma measurable_eval_countable {Γ α β : Type*} [MeasurableSpace Γ]
     ((h2_meas.comp (measurable_id.prodMk measurable_const)).comp measurable_snd)).mul
     ((measurable_of_countable fun a => ρ_of a {y}).comp measurable_fst)
 
+private lemma measurable_prod_countable_fst {α β γ : Type*} [Countable α] [MeasurableSpace α]
+    [MeasurableSingletonClass α] [MeasurableSpace β] [MeasurableSpace γ]
+    (f : α → β → γ) (hf : ∀ a, Measurable (f a)) :
+    Measurable fun p : α × β => f p.fst p.snd := by
+  intro S hS
+  rw [show (fun p : α × β => f p.fst p.snd) ⁻¹' S = ⋃ a : α, {a} ×ˢ (f a ⁻¹' S) from by
+    ext ⟨a, b⟩; simp]
+  exact MeasurableSet.iUnion fun a => (measurableSet_singleton a).prod (hf a hS)
+
 /-- **Lemma 4.7 (Two-stage adaptive `z`, [BrakerskiLangloisPeikertRegevStehle2013],
-p. 13–14)**: if stage 1 outputs `(z, st)` satisfying `HasBasisQuality z ξ` almost surely (or
-everywhere), the adaptive distinguishing advantage reduces to first-is-errorless LWE with half-L1
-loss at most `4 * ε ≤ 9 * ε / 2 ≤ 33 * ε / 2`. -/
+pp. 15–16)**: if stage 1 outputs `(z, st)` satisfying `HasBasisQuality z ξ` almost surely,
+the adaptive distinguishing advantage reduces to first-is-errorless LWE via a single `[0, 1]`-valued
+distinguisher `B` with statistical advantage loss at most `4 * ε ≤ 9 * ε / 2 ≤ 33 * ε / 2`. -/
 theorem firstErrorlessToExtLWE_adaptive {n m q : ℕ} [NeZero q] [NeZero m] {Γ : Type*}
     [MeasurableSpace Γ] (s_dist : PMF (Fin n → ZMod q)) {ξ α s_p ε : ℝ} (hξ : 0 < ξ)
     (hα : 0 < α) (hs_p : 0 < s_p) (hε : 0 < ε) (hεhalf : ε ≤ 1 / 2)
     (hη_s : ZLattice.smoothingParameter (gridLattice m q) ε ≤ s_p)
     (hη_α : 1 < m → ZLattice.smoothingParameter (gridLattice (m - 1) q) ε ≤ α)
     (stage1 : Measure ((Fin m → ℤ) × Γ)) [IsProbabilityMeasure stage1]
-    (hqual : ∀ z : Fin m → ℤ, HasBasisQuality z ξ)
+    (hqual : ∀ᵐ p ∂stage1, HasBasisQuality p.fst ξ)
     (stage2 : Γ → (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ)
     (h2_meas : Measurable (Function.uncurry stage2))
     (h2_bd : ∀ γ y, stage2 γ y ∈ Set.Icc 0 1) :
     let t := √((ξ * α) ^ 2 + s_p ^ 2)
     have ht : 0 < t := Real.sqrt_pos.mpr (by positivity)
-    ∃ B : (Fin m → ℤ) × Γ → (Fin m → (Fin n → ZMod q) × UnitAddCircle) → ℝ,
-      (∀ p, Measurable (B p)) ∧ (∀ p x, B p x ∈ Set.Icc 0 1) ∧
+    ∃ B : (Fin m → (Fin n → ZMod q) × UnitAddCircle) → ℝ,
+      Measurable B ∧ (∀ x, B x ∈ Set.Icc 0 1) ∧
       extLWEAdaptiveAdvantage s_dist ht stage1 stage2 ≤
-        ∫ p, |∫ x, B p x ∂((fun s => firstErrorlessRealVec m q s (torusGaussian α)) ∘ₘ
+        |∫ x, B x ∂((fun s => firstErrorlessRealVec m q s (torusGaussian α)) ∘ₘ
             s_dist.toMeasure) -
-          ∫ x, B p x ∂firstErrorlessUnifVec n m q| ∂stage1 + 4 * ε := by
+          ∫ x, B x ∂firstErrorlessUnifVec n m q| + 4 * ε := by
   classical
-  let t := √((ξ * α) ^ 2 + s_p ^ 2)
-  have ht : 0 < t := Real.sqrt_pos.mpr (by positivity)
-  let U_of (z : Fin m → ℤ) := Classical.choose (hqual z)
-  let B (p : (Fin m → ℤ) × Γ) : (Fin m → (Fin n → ZMod q) × UnitAddCircle) → ℝ :=
-    extLWEReduceDist q p.fst (ξ := ξ) (α := α) (U_of p.fst) hs_p (stage2 p.snd)
-  have h2m (γ : Γ) : Measurable (stage2 γ) := h2_meas.comp (measurable_const.prodMk measurable_id)
-  refine ⟨B, fun p => measurable_extLWEReduceDist q p.fst _ hs_p (h2m p.snd) (h2_bd p.snd),
-    fun p => extLWEReduceDist_mem_Icc q p.fst _ hs_p (h2_bd p.snd), ?_⟩
+  have ht : 0 < √((ξ * α) ^ 2 + s_p ^ 2) := Real.sqrt_pos.mpr (by positivity)
+  let K_of (z : Fin m → ℤ) : (Fin m → (Fin n → ZMod q) × UnitAddCircle) →
+      Measure ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) :=
+    if h : HasBasisQuality z ξ then extLWERedKernel q z (ξ := ξ) (α := α) (Classical.choose h) hs_p
+    else fun _ => 0
+  let B_pos (p : (Fin m → ℤ) × Γ) (x : Fin m → (Fin n → ZMod q) × UnitAddCircle) : ℝ :=
+    if h : HasBasisQuality p.fst ξ then
+      extLWEReduceDist q p.fst ξ α (Classical.choose h) hs_p (stage2 p.snd) x else 0
+  let B_avg (x : Fin m → (Fin n → ZMod q) × UnitAddCircle) : ℝ := ∫ p, B_pos p x ∂stage1
+  have hm_joint : Measurable (Function.uncurry B_pos) := by
+    rw [show Function.uncurry B_pos = fun q => (⨆ T : Finset _, ∑ y ∈ T,
+        ENNReal.ofReal (stage2 q.fst.snd y) * K_of q.fst.fst q.snd {y}).toReal from
+      funext fun ⟨p, x⟩ => by
+        rw [← tsum_eq_iSup_sum]
+        dsimp only [Function.uncurry]
+        by_cases h : HasBasisQuality p.fst ξ
+        · simp only [B_pos, K_of, h, ↓reduceDIte, extLWEReduceDist]
+          rw [integral_eq_lintegral_of_nonneg_ae (.of_forall fun y => (h2_bd p.snd y).1)
+            (measurable_of_countable _).aestronglyMeasurable, lintegral_countable']
+        · simp [B_pos, K_of, h]]
+    refine Measurable.ennreal_toReal (Measurable.iSup fun T => Finset.measurable_sum T fun y _ =>
+      (ENNReal.measurable_ofReal.comp ((h2_meas.comp (measurable_id.prodMk measurable_const)).comp
+        (measurable_snd.comp measurable_fst))).mul
+        ((measurable_prod_countable_fst (fun z x => K_of z x {y}) fun z => by
+          by_cases h : HasBasisQuality z ξ
+          · simp only [K_of, h, ↓reduceDIte]
+            exact (Measure.measurable_coe (measurableSet_singleton y)).comp
+              (measurable_extLWERedKernel q z _ hs_p)
+          · simp only [K_of, h, ↓reduceDIte]
+            exact measurable_const).comp
+          ((measurable_fst.comp measurable_fst).prodMk measurable_snd)))
+  have hB_pos_bd (p x) : B_pos p x ∈ Set.Icc 0 1 := by
+    by_cases h : HasBasisQuality p.fst ξ
+    · simpa [B_pos, h] using extLWEReduceDist_mem_Icc q p.fst ξ α _ hs_p (h2_bd p.snd) x
+    · simp [B_pos, h]
+  have hB_avg_bd (x) : B_avg x ∈ Set.Icc 0 1 := ⟨integral_nonneg fun p => (hB_pos_bd p x).1,
+    (integral_mono_of_nonneg (.of_forall fun p => (hB_pos_bd p x).1) (integrable_const 1)
+      (.of_forall fun p => (hB_pos_bd p x).2)).trans_eq (by simp)⟩
+  refine ⟨B_avg, hm_joint.stronglyMeasurable.integral_prod_left.measurable, hB_avg_bd, ?_⟩
+  have hprob_bind {β : Type} [MeasurableSpace β] (κ : (Fin n → ZMod q) → Measure β)
+      [∀ s, IsProbabilityMeasure (κ s)] : IsProbabilityMeasure (κ ∘ₘ s_dist.toMeasure) :=
+    ⟨by simp [Measure.bind_apply MeasurableSet.univ (measurable_of_countable _).aemeasurable]⟩
   let μ_fe_real := (fun s => firstErrorlessRealVec m q s (torusGaussian α)) ∘ₘ s_dist.toMeasure
-  have _ : IsProbabilityMeasure μ_fe_real := ⟨by
-    rw [Measure.bind_apply MeasurableSet.univ (measurable_of_countable _).aemeasurable]; simp⟩
-  let f1 : (Fin m → ℤ) × Γ → ℝ := fun p => ∫ y, stage2 p.snd y ∂extLWERealAvg m q s_dist ht p.fst
-  let f2 : (Fin m → ℤ) × Γ → ℝ := fun p => ∫ y, stage2 p.snd y ∂extLWEUnifSample n m q ht p.fst
-  let g_adv : (Fin m → ℤ) × Γ → ℝ := fun p =>
-    |∫ x, B p x ∂μ_fe_real - ∫ x, B p x ∂firstErrorlessUnifVec n m q|
-  have hbd_int {γ : Type} [MeasurableSpace γ] (ρ : Measure γ) [IsProbabilityMeasure ρ]
-      {φ : γ → ℝ} (hφ : ∀ y, φ y ∈ Set.Icc 0 1) : |∫ y, φ y ∂ρ| ≤ 1 := by
-    rw [abs_of_nonneg (integral_nonneg fun y => (hφ y).1)]
-    simpa using integral_mono_of_nonneg (μ := ρ)
-      (Filter.Eventually.of_forall fun y => (hφ y).1) (integrable_const (1 : ℝ))
-      (Filter.Eventually.of_forall fun y => (hφ y).2)
-  have hf1_int : Integrable f1 stage1 := Integrable.of_bound
-    (measurable_eval_countable stage2 h2_meas h2_bd _ fun _ => inferInstance).aestronglyMeasurable
-    1 (Filter.Eventually.of_forall fun p => by
-      simpa [Real.norm_eq_abs] using hbd_int _ (h2_bd p.snd))
-  have hf2_int : Integrable f2 stage1 := Integrable.of_bound
-    (measurable_eval_countable stage2 h2_meas h2_bd _ fun _ => inferInstance).aestronglyMeasurable
-    1 (Filter.Eventually.of_forall fun p => by
-      simpa [Real.norm_eq_abs] using hbd_int _ (h2_bd p.snd))
-  have hm_ker (ρ : Measure (Fin m → (Fin n → ZMod q) × UnitAddCircle))
-      [IsProbabilityMeasure ρ] :
-      Measurable fun p : (Fin m → ℤ) × Γ => ∫ x, B p x ∂ρ := by
-    have heq_int : (fun p : (Fin m → ℤ) × Γ => ∫ x, B p x ∂ρ) =
-        fun p => ∫ y, stage2 p.snd y ∂((extLWERedKernel q p.fst (ξ := ξ) (α := α)
-          (U_of p.fst) hs_p) ∘ₘ ρ) :=
-      funext fun p =>
-        (integral_bind_extLWERedKernel p.fst (U_of p.fst) hs_p ρ (h2m p.snd) (h2_bd p.snd)).symm
-    rw [heq_int]
-    exact measurable_eval_countable stage2 h2_meas h2_bd
-      (fun z => (extLWERedKernel q z (ξ := ξ) (α := α) (U_of z) hs_p) ∘ₘ ρ) fun z => ⟨by
-        rw [Measure.bind_apply MeasurableSet.univ
-          (measurable_extLWERedKernel q z _ hs_p).aemeasurable]
-        simp⟩
-  have hg_int : Integrable g_adv stage1 := Integrable.of_bound
-    (continuous_abs.measurable.comp
-      ((hm_ker μ_fe_real).sub (hm_ker (firstErrorlessUnifVec n m q)))).aestronglyMeasurable 2
-    (Filter.Eventually.of_forall fun p => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (abs_nonneg _)]
-      have hm_B : ∀ x, B p x ∈ Set.Icc 0 1 := extLWEReduceDist_mem_Icc q p.fst _ hs_p (h2_bd p.snd)
-      linarith [abs_sub (∫ x, B p x ∂μ_fe_real) (∫ x, B p x ∂firstErrorlessUnifVec n m q),
-        hbd_int μ_fe_real hm_B, hbd_int (firstErrorlessUnifVec n m q) hm_B])
-  have hpt (p : (Fin m → ℤ) × Γ) : |f1 p - f2 p| ≤ g_adv p + 4 * ε := by
-    simpa [B, U_of, f1, f2, g_adv, extLWEAdvantage, μ_fe_real] using
-      firstErrorlessToExtLWE_avg_witness s_dist hξ hα hs_p hε hεhalf hη_s hη_α
-        (U_of p.fst) (Classical.choose_spec (hqual p.fst)) (h2m p.snd) (h2_bd p.snd)
-  calc extLWEAdaptiveAdvantage s_dist ht stage1 stage2
-      = |∫ p, (f1 p - f2 p) ∂stage1| := by
-          rw [extLWEAdaptiveAdvantage, ← integral_sub hf1_int hf2_int]
-    _ ≤ ∫ p, |f1 p - f2 p| ∂stage1 := abs_integral_le_integral_abs
-    _ ≤ ∫ p, (g_adv p + 4 * ε) ∂stage1 :=
-          integral_mono (hf1_int.sub hf2_int).abs (hg_int.add (integrable_const (4 * ε))) hpt
-    _ = ∫ p, g_adv p ∂stage1 + 4 * ε := by
-          rw [integral_add hg_int (integrable_const (4 * ε)), integral_const, probReal_univ,
-            smul_eq_mul, one_mul]
+  have _ : IsProbabilityMeasure μ_fe_real := hprob_bind _
+  let f1 (p : (Fin m → ℤ) × Γ) : ℝ := ∫ y, stage2 p.snd y ∂extLWERealAvg m q s_dist ht p.fst
+  let f2 (p : (Fin m → ℤ) × Γ) : ℝ := ∫ y, stage2 p.snd y ∂extLWEUnifSample n m q ht p.fst
+  let g1 (p : (Fin m → ℤ) × Γ) : ℝ := ∫ x, B_pos p x ∂μ_fe_real
+  let g2 (p : (Fin m → ℤ) × Γ) : ℝ := ∫ x, B_pos p x ∂firstErrorlessUnifVec n m q
+  have h_int_bd {γ : Type} [MeasurableSpace γ] (ρ : Measure γ) [IsProbabilityMeasure ρ]
+      (φ : γ → ℝ) (hφ : ∀ y, φ y ∈ Set.Icc 0 1) : ‖∫ y, φ y ∂ρ‖ ≤ 1 :=
+    (norm_integral_le_integral_norm _).trans ((integral_mono_of_nonneg
+      (.of_forall fun _ => norm_nonneg _) (integrable_const 1) (.of_forall fun y => by
+        simpa [Real.norm_eq_abs, abs_of_nonneg (hφ y).1] using (hφ y).2)).trans_eq (by simp))
+  have hf_int (κ : (Fin m → ℤ) → Measure ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ))
+      (hκ : ∀ z, IsProbabilityMeasure (κ z)) :
+      Integrable (fun p : (Fin m → ℤ) × Γ => ∫ y, stage2 p.snd y ∂κ p.fst) stage1 :=
+    Integrable.of_bound
+      (measurable_eval_countable stage2 h2_meas h2_bd κ hκ).aestronglyMeasurable 1
+      (.of_forall fun p => @h_int_bd _ _ _ (hκ p.fst) _ (h2_bd p.snd))
+  have hf1_int : Integrable f1 stage1 := hf_int _ fun _ => hprob_bind _
+  have hf2_int : Integrable f2 stage1 := hf_int _ fun _ => inferInstance
+  have hg_int (ρ : Measure (Fin m → (Fin n → ZMod q) × UnitAddCircle)) [IsProbabilityMeasure ρ] :
+      Integrable (fun p => ∫ x, B_pos p x ∂ρ) stage1 := Integrable.of_bound
+    hm_joint.stronglyMeasurable.integral_prod_right.aestronglyMeasurable 1
+    (.of_forall fun p => h_int_bd ρ (B_pos p) (hB_pos_bd p))
+  have hg1_int : Integrable g1 stage1 := hg_int μ_fe_real
+  have hg2_int : Integrable g2 stage1 := hg_int (firstErrorlessUnifVec n m q)
+  have hg_sub_int : Integrable (fun p => g1 p - g2 p) stage1 := hg1_int.sub hg2_int
+  have hswap (ρ : Measure (Fin m → (Fin n → ZMod q) × UnitAddCircle)) [IsProbabilityMeasure ρ] :
+      ∫ p, (∫ x, B_pos p x ∂ρ) ∂stage1 = ∫ x, B_avg x ∂ρ :=
+    MeasureTheory.integral_integral_swap (Integrable.of_bound hm_joint.aestronglyMeasurable 1
+      (.of_forall fun ⟨p, x⟩ => by
+        simpa [Real.norm_eq_abs, abs_of_nonneg (hB_pos_bd p x).1] using (hB_pos_bd p x).2))
+  have hae : ∀ᵐ p ∂stage1, |(f1 p - f2 p) - (g1 p - g2 p)| ≤ 4 * ε := hqual.mono fun p hp => by
+    obtain ⟨h1, h2⟩ := firstErrorlessToExtLWE_kernel_bounds s_dist hξ hα hs_p hε hεhalf hη_s hη_α
+      (Classical.choose hp) (Classical.choose_spec hp) (h2_bd p.snd)
+    have hB_eq : B_pos p = extLWEReduceDist q p.fst ξ α (Classical.choose hp) hs_p
+        (stage2 p.snd) := funext fun x => by
+      dsimp only [B_pos]
+      split_ifs
+      rfl
+    rw [show (f1 p - f2 p) - (g1 p - g2 p) = (f1 p - g1 p) - (f2 p - g2 p) by ring]
+    exact (abs_sub _ _).trans ((add_le_add (by simpa only [f1, g1, hB_eq] using h1)
+      (by simpa only [f2, g2, hB_eq] using h2)).trans_eq (by ring))
+  have hdiff_sub_int : Integrable (fun p => (f1 p - f2 p) - (g1 p - g2 p)) stage1 :=
+    (hf1_int.sub hf2_int).sub hg_sub_int
+  have hmain : |∫ p, (f1 p - f2 p) ∂stage1| ≤
+      |∫ p, (g1 p - g2 p) ∂stage1| + ∫ p, |(f1 p - f2 p) - (g1 p - g2 p)| ∂stage1 := by
+    rw [show (fun p => f1 p - f2 p) = fun p => (g1 p - g2 p) + ((f1 p - f2 p) - (g1 p - g2 p))
+        from funext fun _ => by ring,
+      integral_add hg_sub_int hdiff_sub_int]
+    exact (abs_add_le _ _).trans (add_le_add le_rfl (abs_integral_le_integral_abs
+      (f := fun p => (f1 p - f2 p) - (g1 p - g2 p))))
+  rw [extLWEAdaptiveAdvantage, ← integral_sub hf1_int hf2_int]
+  refine hmain.trans ?_
+  rw [integral_sub hg1_int hg2_int, hswap μ_fe_real, hswap (firstErrorlessUnifVec n m q)]
+  exact add_le_add le_rfl
+    ((integral_mono_ae hdiff_sub_int.abs (integrable_const _) hae).trans_eq (by simp))
 
 /-- **Lemma 4.7 (`Lemma 2.5` log-threshold corollary,
 [BrakerskiLangloisPeikertRegevStehle2013], p. 7 & 13–14)**:
@@ -450,7 +525,7 @@ theorem firstErrorlessToExtLWE_of_log_le {n m q : ℕ} [NeZero q] [NeZero m]
     (hs_p : 0 < s_p) (hε : 0 < ε) (hεhalf : ε ≤ 1 / 2)
     (hlog : √(Real.log (2 * (m : ℝ) * (1 + 1 / ε)) / Real.pi) / (q : ℝ) ≤ min α s_p)
     (hz : HasBasisQuality z ξ)
-    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ} (hD_meas : Measurable D)
+    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
     (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
     let t := √((ξ * α) ^ 2 + s_p ^ 2)
     have ht : 0 < t := Real.sqrt_pos.mpr (by positivity)
@@ -478,7 +553,7 @@ theorem firstErrorlessToExtLWE_of_log_le {n m q : ℕ} [NeZero q] [NeZero m]
       gcongr
     exact (smoothingParameter_gridLattice_le (m - 1) q hε).trans
       (hsqrt_le.trans (hlog.trans (min_le_left α s_p)))
-  exact firstErrorlessToExtLWE_avg s_dist hξ hα hs_p hε hεhalf hη_s hη_α hz hD_meas hD_bd
+  exact firstErrorlessToExtLWE_avg s_dist hξ hα hs_p hε hεhalf hη_s hη_α hz hD_bd
 
 /-- **Lemma 4.7 for binary hint vectors `z ∈ {0, 1}^m` (`Claim 4.6` + `Lemma 4.7`)**: binary `z`
 automatically enjoys basis quality `ξ = 2`. -/
@@ -486,7 +561,7 @@ theorem firstErrorlessToExtLWE_binary {n m q : ℕ} [NeZero q] [NeZero m]
     (s_dist : PMF (Fin n → ZMod q)) {z : Fin m → ℤ} (hz : ∀ i : Fin m, z i ∈ ({0, 1} : Set ℤ))
     {α s_p ε : ℝ} (hα : 0 < α) (hs_p : 0 < s_p) (hε : 0 < ε) (hεhalf : ε ≤ 1 / 2)
     (hlog : √(Real.log (2 * (m : ℝ) * (1 + 1 / ε)) / Real.pi) / (q : ℝ) ≤ min α s_p)
-    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ} (hD_meas : Measurable D)
+    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
     (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
     let t := √((2 * α) ^ 2 + s_p ^ 2)
     have ht : 0 < t := Real.sqrt_pos.mpr (by positivity)
@@ -496,7 +571,7 @@ theorem firstErrorlessToExtLWE_binary {n m q : ℕ} [NeZero q] [NeZero m]
         |∫ x, B x ∂((fun s => firstErrorlessRealVec m q s (torusGaussian α)) ∘ₘ s_dist.toMeasure) -
           ∫ x, B x ∂firstErrorlessUnifVec n m q| + 4 * ε :=
   firstErrorlessToExtLWE_of_log_le s_dist (by norm_num) hα hs_p hε hεhalf hlog
-    (hasBasisQuality_binary z hz) hD_meas hD_bd
+    (hasBasisQuality_binary z hz) hD_bd
 
 private noncomputable def extColReal {n m q : ℕ} (s_dist : PMF (Fin n → ZMod q))
     {r : ℝ} (hr : 0 < r) (z : Fin m → ℤ) (A : Fin m → Fin n → ZMod q) :
@@ -1003,7 +1078,7 @@ private example : HasBasisQuality (![1, 0, 1] : Fin 3 → ℤ) 2 := by
   fin_cases i <;> simp
 
 private example (s_dist : PMF (Fin 2 → ZMod 15))
-    (D : (Fin 3 → (Fin 2 → ZMod 15) × ZMod 15) × ℤ → ℝ) (hD_meas : Measurable D)
+    (D : (Fin 3 → (Fin 2 → ZMod 15) × ZMod 15) × ℤ → ℝ)
     (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
     let z : Fin 3 → ℤ := ![1, 0, 1]
     let t := √((2 * (1 : ℝ)) ^ 2 + (1 : ℝ) ^ 2)
@@ -1013,21 +1088,21 @@ private example (s_dist : PMF (Fin 2 → ZMod 15))
       extLWEAdvantage 3 15 s_dist ht z D ≤
         |∫ x, B x ∂((fun s => firstErrorlessRealVec 3 15 s (torusGaussian 1)) ∘ₘ
             s_dist.toMeasure) -
-          ∫ x, B x ∂firstErrorlessUnifVec 2 3 15| + 4 * (1 / 4 : ℝ) := by
-  have hlog_le : √(Real.log (2 * (3 : ℝ) * (1 + 1 / (1 / 4 : ℝ))) / Real.pi) / (15 : ℝ) ≤
+          ∫ x, B x ∂firstErrorlessUnifVec 2 3 15| + 4 * (1 / 16 : ℝ) := by
+  have hlog_le : √(Real.log (2 * (3 : ℝ) * (1 + 1 / (1 / 16 : ℝ))) / Real.pi) / (15 : ℝ) ≤
       min (1 : ℝ) 1 := by
     rw [min_self]
-    have hlog30 : Real.log (2 * (3 : ℝ) * (1 + 1 / (1 / 4 : ℝ))) ≤ 30 - 1 := by
-      have h := Real.log_le_sub_one_of_pos (by norm_num : (0 : ℝ) < 30)
+    have hlog102 : Real.log (2 * (3 : ℝ) * (1 + 1 / (1 / 16 : ℝ))) ≤ 102 - 1 := by
+      have h := Real.log_le_sub_one_of_pos (by norm_num : (0 : ℝ) < 102)
       linarith
     have hpi : (3 : ℝ) < Real.pi := Real.pi_gt_three
-    have hdiv : Real.log (2 * (3 : ℝ) * (1 + 1 / (1 / 4 : ℝ))) / Real.pi ≤ 225 := by
+    have hdiv : Real.log (2 * (3 : ℝ) * (1 + 1 / (1 / 16 : ℝ))) / Real.pi ≤ 225 := by
       rw [div_le_iff₀ (Real.pi_pos)]
       nlinarith
     rw [div_le_one (by norm_num), Real.sqrt_le_iff]
     exact ⟨by norm_num, by linarith⟩
   exact firstErrorlessToExtLWE_binary s_dist (fun i => by fin_cases i <;> simp)
-    (by norm_num) (by norm_num) (by norm_num) (by norm_num) hlog_le hD_meas hD_bd
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num) hlog_le hD_bd
 
 private example (s_dist : PMF (Fin 2 → ZMod 15)) {δ : ℝ}
     (hsingle : ∀ B : (Fin 3 → (Fin 2 → ZMod 15) × ZMod 15) × ℤ → ℝ,
@@ -1041,6 +1116,5 @@ private example (s_dist : PMF (Fin 2 → ZMod 15)) {δ : ℝ}
     (![1, 0, 1] : Fin 3 → ℤ) hsingle hD_bd
 
 end
-
 
 end Cslib.Crypto.LWE.ExtendedLWE

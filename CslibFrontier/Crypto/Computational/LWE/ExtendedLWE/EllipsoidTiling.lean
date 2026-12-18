@@ -12,19 +12,8 @@ public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.QualityAndPeike
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.ReductionHelpers
 import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Integral
 import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Map
-import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Mixture
-import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Prod
 import CslibFrontier.Foundations.Probability.Gaussian.Measure
 import CslibFrontier.Foundations.Probability.Gaussian.ShiftBounds
-import CslibFrontier.Probability.PMF.ToMeasure
-import CslibFrontier.Probability.PMF.Uniform
-import CslibFrontier.Probability.StatisticalDistance.TotalVariation
-import Mathlib.Algebra.Order.Round
-import Mathlib.Analysis.InnerProductSpace.Projection.Basic
-import Mathlib.Analysis.Matrix.Spectrum
-import Mathlib.Analysis.Real.Pi.Bounds
-import Mathlib.MeasureTheory.Function.Floor
-import Mathlib.MeasureTheory.Integral.Lebesgue.Countable
 
 /-!
 # Ellipsoidal Gaussian Convolution and Torus Tiling (Internal)
@@ -33,7 +22,7 @@ Ellipsoidal Gaussian integral representations, Riemann-sum bounds, and multi-dim
 tiling identities for the uniform `extLWE` reduction.
 -/
 
-open scoped Matrix Matrix.Norms.L2Operator BigOperators
+open scoped Matrix BigOperators
 open ProbabilityTheory MeasureTheory
 open Cslib.Crypto.LWE.ModulusSwitch
 open Cslib.Crypto.SIS.MR07

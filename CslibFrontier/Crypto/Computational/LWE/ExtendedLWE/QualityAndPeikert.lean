@@ -89,15 +89,14 @@ def IsQualityBasis {m : ℕ} (z : Fin m → ℤ) (ξ : ℝ)
       Cslib.ForMathlib.Matrix.singularValues (castRealMat (dropFirstCol U)) k ≤ ξ
 
 /-- **Definition 4.5** ([BrakerskiLangloisPeikertRegevStehle2013], p. 14): `z : Fin m → ℤ` has
-quality `ξ` (`ξ > 0`) if there exists `U : Matrix (Fin m) (Fin m) ℤ` satisfying
-`IsQualityBasis z ξ U`. -/
+quality `ξ` if there exists `U : Matrix (Fin m) (Fin m) ℤ` satisfying `IsQualityBasis z ξ U`. -/
 def HasBasisQuality {m : ℕ} (z : Fin m → ℤ) (ξ : ℝ) : Prop :=
   ∃ U : Matrix (Fin m) (Fin m) ℤ, IsQualityBasis z ξ U
 
 /-- Operator-norm bound `‖toEuclideanLin A v‖ ≤ ξ * ‖v‖` is equivalent to every singular value of
-`A` being at most `ξ` (when `0 ≤ ξ`). -/
+`A` being at most `ξ`. -/
 theorem norm_toEuclideanLin_le_iff_singularValues_le {m r : ℕ} (A : Matrix (Fin m) (Fin r) ℝ)
-    {ξ : ℝ} (_hξ : 0 ≤ ξ) :
+    {ξ : ℝ} :
     (∀ v : EuclideanSpace ℝ (Fin r), ‖(Matrix.toEuclideanLin A) v‖ ≤ ξ * ‖v‖) ↔
       ∀ k : Fin (Fintype.card (Fin r)), Cslib.ForMathlib.Matrix.singularValues A k ≤ ξ := by
   constructor
@@ -179,14 +178,22 @@ private lemma dotProduct_sub_mul_transpose_eq {m r : ℕ} (A : Matrix (Fin m) (F
     Matrix.one_mulVec, dotProduct_smul, smul_eq_mul, ← Matrix.mulVec_mulVec,
     Matrix.dotProduct_mulVec, ← Matrix.mulVec_transpose, hnormx, hnormy]
 
-/-- If every singular value of `A` is at most `ξ` (`0 ≤ ξ`), then `ξ ^ 2 • 1 - A * Aᵀ` is positive
+/-- If every singular value of `A` is at most `ξ`, then `ξ ^ 2 • 1 - A * Aᵀ` is positive
 semidefinite. -/
 theorem posSemidef_sub_mul_transpose_of_singularValues_le {m r : ℕ} (A : Matrix (Fin m) (Fin r) ℝ)
-    {ξ : ℝ} (hξ : 0 ≤ ξ)
+    {ξ : ℝ}
     (hsv : ∀ k : Fin (Fintype.card (Fin r)), Cslib.ForMathlib.Matrix.singularValues A k ≤ ξ) :
     (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - A * Aᵀ).PosSemidef := by
-  have hAT := norm_toEuclideanLin_transpose_le A hξ
-    ((norm_toEuclideanLin_le_iff_singularValues_le A hξ).mpr hsv)
+  rcases Nat.eq_zero_or_pos r with rfl | hr
+  · rw [show A * Aᵀ = 0 from by ext i j; simp, sub_zero]
+    exact Matrix.PosSemidef.one.smul (sq_nonneg ξ)
+  have hA := (norm_toEuclideanLin_le_iff_singularValues_le A).mpr hsv
+  let v0 : EuclideanSpace ℝ (Fin r) := WithLp.toLp 2 (fun _ => 1)
+  have hv0 : 0 < ‖v0‖ := norm_pos_iff.mpr fun h => by
+    simpa [v0] using congrArg (fun x : EuclideanSpace ℝ (Fin r) => x.ofLp ⟨0, hr⟩) h
+  have hξ : 0 ≤ ξ :=
+    (mul_nonneg_iff_of_pos_right hv0).mp ((norm_nonneg _).trans (hA v0))
+  have hAT := norm_toEuclideanLin_transpose_le A hξ hA
   have hHerm : (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - A * Aᵀ).IsHermitian := by
     have h1 : (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ)).IsHermitian := by
       ext i j; simp [Matrix.one_apply, eq_comm]
@@ -211,7 +218,7 @@ theorem singularValues_le_of_posSemidef_sub_mul_transpose {m r : ℕ} (A : Matri
     have h0 := hpsd.dotProduct_mulVec_nonneg x.ofLp
     rw [dotProduct_sub_mul_transpose_eq, sub_nonneg] at h0
     nlinarith [norm_nonneg ((Matrix.toEuclideanLin Aᵀ) x), mul_nonneg hξ (norm_nonneg x)]
-  refine (norm_toEuclideanLin_le_iff_singularValues_le A hξ).mp fun v => ?_
+  refine (norm_toEuclideanLin_le_iff_singularValues_le A).mp fun v => ?_
   simpa [Matrix.transpose_transpose] using norm_toEuclideanLin_transpose_le Aᵀ hξ hAT v
 
 /-- **Definition 4.5** equivalence: `IsQualityBasis z ξ U` (`0 ≤ ξ`) holds iff `IsUnit U.det`,
@@ -225,7 +232,7 @@ theorem isQualityBasis_iff_posSemidef {m : ℕ} (z : Fin m → ℤ) {ξ : ℝ} (
           (castRealMat (dropFirstCol U)) * (castRealMat (dropFirstCol U))ᵀ).PosSemidef := by
   constructor
   · rintro ⟨hdet, horth, hsv⟩
-    exact ⟨hdet, horth, posSemidef_sub_mul_transpose_of_singularValues_le _ hξ hsv⟩
+    exact ⟨hdet, horth, posSemidef_sub_mul_transpose_of_singularValues_le _ hsv⟩
   · rintro ⟨hdet, horth, hpsd⟩
     exact ⟨hdet, horth, singularValues_le_of_posSemidef_sub_mul_transpose _ hξ hpsd⟩
 
@@ -417,7 +424,7 @@ private theorem binary_singularValues_dropFirstCol {m : ℕ} (z : Fin m → ℤ)
       Cslib.ForMathlib.Matrix.singularValues (castRealMat (dropFirstCol U)) n ≤ 2 := by
   classical
   intro π B U
-  refine (norm_toEuclideanLin_le_iff_singularValues_le _ (by norm_num : (0 : ℝ) ≤ 2)).mp ?_
+  refine (norm_toEuclideanLin_le_iff_singularValues_le _).mp ?_
   rcases m with _ | m'
   · exact fun v => by rw [Subsingleton.elim (Matrix.toEuclideanLin _ v) 0, norm_zero]; positivity
   · intro v
@@ -608,12 +615,6 @@ private lemma map_mk_restrict_Ioc_eq_volume :
   rw [← hcomap, hIoc, ← (MeasurableEmbedding.subtypeVal measurableSet_Ioc).map_comap volume,
     Measure.map_map QuotientAddGroup.continuous_mk.measurable measurable_subtypeVal]
   rfl
-
-private lemma isProb_unitAddCircle : IsProbabilityMeasure (volume : Measure UnitAddCircle) := by
-  have _ : Fact ((0 : ℝ) < 1) := ⟨zero_lt_one⟩
-  refine ⟨?_⟩
-  rw [AddCircle.volume_eq_smul_haarAddCircle, smul_apply, smul_eq_mul, ENNReal.ofReal_one,
-    one_mul, measure_univ]
 
 /-- Pushing the 1D Euclidean Gaussian weight density through `finOneIsometry` gives the
 1D Gaussian weight density on `ℝ`. -/
@@ -969,7 +970,8 @@ theorem tvDist_unifZMod_add_torusGaussian_le (q : ℕ) [NeZero q] {α ε : ℝ} 
         fun p : ZMod q × UnitAddCircle => zmodToCircle q p.fst + p.snd)
       (volume : Measure UnitAddCircle) ≤ ε := by
   have _ : Fact ((0 : ℝ) < 1) := ⟨zero_lt_one⟩
-  have _ : IsProbabilityMeasure (volume : Measure UnitAddCircle) := isProb_unitAddCircle
+  have _ : IsProbabilityMeasure (volume : Measure UnitAddCircle) :=
+    isProbabilityMeasure_volume_unitAddCircle
   have _ := ProbabilityTheory.isProbabilityMeasure_torusGaussian α
   have _ := ProbabilityTheory.isProbabilityMeasure_torusGaussian ((q : ℝ) * α)
   have hq_pos : (0 : ℝ) < (q : ℝ) := Nat.cast_pos.mpr (NeZero.pos q)
@@ -1108,6 +1110,8 @@ private theorem peikertSamplePMF_toMeasure {E : Type*} [NormedAddCommGroup E]
     simp
   exact htsum
 
+/-- Exact square-completion identity decomposing `gaussianWeight s (z - x) * gaussianWeight r x`
+as `gaussianWeight t z` times a shifted `r * s / t`-Gaussian (`t ^ 2 = r ^ 2 + s ^ 2`). -/
 theorem gaussianWeight_complete_square {E : Type*} [NormedAddCommGroup E]
     [InnerProductSpace ℝ E] {r s t : ℝ} (hr : 0 < r) (hs : 0 < s) (ht : 0 < t)
     (ht2 : t ^ 2 = r ^ 2 + s ^ 2) (z x : E) :
@@ -1255,10 +1259,9 @@ private theorem peikert_sample_pointwise_le {E : Type*} [NormedAddCommGroup E]
     (h3.trans_eq (by dsimp only [d]; field_simp)))
 
 /-- **Lemma 2.10** ([BrakerskiLangloisPeikertRegevStehle2013], p. 9; Peikert 2010, Theorem 3.1,
-`CloseTo` form): sampling `x ← ν_r` and `y ← D_{L, s, x}` produces a marginal `PMF` on `↥L` within
-statistical distance `2 * ε`
-(and hence `8 * ε`) of `D_{L, t, 0}` where `t = √(r ^ 2 + s ^ 2)`, when `η_ε(L) ≤ s` and
-`0 < ε ≤ 1 / 2`. -/
+isotropic zero-centered `CloseTo` specialization): sampling `x ← ν_r` and `y ← D_{L, s, x}`
+produces a marginal `PMF` on `↥L` within statistical distance `2 * ε` (and hence `8 * ε`) of
+`D_{L, t, 0}` where `t = √(r ^ 2 + s ^ 2)`, when `η_ε(L) ≤ s` and `0 < ε ≤ 1 / 2`. -/
 theorem peikert_sample_closeTo {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
     (L : Submodule ℤ E) [DiscreteTopology ↥L] [IsZLattice ℝ L]
@@ -1272,9 +1275,9 @@ theorem peikert_sample_closeTo {E : Type*} [NormedAddCommGroup E] [InnerProductS
   exact peikert_sample_pointwise_le L hr hs ht ht2 hε hεhalf hη z
 
 /-- **Lemma 2.10** ([BrakerskiLangloisPeikertRegevStehle2013], p. 9; Peikert 2010, Theorem 3.1,
-`tvDist` form): total variation distance between `peikertSampleMeasure L r s hs` and
-`(ZLattice.discreteGaussian L t ht 0).toMeasure` is at most `4 * ε` (and hence at most `16 * ε`).
--/
+isotropic zero-centered `tvDist` form): total variation distance between
+`peikertSampleMeasure L r s hs` and `(ZLattice.discreteGaussian L t ht 0).toMeasure` is at most
+`4 * ε` (and hence at most `16 * ε`). -/
 theorem peikert_sample_tvDist_le {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
     (L : Submodule ℤ E) [DiscreteTopology ↥L] [IsZLattice ℝ L]
@@ -1326,7 +1329,7 @@ theorem pi_gaussianReal_eq_gaussianVec (k : ℕ) (α : ℝ) :
   exact hpi.symm.trans hscale
 
 private lemma gaussianVec_ellipsoid_step1 {m : ℕ}
-    (U' : Matrix (Fin m) (Fin (m - 1)) ℝ) {ξ α : ℝ} (hξ : 0 < ξ)
+    (U' : Matrix (Fin m) (Fin (m - 1)) ℝ) {ξ α : ℝ}
     (hsv : ∀ k : Fin (Fintype.card (Fin (m - 1))),
       Cslib.ForMathlib.Matrix.singularValues U' k ≤ ξ) :
     let c : ℝ := α ^ 2 / (2 * Real.pi)
@@ -1339,7 +1342,7 @@ private lemma gaussianVec_ellipsoid_step1 {m : ℕ}
   have hS1 : (c • (1 : Matrix (Fin (m - 1)) (Fin (m - 1)) ℝ)).PosSemidef :=
     Matrix.PosSemidef.one.smul hc
   have hS2 : (c • (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - U' * U'ᵀ)).PosSemidef :=
-    (posSemidef_sub_mul_transpose_of_singularValues_le U' hξ.le hsv).smul hc
+    (posSemidef_sub_mul_transpose_of_singularValues_le U' hsv).smul hc
   have hpsd_u : (U' * (c • (1 : Matrix (Fin (m - 1)) (Fin (m - 1)) ℝ)) * U'ᵀ).PosSemidef := by
     rw [Matrix.mul_smul, Matrix.mul_one, Matrix.smul_mul]
     exact (Matrix.posSemidef_self_mul_conjTranspose U').smul hc
@@ -1406,12 +1409,10 @@ theorem gaussianVec_ellipsoid_add_eq_gaussianWeight {m : ℕ}
       (WithLp.toLp 2 : (Fin m → ℝ) → EuclideanSpace ℝ (Fin m)) ∘
         (fun p => U' *ᵥ p.fst + p.snd) := rfl
   rw [hcomp_lp, ← Measure.map_map (by fun_prop) (by fun_prop),
-    gaussianVec_ellipsoid_step1 U' hξ hsv, gaussianVec_ellipsoid_step2 hξ hα]
+    gaussianVec_ellipsoid_step1 U' hsv, gaussianVec_ellipsoid_step2 hξ hα]
 
 end GaussianVecDecomposition
 
 end
 
 end Cslib.Crypto.LWE.ExtendedLWE
-
-
