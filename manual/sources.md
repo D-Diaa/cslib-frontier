@@ -5451,6 +5451,15 @@ Uffe Haagerup.
 *Advances in Mathematics* 56(2), 93–116, 1985 (bibliography key `Haagerup1985`). https://doi.org/10.1016/0001-8708(85)90026-X . Bibliographic metadata only; the published article PDF was not inspected firsthand in this pass, so internal theorem and page locators remain unverified.
 Cited by [StateExtraction.lean](../CslibFrontier/Foundations/Analysis/NoncommutativeGrothendieck/StateExtraction.lean) for the Hahn–Banach state-extraction step in the noncommutative Grothendieck inequality.
 
+<a id="hadamard1893"></a>
+## hadamard1893
+
+Jacques Hadamard.
+"Étude sur les propriétés des fonctions entières et en particulier d'une fonction considérée par Riemann."
+*Journal de Mathématiques Pures et Appliquées*, 4e série, 9, 171–215, 1893 (bibliography key `Hadamard1893`). http://www.numdam.org/item?id=JMPA_1893_4_9__171_0 . Checked firsthand on 2026-12-18 UTC against the 46-page NUMDAM PDF (`JMPA_1893_4_9__171_0`, SHA-256 `572bc10ad6861735733f3ab13c50e9321d584660088d49d0017b0a1d42c64312`), reading PDF pp. 1–4 (journal pp. 171–173): §1 eq. (1) on journal p. 171 (PDF p. 2) states the classical Weierstrass primary-factor canonical product decomposition `F(x) = e^{G(x)} ∏ (1 - x / ξ_μ) e^{Q_μ(x)}` of genus `E` (`m` in the Lean formalization, where each `Q_μ` is a polynomial of degree `m`).
+Formalized for Weierstrass primary factors and canonical products of genus `m` in [WeierstrassLogBounds.lean](../CslibFrontier/Foundations/Analysis/Complex/WeierstrassLogBounds.lean), [WeierstrassFactor.lean](../CslibFrontier/Foundations/Analysis/Complex/WeierstrassFactor.lean), and [CanonicalProduct.lean](../CslibFrontier/Foundations/Analysis/Complex/CanonicalProduct.lean) (defining `Cslib.ForMathlib.Complex.partialLogSum`, `Cslib.ForMathlib.Complex.logTail`, `Cslib.ForMathlib.Complex.weierstrassFactor`, and `Cslib.ForMathlib.Complex.canonicalProduct`, proving locally uniform convergence, holomorphicity, zero-set characterization, and logarithmic derivative series).
+Full finite-order Hadamard factorization (constructing the entire polynomial prefactor `G` for an arbitrary finite-order entire function) is deferred to a follow-up PR.
+
 <a id="hadzilacostoueg1994"></a>
 ## hadzilacostoueg1994
 
