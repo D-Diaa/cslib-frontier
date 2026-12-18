@@ -427,6 +427,7 @@ import CslibFrontierResults.Entries.WeightedRichardsonPRG
 import CslibFrontierResults.Entries.MatrixBernstein
 import CslibFrontierResults.Entries.LoadBalancing
 import CslibFrontierResults.Entries.BCSStateRestoration
+import CslibFrontierResults.Entries.BesselZeros
 import CslibFrontierResults.Entries.XORLogRankQuantumFingerprinting
 import CslibFrontierResults.Entries.PlantedClique
 import CslibFrontierResults.Entries.OrderedBitFromArithmetic

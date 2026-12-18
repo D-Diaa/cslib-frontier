@@ -6134,6 +6134,15 @@ The locator was not re-read on 2026-11-24, when the ePrint server refused automa
 [SLHDSA/MessageCalls.lean](../CslibFrontier/Crypto/Primitives/SLHDSA/MessageCalls.lean) cites the paper only as the source of the security properties that the SPHINCS+ proof requires of `PRF_msg` and `H_msg`.
 The module implements the FIPS 205 executable calls and states or proves none of those properties.
 
+<a id="hurwitz1889"></a>
+## hurwitz1889
+
+Adolf Hurwitz.
+"Ueber die Nullstellen der Bessel'schen Function."
+*Mathematische Annalen* 33, 246–266, 1889 (bibliography key `Hurwitz1889`). https://gdz.sub.uni-goettingen.de/id/PPN235181684_0033 . Inspected in the GDZ PDF (`PPN235181684_0033/LOG_0024.pdf`, 22 pages, SHA-256 `aceed0e46a793209643ea44abab625ab5939fdcafe323fc39b1977d2a4f8a043`): eq. (1) series for `J_n(z)` and overview of real zeros for `n >= -1` together with Schläfli's continuity remark and Heine/Hankel existence of infinitely many zeros (printed p. 246, PDF p. 2); eqs. (2)–(3) defining `f_n(z)` and `J_n(z) = (z/2)^n f_n(-z^2/4)` (printed p. 247, PDF p. 3); and §5 ("Die Nullstellen der Bessel'schen Reihe für reelle Indices") on the reality of roots of `f_n(z) = 0` for `n > -2` (printed p. 256, PDF p. 12).
+Cited by [BesselZeros.lean](../CslibFrontier/Foundations/Analysis/SpecialFunctions/BesselZeros.lean).
+The module notes that Hurwitz 1889 does not explicitly state `J_ν` / `J_{ν+1}` / `J'_ν` interlacing; first-zero existence, positivity, interlacing, and rational bounds are proved directly from Bessel's ODE and derivative recurrences.
+
 <a id="iknp03"></a>
 ## iknp03
 
@@ -11508,6 +11517,15 @@ Robert I. Soare.
 Perspectives in Mathematical Logic, Springer, 1987. https://doi.org/10.1007/978-3-662-02460-7 . Bibliographic metadata checked on 2026-11-08; the book was not inspected, and no open copy was used.
 It is cited as a standard reference for oracle computations, the use principle and finite extension constructions.
 No chapter or theorem locator is claimed.
+
+<a id="sonin1880"></a>
+## sonin1880
+
+Nikolaj Sonin.
+"Recherches sur les fonctions cylindriques et le développement des fonctions continues en séries."
+*Mathematische Annalen* 16, 1–80, 1880 (bibliography key `Sonin1880`). https://gdz.sub.uni-goettingen.de/id/PPN235181684_0016 . Inspected in the GDZ PDF (`PPN235181684_0016/LOG_0008.pdf`, 81 pages, SHA-256 `d7c58882e6f61860bb8dbc051519e16fd53c7153c8a6942b8326b778582ea79d`): section overview with §I eq. (2), §II eq. (40), and the §V overview of Bessel's differential equation (printed p. 1, PDF p. 2); §I No. 1 eqs. (2)–(4) including `S_1 = -dS_0/dx` (printed p. 2, PDF p. 3); and §II end of No. 26 giving Poisson's integral representation `J^n(x) = x^n / (√π · 2^n Γ(n + 1/2)) ∫_{-1}^1 cos(xt) (1 - t^2)^{n - 1/2} dt` (printed p. 27, PDF p. 28).
+Cited by [BesselIntegrals.lean](../CslibFrontier/Foundations/Analysis/SpecialFunctions/BesselIntegrals.lean) and [BesselZeros.lean](../CslibFrontier/Foundations/Analysis/SpecialFunctions/BesselZeros.lean).
+The latter module notes that Sonin 1880 does not contain Sonin's later 1893 energy-monotonicity criterion, so `antitoneOn_soninEnergy` is proved directly from Bessel's differential equation.
 
 <a id="sosturan1955"></a>
 ## sosturan1955
