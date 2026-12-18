@@ -113,11 +113,6 @@ private theorem trace_mul_mono_right {A B C : Matrix ι ι ℝ} (hA : A.PosSemid
   rw [Matrix.mul_sub, Matrix.trace_sub] at h
   linarith
 
-private theorem continuousOn_spectrum_matrix (A : Matrix ι ι ℝ) (f : ℝ → ℝ) :
-    ContinuousOn f (spectrum ℝ A) := by
-  rw [continuousOn_iff_continuous_domRestrict]
-  fun_prop
-
 omit [DecidableEq ι] [Fintype κ] [DecidableEq κ] in
 private theorem conj_le_conj_of_le {A B : Matrix ι ι ℝ} (hAB : A ≤ B) (X : Matrix κ ι ℝ) :
     X * A * Xᵀ ≤ X * B * Xᵀ := by

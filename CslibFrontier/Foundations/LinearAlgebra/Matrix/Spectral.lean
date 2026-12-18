@@ -22,7 +22,8 @@ and `Mathlib.Analysis.Matrix.Order`.
 
 * **Isometry conjugation:** `Matrix.isometry_mul_conjTranspose_mul`,
   `Matrix.trace_isometry_mul_conjTranspose`, `Matrix.sum_norm_sq_isometry_mulVec`.
-* **Spectral functional calculus:** `Matrix.IsHermitian.cfc_affine`,
+* **Spectral functional calculus:** `Matrix.continuousOn_spectrum_matrix`,
+  `Matrix.IsHermitian.cfc_affine`,
   `Matrix.IsHermitian.re_trace_cfc`,
   `Matrix.IsHermitian.re_trace_mul_self_eq_sum_eigenvalues_sq`,
   `Matrix.IsHermitian.cfc_le_cfc_iff`, `Matrix.IsHermitian.posDef_cfc_iff`,
@@ -159,7 +160,8 @@ section SpectralCFC
 
 variable {n 𝕜 : Type*} [Fintype n] [DecidableEq n] [RCLike 𝕜] {A : Matrix n n 𝕜}
 
-private theorem continuousOn_spectrum_matrix (A : Matrix n n 𝕜) (f : ℝ → ℝ) :
+/-- Every real function is continuous on the finite real spectrum of a matrix. -/
+theorem continuousOn_spectrum_matrix (A : Matrix n n 𝕜) (f : ℝ → ℝ) :
     ContinuousOn f (spectrum ℝ A) := by
   rw [continuousOn_iff_continuous_domRestrict]
   fun_prop

@@ -143,11 +143,6 @@ theorem matLog_eq_cfc (A : Matrix ι ι ℂ) : matLog A = cfc Real.log A := by r
 
 /-! ### Spectral calculus lemmas for `matExp` and `matLog` -/
 
-private theorem continuousOn_spectrum_matrix (A : Matrix ι ι ℂ) (f : ℝ → ℝ) :
-    ContinuousOn f (spectrum ℝ A) := by
-  rw [continuousOn_iff_continuous_domRestrict]
-  fun_prop
-
 private theorem quadForm_cfc_re {A : Matrix ι ι ℂ} (hA : A.IsHermitian) (f : ℝ → ℝ) (v : ι → ℂ) :
     (star v ⬝ᵥ cfc f A *ᵥ v).re =
       ∑ i, Complex.normSq (((hA.eigenvectorUnitary : Matrix ι ι ℂ)ᴴ *ᵥ v) i) *

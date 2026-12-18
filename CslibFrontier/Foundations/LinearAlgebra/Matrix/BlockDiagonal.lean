@@ -16,9 +16,9 @@ import Mathlib.LinearAlgebra.Lagrange
 # Block-diagonal matrices as operators
 
 A block-diagonal matrix acts independently on each component of a vector. For Hermitian
-blocks, the real continuous functional calculus also acts independently on each block.
-Interpolate one polynomial on the finite union of the relevant spectra, then use that
-block diagonalization commutes with polynomial evaluation.
+blocks over any `RCLike` field, the real continuous functional calculus also acts independently
+on each block. Interpolate one polynomial on the finite union of the relevant spectra, then use
+that block diagonalization commutes with polynomial evaluation.
 
 ## Main results
 
@@ -47,7 +47,8 @@ theorem reindex_blockDiagonal {ι X Y α : Type*} [DecidableEq X] [DecidableEq Y
 variable {ι X : Type*} [Fintype ι] [Fintype X] [DecidableEq X]
 
 /-- Matrix-vector multiplication by a block diagonal matrix is blockwise. -/
-theorem blockDiagonal_mulVec_apply (A : X → Matrix ι ι ℂ) (v : ι × X → ℂ) (i : ι) (x : X) :
+theorem blockDiagonal_mulVec_apply {R : Type*} [NonUnitalNonAssocSemiring R] (A : X → Matrix ι ι R)
+    (v : ι × X → R) (i : ι) (x : X) :
     (blockDiagonal A *ᵥ v) (i, x) = (A x *ᵥ fun j => v (j, x)) i := by
   unfold mulVec dotProduct
   rw [Fintype.sum_prod_type]
@@ -55,11 +56,11 @@ theorem blockDiagonal_mulVec_apply (A : X → Matrix ι ι ℂ) (v : ι × X →
 
 variable [DecidableEq ι]
 
-private def blockDiagonalAlgHom :
-    (X → Matrix ι ι ℂ) →ₐ[ℝ] Matrix (ι × X) (ι × X) ℂ where
-  toRingHom := blockDiagonalRingHom ι X ℂ
+private def blockDiagonalAlgHom (𝕜 : Type*) [RCLike 𝕜] :
+    (X → Matrix ι ι 𝕜) →ₐ[ℝ] Matrix (ι × X) (ι × X) 𝕜 where
+  toRingHom := blockDiagonalRingHom ι X 𝕜
   commutes' z := by
-    change blockDiagonal (fun _ : X => algebraMap ℝ (Matrix ι ι ℂ) z) = _
+    change blockDiagonal (fun _ : X => algebraMap ℝ (Matrix ι ι 𝕜) z) = _
     simp only [Algebra.algebraMap_eq_smul_one]
     exact (blockDiagonal_smul z 1).trans (congrArg (z • ·) blockDiagonal_one)
 
@@ -69,10 +70,10 @@ namespace Cslib.ForMathlib.Matrix
 
 open _root_.Matrix Finset
 
-variable {ι X : Type*} [Fintype ι] [Fintype X] [DecidableEq X] [DecidableEq ι]
+variable {ι X 𝕜 : Type*} [Fintype ι] [Fintype X] [DecidableEq X] [DecidableEq ι] [RCLike 𝕜]
 
 /-- Evaluating a real function on a block-diagonal Hermitian matrix acts blockwise. -/
-theorem cfc_blockDiagonal (f : ℝ → ℝ) (A : X → Matrix ι ι ℂ)
+theorem cfc_blockDiagonal (f : ℝ → ℝ) (A : X → Matrix ι ι 𝕜)
     (hA : ∀ x, (A x).IsHermitian) :
     cfc f (blockDiagonal A) = blockDiagonal (fun x => cfc f (A x)) := by
   classical
@@ -88,8 +89,8 @@ theorem cfc_blockDiagonal (f : ℝ → ℝ) (A : X → Matrix ι ι ℂ)
   simp only [fun x => (cfc_congr fun r hr =>
     (hp r (Or.inr (Set.mem_iUnion.mpr ⟨x, hr⟩))).symm).trans
       (cfc_polynomial P (A x) (show IsSelfAdjoint (A x) from hA x))]
-  change Polynomial.aeval (blockDiagonalAlgHom A) P =
-    blockDiagonalAlgHom fun x => Polynomial.aeval (A x) P
+  change Polynomial.aeval (blockDiagonalAlgHom 𝕜 A) P =
+    blockDiagonalAlgHom 𝕜 fun x => Polynomial.aeval (A x) P
   rw [Polynomial.aeval_algHom_apply, Polynomial.aeval_pi_apply]
 
 end Cslib.ForMathlib.Matrix
