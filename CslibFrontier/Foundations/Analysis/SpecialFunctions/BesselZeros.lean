@@ -14,34 +14,42 @@ import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.SpecialFunctions.Sqrt
 
 /-!
-# Sonin Energy Monotonicity, First Zeros, Interlacing, and Rational Bounds for `besselJReal`
+# Sonin Energy Monotonicity, First Positive Zeros, First-Zero Interlacing, and Rational Bounds
 
-This module formalizes positivity, oscillation, Sonin energy monotonicity, first positive zeros,
-interlacing, and explicit rational enclosures for the real Bessel functions `besselJReal ν`.
+This module formalizes positivity, Sonin energy monotonicity, first positive zero existence,
+first-zero interlacing, and explicit rational enclosures for `besselJReal ν`.
 
 ## Main definitions
 
 * `Cslib.ForMathlib.Bessel.soninEnergy`: the Sonin energy functional
   `J_ν(x)^2 + (x^2 / (x^2 - ν^2)) * J_ν'(x)^2`.
-* `Cslib.ForMathlib.Bessel.besselTerm`: unsigned `n`-th power-series term of `besselJReal ν x`.
+* `Cslib.ForMathlib.Bessel.besselTerm`: the alternating-sign-stripped `n`-th power-series term
+  `((x / 2)^2)^n / (n! * Γ(ν + 1 + n))` of `besselJReal ν x`.
 * `Cslib.ForMathlib.Bessel.firstBesselZero`: the first positive zero `j_{ν, 1}` of `J_ν`.
 * `Cslib.ForMathlib.Bessel.firstBesselDerivZero`: the first positive zero `j'_{ν, 1}` of `J_ν'`.
 
 ## Main results
 
-* `Cslib.ForMathlib.Bessel.antitoneOn_soninEnergy`: Sonin energy is antitone on `(ν, ∞)` for
-  `0 ≤ ν`, proved directly from Bessel's ODE (`besselODE`).
+* `Cslib.ForMathlib.Bessel.antitoneOn_soninEnergy_Ioi_abs`,
+  `Cslib.ForMathlib.Bessel.antitoneOn_soninEnergy`: Sonin energy is antitone on `(|ν|, ∞)` for
+  all `ν : ℝ` (and on `(ν, ∞)` for `0 ≤ ν`), proved directly from Bessel's ODE (`besselODE`).
 * `Cslib.ForMathlib.Bessel.besselJReal_sq_add_deriv_sq_pos`: `J_ν(x)^2 + J_ν'(x)^2 > 0` for
   all `0 ≤ ν` and `0 < x`.
-* `Cslib.ForMathlib.Bessel.firstBesselZero_gt`,
+* `Cslib.ForMathlib.Bessel.besselJReal_ge_sum_range_even`,
+  `Cslib.ForMathlib.Bessel.besselJReal_le_sum_range_odd`: shifted alternating-series lower and
+  upper bounds for `besselJReal ν x`.
+* `Cslib.ForMathlib.Bessel.exists_besselJReal_zero_of_nonneg`,
+  `Cslib.ForMathlib.Bessel.firstBesselZero_spec`,
+  `Cslib.ForMathlib.Bessel.firstBesselZero_gt`,
   `Cslib.ForMathlib.Bessel.besselJReal_firstBesselZero`,
-  `Cslib.ForMathlib.Bessel.besselJReal_pos_of_Ioo_firstBesselZero`: existence,
+  `Cslib.ForMathlib.Bessel.besselJReal_pos_of_Ioo_firstBesselZero`: existence of a positive zero,
   positivity on `(0, j_{ν, 1})`, and `j_{ν, 1} > ν` for `0 ≤ ν`.
-* `Cslib.ForMathlib.Bessel.firstBesselDerivZero_lt_firstBesselZero`,
+* `Cslib.ForMathlib.Bessel.firstBesselDerivZero_spec`,
+  `Cslib.ForMathlib.Bessel.firstBesselDerivZero_lt_firstBesselZero`,
   `Cslib.ForMathlib.Bessel.strictMonoOn_besselJReal_firstBesselDerivZero`,
   `Cslib.ForMathlib.Bessel.firstBesselZero_lt_succ`,
-  `Cslib.ForMathlib.Bessel.firstBesselDerivZero_zero_eq`: order interlacing
-  `ν < j'_{ν, 1} < j_{ν, 1} < j_{ν + 1, 1}` (`0 < ν`), `j_{ν, 1} < j_{ν + 1, 1}` (`0 ≤ ν`), and
+  `Cslib.ForMathlib.Bessel.firstBesselDerivZero_zero_eq`: first-zero interlacing
+  `ν < j'_{ν, 1} < j_{ν, 1} < j_{ν + 1, 1}` (`0 < ν`), `j_{ν, 1} < j_{ν + 1, 1}` (`-1 < ν`), and
   `j'_{0, 1} = j_{1, 1}`.
 * Rational enclosures: `240/100 < j_{0, 1} < 241/100`, `383/100 < j_{1, 1} < 384/100`, and
   `184/100 < j'_{1, 1} < 185/100`.
@@ -50,14 +58,22 @@ interlacing, and explicit rational enclosures for the real Bessel functions `bes
 
 * [N. Sonin, *Recherches sur les fonctions cylindriques et le développement des fonctions
   continues en séries*][Sonin1880], Math. Ann. 16 (1880), 1–80 (§I No. 1 eqs. (2)–(3), p. 2;
-  §II No. 9 eq. (40), p. 11; §V eq. (85), p. 66).
+  §II No. 9 eq. (40), p. 11; §V eq. (85), p. 66): prerequisite recurrences and Bessel's ODE in
+  `BesselIntegrals`. `Sonin1880` does not contain Sonin's later 1893 energy-monotonicity
+  criterion; `antitoneOn_soninEnergy` is proved directly from `besselODE`.
 * [A. Hurwitz, *Ueber die Nullstellen der Bessel'schen Function*][Hurwitz1889], Math. Ann. 33
-  (1889), 246–266 (eqs. (1)–(3) and overview of real zeros on pp. 246–247).
-
-Note: Sonin-type energy monotonicity and the Sturm/Rolle interlacing inequalities are proved
-directly from Bessel's differential equation and derivative recurrences in `BesselIntegrals`.
-This module works strictly on `(0, ∞)` for `ν ≥ 0` and proves no exclusion of non-real complex
-zeros (Hurwitz §5, pp. 256–257, is unformalized background).
+  (1889), 246–266 (eqs. (1)–(3) and p. 246 overview of real zeros for `n ≥ -1`, Schläfli's
+  monotonicity remark, and Heine/Hankel existence of infinitely many zeros, pp. 246–247):
+  historical background. `Hurwitz1889` does not explicitly state `J_ν` / `J_{ν+1}` / `J'_ν`
+  first-zero interlacing nor the explicit rational enclosures, and Hurwitz §5 (pp. 256–257,
+  reality of all complex roots of `f_n(z) = 0` for `n > -2`, where
+  `J_n(z) = (z/2)^n f_n(-z^2/4)`) is unformalized background. Zero-localization and first-zero
+  theorems here work on `(0, ∞)` (and `[0, j'_{ν, 1}]` for
+  `strictMonoOn_besselJReal_firstBesselDerivZero`) for `ν ≥ 0` (with `firstBesselZero_lt_succ` for
+  `-1 < ν`, and `hasDerivAt_soninEnergy`, `antitoneOn_soninEnergy_Ioi_abs`, and
+  `firstBesselZero_le_of_zero` for all `ν : ℝ`), prove no exclusion of non-real complex zeros or
+  infinitude of zeros, and are proved directly from `besselODE`, Sturm comparison, Rolle's theorem,
+  and alternating-series brackets.
 -/
 
 public section
@@ -135,8 +151,7 @@ theorem antitoneOn_soninEnergy_Ioi_abs (ν : ℝ) : AntitoneOn (soninEnergy ν) 
 theorem antitoneOn_soninEnergy {ν : ℝ} (hν : 0 ≤ ν) : AntitoneOn (soninEnergy ν) (Ioi ν) := by
   simpa [abs_of_nonneg hν] using antitoneOn_soninEnergy_Ioi_abs ν
 
-/-- Forward propagation of `J_ν(x)^2 + J_ν'(x)^2 > 0` for `0 < a ≤ b`. -/
-lemma besselJReal_sq_add_deriv_sq_pos_of_le {ν a b : ℝ} (ha : 0 < a) (hab : a ≤ b)
+private lemma besselJReal_sq_add_deriv_sq_pos_of_le {ν a b : ℝ} (ha : 0 < a) (hab : a ≤ b)
     (hpos : 0 < besselJReal ν a ^ 2 + deriv (besselJReal ν) a ^ 2) :
     0 < besselJReal ν b ^ 2 + deriv (besselJReal ν) b ^ 2 := by
   let C : ℝ := ν ^ 2 / a ^ 2 + 2 / a
@@ -184,16 +199,10 @@ lemma besselJReal_sq_add_deriv_sq_pos_of_le {ν a b : ℝ} (ha : 0 < a) (hab : a
 
 /-! ### Alternating series brackets and small-argument positivity -/
 
-/-- The `n`-th unsigned-sign term `((x / 2)^2)^n / (n! * Γ(ν + 1 + n))` of the `besselJReal ν x`
-power series (nonnegative for `0 ≤ ν`). -/
+/-- The alternating-sign-stripped `n`-th term `((x / 2)^2)^n / (n! * Γ(ν + 1 + n))` of the
+`besselJReal ν x` power series (nonnegative for `-1 < ν`). -/
 @[expose] noncomputable def besselTerm (ν x : ℝ) (n : ℕ) : ℝ :=
   ((x / 2) ^ 2) ^ n / (n ! * Real.Gamma (ν + 1 + n))
-
-/-- Nonnegativity of `besselTerm ν x n` for `0 ≤ ν`. -/
-lemma besselTerm_nonneg {ν : ℝ} (hν : 0 ≤ ν) (x : ℝ) (n : ℕ) : 0 ≤ besselTerm ν x n := by
-  unfold besselTerm
-  have hg : 0 < Real.Gamma (ν + 1 + n) := Real.Gamma_pos_of_pos (by positivity)
-  positivity
 
 private lemma besselTerm_succ_le {ν x : ℝ} (hν : 0 ≤ ν) (k : ℕ)
     (hk : (x / 2) ^ 2 ≤ (k + 1 : ℝ) * (ν + 1 + k)) :
@@ -285,10 +294,6 @@ lemma besselTerm_nat (k : ℕ) (x : ℝ) (n : ℕ) :
   unfold besselTerm
   rw [show (k : ℝ) + 1 + n = ((k + n : ℕ) : ℝ) + 1 by push_cast; ring, Real.Gamma_nat_eq_factorial]
 
-private lemma besselTerm_two (x : ℝ) (n : ℕ) :
-    besselTerm 2 x n = ((x / 2) ^ 2) ^ n / ((n ! : ℝ) * ((2 + n)! : ℝ)) := by
-  simpa using besselTerm_nat 2 x n
-
 private lemma besselJReal_ge_sub_sq {ν x : ℝ} (hν : 0 ≤ ν) (hx : x ∈ Ioc 0 1) :
     (x / 2) ^ ν * ((ν + 1 - (x / 2) ^ 2) / ((ν + 1) * Real.Gamma (ν + 1))) ≤
       besselJReal ν x := by
@@ -323,9 +328,10 @@ theorem besselJReal_sq_add_deriv_sq_pos {ν : ℝ} (hν : 0 ≤ ν) {x : ℝ} (h
     nlinarith [sq_pos_of_pos hJa, sq_nonneg (deriv (besselJReal ν) a)]
   exact besselJReal_sq_add_deriv_sq_pos_of_le ha0 hax hpos_a
 
-private lemma deriv_besselJReal_pos_of_small {ν x : ℝ} (hν : 0 < ν)
+private lemma deriv_besselJReal_pos_of_small {ν x : ℝ}
     (hx1 : 0 < x) (hx2 : x ≤ min 1 ν) : 0 < deriv (besselJReal ν) x := by
   obtain ⟨hx_le_1, hx_le_ν⟩ := le_min_iff.mp hx2
+  have hν : 0 < ν := hx1.trans_le hx_le_ν
   have hJlo := mul_le_mul_of_nonneg_left (besselJReal_ge_sub_sq hν.le ⟨hx1, hx_le_1⟩) hν.le
   have hJhi := besselJReal_le_sum_range_odd (by positivity : 0 ≤ ν + 1) hx1.le 0 (by nlinarith) 0
   have hg : 0 < Real.Gamma (ν + 1) := Real.Gamma_pos_of_pos (by positivity)
@@ -356,13 +362,14 @@ private lemma hasDerivAt_mul_deriv_besselJReal {ν y : ℝ} (hy : 0 < y) :
   field_simp [hy.ne']
   ring
 
-/-- On `(0, ν]` for `0 < ν`, `deriv (besselJReal ν)` is strictly positive. -/
-theorem deriv_besselJReal_pos_of_Ioc {ν : ℝ} (hν : 0 < ν) {x : ℝ} (hx : x ∈ Ioc 0 ν) :
+/-- On `(0, ν]`, `deriv (besselJReal ν)` is strictly positive. -/
+theorem deriv_besselJReal_pos_of_Ioc {ν x : ℝ} (hx : x ∈ Ioc 0 ν) :
     0 < deriv (besselJReal ν) x := by
+  have hν : 0 < ν := hx.1.trans_le hx.2
   let δ : ℝ := min 1 ν
   have hδ0 : 0 < δ := lt_min one_pos hν
   by_cases hle : x ≤ δ
-  · exact deriv_besselJReal_pos_of_small hν hx.1 hle
+  · exact deriv_besselJReal_pos_of_small hx.1 hle
   · by_contra! hnonpos
     let S : Set ℝ := Icc δ ν ∩ deriv (besselJReal ν) ⁻¹' Iic 0
     have hbdd : BddBelow S := ⟨δ, fun _ hy => hy.1.1⟩
@@ -370,9 +377,8 @@ theorem deriv_besselJReal_pos_of_Ioc {ν : ℝ} (hν : 0 < ν) {x : ℝ} (hx : x
       ((continuousOn_deriv_besselJReal_Ioi ν).mono (fun y (hy : y ∈ Icc δ ν) => hδ0.trans_le hy.1))
       isClosed_Icc isClosed_Iic).csInf_mem ⟨x, ⟨(lt_of_not_ge hle).le, hx.2⟩, hnonpos⟩ hbdd
     set c : ℝ := sInf S
-    have hδ_pos := deriv_besselJReal_pos_of_small hν hδ0 le_rfl
-    have hc_le : deriv (besselJReal ν) c ≤ 0 := hc_mem.2
-    have hδc : δ < c := lt_of_le_of_ne hc_mem.1.1 fun heq => hδ_pos.not_ge (heq ▸ hc_le)
+    have hδ_pos := deriv_besselJReal_pos_of_small hδ0 le_rfl
+    have hδc : δ < c := lt_of_le_of_ne hc_mem.1.1 fun heq => hδ_pos.not_ge (heq ▸ hc_mem.2)
     have hJmono : MonotoneOn (besselJReal ν) (Icc δ c) := monotoneOn_of_deriv_nonneg
       (convex_Icc δ c)
       ((continuousOn_besselJReal_Ici hν.le).mono fun _ hy => (hδ0.trans_le hy.1).le)
@@ -395,19 +401,19 @@ theorem deriv_besselJReal_pos_of_Ioc {ν : ℝ} (hν : 0 < ν) {x : ℝ} (hx : x
           have hyn : 0 ≤ ν ^ 2 - y ^ 2 := by nlinarith [hy'.2.trans hc_mem.1.2]
           have hJy := hJδ.trans (hJmono ⟨le_rfl, hδc.le⟩ hy' hy'.1)
           positivity
-    have hle_end : δ * deriv (besselJReal ν) δ ≤ c * deriv (besselJReal ν) c :=
-      hg_mono ⟨le_rfl, hδc.le⟩ ⟨hδc.le, le_rfl⟩ hδc.le
-    nlinarith [mul_pos hδ0 hδ_pos]
+    nlinarith [hg_mono ⟨le_rfl, hδc.le⟩ ⟨hδc.le, le_rfl⟩ hδc.le, mul_pos hδ0 hδ_pos,
+      show deriv (besselJReal ν) c ≤ 0 from hc_mem.2, hδ0.trans hδc]
 
-/-- On `(0, ν]` for `0 < ν`, `besselJReal ν` is strictly positive. -/
-theorem besselJReal_pos_of_Ioc {ν : ℝ} (hν : 0 < ν) {x : ℝ} (hx : x ∈ Ioc 0 ν) :
+/-- On `(0, ν]`, `besselJReal ν` is strictly positive. -/
+theorem besselJReal_pos_of_Ioc {ν x : ℝ} (hx : x ∈ Ioc 0 ν) :
     0 < besselJReal ν x := by
+  have hν : 0 < ν := hx.1.trans_le hx.2
   have hmono : StrictMonoOn (besselJReal ν) (Icc 0 ν) := by
     refine strictMonoOn_of_deriv_pos (convex_Icc 0 ν)
       ((continuousOn_besselJReal_Ici hν.le).mono fun _ ht => ht.1) ?_
     rw [interior_Icc]
     intro y hy
-    exact deriv_besselJReal_pos_of_Ioc hν ⟨hy.1, hy.2.le⟩
+    exact deriv_besselJReal_pos_of_Ioc ⟨hy.1, hy.2.le⟩
   have h0 : besselJReal ν 0 = 0 := by simp [besselJReal_zero, hν.ne']
   calc
     0 = besselJReal ν 0 := h0.symm
@@ -556,12 +562,10 @@ theorem besselJReal_pos_of_Ioo_firstBesselZero {ν : ℝ} (hν : 0 ≤ ν)
 
 /-- For `0 ≤ ν`, `ν < firstBesselZero ν`. -/
 theorem firstBesselZero_gt {ν : ℝ} (hν : 0 ≤ ν) : ν < firstBesselZero ν := by
-  rcases hν.eq_or_lt with rfl | hν'
-  · exact firstBesselZero_pos le_rfl
-  · by_contra! hle
-    have hpos := besselJReal_pos_of_Ioc hν' ⟨firstBesselZero_pos hν'.le, hle⟩
-    rw [besselJReal_firstBesselZero hν'.le] at hpos
-    exact lt_irrefl 0 hpos
+  by_contra! hle
+  have hpos := besselJReal_pos_of_Ioc ⟨firstBesselZero_pos hν, hle⟩
+  rw [besselJReal_firstBesselZero hν] at hpos
+  exact lt_irrefl 0 hpos
 
 /-- For `0 ≤ ν`, `deriv (besselJReal ν) (firstBesselZero ν) < 0`. -/
 theorem deriv_besselJReal_firstBesselZero_neg {ν : ℝ} (hν : 0 ≤ ν) :
@@ -582,9 +586,17 @@ theorem deriv_besselJReal_firstBesselZero_neg {ν : ℝ} (hν : 0 ≤ ν) :
   rw [besselJReal_firstBesselZero hν, zero_pow two_ne_zero, zero_add] at hW
   exact lt_of_le_of_ne hle fun heq => by rw [heq, zero_pow two_ne_zero] at hW; exact lt_irrefl 0 hW
 
-/-- The first positive zero `j'_{ν, 1}` of `deriv (besselJReal ν)`. -/
+/-- The first positive zero `j'_{ν, 1}` of `deriv (besselJReal ν)` (taking the infimum over
+strictly positive `x > 0`, so `j'_{0, 1} = j_{1, 1}` even though `deriv (besselJReal 0) 0 = 0`;
+note some references index `0` as `j'_{0, 1}` and `j_{1, 1}` as `j'_{0, 2}`). -/
 @[expose] noncomputable def firstBesselDerivZero (ν : ℝ) : ℝ :=
   sInf {x : ℝ | 0 < x ∧ deriv (besselJReal ν) x = 0}
+
+/-- Minimality of `firstBesselDerivZero ν`: every positive zero `x` of `J_ν'` satisfies
+`firstBesselDerivZero ν ≤ x`. -/
+theorem firstBesselDerivZero_le_of_zero {ν x : ℝ} (hx : 0 < x)
+    (hz : deriv (besselJReal ν) x = 0) : firstBesselDerivZero ν ≤ x :=
+  csInf_le ⟨0, fun _ hy => hy.1.le⟩ ⟨hx, hz⟩
 
 /-- For `0 < ν`, `ν < firstBesselDerivZero ν < firstBesselZero ν` and
 `deriv (besselJReal ν) (firstBesselDerivZero ν) = 0`. -/
@@ -598,14 +610,14 @@ theorem firstBesselDerivZero_spec {ν : ℝ} (hν : 0 < ν) :
     refine ⟨fun ⟨hx0, hzx⟩ => ⟨?_, hzx⟩, fun ⟨hxν, hzx⟩ => ⟨lt_of_lt_of_le hν hxν, hzx⟩⟩
     by_contra hx_lt
     rw [mem_Ici, not_le] at hx_lt
-    exact (deriv_besselJReal_pos_of_Ioc hν ⟨hx0, hx_lt.le⟩).ne' hzx
+    exact (deriv_besselJReal_pos_of_Ioc ⟨hx0, hx_lt.le⟩).ne' hzx
   have hS_closed : IsClosed S := by
     rw [hS_eq]
     exact ContinuousOn.preimage_isClosed_of_isClosed
       ((continuousOn_deriv_besselJReal_Ioi ν).mono fun y hy => lt_of_lt_of_le hν hy)
       isClosed_Ici isClosed_singleton
   have hνj : ν < firstBesselZero ν := firstBesselZero_gt hν.le
-  have hd_pos : 0 < deriv (besselJReal ν) ν := deriv_besselJReal_pos_of_Ioc hν ⟨hν, le_rfl⟩
+  have hd_pos : 0 < deriv (besselJReal ν) ν := deriv_besselJReal_pos_of_Ioc ⟨hν, le_rfl⟩
   have hd_neg : deriv (besselJReal ν) (firstBesselZero ν) < 0 :=
     deriv_besselJReal_firstBesselZero_neg hν.le
   obtain ⟨z, hz_mem, hz0⟩ := intermediate_value_Icc' hνj.le
@@ -619,14 +631,14 @@ theorem firstBesselDerivZero_spec {ν : ℝ} (hν : 0 < ν) :
     rw [h0, hmem.2] at hd_pos
     exact lt_irrefl 0 hd_pos
   have hlt_j : firstBesselDerivZero ν < firstBesselZero ν := by
-    have hle : firstBesselDerivZero ν ≤ z :=
-      csInf_le ⟨0, fun _ hy => hy.1.le⟩ ⟨lt_of_lt_of_le hν hz_mem.1, hz0⟩
+    have hle := firstBesselDerivZero_le_of_zero (lt_of_lt_of_le hν hz_mem.1) hz0
     refine lt_of_le_of_ne (hle.trans hz_mem.2) fun heq => by
       rw [← heq, hmem.2] at hd_neg
       exact lt_irrefl 0 hd_neg
   exact ⟨hlt_ν, hlt_j, hmem.2⟩
 
-/-- `j'_{0, 1} = j_{1, 1}` because `J_0'(x) = -J_1(x)`. -/
+/-- `j'_{0, 1} = j_{1, 1}` because `J_0'(x) = -J_1(x)` (excluding `x = 0` by definition of
+`firstBesselDerivZero`). -/
 theorem firstBesselDerivZero_zero_eq : firstBesselDerivZero 0 = firstBesselZero 1 := by
   unfold firstBesselDerivZero firstBesselZero
   congr 1
@@ -657,15 +669,14 @@ theorem deriv_besselJReal_firstBesselDerivZero {ν : ℝ} (hν : 0 ≤ ν) :
 theorem deriv_besselJReal_pos_of_Ioo_firstBesselDerivZero {ν : ℝ} (hν : 0 < ν)
     {x : ℝ} (hx : x ∈ Ioo 0 (firstBesselDerivZero ν)) : 0 < deriv (besselJReal ν) x := by
   by_cases hle : x ≤ ν
-  · exact deriv_besselJReal_pos_of_Ioc hν ⟨hx.1, hle⟩
+  · exact deriv_besselJReal_pos_of_Ioc ⟨hx.1, hle⟩
   · by_contra! hnonpos
     have hνx : ν < x := lt_of_not_ge hle
-    have hνpos : 0 < deriv (besselJReal ν) ν := deriv_besselJReal_pos_of_Ioc hν ⟨hν, le_rfl⟩
+    have hνpos : 0 < deriv (besselJReal ν) ν := deriv_besselJReal_pos_of_Ioc ⟨hν, le_rfl⟩
     obtain ⟨z, hz_mem, hz0⟩ := intermediate_value_Icc' hνx.le
       ((continuousOn_deriv_besselJReal_Ioi ν).mono fun y hy => lt_of_lt_of_le hν hy.1)
       ⟨hnonpos, hνpos.le⟩
-    have hle_sInf : firstBesselDerivZero ν ≤ z :=
-      csInf_le ⟨0, fun _ hy => hy.1.le⟩ ⟨lt_of_lt_of_le hν hz_mem.1, hz0⟩
+    have hle_sInf := firstBesselDerivZero_le_of_zero (lt_of_lt_of_le hν hz_mem.1) hz0
     linarith [hz_mem.2, hx.2]
 
 /-- For `0 < ν`, `besselJReal ν` is strictly increasing on `[0, firstBesselDerivZero ν]`. -/
@@ -677,18 +688,19 @@ theorem strictMonoOn_besselJReal_firstBesselDerivZero {ν : ℝ} (hν : 0 < ν) 
   intro x hx
   exact deriv_besselJReal_pos_of_Ioo_firstBesselDerivZero hν hx
 
-/-- **First-zero interlacing**: `j_{ν, 1} < j_{ν + 1, 1}` for all `0 ≤ ν`. -/
-theorem firstBesselZero_lt_succ {ν : ℝ} (hν : 0 ≤ ν) :
+/-- **First-zero interlacing**: `j_{ν, 1} < j_{ν + 1, 1}` for all `-1 < ν`. -/
+theorem firstBesselZero_lt_succ {ν : ℝ} (hν : -1 < ν) :
     firstBesselZero ν < firstBesselZero (ν + 1) := by
+  have hν1 : 0 < ν + 1 := by linarith
   let b : ℝ := firstBesselZero (ν + 1)
-  have hb_pos : 0 < b := firstBesselZero_pos (by linarith)
+  have hb_pos : 0 < b := firstBesselZero_pos hν1.le
   let f : ℝ → ℝ := fun t => t ^ (ν + 1) * besselJReal (ν + 1) t
   have hf_cont : ContinuousOn f (Icc 0 b) :=
-    ((Real.continuous_rpow_const (by positivity : 0 ≤ ν + 1)).continuousOn).mul
-      ((continuousOn_besselJReal_Ici (by linarith)).mono fun _ ht => ht.1)
-  have hf0 : f 0 = 0 := by simp [f, Real.zero_rpow (by positivity : ν + 1 ≠ 0)]
+    ((Real.continuous_rpow_const hν1.le).continuousOn).mul
+      ((continuousOn_besselJReal_Ici hν1.le).mono fun _ ht => ht.1)
+  have hf0 : f 0 = 0 := by simp [f, Real.zero_rpow hν1.ne']
   have hfb : f b = 0 := by
-    simp only [f, b, besselJReal_firstBesselZero (by linarith : 0 ≤ ν + 1), mul_zero]
+    simp only [f, b, besselJReal_firstBesselZero hν1.le, mul_zero]
   have hf_deriv : ∀ t ∈ Ioo 0 b, HasDerivAt f (t ^ (ν + 1) * besselJReal ν t) t := by
     intro t ht
     simpa [f, add_sub_cancel_right] using hasDerivAt_rpow_mul_besselJReal (ν + 1) ht.1
@@ -716,7 +728,7 @@ private lemma besselJReal_two_pos_of_Ioc {x : ℝ} (hx : x ∈ Ioc 0 (383 / 100)
   have hsum_val : (((0 + (-1) ^ 0 * besselTerm 2 x 0 + (-1) ^ 1 * besselTerm 2 x 1) +
       (-1) ^ 2 * besselTerm 2 x 2) + (-1) ^ 3 * besselTerm 2 x 3) =
       1 / 6 + (u - 4) ^ 2 / 48 - u ^ 3 / 720 := by
-    simp only [besselTerm_two, Nat.factorial]
+    simp only [show (2 : ℝ) = ((2 : ℕ) : ℝ) by norm_num, besselTerm_nat, Nat.factorial]
     dsimp only [u]
     ring
   have hpoly : 0 < 1 / 6 + (u - 4) ^ 2 / 48 - u ^ 3 / 720 := by
@@ -878,7 +890,7 @@ theorem firstBesselDerivZero_one_gt : (184 / 100 : ℝ) < firstBesselDerivZero 1
   have hpos_all : ∀ x ∈ Ioc 0 (184 / 100), 0 < deriv (besselJReal 1) x := by
     intro x hx
     by_cases hx1 : x ≤ 1
-    · exact deriv_besselJReal_pos_of_Ioc one_pos ⟨hx.1, hx1⟩
+    · exact deriv_besselJReal_pos_of_Ioc ⟨hx.1, hx1⟩
     · have hx1_le : 1 ≤ x := (lt_of_not_ge hx1).le
       have hle := hant ⟨hx1_le, hx.2⟩ ⟨by norm_num, le_rfl⟩ hx.2
       have h184 : 0 < (184 / 100 : ℝ) * deriv (besselJReal 1) (184 / 100) :=
@@ -896,23 +908,11 @@ theorem firstBesselDerivZero_one_lt : firstBesselDerivZero 1 < 185 / 100 := by
     ((continuousOn_deriv_besselJReal_Ioi 1).mono fun _ ht =>
       lt_of_lt_of_le (by norm_num : (0 : ℝ) < 184 / 100) ht.1)
     ⟨deriv_besselJReal_one_at_185_neg.le, deriv_besselJReal_one_at_184_pos.le⟩
-  have hle : firstBesselDerivZero 1 ≤ z := csInf_le ⟨0, fun _ hy => hy.1.le⟩
-    ⟨lt_of_lt_of_le (by norm_num : (0 : ℝ) < 184 / 100) hz_mem.1, hz0⟩
+  have hle := firstBesselDerivZero_le_of_zero
+    (lt_of_lt_of_le (by norm_num : (0 : ℝ) < 184 / 100) hz_mem.1) hz0
   refine lt_of_le_of_ne (hle.trans hz_mem.2) fun heq => ?_
   have hz_eq : z = 185 / 100 := by linarith [hz_mem.2]
   rw [hz_eq] at hz0
   linarith [deriv_besselJReal_one_at_185_neg]
-
-/-! ### Sanity examples -/
-
-private example : besselJReal 0 0 = 1 := by simp [besselJReal_zero]
-
-private example : firstBesselZero 0 ∈ Ioo (240 / 100 : ℝ) (241 / 100) :=
-  ⟨firstBesselZero_zero_gt, firstBesselZero_zero_lt⟩
-
-private example : firstBesselDerivZero 1 < firstBesselZero 1 ∧
-    firstBesselZero 1 < firstBesselZero 2 := by
-  refine ⟨firstBesselDerivZero_lt_firstBesselZero one_pos, ?_⟩
-  simpa [one_add_one_eq_two] using firstBesselZero_lt_succ zero_le_one
 
 end Cslib.ForMathlib.Bessel
