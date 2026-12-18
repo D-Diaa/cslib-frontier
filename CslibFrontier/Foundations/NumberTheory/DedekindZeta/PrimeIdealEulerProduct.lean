@@ -85,12 +85,8 @@ private lemma primeValueHom_apply_of_prime {M : Type*} [CommMonoidWithZero M] (a
 private lemma primeValueHom_multiset_prod_of_prime {M : Type*} [CommMonoidWithZero M]
     (a : ℕ → M) {m : Multiset ℕ} (hm : ∀ p ∈ m, p.Prime) :
     primeValueHom a m.prod = (m.map a).prod := by
-  induction m using Multiset.induction_on with
-  | empty => simp
-  | cons p m ih =>
-      simp only [Multiset.mem_cons, forall_eq_or_imp] at hm
-      simp only [Multiset.prod_cons, map_mul, primeValueHom_apply_of_prime a hm.1,
-        ih hm.2, Multiset.map_cons]
+  rw [map_multiset_prod,
+    Multiset.map_congr rfl fun p hp ↦ primeValueHom_apply_of_prime a (hm p hp)]
 
 private noncomputable def primeIdealCode (R : Type*) [CommRing R]
     [Countable (HeightOneSpectrum R)] (P : HeightOneSpectrum R) : ℕ :=

@@ -98,30 +98,17 @@ for `1 < s.re`. -/
 theorem summable_norm_idealAbsNorm_cpow (K : Type*) [Field K] [NumberField K] {s : ℂ}
     (hs : 1 < s.re) :
     Summable (fun I : Ideal (𝓞 K) ↦ ‖(absNorm I : ℂ) ^ (-s)‖) := by
+  let (n : ℕ) : Fintype {I : Ideal (𝓞 K) // absNorm I = n} :=
+    (Ring.HasFiniteQuotients.finite_absNorm_eq n).fintype
   let e := Equiv.sigmaFiberEquiv (absNorm : Ideal (𝓞 K) → ℕ)
   rw [← e.summable_iff]
-  refine (summable_sigma_of_nonneg fun _ ↦ norm_nonneg _).mpr ⟨fun n ↦ ?_, ?_⟩
-  · let : Fintype {I : Ideal (𝓞 K) // absNorm I = n} :=
-      (Ring.HasFiniteQuotients.finite_absNorm_eq n).fintype
-    exact Summable.of_finite
-  · have hseries := (lSeriesSummable_dedekindZeta K hs).norm
-    refine hseries.congr fun n ↦ ?_
-    let : Fintype {I : Ideal (𝓞 K) // absNorm I = n} :=
-      (Ring.HasFiniteQuotients.finite_absNorm_eq n).fintype
-    rw [tsum_fintype, LSeries.norm_term_eq]
-    by_cases hn : n = 0
-    · subst n
-      have hs_ne : -s ≠ 0 := neg_ne_zero.mpr <| Complex.ne_zero_of_re_pos (zero_lt_one.trans hs)
-      simp only [↓reduceIte, e, Equiv.sigmaFiberEquiv_apply]
-      refine (Finset.sum_eq_zero fun I _ ↦ ?_).symm
-      rw [I.property, Nat.cast_zero, Complex.zero_cpow hs_ne, norm_zero]
-    · simp only [hn, ↓reduceIte, e, Equiv.sigmaFiberEquiv_apply]
-      have hconst :
-          (fun I : {I : Ideal (𝓞 K) // absNorm I = n} ↦ ‖(absNorm (I : Ideal (𝓞 K)) : ℂ) ^ (-s)‖) =
-          fun _ ↦ ‖(n : ℂ) ^ (-s)‖ := funext fun I ↦ by rw [I.property]
-      rw [hconst, Finset.sum_const, nsmul_eq_mul, Nat.card_eq_fintype_card, Finset.card_univ,
-        Complex.norm_natCast, Complex.norm_natCast_cpow_of_pos (Nat.pos_of_ne_zero hn),
-        Complex.neg_re, Real.rpow_neg (Nat.cast_nonneg n), div_eq_mul_inv]
+  refine (summable_sigma_of_nonneg fun _ ↦ norm_nonneg _).mpr ⟨fun _ ↦ Summable.of_finite, ?_⟩
+  refine (lSeriesSummable_dedekindZeta K hs).norm.congr fun n ↦ ?_
+  rw [← (hasSum_fiber_idealAbsNorm_cpow K hs n).tsum_eq]
+  simp only [e, Equiv.sigmaFiberEquiv_apply, tsum_fintype]
+  have hconst : ∀ I : {I : Ideal (𝓞 K) // absNorm I = n},
+      (absNorm (I : Ideal (𝓞 K)) : ℂ) ^ (-s) = (n : ℂ) ^ (-s) := fun I ↦ by rw [I.property]
+  simp_rw [hconst, Finset.sum_const, nsmul_eq_mul, norm_mul, Complex.norm_natCast]
 
 /-- The Dedekind zeta function equals the sum of `(Ideal.absNorm I : ℂ) ^ (-s)` over all
 integral ideals `I : Ideal (𝓞 K)` for `1 < s.re` (`[Landau1903]`, eq. (46), p. 665; the zero
