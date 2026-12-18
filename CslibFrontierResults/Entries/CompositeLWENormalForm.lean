@@ -55,8 +55,8 @@ register_result "blprs13-composite-normal-form" where
     wheel (avoiding Bach–Shallit [BS96, Theorem 8.8.7] as an axiom) and proves the \
     6 / π² > 3 / 5 coprime-pair lower bound. Submatrix proves failure probability at most \
     exp (-t₁ n / 16) + exp (-t₂ / 4), specializing to 2 * exp (-1) ≤ 3 / 4 at default prefix \
-    length. GaussianCoupling proves the smoothing-parameter bound for gridLattice n q (via \
-    successiveMinimum_intLattice_one_le_one) and Peikert's continuous-plus-discrete Gaussian \
+    length. GaussianCoupling proves the smoothing-parameter bound for gridLattice n q \
+    and Peikert's continuous-plus-discrete Gaussian \
     coupling in both CloseTo (8 * ε) and Mathlib full-L¹ tvDist (16 * ε; Mathlib tvDist has \
     range [0, 2]). CompositeNormalForm generalizes Lemma 2.12's explicit s lower bound to the \
     direct smoothing-parameter condition smoothingParameter (gridLattice n q) ε ≤ s (implied \
