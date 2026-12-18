@@ -6344,6 +6344,15 @@ Cited in [HilbertInequality.lean](../CslibFrontier/Foundations/NumberTheory/Larg
 Also cited in [UpperBound.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/UpperBound.lean), [DenominatorBounds.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/DenominatorBounds.lean), [BrunTitchmarsh.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/BrunTitchmarsh.lean), and [TwinPrimes.lean](../CslibFrontier/Foundations/NumberTheory/SelbergSieve/TwinPrimes.lean) as background / foundational-step context (not registered endpoints) for Selberg's $\Lambda^2$ upper-bound sieve, denominator lower bounds, explicit level-$y$ and existential-$X_0$ $(2+\varepsilon)$ prime-in-AP bounds, and twin-prime sieve bounds (`#17942`).
 Also cited in [VaughanIdentity.lean](../CslibFrontier/Foundations/NumberTheory/VaughanIdentity.lean) and its submodules [Convolution.lean](../CslibFrontier/Foundations/NumberTheory/VaughanIdentity/Convolution.lean), [DivisorMoments.lean](../CslibFrontier/Foundations/NumberTheory/VaughanIdentity/DivisorMoments.lean), [Bilinear.lean](../CslibFrontier/Foundations/NumberTheory/VaughanIdentity/Bilinear.lean), and [ExponentialSums.lean](../CslibFrontier/Foundations/NumberTheory/VaughanIdentity/ExponentialSums.lean) as background for Vaughan's identity, divisor moments, and bilinear Type I/II exponential-sum estimates (steps toward [#17963](https://github.com/cslib-community/cslib-frontier/issues/17963)).
 
+<a id="jacobi1829"></a>
+## jacobi1829
+
+Carl Gustav Jacob Jacobi.
+*Fundamenta Nova Theoriae Functionum Ellipticarum*.
+Gebrüder Borntraeger, Königsberg, 1829 (bibliography key `Jacobi1829`; 1829 original Latin print at MDZ [`bsb10053556`](https://www.digitale-sammlungen.de/view/bsb10053556), reprinted in *C. G. J. Jacobi's Gesammelte Werke* Vol. 1, pp. 49–239).
+Inspected firsthand on 2026-12-18 UTC in the English translation by Alexander Aycock (*New Foundations of the Theory of Elliptic Functions*, Euler-Kreis Mainz, 2018, 214 pp., SHA-256 `58f3a203d067c02740ad755878230ff3145fde218e73863c3e69ddb9808d187a`) around §§63–64 (printed pp. 202–208 = PDF pp. 202–208): §63 (pp. 202–204) derives the theta product expansions `(1.)`–`(2.)` and the constant `A`, and §64 (pp. 204–208) establishes the triple product identity via two auxiliary `q`-series lemmas `(1.)`–`(2.)` and concludes with the Laurent product formula on p. 207 and its trigonometric form on p. 208 (with minor typographical slips in the translation's intermediate displays; the 1829 Latin print `bsb10053556` itself was not inspected directly).
+Cited in [JacobiTripleProduct.lean](../CslibFrontier/Foundations/NumberTheory/JacobiTripleProduct.lean) (registered as `jacobi-triple-product` in [CslibFrontierResults/Entries/JacobiTripleProduct.lean](../CslibFrontierResults/Entries/JacobiTripleProduct.lean)) for Jacobi's triple product identity (`jacobiTripleProduct_hasProd`, `jacobiTripleProduct_tsum`) and the `theta3` / `theta4` product factorizations (`theta3_hasProd`, `theta4_hasProd`).
+
 <a id="jainklaucksantha2010"></a>
 ## jainklaucksantha2010
 
