@@ -41,7 +41,7 @@ Liouville theorem `Differentiable.exists_eq_polynomial_eval_of_isBigO_pow`.
 * `Cslib.ForMathlib.Complex.exists_eq_polynomial_eval_of_re_le`: an entire function whose real
   part satisfies `(f z).re ≤ C * (1 + ‖z‖) ^ n` is a polynomial of degree at most `n`
   ([Hadamard1893], §12, eq. (17), pp. 186–187).
-* `Cslib.ForMathlib.Complex.zero_free_polynomial_growth_is_exp_poly`: a zero-free entire function
+* `Cslib.ForMathlib.Complex.zero_free_exp_pow_growth_is_exp_poly`: a zero-free entire function
   with exponential growth `‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ n)` equals `Complex.exp ∘ P.eval`
   for a polynomial `P` with `P.natDegree ≤ n` ([Hadamard1893], §14, eq. (18), pp. 187–188).
 
@@ -135,7 +135,7 @@ theorem exists_eq_polynomial_eval_of_re_le {f : ℂ → ℂ} {n : ℕ} {C : ℝ}
 /-- A zero-free entire function `H : ℂ → ℂ` satisfying `‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ n)`
 equals `Complex.exp (Polynomial.eval z P)` for a polynomial `P` with `P.natDegree ≤ n`
 ([Hadamard1893], §14, eq. (18), pp. 187–188). -/
-theorem zero_free_polynomial_growth_is_exp_poly {H : ℂ → ℂ} {n : ℕ} {C : ℝ}
+theorem zero_free_exp_pow_growth_is_exp_poly {H : ℂ → ℂ} {n : ℕ} {C : ℝ}
     (hH : Differentiable ℂ H) (h_nonzero : ∀ z, H z ≠ 0)
     (h_bound : ∀ z, ‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ n)) :
     ∃ P : Polynomial ℂ, P.natDegree ≤ n ∧ ∀ z, H z = Complex.exp (Polynomial.eval z P) := by
@@ -150,7 +150,7 @@ theorem zero_free_polynomial_growth_is_exp_poly {H : ℂ → ℂ} {n : ℕ} {C :
 private example :
     ∃ P : Polynomial ℂ, P.natDegree ≤ 2 ∧
       ∀ z, Complex.exp (z ^ 2) = Complex.exp (Polynomial.eval z P) :=
-  zero_free_polynomial_growth_is_exp_poly
+  zero_free_exp_pow_growth_is_exp_poly
     (H := fun z => Complex.exp (z ^ 2)) (n := 2) (C := 1)
     (by fun_prop) (fun z => Complex.exp_ne_zero _) (fun z => by
       rw [Complex.norm_exp, Real.exp_le_exp]

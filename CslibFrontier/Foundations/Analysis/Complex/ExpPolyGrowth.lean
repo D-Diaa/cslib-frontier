@@ -27,10 +27,10 @@ This module upgrades the integer-exponent `exp (P)` theorem from
 `CslibFrontier.Foundations.Analysis.Complex.ExpPoly` to arbitrary real exponents `ρ ≥ 0`:
 if `(P.eval z).re ≤ C * (1 + ‖z‖) ^ ρ` or `‖exp (P.eval z)‖ ≤ exp (C * (1 + ‖z‖) ^ ρ)`, then
 `P.natDegree ≤ ⌊ρ⌋` ([Hadamard1893], §12, eq. (17), pp. 186–187; §14, eq. (18),
-pp. 187–188). Combining this with `zero_free_polynomial_growth_is_exp_poly` characterizes
+pp. 187–188). Combining this with `zero_free_exp_pow_growth_is_exp_poly` characterizes
 zero-free entire functions of finite-order exponential radial-power growth
 `‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` as `H z = Complex.exp (P.eval z)` with
-`P.natDegree ≤ ⌊ρ⌋` (`zero_free_rpow_growth_is_exp_poly`).
+`P.natDegree ≤ ⌊ρ⌋` (`zero_free_exp_rpow_growth_is_exp_poly`).
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, modules `ExpPoly.Growth` and `ExpGrowth`),
@@ -42,8 +42,8 @@ reusing `Polynomial.isEquivalent_cobounded_leading_monomial`.
   implies `P.natDegree ≤ ⌊ρ⌋` ([Hadamard1893], §12, eq. (17), pp. 186–187; §14, p. 188).
 * `Cslib.ForMathlib.Complex.natDegree_le_floor_of_exp_eval_norm_bound`:
   `‖Complex.exp (P.eval z)‖ ≤ Real.exp (C * (1 + ‖z‖) ^ τ)` implies `P.natDegree ≤ ⌊τ⌋`.
-* `Cslib.ForMathlib.Complex.zero_free_rpow_growth_is_exp_poly`: a zero-free entire function `H`
-  with finite-order exponential radial-power growth `‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)`
+* `Cslib.ForMathlib.Complex.zero_free_exp_rpow_growth_is_exp_poly`: a zero-free entire function
+  `H` with finite-order exponential radial-power growth `‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)`
   (`0 ≤ ρ`) equals `Complex.exp ∘ P.eval` for a polynomial `P` with `P.natDegree ≤ ⌊ρ⌋`
   ([Hadamard1893], §14, eq. (18), pp. 187–188).
 
@@ -136,7 +136,7 @@ theorem natDegree_le_floor_of_exp_eval_norm_bound {τ C : ℝ} (hτ : 0 ≤ τ) 
 /-- A zero-free entire function `H : ℂ → ℂ` of finite-order exponential radial-power growth
 `‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` (`0 ≤ ρ`) has the form `H z = Complex.exp (P.eval z)`
 for a polynomial `P` with `P.natDegree ≤ ⌊ρ⌋` ([Hadamard1893], §14, eq. (18), pp. 187–188). -/
-theorem zero_free_rpow_growth_is_exp_poly {H : ℂ → ℂ} {ρ C : ℝ}
+theorem zero_free_exp_rpow_growth_is_exp_poly {H : ℂ → ℂ} {ρ C : ℝ}
     (hH : Differentiable ℂ H) (h_nonzero : ∀ z, H z ≠ 0) (hρ : 0 ≤ ρ)
     (h_bound : ∀ z, ‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)) :
     ∃ P : Polynomial ℂ,
@@ -151,21 +151,21 @@ theorem zero_free_rpow_growth_is_exp_poly {H : ℂ → ℂ} {ρ C : ℝ}
       exact Real.rpow_le_rpow_of_exponent_le h1 (by exact_mod_cast (Nat.lt_floor_add_one ρ).le)
     exact (mul_le_mul_of_nonneg_right (le_max_left C 0) (by positivity)).trans
       (mul_le_mul_of_nonneg_left hpow (le_max_right C 0))
-  obtain ⟨P, -, hP⟩ := zero_free_polynomial_growth_is_exp_poly hH h_nonzero h_nat
+  obtain ⟨P, -, hP⟩ := zero_free_exp_pow_growth_is_exp_poly hH h_nonzero h_nat
   refine ⟨P, natDegree_le_floor_of_exp_eval_norm_bound (C := C) hρ P fun z => ?_, hP⟩
   simpa [hP z] using h_bound z
 
 private example :
     ∃ P : Polynomial ℂ, P.natDegree ≤ Nat.floor (1 / 2 : ℝ) ∧
       ∀ z, (1 : ℂ) = Complex.exp (Polynomial.eval z P) :=
-  zero_free_rpow_growth_is_exp_poly
+  zero_free_exp_rpow_growth_is_exp_poly
     (H := fun _ => (1 : ℂ)) (ρ := 1 / 2) (C := 0)
     (differentiable_const _) (fun _ => one_ne_zero) (by norm_num) (fun _ => by simp)
 
 private example :
     ∃ P : Polynomial ℂ, P.natDegree ≤ Nat.floor (2 : ℝ) ∧
       ∀ z, Complex.exp (z ^ 2) = Complex.exp (Polynomial.eval z P) :=
-  zero_free_rpow_growth_is_exp_poly
+  zero_free_exp_rpow_growth_is_exp_poly
     (H := fun z => Complex.exp (z ^ 2)) (ρ := 2) (C := 1)
     (by fun_prop) (fun z => Complex.exp_ne_zero _) (by norm_num) (fun z => by
       rw [Complex.norm_exp, Real.exp_le_exp]
