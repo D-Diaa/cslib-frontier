@@ -5451,6 +5451,17 @@ Uffe Haagerup.
 *Advances in Mathematics* 56(2), 93–116, 1985 (bibliography key `Haagerup1985`). https://doi.org/10.1016/0001-8708(85)90026-X . Bibliographic metadata only; the published article PDF was not inspected firsthand in this pass, so internal theorem and page locators remain unverified.
 Cited by [StateExtraction.lean](../CslibFrontier/Foundations/Analysis/NoncommutativeGrothendieck/StateExtraction.lean) for the Hahn–Banach state-extraction step in the noncommutative Grothendieck inequality.
 
+<a id="hadamard1893"></a>
+## hadamard1893
+
+Jacques Hadamard.
+"Étude sur les propriétés des fonctions entières et en particulier d'une fonction considérée par Riemann."
+*Journal de Mathématiques Pures et Appliquées* (4e série) 9, 171–215, 1893 (bibliography key `Hadamard1893`).
+NUMDAM record: http://www.numdam.org/item?id=JMPA_1893_4_9__171_0 (46-page PDF, SHA-256 `572bc10ad6861735733f3ab13c50e9321d584660088d49d0017b0a1d42c64312`, where printed p. 171 is PDF p. 2).
+Selected pages inspected visually on 2026-12-18 UTC: §1, eq. (1) on printed p. 171 (PDF p. 2) defines the Weierstrass primary-factor decomposition `e^{G(x)} prod (1 - x/xi_p) e^{Q_p(x)}` and genus `E`; eq. (17) and §13 on printed p. 187 (PDF p. 18) state that an entire function whose real part stays below `R^lambda` on circles of radius `R` tending to infinity is a polynomial of degree at most `lambda` (and constant for `lambda = 1`); §14, eq. (18) on printed pp. 187–188 (PDF pp. 18–19) concludes that a zero-free entire function `e^{G(x)}` with `|F(x)| < e^{H|x|^lambda}` has polynomial `G(x)` (constant when `lambda < 1`); and Part II §52 on printed pp. 208–209 (PDF pp. 39–40) applies these results (citing `n°s 12–15`) to `e^{G(x)} = F / Phi` to conclude that `G(x)` has degree at most `E`.
+Formalized in [ExpPoly.lean](../CslibFrontier/Foundations/Analysis/Complex/ExpPoly.lean) (`exists_cexp_of_differentiable_ne_zero`, `exists_eq_polynomial_eval_of_re_le`, `zero_free_polynomial_growth_is_exp_poly`) and [ExpPolyGrowth.lean](../CslibFrontier/Foundations/Analysis/Complex/ExpPolyGrowth.lean) (`natDegree_le_floor_of_re_eval_le`, `natDegree_le_floor_of_growth_exp_eval`, `natDegree_le_floor_of_exp_eval_norm_bound`, `zero_free_rpow_growth_is_exp_poly`), using closed-ball Borel–Carathéodory estimates from [BorelCaratheodoryBall.lean](../CslibFrontier/Foundations/Analysis/Complex/BorelCaratheodoryBall.lean).
+The Weierstrass canonical product construction, Cartan/Jensen bounds, and full Hadamard factorization theorem (`§1` eq. (1) and Part II `§52`) live in separate modules and are not part of these three files.
+
 <a id="hadzilacostoueg1994"></a>
 ## hadzilacostoueg1994
 
