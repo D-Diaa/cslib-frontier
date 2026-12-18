@@ -5451,6 +5451,14 @@ Uffe Haagerup.
 *Advances in Mathematics* 56(2), 93–116, 1985 (bibliography key `Haagerup1985`). https://doi.org/10.1016/0001-8708(85)90026-X . Bibliographic metadata only; the published article PDF was not inspected firsthand in this pass, so internal theorem and page locators remain unverified.
 Cited by [StateExtraction.lean](../CslibFrontier/Foundations/Analysis/NoncommutativeGrothendieck/StateExtraction.lean) for the Hahn–Banach state-extraction step in the noncommutative Grothendieck inequality.
 
+<a id="hadamard1893"></a>
+## hadamard1893
+
+Jacques Hadamard.
+"Étude sur les propriétés des fonctions entières et en particulier d'une fonction considérée par Riemann."
+*Journal de Mathématiques Pures et Appliquées (4e série)* 9, 171–215, 1893 (bibliography key `Hadamard1893`). http://www.numdam.org/item?id=JMPA_1893_4_9__171_0 . Checked firsthand on 2026-12-18 against the NUMDAM scan (`Hadamard1893.pdf`, 46 pages, 2,163,207 bytes, SHA-256 `572bc10ad6861735733f3ab13c50e9321d584660088d49d0017b0a1d42c64312`): Part II, §§26–28 (printed pp. 198–204 / PDF pp. 29–35) establishes the root-modulus growth theorem (§27, printed pp. 199–202 / PDF pp. 30–33) and deduces convergence of $\sum \rho_p^{-(E+1)}$ for any integer $E + 1 > \lambda$ (§28, printed pp. 202–204 / PDF pp. 33–35), citing Poincaré's divergent $\lambda$-integer example as sharpness.
+Formalized independently of open Hadamard-factorization PRs `#18138` and `#18142` in [EntireZeroCounting.lean](../CslibFrontier/Foundations/Analysis/Complex/EntireZeroCounting.lean), proving Jensen's identity for `ValueDistribution.logCounting`, origin-excluded divisor-mass bounds `massClosedBall₀` under exponential radial-power growth $\lVert f(z) \rVert \le \exp(C(1+\lVert z \rVert)^\rho)$ ($\rho \ge 0$), dyadic-shell geometric bounds, and summability of both multiplicity-weighted and support zero-power series for every real exponent $\tau > \rho$ and integer $n > \rho$ via Jensen's formula and dyadic shells on `MeromorphicOn.divisor f Set.univ` rather than Hadamard's determinant proof.
+
 <a id="hadzilacostoueg1994"></a>
 ## hadzilacostoueg1994
 

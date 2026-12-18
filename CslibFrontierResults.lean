@@ -99,6 +99,7 @@ import CslibFrontierResults.Entries.PointerFunction
 import CslibFrontierResults.Entries.ChomskySchutzenberger
 import CslibFrontierResults.Entries.HennieStearns
 import CslibFrontierResults.Entries.MarkovCoverTime
+import CslibFrontierResults.Entries.EntireZeroCounting
 import CslibFrontierResults.Entries.NashWilliamsAndRadoTransversal
 import CslibFrontierResults.Entries.UniversalTraversal
 import CslibFrontierResults.Entries.AlonIndependentTransversal
