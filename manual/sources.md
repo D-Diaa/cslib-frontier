@@ -5466,9 +5466,10 @@ Jacques Hadamard.
 "Étude sur les propriétés des fonctions entières et en particulier d'une fonction considérée par Riemann."
 *Journal de Mathématiques Pures et Appliquées* (4e série) 9, 171–215, 1893 (bibliography key `Hadamard1893`).
 NUMDAM record: http://www.numdam.org/item?id=JMPA_1893_4_9__171_0 (46-page PDF, SHA-256 `572bc10ad6861735733f3ab13c50e9321d584660088d49d0017b0a1d42c64312`, where printed p. 171 is PDF p. 2).
+Historical provenance inspected on 2026-12-18 UTC (PDF pp. 1–4, printed pp. 171–173): §1 eq. (1) on printed p. 171 (PDF p. 2) displays the Weierstrass primary-factor decomposition `F(x) = e^{G(x)} ∏ (1 - x / ξ_μ) e^{Q_μ(x)}` and introduces the genus `E`, while the convergence theorem under inverse-power summability, zero-set characterization, and logarithmic-derivative series are formalized in [WeierstrassLogBounds.lean](../CslibFrontier/Foundations/Analysis/Complex/WeierstrassLogBounds.lean), [WeierstrassFactor.lean](../CslibFrontier/Foundations/Analysis/Complex/WeierstrassFactor.lean), and [CanonicalProduct.lean](../CslibFrontier/Foundations/Analysis/Complex/CanonicalProduct.lean) (adapted from `AlexKontorovich/PrimeNumberTheoremAnd` commit `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0) as the named canonical-product building block (`partialLogSum`, `logTail`, `weierstrassFactor`, `canonicalProduct`).
+Full finite-order Hadamard factorization (constructing the polynomial prefactor `G` and uniting it with the canonical product, together with the `CslibFrontierResults/` registry entry) is deferred to a follow-up PR and coordinated with the Borel–Carathéodory / exponential-polynomial growth layer under this shared `Hadamard1893` record.
 Checked firsthand on 2026-12-18 UTC on Part II §53 (printed p. 209, PDF p. 40) and Part III §§54–58 (printed pp. 210–215, PDF pp. 41–46): Riemann's entire function `ξ(x)` (eq. (45), via the theta series eq. (46)) is expanded in power series (eqs. (47)–(49)), shown to satisfy the coefficient decay estimate of §53 with `α = 2 - ε` and `λ = 1 / 2 + ε`, and proved in §58 to have genus zero as a function of `x²` (order `≤ 1` in `s`), factoring into primary factors without an exponential factor.
 Cited by [ZetaFiniteOrder.lean](../CslibFrontier/Foundations/NumberTheory/ZetaFiniteOrder.lean) (`completedRiemannZeta₀_order_one`, `zeta_minus_pole_entire_growth`), which proves order `≤ 1` for Mathlib's `completedRiemannZeta₀` and `DirichletCharacter.LFunctionTrivChar₁ 1` via the functional equation, first-order Euler–Maclaurin continuation, and right-half-plane Stirling bounds rather than theta-integral Taylor coefficients.
-This entry shares the `Hadamard1893` bibliography key and `#hadamard1893` anchor with PRs #18138, #18142, and #18148.
 
 <a id="hadzilacostoueg1994"></a>
 ## hadzilacostoueg1994
@@ -11841,9 +11842,7 @@ Each vertex draws a joint subset of its predecessors independently of the other 
 The resulting law agrees with that of $R$ in a presampled graph, so $\sigma_{\mathcal M}(S)=n\Pr[S\cap R\ne\varnothing]$.
 The independent cascade specialization uses the same edge trials as [RIS](#borgsbrautbarchayeslucier2016).
 
-[IMM.lean](../CslibFrontier/GameTheory/Network/IMM.lean) proves a step toward Theorem 4 (p. 1545) under the triggering model.
-The expected machine running time remains open.
-[Issue #17903](https://github.com/cslib-community/cslib-frontier/issues/17903) tracks triggering-set sampling, threshold arithmetic and greedy selection on the Word-RAM.
+[IMM.lean](../CslibFrontier/GameTheory/Network/IMM.lean) bounds approximation error and abstract work for Theorem 4 (p. 1545) under the triggering model.
 The analysis on p. 1545 assumes that sampling a triggering set takes time linear in the vertex's in-degree.
 For $n\ge 2$, $1\le k\le n$, $0<\epsilon\le 1$ and $\ell\ge 0$, `TriggeringModel.imm_approx_and_expected_work` gives exactly $k$ seeds and probability at least $1-n^{-\ell}$ of attaining $(1-1/e-\epsilon)$ times the best influence among sets of size at most $k$.
 At $\ell=0$ the probability lower bound is zero.
@@ -11862,6 +11861,35 @@ Each selection contributes another $nk$ candidate slots.
 The factor $66050=2\cdot33024+2$ covers generation, selection and candidate slots.
 The per-draw identity `TriggeringModel.cost_rrDraw` accounts for padded predecessor rows.
 The aggregate charge omits input preparation, deduplication, indexing, threshold arithmetic and the implementation of the triggering distributions.
+
+[The word-RAM implementation](../CslibFrontier/Algorithms/WordRAM/IMM.lean) uses vertices $\mathrm{Fin}\ n$ in increasing order and arbitrary triggering distributions.
+Under the same parameter bounds, `immRun_spec` gives the joint law of seeds, sample count and probe count, the approximation guarantee, and expected time at most $256\cdot66050(n+m)(k+\ell)\ln(n)/\epsilon^2$, where $m$ is the sum of the in-degrees.
+The clock runs from the first load through the first halt and includes runs missing the approximation target.
+Each execution takes at most 256 times the corresponding abstract charge.
+The expected time sums the probability of being outside the halted states at each clock, so a positive probability of fault gives infinite expectation.
+The deterministic bound `immClock` suffices to observe the output law.
+The [indexed Bernoulli extension](../CslibFrontier/Computability/WordRAM/Randomized/Bernoulli.lean) charges one instruction for a uniform root draw and one for a fresh bit at an indexed exact real bias.
+Simulating these operations from fair bits is outside the bound.
+The code appends only missing samples, reinitializes header flags as it indexes the records and sums the winning residual degrees to count hits.
+
+As in §2.2 (p. 1541), the graph is preprocessed.
+The [search](../CslibFrontier/Algorithms/WordRAM/ReverseInfluenceSampling/Exploration.lean) indexes exact coin biases by $j+Bz$, where $j$ is the padded CSR slot, $B$ is the first visited-flag address and $z$ is the bit prefix for this row.
+Each bias is conditional on that prefix.
+The next bit $a$ updates the prefix to $2z+a$.
+Saving the combined index on the DFS stack retains the dependence between predecessors across a recursive call.
+For maximum padded in-degree $d$, the bias address space can reach $B2^d$, even though each visited vertex takes time linear in its padded in-degree.
+`immWordBound` accounts for these addresses and the intermediate products.
+The program retains row histories even for independent cascade, so linear maximum in-degree requires at least linearly many bits per word.
+By `immWordBound_le`, clients can take the bit length of `immWordLimit rows k P` as the word width without knowing which denominators the input uses.
+The [four-vertex example](../CslibFrontierTests/GameTheory/NetworkInfluence.lean) uses this width.
+
+The input also supplies four integer ratios representing the pilot scale, $2-\epsilon'$, the target times $1+\epsilon'$, and the target.
+For each coefficient $x$, [`Cslib.ForMathlib.Nat.exists_den_floor_mul`](../CslibFrontier/Foundations/Data/Nat/FloorMul.lean) supplies a common denominator for all relevant multiples.
+One sufficient choice is a denominator $q$ maximizing $\lfloor xq\rfloor/q$ over $1\le q\le n+N+1$, where $N$ is the tape capacity.
+For nonnegative $x$ this lower approximation preserves the floor of every product $xt$ with integer $0\le t\le n+N$, since $t$ itself is a candidate whenever $t>0$.
+The machine constructs the probe table and fallback size with integer operations, using $3t-\lfloor(2-\epsilon')t\rfloor$ for $\lceil(1+\epsilon')t\rceil$.
+Building the bias table, converting real parameters to this finite representation and decoding the output externally are outside the clock.
+The [result entry](../CslibFrontierResults/Entries/IMM.lean) records Theorem 4 under these input and instruction conventions ([issue #17903](https://github.com/cslib-community/cslib-frontier/issues/17903)).
 
 <a id="tao2010"></a>
 ## tao2010
