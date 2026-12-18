@@ -8,7 +8,7 @@ module
 -- upstream: candidate (Mathlib)
 
 public import CslibFrontier.Init
-public import Mathlib.Analysis.Calculus.DiffContOnCl
+public import Mathlib.Analysis.Calculus.FDeriv.Defs
 public import Mathlib.Analysis.Complex.Basic
 
 import Mathlib.Analysis.Complex.BorelCaratheodory
@@ -17,17 +17,14 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Closed-ball maximum modulus and Borel–Carathéodory estimates
+# Closed-ball Borel–Carathéodory estimates
 
-This module adapts the closed-ball maximum-modulus and Borel–Carathéodory estimates from
+This module adapts the closed-ball Borel–Carathéodory estimates from
 `AlexKontorovich/PrimeNumberTheoremAnd` (commit `471f10c8164d59ed782680c5cd5d884e632e43c9`,
-modules `AbsMax` and `BorelCaratheodory`) to `Mathlib`'s
-`Complex.norm_le_of_forall_mem_frontier_norm_le` and `Complex.borelCaratheodory_zero`.
+module `BorelCaratheodory`) to `Mathlib`'s `Complex.borelCaratheodory_zero`.
 
 ## Main results
 
-* `Cslib.ForMathlib.Complex.norm_le_of_mem_closedBall_of_forall_sphere_norm_le`: maximum-modulus
-  bound on `Metric.closedBall c r` from a uniform bound on `Metric.sphere c r`.
 * `Cslib.ForMathlib.Complex.borelCaratheodory_zero_closedBall`: closed-ball Borel–Carathéodory
   bound on `‖f z‖` for functions with `f 0 = 0` and `(f w).re ≤ M` on `Metric.ball 0 R`.
 * `Cslib.ForMathlib.Complex.borelCaratheodory_closedBall`: closed-ball Borel–Carathéodory bound
@@ -39,23 +36,6 @@ public section
 namespace Cslib.ForMathlib.Complex
 
 open Metric
-
-/-- Maximum-modulus bound on a closed ball from a uniform bound on its boundary sphere. -/
-theorem norm_le_of_mem_closedBall_of_forall_sphere_norm_le
-    {E F : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E] [Nontrivial E]
-    [NormedAddCommGroup F] [NormedSpace ℂ F]
-    {f : E → F} {c : E} {r C : ℝ} {z : E}
-    (hd : DiffContOnCl ℂ f (ball c r))
-    (hz : z ∈ closedBall c r)
-    (hsphere : ∀ u ∈ sphere c r, ‖f u‖ ≤ C) :
-    ‖f z‖ ≤ C := by
-  rcases lt_trichotomy r 0 with hr | rfl | hr
-  · simp [closedBall_eq_empty.2 hr] at hz
-  · simp only [closedBall_zero, Set.mem_singleton_iff] at hz
-    exact hz ▸ hsphere c (by simp)
-  · refine Complex.norm_le_of_forall_mem_frontier_norm_le isBounded_ball hd
-      (fun u hu => hsphere u (frontier_ball_subset_sphere hu)) ?_
-    rwa [closure_ball c hr.ne']
 
 /-- Closed-ball Borel–Carathéodory estimate for functions vanishing at `0`. -/
 theorem borelCaratheodory_zero_closedBall {f : ℂ → ℂ} {M r R : ℝ}

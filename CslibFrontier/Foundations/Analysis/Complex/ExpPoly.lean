@@ -22,12 +22,12 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Zero-free entire functions of polynomial growth are `exp` of a polynomial
+# Zero-free entire functions of integer-order exponential growth are `exp` of a polynomial
 
-This module proves that any zero-free entire function `H : ℂ → ℂ` satisfying
-`‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ n)` has the form `H z = Complex.exp (Polynomial.eval z P)`
-for a polynomial `P : Polynomial ℂ` with `P.natDegree ≤ n` ([Hadamard1893], eq. (17),
-p. 187, and §14, eq. (18), pp. 187–188).
+This module proves that any zero-free entire function `H : ℂ → ℂ` with integer-order
+exponential growth `‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ n)` has the form
+`H z = Complex.exp (Polynomial.eval z P)` for a polynomial `P : Polynomial ℂ` with
+`P.natDegree ≤ n` ([Hadamard1893], §12, eq. (17), pp. 186–187; §14, eq. (18), pp. 187–188).
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, module `ExpPoly`), using
@@ -40,10 +40,10 @@ Liouville theorem `Differentiable.exists_eq_polynomial_eval_of_isBigO_pow`.
   function has an entire complex logarithm.
 * `Cslib.ForMathlib.Complex.exists_eq_polynomial_eval_of_re_le`: an entire function whose real
   part satisfies `(f z).re ≤ C * (1 + ‖z‖) ^ n` is a polynomial of degree at most `n`
-  ([Hadamard1893], eq. (17), p. 187).
+  ([Hadamard1893], §12, eq. (17), pp. 186–187).
 * `Cslib.ForMathlib.Complex.zero_free_polynomial_growth_is_exp_poly`: a zero-free entire function
-  with `‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ n)` equals `Complex.exp ∘ P.eval` for a polynomial
-  `P` with `P.natDegree ≤ n` ([Hadamard1893], §14, eq. (18), pp. 187–188).
+  with exponential growth `‖H z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ n)` equals `Complex.exp ∘ P.eval`
+  for a polynomial `P` with `P.natDegree ≤ n` ([Hadamard1893], §14, eq. (18), pp. 187–188).
 
 ## References
 
@@ -87,7 +87,7 @@ theorem exists_cexp_of_differentiable_ne_zero {H : ℂ → ℂ}
   exact eq_of_mul_inv_eq_one hprod
 
 /-- An entire function whose real part grows at most like `C * (1 + ‖z‖) ^ n` is a polynomial
-of degree at most `n` ([Hadamard1893], eq. (17), p. 187). -/
+of degree at most `n` ([Hadamard1893], §12, eq. (17), pp. 186–187). -/
 theorem exists_eq_polynomial_eval_of_re_le {f : ℂ → ℂ} {n : ℕ} {C : ℝ}
     (hf : Differentiable ℂ f) (hre : ∀ z, (f z).re ≤ C * (1 + ‖z‖) ^ n) :
     ∃ P : Polynomial ℂ, P.natDegree ≤ n ∧ f = P.eval := by
