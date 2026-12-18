@@ -31,7 +31,7 @@ finite-order bounds for `Real.Gamma`, `Complex.Gamma`, and Deligne's archimedean
 * `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_le_strip`:
   `‖Complex.Gamma w‖ ≤ 1 / a + Real.exp (-1)` for `0 < a ≤ w.re ≤ 1`.
 * `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_bound_re_ge_one`:
-  `‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ (‖s‖ + 1)` for `1 ≤ s.re`.
+  `‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ ‖s‖` for `1 ≤ s.re`.
 * `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.stirling_bound_re_ge_zero`,
   `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.half_bound_re_ge_zero`,
   `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.gammaReal_bound_re_ge_zero`:
@@ -42,9 +42,8 @@ finite-order bounds for `Real.Gamma`, `Complex.Gamma`, and Deligne's archimedean
 
 ## References
 
-* [DLMF], §5.2(i) Eq. 5.2.1, §5.4(i) Eq. 5.4.6 (background; tightened here via `exp (-1)`),
-  §5.5(i) Eq. 5.5.1, §5.6(ii) Eq. 5.6.6, and §5.11(i)–(ii) for Stirling bounds in the right
-  half-plane.
+* [DLMF], §5.2(i) Eq. 5.2.1, §5.5(i) Eq. 5.5.1, §5.6(ii) Eq. 5.6.6, and §5.11(i)–(ii) for
+  Stirling bounds in the right half-plane.
 * Ported, consolidated, and adapted from `GammaBounds.lean` and the `Gamma` submodule
   (`IntegralBounds.lean`, `GammaStirlingAux.lean`, `StripBounds.lean`) in
   [`AlexKontorovich/PrimeNumberTheoremAnd`](https://github.com/AlexKontorovich/PrimeNumberTheoremAnd/tree/471f10c8164d59ed782680c5cd5d884e632e43c9)
@@ -215,7 +214,8 @@ private lemma norm_Gamma_le_norm_Gamma_sub_mul_pow :
             (norm_nonneg _) (norm_nonneg _)
       _ = ‖Complex.Gamma (s - ↑(n + 1))‖ * ‖s‖ ^ (n + 1) := by ring
 
-private lemma norm_Gamma_le_rpow_of_re_ge_one {s : ℂ} (hs : 1 ≤ s.re) :
+/-- For `re s ≥ 1`, `‖Γ(s)‖ ≤ (1 + ‖s‖) ^ ‖s‖`. -/
+theorem norm_bound_re_ge_one {s : ℂ} (hs : 1 ≤ s.re) :
     ‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ ‖s‖ := by
   let m : ℕ := ⌊s.re⌋₊ - 1
   have h_floor_ge1 : 1 ≤ ⌊s.re⌋₊ := Nat.le_floor (by exact_mod_cast hs)
@@ -242,19 +242,13 @@ private lemma norm_Gamma_le_rpow_of_re_ge_one {s : ℂ} (hs : 1 ≤ s.re) :
     _ ≤ (1 + ‖s‖) ^ ‖s‖ :=
         Real.rpow_le_rpow_of_exponent_le (by linarith [norm_nonneg s]) hm_le
 
-/-- For `re s ≥ 1`, `‖Γ(s)‖ ≤ (1 + ‖s‖) ^ (‖s‖ + 1)`. -/
-theorem norm_bound_re_ge_one {s : ℂ} (hs : 1 ≤ s.re) :
-    ‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ (‖s‖ + 1) :=
-  (norm_Gamma_le_rpow_of_re_ge_one hs).trans
-    (Real.rpow_le_rpow_of_exponent_le (by linarith [norm_nonneg s]) (by linarith))
-
 /-- **Explicit-constant Stirling-type upper bound for `Re(s) ≥ 0` and `‖s‖ ≥ 1`** ([DLMF], §5.11):
 `‖Γ(s)‖ ≤ exp (‖s‖ · log (1 + ‖s‖))`. -/
 theorem stirling_bound_re_ge_zero {s : ℂ} (hs_re : 0 ≤ s.re) (hs_norm : 1 ≤ ‖s‖) :
     ‖Complex.Gamma s‖ ≤ Real.exp (‖s‖ * Real.log (1 + ‖s‖)) := by
   by_cases hs_ge_one : 1 ≤ s.re
   · calc
-      ‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ ‖s‖ := norm_Gamma_le_rpow_of_re_ge_one hs_ge_one
+      ‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ ‖s‖ := norm_bound_re_ge_one hs_ge_one
       _ = Real.exp (‖s‖ * Real.log (1 + ‖s‖)) := by
           rw [Real.rpow_def_of_pos (by linarith [norm_nonneg s]), mul_comm]
   · have h_le_one : ‖Complex.Gamma s‖ ≤ 1 := by
