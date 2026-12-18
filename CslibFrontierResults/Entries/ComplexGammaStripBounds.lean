@@ -28,7 +28,6 @@ register_result "complex-gamma-strip-bounds" where
     Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_sq_le_Gamma_re_sq,
     Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_sq_le_norm_sq_Gamma_re,
     Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_le_strip,
-    Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_bound_re_ge_one,
     Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.stirling_bound_re_ge_zero,
     Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.half_bound_re_ge_zero,
     Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.gammaReal_bound_re_ge_zero,
@@ -38,9 +37,11 @@ register_result "complex-gamma-strip-bounds" where
   reviewNote := "Outside-authoring-fleet agent source check (not human review) by \
     reviewer-codex-edemaine-18147-source at 97099a6f5149 against DLMF Chapter 5 (v1.2.9) in \
     https://github.com/cslib-community/cslib-frontier/pull/18147#pullrequestreview-6412336624; \
-    f5678814e49e and the follow-up commit tightened norm_le_strip and the right-half-plane \
-    bounds to explicit constants (C = 1; A = 1, B = 2; exponent ‖s‖ in norm_bound_re_ge_one) \
-    and resolved pullrequestreview-6413052242 and pullrequestreview-6414663644."
+    f5678814e49e tightened norm_le_strip and the right-half-plane bounds to explicit constants \
+    (C = 1; A = 1, B = 2) resolving pullrequestreview-6413052242, and follow-up commits removed \
+    Eq. 5.4.6 (pullrequestreview-6414663644) and rescoped per \
+    pullrequestreview-6416279644 (keeping stirling_bound_re_ge_zero as the Re ≥ 0, ‖s‖ ≥ 1 \
+    Stirling bound and keeping norm_Gamma_le_rpow_of_re_ge_one private)."
   scope := "Pointwise and strip upper bounds for Real.Gamma, Complex.Gamma, and Deligne's \
     archimedean factor Complex.Gammaℝ in the right half-plane. \
     le_one_of_mem_Icc bounds Real.Gamma x ≤ 1 for x ∈ Set.Icc 1 2. \
@@ -48,7 +49,6 @@ register_result "complex-gamma-strip-bounds" where
     integral (DLMF Eq. 5.2.1), matching DLMF Eq. 5.6.6 on the open right half-plane (excluding \
     z.re ≤ 0). \
     norm_le_strip proves ‖Complex.Gamma w‖ ≤ 1 / a + Real.exp (-1) for 0 < a ≤ w.re ≤ 1. \
-    norm_bound_re_ge_one proves ‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ ‖s‖ for 1 ≤ s.re, and \
     stirling_bound_re_ge_zero, half_bound_re_ge_zero, and gammaReal_bound_re_ge_zero prove \
     explicit-constant (C = 1) upper bounds Real.exp (‖s‖ * Real.log (1 + ‖s‖)) for 0 ≤ s.re \
     and 1 ≤ ‖s‖ by iterating Complex.Gamma_add_one (DLMF Eq. 5.5.1) into [1, 2], rather than \
@@ -73,7 +73,7 @@ register_result "complex-gamma-critical-line-decay" where
     reviewer-codex-edemaine-18147-source at 97099a6f5149 against DLMF Chapter 5 (v1.2.9, \
     Eqs. 5.4.4 and 5.5.3) in \
     https://github.com/cslib-community/cslib-frontier/pull/18147#pullrequestreview-6412336624; \
-    f5678814e49e and the follow-up commit preserved both statements (renamed to \
+    f5678814e49e and follow-up commits preserved both statements (renamed to \
     half_vertical_*) and resolved pullrequestreview-6413052242 and pullrequestreview-6414663644."
   scope := "Exact squared modulus identity ‖Complex.Gamma (1 / 2 + τ * I)‖ ^ 2 = \
     Real.pi / Real.cosh (Real.pi * τ) for all τ : ℝ via Euler's reflection formula \

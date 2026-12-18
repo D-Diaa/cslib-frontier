@@ -30,8 +30,6 @@ finite-order bounds for `Real.Gamma`, `Complex.Gamma`, and Deligne's archimedean
   unit-strip and squared comparison bounds for `Complex.Gamma`.
 * `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_le_strip`:
   `‖Complex.Gamma w‖ ≤ 1 / a + Real.exp (-1)` for `0 < a ≤ w.re ≤ 1`.
-* `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_bound_re_ge_one`:
-  `‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ ‖s‖` for `1 ≤ s.re`.
 * `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.stirling_bound_re_ge_zero`,
   `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.half_bound_re_ge_zero`,
   `Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.gammaReal_bound_re_ge_zero`:
@@ -214,8 +212,7 @@ private lemma norm_Gamma_le_norm_Gamma_sub_mul_pow :
             (norm_nonneg _) (norm_nonneg _)
       _ = ‖Complex.Gamma (s - ↑(n + 1))‖ * ‖s‖ ^ (n + 1) := by ring
 
-/-- For `re s ≥ 1`, `‖Γ(s)‖ ≤ (1 + ‖s‖) ^ ‖s‖`. -/
-theorem norm_bound_re_ge_one {s : ℂ} (hs : 1 ≤ s.re) :
+private lemma norm_Gamma_le_rpow_of_re_ge_one {s : ℂ} (hs : 1 ≤ s.re) :
     ‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ ‖s‖ := by
   let m : ℕ := ⌊s.re⌋₊ - 1
   have h_floor_ge1 : 1 ≤ ⌊s.re⌋₊ := Nat.le_floor (by exact_mod_cast hs)
@@ -248,7 +245,7 @@ theorem stirling_bound_re_ge_zero {s : ℂ} (hs_re : 0 ≤ s.re) (hs_norm : 1 �
     ‖Complex.Gamma s‖ ≤ Real.exp (‖s‖ * Real.log (1 + ‖s‖)) := by
   by_cases hs_ge_one : 1 ≤ s.re
   · calc
-      ‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ ‖s‖ := norm_bound_re_ge_one hs_ge_one
+      ‖Complex.Gamma s‖ ≤ (1 + ‖s‖) ^ ‖s‖ := norm_Gamma_le_rpow_of_re_ge_one hs_ge_one
       _ = Real.exp (‖s‖ * Real.log (1 + ‖s‖)) := by
           rw [Real.rpow_def_of_pos (by linarith [norm_nonneg s]), mul_comm]
   · have h_le_one : ‖Complex.Gamma s‖ ≤ 1 := by
