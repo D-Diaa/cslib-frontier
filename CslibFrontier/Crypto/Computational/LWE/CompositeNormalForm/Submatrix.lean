@@ -8,12 +8,17 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Computational.LWE.CompositeNormalForm.NumberTheory
 public import CslibFrontier.Probability.PMF
+public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.Data.ZMod.Basic
 public import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
 
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
+import CslibFrontier.Foundations.Data.ZMod.Multiples
+import CslibFrontier.Foundations.NumberTheory.TotientPrimeFactors
+import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Data.ZMod.QuotientRing
@@ -23,11 +28,14 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Greedy Invertible Submatrix Extraction over `ZMod q` (BLPRS13 Claim 2.13)
+# Greedy Invertible Submatrix Extraction over `ZMod q` (after BLPRS13 Claim 2.13)
 
-This module implements the greedy unimodular row-reduction algorithm of
-[BrakerskiLangloisPeikertRegevStehle2013], Claim 2.13 (pp. 8–9), together with its adaptive
-two-phase Chernoff failure bound.
+This module implements the greedy unimodular row-reduction selector `extractInvertibleSubmatrix`
+and proves its correctness and adaptive two-phase Chernoff failure bound as deterministic and
+distributional intermediate steps toward `#16720`, after
+[BrakerskiLangloisPeikertRegevStehle2013], Claim 2.13 (pp. 8–9). It does not formalize a
+polynomial-time execution certificate (`IsPPT`, Word-RAM, or Turing-machine runtime bound) for
+`extractInvertibleSubmatrix` or modular matrix inversion (tracked in `#16720`).
 
 Given a stream of `m₀` vectors in `(ZMod q)ⁿ`, `extractInvertibleSubmatrix` maintains `k ≤ n`
 selected row indices, their matrix `rows`, and an integer unimodular matrix `U ∈ GLₙ(ℤ)`
@@ -46,14 +54,12 @@ selected row indices, their matrix `rows`, and an integer unimodular matrix `U �
 
 ## Main results
 
+* `Cslib.Crypto.LWE.CompositeNormalForm.extractInvertibleSubmatrix_zero`: for `n = 0`,
+  `extractInvertibleSubmatrix` vacuously succeeds and returns `some Fin.elim0`.
 * `Cslib.Crypto.LWE.CompositeNormalForm.isUnit_det_of_extractInvertibleSubmatrix`: if
   `extractInvertibleSubmatrix m₀ n q A = some idx`, then `idx` is strictly monotone (hence
   injective) and the extracted `n × n` submatrix `Matrix.of (fun i ↦ A (idx i))` has unit
   determinant over `ZMod q`.
-* `Cslib.Crypto.LWE.CompositeNormalForm.prob_gcd_pair_coprime_eq`: exact uniform density
-  `∏ p ∈ q.primeFactors, (1 - p⁻²)` for `gcd(x, y, q) = 1`.
-* `Cslib.Crypto.LWE.CompositeNormalForm.three_fifths_le_prob_gcd_pair_coprime`: universal `3 / 5`
-  lower bound on `gcd(x, y, q) = 1` density.
 * `Cslib.Crypto.LWE.CompositeNormalForm.prob_extractInvertibleSubmatrix_fail_le`: for `q ≥ 25`,
   `t₁ ≥ 4`, and `m₀ ≥ m₁ + m₂` with `m₁ ≥ t₁ n` and `m₂ ≥ t₂ ln ln q`, failure probability is at
   most `exp (-t₁ n / 16) + exp (-t₂ / 4)`.
@@ -65,7 +71,7 @@ selected row indices, their matrix `rows`, and an integer unimodular matrix `U �
 
 namespace Cslib.Crypto.LWE.CompositeNormalForm
 
-open Matrix Cslib.Probability
+open Matrix Cslib.Probability Cslib.ForMathlib.NumberTheory
 open scoped BigOperators ENNReal
 
 section UnimodularPrimitives
@@ -563,7 +569,7 @@ private lemma extractFoldAux_preserves_inv_zero {n q m₀ : ℕ} [NeZero q]
   simpa only [Nat.zero_add] using hres
 
 /-- Deterministic greedy extraction of an invertible `n × n` submatrix of rows of `A`
-([BrakerskiLangloisPeikertRegevStehle2013], Claim 2.13, p. 8). Returns an injective row
+(after [BrakerskiLangloisPeikertRegevStehle2013], Claim 2.13, p. 8). Returns an injective row
 selector `Fin n → Fin m₀` when `k = n` is reached, and `none` otherwise. -/
 public def extractInvertibleSubmatrix (m₀ n q : ℕ) (A : Fin m₀ → Fin n → ZMod q) :
     Option (Fin n → Fin m₀) :=
@@ -572,6 +578,25 @@ public def extractInvertibleSubmatrix (m₀ n q : ℕ) (A : Fin m₀ → Fin n �
     if hidx : ∀ i : Fin n, st.rowIdx i < m₀ then some (fun i ↦ ⟨st.rowIdx i, hidx i⟩)
     else none
   else none
+
+private lemma extractFoldAux_zero_k :
+    ∀ (m start q : ℕ) (A : Fin m → Fin 0 → ZMod q) (st : ExtractState 0 q),
+      (extractFoldAux 0 q start m A st).k = st.k
+  | 0, _, _, _, _ => rfl
+  | m + 1, start, q, A, st => by
+      have hstep : extractStep st start (A 0) = st := by
+        dsimp only [extractStep]
+        simp
+      dsimp only [extractFoldAux]
+      rw [hstep, extractFoldAux_zero_k]
+
+/-- For `n = 0`, `extractInvertibleSubmatrix` vacuously succeeds and returns `some Fin.elim0`. -/
+public theorem extractInvertibleSubmatrix_zero (m₀ q : ℕ) (A : Fin m₀ → Fin 0 → ZMod q) :
+    extractInvertibleSubmatrix m₀ 0 q A = some Fin.elim0 := by
+  have hk : (extractFoldAux 0 q 0 m₀ A (initExtractState 0 q)).k = 0 :=
+    extractFoldAux_zero_k m₀ 0 q A (initExtractState 0 q)
+  simp only [extractInvertibleSubmatrix, hk, ↓reduceDIte, IsEmpty.forall_iff]
+  exact congrArg some (funext fun i ↦ i.elim0)
 
 private lemma extractInvertibleSubmatrix_ne_none_iff {m₀ n q : ℕ} [NeZero q]
     (A : Fin m₀ → Fin n → ZMod q) :
@@ -655,31 +680,6 @@ private lemma coprime_gcd_pair_iff_primeFactors {q : ℕ} (hq : q ≠ 0) (x y : 
     exact h ⟨p, Nat.mem_primeFactors.mpr ⟨hp, hpq, hq⟩⟩
       ⟨hpg.trans (Nat.gcd_dvd_left _ _), hpg.trans (Nat.gcd_dvd_right _ _)⟩
 
-private lemma card_zmod_dvd (p m : ℕ) [NeZero m] (hp : 0 < p) (hm : p ∣ m) :
-    (Finset.univ.filter fun u : ZMod m ↦ p ∣ u.val).card = m / p := by
-  have heq : (Finset.univ.filter fun u : ZMod m ↦ p ∣ u.val) =
-      (Finset.range (m / p)).image (fun t : ℕ ↦ ((p * t : ℕ) : ZMod m)) := by
-    ext u
-    simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_image, Finset.mem_range]
-    constructor
-    · intro hu
-      refine ⟨u.val / p, Nat.div_lt_of_lt_mul ((Nat.mul_div_cancel' hm).symm ▸ u.val_lt), ?_⟩
-      rw [Nat.mul_div_cancel' hu, ZMod.natCast_zmod_val]
-    · rintro ⟨t, ht, rfl⟩
-      rw [ZMod.val_cast_of_lt
-        ((Nat.mul_lt_mul_of_pos_left ht hp).trans_eq (Nat.mul_div_cancel' hm))]
-      exact dvd_mul_right p t
-  rw [heq, Finset.card_image_of_injOn, Finset.card_range]
-  intro t₁ h₁ t₂ h₂ h
-  have hlt₁ : p * t₁ < m := (Nat.mul_lt_mul_of_pos_left (Finset.mem_range.mp h₁) hp).trans_eq
-    (Nat.mul_div_cancel' hm)
-  have hlt₂ : p * t₂ < m := (Nat.mul_lt_mul_of_pos_left (Finset.mem_range.mp h₂) hp).trans_eq
-    (Nat.mul_div_cancel' hm)
-  have hval : p * t₁ = p * t₂ := by
-    have h' := congrArg ZMod.val h
-    rwa [ZMod.val_cast_of_lt hlt₁, ZMod.val_cast_of_lt hlt₂] at h'
-  exact Nat.eq_of_mul_eq_mul_left hp hval
-
 private lemma prob_pair_not_both_dvd_factor (q : ℕ) [NeZero q] (p : q.primeFactors) :
     ((Finset.univ.filter fun ab : ZMod (p.val ^ q.factorization p.val) ×
         ZMod (p.val ^ q.factorization p.val) ↦
@@ -698,7 +698,7 @@ private lemma prob_pair_not_both_dvd_factor (q : ℕ) [NeZero q] (p : q.primeFac
       show Finset.univ.filter (fun ab : ZMod m × ZMod m ↦ p.val ∣ ab.1.val ∧ p.val ∣ ab.2.val) =
         (Finset.univ.filter fun u : ZMod m ↦ p.val ∣ u.val) ×ˢ
           (Finset.univ.filter fun v : ZMod m ↦ p.val ∣ v.val) by ext; simp,
-      Finset.card_product, card_zmod_dvd p.val m hp_pr.pos hm_dvd]
+      Finset.card_product, ZMod.card_filter_dvd_val hm_dvd]
     simp [ZMod.card]
   have hdiv : ((m / p.val : ℕ) : ℝ) = (m : ℝ) / p.val :=
     (eq_div_iff (by exact_mod_cast hp_pr.pos.ne')).mpr (by exact_mod_cast Nat.div_mul_cancel hm_dvd)
@@ -711,8 +711,7 @@ private lemma prob_pair_not_both_dvd_factor (q : ℕ) [NeZero q] (p : q.primeFac
   push_cast
   ring
 
-/-- Exact density of pairs `(x, y) ∈ ZMod q × ZMod q` satisfying `gcd(x, y, q) = 1`. -/
-public theorem prob_gcd_pair_coprime_eq (q : ℕ) [NeZero q] :
+private lemma prob_gcd_pair_coprime_eq (q : ℕ) [NeZero q] :
     ((Finset.univ.filter fun uv : ZMod q × ZMod q ↦
         Nat.Coprime (Nat.gcd uv.1.val uv.2.val) q).card : ℝ) / (q : ℝ) ^ 2 =
       ∏ p ∈ q.primeFactors, (1 - (p : ℝ)⁻¹ ^ 2) := by
@@ -745,25 +744,39 @@ public theorem prob_gcd_pair_coprime_eq (q : ℕ) [NeZero q] :
     Finset.prod_congr rfl fun p _ ↦ prob_pair_not_both_dvd_factor q p]
   exact Finset.prod_coe_sort q.primeFactors (fun p ↦ 1 - (p : ℝ)⁻¹ ^ 2)
 
-/-- Universal `3 / 5` lower bound on `gcd(x, y, q) = 1` density (`3 / 5 < 6 / π²`). -/
-public theorem three_fifths_le_prob_gcd_pair_coprime (q : ℕ) [NeZero q] :
+private lemma three_fifths_le_prob_gcd_pair_coprime (q : ℕ) [NeZero q] :
     (3 / 5 : ℝ) ≤
       ((Finset.univ.filter fun uv : ZMod q × ZMod q ↦
         Nat.Coprime (Nat.gcd uv.1.val uv.2.val) q).card : ℝ) / (q : ℝ) ^ 2 := by
   rw [prob_gcd_pair_coprime_eq q]
   exact three_fifths_lt_six_div_pi_sq.le.trans (prod_primeFactors_one_sub_sq_inv_ge q)
 
-private lemma prob_coprime_zmod_eq (q : ℕ) [NeZero q] :
-    ((Finset.univ.filter fun x : ZMod q ↦ Nat.Coprime x.val q).card : ℝ) / (q : ℝ) =
-      (Nat.totient q : ℝ) / q := by
+private lemma toOuterMeasure_not_coprime_zmod_eq (q : ℕ) [NeZero q] :
+    (Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toOuterMeasure
+      {x : ZMod q | ¬ Nat.Coprime x.val q} =
+      ENNReal.ofReal (1 - (Nat.totient q : ℝ) / q) := by
   classical
-  have hcard : (Finset.univ.filter fun x : ZMod q ↦ Nat.Coprime x.val q).card = Nat.totient q := by
+  have hcop : (Finset.univ.filter fun x : ZMod q ↦ Nat.Coprime x.val q).card = Nat.totient q := by
     rw [← ZMod.card_units_eq_totient, ← Fintype.card_subtype]
-    refine Fintype.card_congr ((Equiv.subtypeEquivRight fun x ↦ ?_).trans
-      (Equiv.ofBijective (fun u : (ZMod q)ˣ ↦ (⟨u.val, u.isUnit⟩ : {x : ZMod q // IsUnit x}))
-        ⟨fun _ _ h ↦ Units.ext (congrArg Subtype.val h), fun ⟨_, h⟩ ↦ ⟨h.unit, rfl⟩⟩).symm)
-    rw [← ZMod.isUnit_iff_coprime, ZMod.natCast_zmod_val]
-  rw [hcard]
+    exact Fintype.card_congr ZMod.unitsEquivCoprime.symm
+  have hadd : (Finset.univ.filter fun x : ZMod q ↦ ¬ Nat.Coprime x.val q).card +
+      Nat.totient q = q := by
+    rw [← hcop, add_comm, Finset.card_filter_add_card_filter_not, Finset.card_univ, ZMod.card]
+  have hq0 : (q : ℝ) ≠ 0 := by exact_mod_cast NeZero.ne q
+  have hsub : ((Finset.univ.filter fun x : ZMod q ↦ ¬ Nat.Coprime x.val q).card : ℝ) =
+      q - Nat.totient q := by
+    have : ((Finset.univ.filter fun x : ZMod q ↦ ¬ Nat.Coprime x.val q).card : ℝ) +
+        Nat.totient q = q := by exact_mod_cast hadd
+    linarith
+  have hne : (Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toOuterMeasure
+      {x : ZMod q | ¬ Nat.Coprime x.val q} ≠ ⊤ := by
+    rw [Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype]
+    exact ENNReal.mul_ne_top (ENNReal.natCast_ne_top _)
+      (ENNReal.inv_ne_top.mpr (Nat.cast_ne_zero.mpr Fintype.card_ne_zero))
+  rw [← ENNReal.ofReal_toReal hne,
+    Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_toReal]
+  congr 1
+  simp only [Set.mem_ofPred_eq, ZMod.card, hsub, sub_div, div_self hq0]
 
 private noncomputable def vecMulEquiv {n q : ℕ} (U : Matrix (Fin n) (Fin n) ℤ) (hdet : U.det = 1) :
     (Fin n → ZMod q) ≃ (Fin n → ZMod q) :=
@@ -789,23 +802,6 @@ private def coordPairEquiv {n q : ℕ} (k₁ k₂ : Fin n) (hne : k₁ ≠ k₂)
   right_inv p := Prod.ext (Prod.ext (by simp) (by simp [hne.symm]))
     (funext fun j ↦ by simp [j.property.1, j.property.2])
 
-private lemma card_filter_div_of_equiv_prod {α β γ : Type*} [Fintype α] [Fintype β] [Finite γ]
-    [Nonempty γ] (e : α ≃ β × γ) (P : β → Prop) [DecidablePred P] :
-    ((Finset.univ.filter fun a : α ↦ P (e a).1).card : ℝ) / (Fintype.card α : ℝ) =
-      ((Finset.univ.filter P).card : ℝ) / (Fintype.card β : ℝ) := by
-  classical
-  have := Fintype.ofFinite γ
-  have hnum : (Finset.univ.filter fun a : α ↦ P (e a).1).card =
-      (Finset.univ.filter P).card * Fintype.card γ := by
-    rw [← Fintype.card_subtype,
-      Fintype.card_congr (Equiv.subtypeEquiv e (q := fun p : β × γ ↦ P p.1) fun _ ↦ Iff.rfl),
-      Fintype.card_subtype, show Finset.univ.filter (fun p : β × γ ↦ P p.1) =
-        Finset.univ.filter P ×ˢ Finset.univ by ext; simp,
-      Finset.card_product, Finset.card_univ]
-  rw [hnum, Fintype.card_congr e, Fintype.card_prod]
-  push_cast
-  exact mul_div_mul_right _ _ (by exact_mod_cast Fintype.card_ne_zero)
-
 private lemma card_phase1_good_ge {n q : ℕ} [NeZero q] (st : ExtractState n q)
     (hk1 : st.k + 1 < n) (hdet : st.U.det = 1) :
     (3 / 5 : ℝ) ≤
@@ -814,26 +810,27 @@ private lemma card_phase1_good_ge {n q : ℕ} [NeZero q] (st : ExtractState n q)
   classical
   let e := (vecMulEquiv st.U hdet (q := q)).trans
     (coordPairEquiv ⟨st.k, by omega⟩ ⟨st.k + 1, hk1⟩ (Fin.ne_of_lt (by simp)))
-  have h := card_filter_div_of_equiv_prod e fun ab ↦ Nat.Coprime (Nat.gcd ab.1.val ab.2.val) q
-  rw [Fintype.card_prod, ZMod.card, Nat.cast_mul, ← sq] at h
-  convert (three_fifths_le_prob_gcd_pair_coprime q).trans_eq h.symm <;> rfl
+  have hfst := congrArg ENNReal.toReal <|
+    Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_fst e
+      fun ab : ZMod q × ZMod q ↦ Nat.Coprime (Nat.gcd ab.1.val ab.2.val) q
+  simp only [Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_toReal, Set.mem_ofPred_eq,
+    Fintype.card_prod, ZMod.card, Nat.cast_mul] at hfst
+  rw [← sq] at hfst
+  have hcard_eq : (Finset.univ.filter fun v ↦ phase1Good st hk1 v).card =
+      (Finset.univ.filter fun x ↦ Nat.Coprime (Nat.gcd (e x).1.1.val (e x).1.2.val) q).card :=
+    congrArg Finset.card (Finset.filter_congr fun _ _ ↦ Iff.rfl)
+  rw [hcard_eq]
+  convert (three_fifths_le_prob_gcd_pair_coprime q).trans_eq hfst.symm
 
-private lemma card_phase2_good_eq {n q : ℕ} [NeZero q] (st : ExtractState n q)
+private lemma toOuterMeasure_phase2_bad_eq {n q : ℕ} [NeZero q] (st : ExtractState n q)
     (hk : st.k < n) (hdet : st.U.det = 1) :
-    ((Finset.univ.filter fun v : Fin n → ZMod q ↦ phase2Good st hk v).card : ℝ) /
-        (Fintype.card (Fin n → ZMod q) : ℝ) =
-      (Nat.totient q : ℝ) / q := by
+    (Cslib.Probability.PMF.uniformOfFintype (Fin n → ZMod q)).toOuterMeasure
+      {v | ¬ phase2Good st hk v} = ENNReal.ofReal (1 - (Nat.totient q : ℝ) / q) := by
   classical
   let e := (vecMulEquiv st.U hdet (q := q)).trans
     (Equiv.piSplitAt ⟨st.k, hk⟩ fun _ ↦ ZMod q)
-  have h := card_filter_div_of_equiv_prod e fun x ↦ Nat.Coprime x.val q
-  rw [ZMod.card] at h
-  have hfilt : (Finset.univ.filter fun v : Fin n → ZMod q ↦ phase2Good st hk v) =
-      Finset.univ.filter fun a ↦ (e a).1.val.Coprime q := by
-    ext v
-    simp only [Finset.mem_filter, Finset.mem_univ, true_and]
-    rfl
-  rw [hfilt, h, prob_coprime_zmod_eq]
+  exact (Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_fst e
+    fun x : ZMod q ↦ ¬ Nat.Coprime x.val q).trans (toOuterMeasure_not_coprime_zmod_eq q)
 
 end UniformCounting
 
@@ -953,179 +950,120 @@ private lemma phase1_exp_moment_le {n q : ℕ} [NeZero q] :
             rw [pow_succ']
             nlinarith [pow_nonneg (by norm_num : (0 : ℝ) ≤ 5 / 8) m]
 
-private lemma five_eighths_le_exp_neg_five_sixteenths :
-    (5 / 8 : ℝ) ≤ Real.exp (-(5 / 16 : ℝ)) := by
-  have hexp5 : Real.exp 5 ≤ (8 / 5 : ℝ) ^ 16 := by
-    rw [show (5 : ℝ) = (5 : ℕ) * (1 : ℝ) by ring, Real.exp_natCast_mul]
-    exact (pow_le_pow_left₀ (Real.exp_pos 1).le
-      (by linarith [Real.exp_one_lt_d9] : Real.exp 1 ≤ 2.72) 5).trans (by norm_num)
-  have hmul : (5 / 8 : ℝ) * Real.exp (5 / 16) ≤ 1 := by
-    refine le_of_pow_le_pow_left₀ (by norm_num : 16 ≠ 0) zero_le_one ?_
-    rw [mul_pow, ← Real.exp_natCast_mul, show (16 : ℕ) * (5 / 16 : ℝ) = 5 by norm_num, one_pow]
-    nlinarith
-  rwa [Real.exp_neg, ← one_div, le_div_iff₀ (Real.exp_pos _)]
-
 private lemma phase1_fail_prob_le {n q m₁ : ℕ} [NeZero q] {t₁ : ℝ} (ht₁ : 4 ≤ t₁)
     (hm₁ : t₁ * n ≤ m₁) :
-    ((Finset.univ.filter fun A : Fin m₁ → Fin n → ZMod q ↦
-        (extractFoldAux n q 0 m₁ A (initExtractState n q)).k + 1 < n).card : ℝ) /
-      (Fintype.card (Fin n → ZMod q) : ℝ) ^ m₁ ≤ Real.exp (-t₁ * n / 16) := by
+    (Cslib.Probability.PMF.uniformOfFintype (Fin m₁ → Fin n → ZMod q)).toOuterMeasure
+      {A | (extractFoldAux n q 0 m₁ A (initExtractState n q)).k + 1 < n} ≤
+      ENNReal.ofReal (Real.exp (-t₁ * n / 16)) := by
+  classical
   let V := Fin n → ZMod q
   let B := Finset.univ.filter fun A : Fin m₁ → V ↦
     (extractFoldAux n q 0 m₁ A (initExtractState n q)).k + 1 < n
   have hcard : (0 : ℝ) < Fintype.card V := by exact_mod_cast Fintype.card_pos
   have hmarkov : (B.card : ℝ) * Real.exp (-(n : ℝ)) ≤
-      (5 / 8 : ℝ) ^ m₁ * (Fintype.card V : ℝ) ^ m₁ := by
+      (5 / 8 : ℝ) ^ m₁ * (Fintype.card V : ℝ) ^ m₁ :=
     calc (B.card : ℝ) * Real.exp (-(n : ℝ))
         = ∑ _A ∈ B, Real.exp (-(n : ℝ)) := by rw [Finset.sum_const, nsmul_eq_mul]
       _ ≤ ∑ A ∈ B, Real.exp (-(countPhase1 n q 0 m₁ A (initExtractState n q) : ℝ)) :=
           Finset.sum_le_sum fun A hA ↦ by
             have hk := (Finset.mem_filter.mp hA).2
-            rw [countPhase1_eq_diff_of_lt m₁ 0 A _ hk]
-            simp only [show (initExtractState n q).k = 0 from rfl, Nat.sub_zero]
+            rw [countPhase1_eq_diff_of_lt m₁ 0 A _ hk,
+              show (initExtractState n q).k = 0 from rfl, Nat.sub_zero]
             exact Real.exp_le_exp.mpr (by cast_linarith)
       _ ≤ ∑ A : Fin m₁ → V, Real.exp (-(countPhase1 n q 0 m₁ A (initExtractState n q) : ℝ)) :=
           Finset.sum_le_univ_sum_of_nonneg fun _ ↦ (Real.exp_pos _).le
       _ ≤ (5 / 8 : ℝ) ^ m₁ * (Fintype.card V : ℝ) ^ m₁ :=
           (div_le_iff₀ (pow_pos hcard m₁)).mp
             (phase1_exp_moment_le m₁ 0 (initExtractState n q) Matrix.det_one)
-  have hexp : (5 / 8 : ℝ) ^ m₁ * Real.exp n ≤ Real.exp (-t₁ * n / 16) := by
+  have hexp : (5 / 8 : ℝ) ^ m₁ * Real.exp n ≤ Real.exp (-t₁ * n / 16) :=
     calc (5 / 8 : ℝ) ^ m₁ * Real.exp n
-        ≤ Real.exp (-(5 / 16 : ℝ)) ^ m₁ * Real.exp n := by
-          gcongr; exact five_eighths_le_exp_neg_five_sixteenths
-      _ = Real.exp (-(5 / 16 : ℝ) * m₁ + n) := by
-          rw [← Real.exp_natCast_mul, ← Real.exp_add]
-          ring_nf
+        ≤ Real.exp (-(5 / 16 : ℝ)) ^ m₁ * Real.exp n :=
+          mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by positivity)
+            (by linarith [Real.add_one_le_exp (-(5 / 16 : ℝ))]) m₁) (Real.exp_pos n).le
+      _ = Real.exp ((m₁ : ℝ) * -(5 / 16 : ℝ) + n) := by rw [← Real.exp_natCast_mul, ← Real.exp_add]
       _ ≤ Real.exp (-t₁ * n / 16) := Real.exp_le_exp.mpr (by nlinarith)
-  rw [div_le_iff₀ (pow_pos hcard m₁)]
-  have := mul_le_mul_of_nonneg_right hmarkov (Real.exp_pos n).le
-  rw [mul_assoc, ← Real.exp_add, neg_add_cancel, Real.exp_zero, mul_one] at this
+  rw [← ENNReal.ofReal_toReal (Cslib.Probability.PMF.toOuterMeasure_ne_top _ _),
+    Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_toReal, Fintype.card_fun,
+    Fintype.card_fin, Nat.cast_pow,
+    show (Finset.univ.filter (· ∈ {A : Fin m₁ → Fin n → ZMod q |
+        (extractFoldAux n q 0 m₁ A (initExtractState n q)).k + 1 < n})).card = B.card from by
+      convert congrArg Finset.card (Finset.filter_congr (s := Finset.univ) fun _ _ ↦ Iff.rfl)]
+  refine ENNReal.ofReal_le_ofReal ((div_le_iff₀ (pow_pos hcard m₁)).mpr ?_)
+  have hmul := mul_le_mul_of_nonneg_right hmarkov (Real.exp_pos n).le
+  rw [mul_assoc, ← Real.exp_add, neg_add_cancel, Real.exp_zero, mul_one] at hmul
   nlinarith [pow_pos hcard m₁]
 
 private lemma phase2_fail_prob_ind {n q : ℕ} [NeZero q] :
     ∀ (m start : ℕ) (st : ExtractState n q), st.U.det = 1 → n ≤ st.k + 1 →
-      ((Finset.univ.filter fun A : Fin m → Fin n → ZMod q ↦
-          (extractFoldAux n q start m A st).k < n).card : ℝ) /
-        (Fintype.card (Fin n → ZMod q) : ℝ) ^ m ≤
-        (1 - (Nat.totient q : ℝ) / q) ^ m
-  | 0, _, st, _, _ => by by_cases hkn : st.k < n <;> simp [extractFoldAux, hkn]
+      (Cslib.Probability.PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).toOuterMeasure
+        {A | (extractFoldAux n q start m A st).k < n} ≤
+        (ENNReal.ofReal (1 - (Nat.totient q : ℝ) / q)) ^ m
+  | 0, start, st, _, _ => by
+      by_cases hkn : st.k < n <;> simp [extractFoldAux, hkn]
   | m + 1, start, st, hdet, hk => by
+      classical
       let V := Fin n → ZMod q
-      have hcard : (0 : ℝ) < Fintype.card V := by exact_mod_cast Fintype.card_pos
-      have hq_nn : 0 ≤ 1 - (Nat.totient q : ℝ) / q := by
-        rw [sub_nonneg, div_le_one (by exact_mod_cast NeZero.pos q)]
-        exact_mod_cast Nat.totient_le q
       by_cases hfull : n ≤ st.k
-      · have h0 : Finset.univ.filter (fun A : Fin (m + 1) → V ↦
-            (extractFoldAux n q start (m + 1) A st).k < n) = ∅ :=
-          Finset.filter_eq_empty_iff.mpr fun A _ ↦
-            not_lt.mpr (hfull.trans (extractFoldAux_k_mono _ A st))
-        rw [h0, Finset.card_empty, Nat.cast_zero, zero_div]
-        exact pow_nonneg hq_nn _
+      · rw [show {A : Fin (m + 1) → Fin n → ZMod q |
+          (extractFoldAux n q start (m + 1) A st).k < n} = ∅ from
+          Set.eq_empty_of_forall_notMem fun A hA ↦
+            not_lt.mpr (hfull.trans (extractFoldAux_k_mono _ A st)) hA]
+        simp
       have hkn : st.k < n := by omega
       have hnot1 : ¬ st.k + 1 < n := by omega
-      have hsplit : ((Finset.univ.filter fun A : Fin (m + 1) → V ↦
-            (extractFoldAux n q start (m + 1) A st).k < n).card : ℝ) =
-          ∑ v₀ ∈ Finset.univ.filter (fun v : V ↦ ¬ phase2Good st hkn v),
-            ((Finset.univ.filter fun As : Fin m → V ↦
-              (extractFoldAux n q (start + 1) m As st).k < n).card : ℝ) := by
-        rw [Finset.card_filter, Nat.cast_sum, ← (Fin.consEquiv fun _ ↦ V).sum_comp,
-          Fintype.sum_prod_type]
-        trans ∑ v₀ : V, ((Finset.univ.filter fun As : Fin m → V ↦
-            (extractFoldAux n q (start + 1) m As (extractStep st start v₀)).k < n).card : ℝ)
-        · refine Finset.sum_congr rfl fun v₀ _ ↦ ?_
-          rw [Finset.card_filter, Nat.cast_sum]
-          exact Finset.sum_congr rfl fun As _ ↦ by simp [extractFoldAux]
-        rw [← Finset.sum_subset (Finset.filter_subset (fun v : V ↦ ¬ phase2Good st hkn v) _)]
-        · refine Finset.sum_congr rfl fun v₀ hv₀ ↦ ?_
-          rw [show extractStep st start v₀ = st by
-            simp [extractStep, hnot1, hkn, (Finset.mem_filter.mp hv₀).2]]
-        · intro v₀ _ hv₀
-          simp only [Finset.mem_filter, Finset.mem_univ, true_and, not_not] at hv₀
-          rw [Nat.cast_eq_zero, Finset.card_eq_zero, Finset.filter_eq_empty_iff]
-          intro As _
-          have hs : (extractStep st start v₀).k = n := by
-            simp only [extractStep, hnot1, ↓reduceDIte, hkn]
-            rw [ite_eq_left_iff.mpr fun h ↦ absurd hv₀ h]
+      let e : V × (Fin m → V) ≃ (Fin (m + 1) → V) := Fin.consEquiv fun _ ↦ V
+      rw [← Cslib.Probability.PMF.uniformOfFintype_map_equiv e, PMF.toOuterMeasure_map_apply,
+        ← Cslib.Probability.PMF.uniformOfFintype_prod, PMF.toOuterMeasure_bind_apply]
+      simp_rw [PMF.toOuterMeasure_map_apply]
+      let C := (ENNReal.ofReal (1 - (Nat.totient q : ℝ) / q)) ^ m
+      have hpt (v₀ : V) :
+          Cslib.Probability.PMF.uniformOfFintype V v₀ *
+            (Cslib.Probability.PMF.uniformOfFintype (Fin m → V)).toOuterMeasure
+              ((fun As ↦ (v₀, As)) ⁻¹' (e ⁻¹'
+                {A | (extractFoldAux n q start (m + 1) A st).k < n})) ≤
+            (if ¬ phase2Good st hkn v₀ then Cslib.Probability.PMF.uniformOfFintype V v₀ else 0) *
+              C := by
+        rw [show (fun As ↦ (v₀, As)) ⁻¹' (e ⁻¹'
+            {A | (extractFoldAux n q start (m + 1) A st).k < n}) =
+            {As | (extractFoldAux n q (start + 1) m As (extractStep st start v₀)).k < n} from by
+          ext As
+          simp [e, extractFoldAux]
+          rfl]
+        by_cases hgood : phase2Good st hkn v₀
+        · have hs : (extractStep st start v₀).k = n := by
+            dsimp only [extractStep]
+            split_ifs
             dsimp only
             omega
-          exact not_lt.mpr (hs.ge.trans (extractFoldAux_k_mono m As _))
-      have hbad : ((Finset.univ.filter fun v : V ↦ ¬ phase2Good st hkn v).card : ℝ) /
-          (Fintype.card V : ℝ) = 1 - (Nat.totient q : ℝ) / q := by
-        rw [Finset.filter_not, Finset.card_sdiff_of_subset (Finset.subset_univ _), Finset.card_univ,
-          Nat.cast_sub (Finset.card_le_univ _), sub_div, div_self hcard.ne',
-          card_phase2_good_eq st hkn hdet]
-      rw [hsplit, Finset.sum_const, nsmul_eq_mul, pow_succ', mul_div_mul_comm, hbad, pow_succ']
-      exact mul_le_mul_of_nonneg_left (phase2_fail_prob_ind m (start + 1) st hdet hk) hq_nn
-
-private def finSplitEquiv {α : Type*} (a b : ℕ) :
-    (Fin (a + b) → α) ≃ (Fin a → α) × (Fin b → α) where
-  toFun f := (fun i ↦ f (Fin.castAdd b i), fun j ↦ f (Fin.natAdd a j))
-  invFun p := Fin.append p.1 p.2
-  left_inv f := funext fun i ↦ Fin.addCases (fun _ ↦ by simp) (fun _ ↦ by simp) i
-  right_inv p := Prod.ext (funext fun _ ↦ by simp) (funext fun _ ↦ by simp)
-
-private lemma card_filter_prod_le {α β : Type*} [Fintype α] [Fintype β]
-    [Nonempty α] [Nonempty β] (P : α → β → Prop) [∀ a, DecidablePred (P a)]
-    (A : Finset α) {b₁ b₂ : ℝ} (hb₂_nn : 0 ≤ b₂)
-    (hb₁ : (A.card : ℝ) / (Fintype.card α : ℝ) ≤ b₁)
-    (hb₂ : ∀ a ∉ A, ((Finset.univ.filter fun b : β ↦ P a b).card : ℝ) /
-      (Fintype.card β : ℝ) ≤ b₂) :
-    ((Finset.univ.filter fun p : α × β ↦ P p.1 p.2).card : ℝ) /
-      ((Fintype.card α : ℝ) * (Fintype.card β : ℝ)) ≤ b₁ + b₂ := by
-  classical
-  have ha : (0 : ℝ) < Fintype.card α := by exact_mod_cast Fintype.card_pos
-  have hb : (0 : ℝ) < Fintype.card β := by exact_mod_cast Fintype.card_pos
-  have hsplit : ((Finset.univ.filter fun p : α × β ↦ P p.1 p.2).card : ℝ) =
-      ∑ a : α, ((Finset.univ.filter fun b : β ↦ P a b).card : ℝ) := by
-    rw [Finset.card_filter, Fintype.sum_prod_type, Nat.cast_sum]
-    simp_rw [Finset.card_filter]
-  rw [hsplit, ← Finset.sum_add_sum_compl A]
-  have hs1 : ∑ a ∈ A, ((Finset.univ.filter fun b : β ↦ P a b).card : ℝ) ≤
-      (A.card : ℝ) * Fintype.card β :=
-    (Finset.sum_le_card_nsmul A _ _ fun a _ ↦ by exact_mod_cast Finset.card_le_univ _).trans_eq
-      (nsmul_eq_mul _ _)
-  have hs2 : ∑ a ∈ Aᶜ, ((Finset.univ.filter fun b : β ↦ P a b).card : ℝ) ≤
-      (Fintype.card α : ℝ) * (b₂ * Fintype.card β) :=
-    (Finset.sum_le_card_nsmul Aᶜ _ _ fun a hm ↦
-      (div_le_iff₀ hb).mp (hb₂ a (Finset.mem_compl.mp hm))).trans <| by
-      rw [nsmul_eq_mul]
-      exact mul_le_mul_of_nonneg_right (by exact_mod_cast Finset.card_le_univ _) (by positivity)
-  calc _ ≤ ((A.card : ℝ) * Fintype.card β + Fintype.card α * (b₂ * Fintype.card β)) /
-          (Fintype.card α * Fintype.card β) := by gcongr
-    _ = (A.card : ℝ) / Fintype.card α + b₂ := by field_simp [ha.ne', hb.ne']
-    _ ≤ b₁ + b₂ := by linarith
-
-private lemma one_sub_totient_pow_le {q m₂ : ℕ} (hq : 25 ≤ q) {t₂ : ℝ}
-    (hm₂ : t₂ * Real.log (Real.log q) ≤ m₂) :
-    (1 - (Nat.totient q : ℝ) / q) ^ m₂ ≤ Real.exp (-t₂ / 4) := by
-  have hbase_nn : 0 ≤ 1 - (Nat.totient q : ℝ) / q := by
-    rw [sub_nonneg, div_le_one (by cast_linarith)]
-    exact_mod_cast Nat.totient_le q
-  have hll : 0 < Real.log (Real.log (q : ℝ)) :=
-    Real.log_pos <| (Real.lt_log_iff_exp_lt (by cast_linarith)).mpr <|
-      by linarith [Real.exp_one_lt_d9, (show (25 : ℝ) ≤ q by exact_mod_cast hq)]
-  have hmul : t₂ / 4 ≤ ((Nat.totient q : ℝ) / q) * m₂ := by
-    rcases le_or_gt 0 t₂ with ht₂ | ht₂
-    · calc t₂ / 4 = 1 / (4 * Real.log (Real.log q)) * (t₂ * Real.log (Real.log q)) := by
-            field_simp [hll.ne']
-        _ ≤ ((Nat.totient q : ℝ) / q) * m₂ :=
-          mul_le_mul (inv_four_log_log_le_totient_div hq) hm₂ (by positivity) (by positivity)
-    · exact (by linarith : t₂ / 4 ≤ 0).trans (by positivity)
-  calc (1 - (Nat.totient q : ℝ) / q) ^ m₂
-      ≤ Real.exp (-((Nat.totient q : ℝ) / q)) ^ m₂ :=
-        pow_le_pow_left₀ hbase_nn (by linarith [Real.add_one_le_exp (-((Nat.totient q : ℝ) / q))]) _
-    _ = Real.exp (-(((Nat.totient q : ℝ) / q) * m₂)) := by
-        rw [← Real.exp_natCast_mul]; ring_nf
-    _ ≤ Real.exp (-t₂ / 4) := Real.exp_le_exp.mpr (by linarith)
+          rw [show {As : Fin m → V | (extractFoldAux n q (start + 1) m As
+              (extractStep st start v₀)).k < n} = ∅ from
+            Set.eq_empty_of_forall_notMem fun As hAs ↦
+              not_lt.mpr (hs.ge.trans (extractFoldAux_k_mono m As _)) hAs]
+          simp
+        · have hstep : extractStep st start v₀ = st := by simp [extractStep, hnot1, hkn, hgood]
+          rw [ite_eq_left_iff.mpr fun hn ↦ absurd hgood hn, hstep]
+          exact mul_le_mul_of_nonneg_left (phase2_fail_prob_ind m (start + 1) st hdet hk) zero_le
+      calc ∑' v₀ : V, _
+          ≤ ∑' v₀ : V,
+              (if ¬ phase2Good st hkn v₀ then Cslib.Probability.PMF.uniformOfFintype V v₀ else 0) *
+                C := tsum_le_tsum hpt
+        _ = (Cslib.Probability.PMF.uniformOfFintype V).toOuterMeasure
+              {v | ¬ phase2Good st hkn v} * C := by
+            rw [ENNReal.tsum_mul_right, PMF.toOuterMeasure_apply]
+            congr 1
+            exact tsum_congr fun v ↦ by
+              by_cases hv : ((v ᵥ* st.U.map Int.cast) ⟨st.k, hkn⟩).val.gcd q = 1 <;>
+                simp [phase2Good, hv]
+        _ = (ENNReal.ofReal (1 - (Nat.totient q : ℝ) / q)) ^ (m + 1) := by
+            rw [toOuterMeasure_phase2_bad_eq st hkn hdet, pow_succ']
 
 private def extractPrefixEquiv (n q m₁ m₂ m₀ : ℕ) (hm₀ : m₁ + m₂ ≤ m₀) :
     (Fin m₀ → Fin n → ZMod q) ≃
       ((Fin m₁ → Fin n → ZMod q) × (Fin m₂ → Fin n → ZMod q)) ×
         (Fin (m₀ - (m₁ + m₂)) → Fin n → ZMod q) :=
   ((Equiv.piCongrLeft' (fun _ ↦ Fin n → ZMod q) (finCongr (Nat.add_sub_of_le hm₀).symm)).trans
-    (finSplitEquiv (m₁ + m₂) (m₀ - (m₁ + m₂)))).trans
-    (Equiv.prodCongr (finSplitEquiv m₁ m₂) (Equiv.refl _))
+    (Fin.appendEquiv (m₁ + m₂) (m₀ - (m₁ + m₂))).symm).trans
+    (Equiv.prodCongr (Fin.appendEquiv m₁ m₂).symm (Equiv.refl _))
 
 private lemma extractFoldAux_prefix_lt_of_lt {n q m₁ m₂ m₀ : ℕ} (hm₀ : m₁ + m₂ ≤ m₀)
     (A : Fin m₀ → Fin n → ZMod q)
@@ -1136,16 +1074,33 @@ private lemma extractFoldAux_prefix_lt_of_lt {n q m₁ m₂ m₀ : ℕ} (hm₀ :
   let eCast := Equiv.piCongrLeft' (fun _ ↦ Fin n → ZMod q) (finCongr (Nat.add_sub_of_le hm₀).symm)
   let eTot := extractPrefixEquiv n q m₁ m₂ m₀ hm₀
   have heq : eCast A = Fin.append (Fin.append (eTot A).1.1 (eTot A).1.2) (eTot A).2 := by
-    have h1 := (finSplitEquiv (m₁ + m₂) (m₀ - (m₁ + m₂))).left_inv (eCast A)
-    have h2 := (finSplitEquiv m₁ m₂).left_inv ((finSplitEquiv (m₁ + m₂) _) (eCast A)).1
+    have h1 := (Fin.appendEquiv (m₁ + m₂) (m₀ - (m₁ + m₂))).apply_symm_apply (eCast A)
+    have h2 := (Fin.appendEquiv m₁ m₂).apply_symm_apply
+      ((Fin.appendEquiv (m₁ + m₂) (m₀ - (m₁ + m₂))).symm (eCast A)).1
     exact h1.symm.trans (congrArg (Fin.append · _) h2.symm)
   rw [extractFoldAux_congr (Nat.add_sub_of_le hm₀).symm A (eCast A)
       (fun i ↦ by simp [eCast, Equiv.piCongrLeft']) _,
     heq, extractFoldAux_append, zero_add, extractFoldAux_append, zero_add] at hA
   exact lt_of_le_of_lt (extractFoldAux_k_mono _ _ _) hA
 
+private lemma one_sub_totient_pow_le_exp {q m₂ : ℕ} [NeZero q] (hq : 25 ≤ q) {t₂ : ℝ}
+    (hm₂ : t₂ * Real.log (Real.log q) ≤ m₂) :
+    (ENNReal.ofReal (1 - (Nat.totient q : ℝ) / q)) ^ m₂ ≤
+      ENNReal.ofReal (Real.exp (-t₂ / 4)) := by
+  have htot_le : (Nat.totient q : ℝ) / q ≤ 1 :=
+    (div_le_one (by exact_mod_cast NeZero.pos q)).mpr (by exact_mod_cast Nat.totient_le q)
+  have hll := log_log_pos_of_three_le (by omega : 3 ≤ q)
+  have hmul : t₂ / 4 ≤ (m₂ : ℝ) * ((Nat.totient q : ℝ) / q) := by
+    rcases le_or_gt 0 t₂ with ht₂ | ht₂
+    · rw [mul_comm (m₂ : ℝ)]
+      exact (mul_le_mul (inv_four_log_log_le_totient_div hq) hm₂ (by positivity)
+        (by positivity)).trans' (le_of_eq <| by field_simp [hll.ne'])
+    · exact (by linarith : t₂ / 4 ≤ 0).trans (by positivity)
+  rw [← ENNReal.ofReal_pow (sub_nonneg.mpr htot_le), neg_div]
+  exact ENNReal.ofReal_le_ofReal <| Real.one_sub_pow_le_exp htot_le hmul
+
 /-- Adaptive failure bound for `extractInvertibleSubmatrix`
-([BrakerskiLangloisPeikertRegevStehle2013], Claim 2.13, p. 8): for `q ≥ 25`, `t₁ ≥ 4`, and
+(after [BrakerskiLangloisPeikertRegevStehle2013], Claim 2.13, p. 8): for `q ≥ 25`, `t₁ ≥ 4`, and
 `m₀ ≥ m₁ + m₂` with `m₁ ≥ t₁ n` and `m₂ ≥ t₂ ln ln q`, `extractInvertibleSubmatrix` returns `none`
 with probability at most `exp (-t₁ n / 16) + exp (-t₂ / 4)`. -/
 public theorem prob_extractInvertibleSubmatrix_fail_le {q n m₁ m₂ m₀ : ℕ} [NeZero q]
@@ -1155,58 +1110,28 @@ public theorem prob_extractInvertibleSubmatrix_fail_le {q n m₁ m₂ m₀ : ℕ
       {A | extractInvertibleSubmatrix m₀ n q A = none}).toReal ≤
       Real.exp (-t₁ * n / 16) + Real.exp (-t₂ / 4) := by
   classical
-  let sBad : Set (Fin m₀ → Fin n → ZMod q) :=
-    {A | (extractFoldAux n q 0 m₀ A (initExtractState n q)).k < n}
-  have hnone : {A : Fin m₀ → Fin n → ZMod q | extractInvertibleSubmatrix m₀ n q A = none} =
-      sBad := by
-    ext A
-    change extractInvertibleSubmatrix m₀ n q A = none ↔
-      (extractFoldAux n q 0 m₀ A (initExtractState n q)).k < n
-    have hk_le := (extractFoldAux_preserves_inv_zero A).1
-    rw [← not_iff_not, not_lt, ← Ne.eq_def, extractInvertibleSubmatrix_ne_none_iff]
-    omega
-  rw [hnone, Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_toReal]
   let eTot := extractPrefixEquiv n q m₁ m₂ m₀ hm₀
   let bad (A₁ : Fin m₁ → Fin n → ZMod q) (A₂ : Fin m₂ → Fin n → ZMod q) : Prop :=
     (extractFoldAux n q m₁ m₂ A₂ (extractFoldAux n q 0 m₁ A₁ (initExtractState n q))).k < n
-  let P12 := Finset.univ.filter fun p : (Fin m₁ → Fin n → ZMod q) × (Fin m₂ → Fin n → ZMod q) ↦
-    bad p.1 p.2
-  have hcard_le : (Finset.univ.filter fun A : Fin m₀ → Fin n → ZMod q ↦ A ∈ sBad).card ≤
-      P12.card * Fintype.card (Fin (m₀ - (m₁ + m₂)) → Fin n → ZMod q) := by
-    rw [← Finset.card_univ, ← Finset.card_product]
-    refine Finset.card_le_card_of_injOn eTot (fun A hA ↦ Finset.mem_coe.mpr <|
-      Finset.mem_product.mpr ⟨Finset.mem_filter.mpr ⟨Finset.mem_univ _,
-        extractFoldAux_prefix_lt_of_lt hm₀ A (Finset.mem_filter.mp hA).2⟩, Finset.mem_univ _⟩)
-      fun _ _ _ _ h ↦ eTot.injective h
-  have hden : (Fintype.card (Fin m₀ → Fin n → ZMod q) : ℝ) =
-      ((Fintype.card (Fin m₁ → Fin n → ZMod q) : ℝ) *
-        (Fintype.card (Fin m₂ → Fin n → ZMod q) : ℝ)) *
-      (Fintype.card (Fin (m₀ - (m₁ + m₂)) → Fin n → ZMod q) : ℝ) := by
-    exact_mod_cast by rw [Fintype.card_congr eTot, Fintype.card_prod, Fintype.card_prod]
-  have hred : ((Finset.univ.filter fun A : Fin m₀ → Fin n → ZMod q ↦ A ∈ sBad).card : ℝ) /
-      (Fintype.card (Fin m₀ → Fin n → ZMod q) : ℝ) ≤
-      (P12.card : ℝ) / ((Fintype.card (Fin m₁ → Fin n → ZMod q) : ℝ) *
-        (Fintype.card (Fin m₂ → Fin n → ZMod q) : ℝ)) := by
-    rw [hden, div_mul_eq_div_div, div_le_iff₀ (by exact_mod_cast Fintype.card_pos),
-      ← mul_div_right_comm]
-    refine div_le_div_of_nonneg_right ?_ (by positivity)
-    exact_mod_cast hcard_le
-  refine hred.trans ?_
-  have hp1 : ((Finset.univ.filter fun A₁ : Fin m₁ → Fin n → ZMod q ↦
-      (extractFoldAux n q 0 m₁ A₁ (initExtractState n q)).k + 1 < n).card : ℝ) /
-      (Fintype.card (Fin m₁ → Fin n → ZMod q) : ℝ) ≤ Real.exp (-t₁ * n / 16) := by
-    convert phase1_fail_prob_le (q := q) ht₁ hm₁ using 2
-    simp [Fintype.card_pi]
-  refine (card_filter_prod_le bad (Finset.univ.filter fun A₁ : Fin m₁ → Fin n → ZMod q ↦
-      (extractFoldAux n q 0 m₁ A₁ (initExtractState n q)).k + 1 < n)
-    (Real.exp_pos _).le hp1 fun A₁ hA₁ ↦ ?_)
-  have hA₁' : ¬ (extractFoldAux n q 0 m₁ A₁ (initExtractState n q)).k + 1 < n :=
-    fun h ↦ hA₁ (Finset.mem_filter.mpr ⟨Finset.mem_univ _, h⟩)
-  rw [not_lt] at hA₁'
-  refine le_trans ?_ (one_sub_totient_pow_le hq hm₂)
-  convert phase2_fail_prob_ind m₂ m₁ _
-    (extractFoldAux_det_one m₁ A₁ _ Matrix.det_one) hA₁' using 2
-  simp [Fintype.card_pi]
+  have hsub : {A : Fin m₀ → Fin n → ZMod q | extractInvertibleSubmatrix m₀ n q A = none} ⊆
+      {A | bad (eTot A).1.1 (eTot A).1.2} := fun A hA ↦
+    extractFoldAux_prefix_lt_of_lt hm₀ A <| by
+      have hk_le := (extractFoldAux_preserves_inv_zero A).1
+      have hlt := (extractInvertibleSubmatrix_ne_none_iff A).not.mp (not_not.mpr hA)
+      omega
+  have hbot A₁ (hA₁ : ¬ (extractFoldAux n q 0 m₁ A₁ (initExtractState n q)).k + 1 < n) :=
+    (phase2_fail_prob_ind m₂ m₁ _ (extractFoldAux_det_one m₁ A₁ _ Matrix.det_one)
+      (not_lt.mp hA₁)).trans (one_sub_totient_pow_le_exp hq hm₂)
+  refine (ENNReal.toReal_mono
+      (ENNReal.add_ne_top.mpr ⟨ENNReal.ofReal_ne_top, ENNReal.ofReal_ne_top⟩) <|
+    (MeasureTheory.measure_mono hsub).trans <|
+      (Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_fst eTot _).trans_le <|
+        Cslib.Probability.PMF.toOuterMeasure_uniformOfFintype_cond_le (Equiv.refl _)
+          (fun A₁ ↦ ¬ (extractFoldAux n q 0 m₁ A₁ (initExtractState n q)).k + 1 < n)
+          (fun p ↦ bad p.1 p.2)
+          (by simpa only [not_not] using phase1_fail_prob_le (q := q) ht₁ hm₁) hbot).trans_eq ?_
+  rw [ENNReal.toReal_add ENNReal.ofReal_ne_top ENNReal.ofReal_ne_top,
+    ENNReal.toReal_ofReal (Real.exp_pos _).le, ENNReal.toReal_ofReal (Real.exp_pos _).le]
 
 end AdaptiveChernoff
 

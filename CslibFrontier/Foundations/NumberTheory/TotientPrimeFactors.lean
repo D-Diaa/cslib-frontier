@@ -12,6 +12,7 @@ public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 public import Mathlib.Data.Nat.Totient
 
+import CslibFrontier.Foundations.Algebra.BigOperators.OneSubProd
 import CslibFrontier.Foundations.NumberTheory.Mertens
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.LinarithCast
@@ -22,19 +23,20 @@ import Mathlib.NumberTheory.EulerProduct.Basic
 import Mathlib.NumberTheory.ZetaValues
 
 /-!
-# Elementary Prime-Factor Density Bounds for Composite Moduli
+# Elementary Prime-Factor Density Bounds for Euler's Totient
 
-This module proves the two elementary analytic number theory estimates used in the analysis of
-composite-modulus LWE normal form ([BrakerskiLangloisPeikertRegevStehle2013], Claim 2.13, p. 9).
+This module establishes elementary analytic bounds on Euler's totient function `Nat.totient` and
+prime-factor reciprocal products:
 
-## Main results
-
-* `Cslib.Crypto.LWE.CompositeNormalForm.prod_primeFactors_one_sub_sq_inv_ge`: for every `q : ℕ`,
+* `Cslib.ForMathlib.NumberTheory.prod_primeFactors_one_sub_sq_inv_ge`: for every `q : ℕ`,
   `6 / Real.pi ^ 2 ≤ ∏ p ∈ q.primeFactors, (1 - (p : ℝ)⁻¹ ^ 2)`, via the Euler product for
   `ζ(2) = π² / 6`.
-* `Cslib.Crypto.LWE.CompositeNormalForm.three_fifths_lt_six_div_pi_sq`:
-  `(3 / 5 : ℝ) < 6 / Real.pi ^ 2`.
-* `Cslib.Crypto.LWE.CompositeNormalForm.inv_four_log_log_le_totient_div`: for every `q ≥ 25`,
+* `Cslib.ForMathlib.NumberTheory.totient_real_eq_mul_prod_factors`: real-valued Euler product
+  `(Nat.totient q : ℝ) = q * ∏ p ∈ q.primeFactors, (1 - (p : ℝ)⁻¹)`.
+* `Cslib.ForMathlib.NumberTheory.card_primeFactors_gt_le`: bound `#{p ∣ q : p > y} ≤ ln q / ln y`.
+* `Cslib.ForMathlib.NumberTheory.one_sub_inv_le_prod_primeFactors_gt`: large-prime product bound
+  `1 - c⁻¹ ≤ ∏ p ∈ q.primeFactors.filter (¬ (p ≤ ln q)), (1 - p⁻¹)` for `c ≤ ln ln q`.
+* `Cslib.ForMathlib.NumberTheory.inv_four_log_log_le_totient_div`: for every `q ≥ 25`,
   `1 / (4 * Real.log (Real.log (q : ℝ))) ≤ (Nat.totient q : ℝ) / q`.
 
 ## References
@@ -46,7 +48,7 @@ public section
 
 noncomputable section
 
-namespace Cslib.Crypto.LWE.CompositeNormalForm
+namespace Cslib.ForMathlib.NumberTheory
 
 open scoped BigOperators
 
@@ -100,9 +102,58 @@ end EulerProductBound
 
 section TotientDensityBound
 
-private lemma totient_real_eq_mul_prod_factors (q : ℕ) :
+/-- Real-valued Euler product formula for `Nat.totient`. -/
+theorem totient_real_eq_mul_prod_factors (q : ℕ) :
     (Nat.totient q : ℝ) = (q : ℝ) * ∏ p ∈ q.primeFactors, (1 - (p : ℝ)⁻¹) := by
   simpa using congrArg ((↑) : ℚ → ℝ) (Nat.totient_eq_mul_prod_factors q)
+
+/-- Every `q ≥ 3` has strictly positive iterated logarithm `0 < Real.log (Real.log q)`. -/
+theorem log_log_pos_of_three_le {q : ℕ} (hq : 3 ≤ q) :
+    0 < Real.log (Real.log (q : ℝ)) :=
+  Real.log_pos <| (Real.lt_log_iff_exp_lt (by cast_linarith)).mpr <|
+    by linarith [Real.exp_one_lt_d9, (show (3 : ℝ) ≤ q by exact_mod_cast hq)]
+
+/-- For `q > 0` and `y > 1`, at most `ln q / ln y` prime factors of `q` exceed `y`. -/
+theorem card_primeFactors_gt_le {q : ℕ} (hq : 0 < q) {y : ℝ} (hy : 1 < y) :
+    ((q.primeFactors.filter fun p : ℕ ↦ ¬ ((p : ℝ) ≤ y)).card : ℝ) ≤ Real.log q / Real.log y := by
+  classical
+  set S₂ := q.primeFactors.filter fun p : ℕ ↦ ¬ ((p : ℝ) ≤ y)
+  have hdvd : (∏ p ∈ S₂, p) ∣ q :=
+    (Finset.prod_dvd_prod_of_subset S₂ q.primeFactors id (Finset.filter_subset _ _)).trans
+      (Nat.prod_primeFactors_dvd q)
+  have hpow : y ^ S₂.card ≤ q := by
+    calc y ^ S₂.card = ∏ _ ∈ S₂, y := by simp
+      _ ≤ ∏ p ∈ S₂, (p : ℝ) := by
+          gcongr with p hp
+          exact (lt_of_not_ge (Finset.mem_filter.mp hp).2).le
+      _ ≤ q := by rw [← Nat.cast_prod]; exact Nat.cast_le.mpr (Nat.le_of_dvd hq hdvd)
+  have hlog : (S₂.card : ℝ) * Real.log y ≤ Real.log (q : ℝ) := by real_log [hpow]
+  exact (le_div_iff₀ (Real.log_pos hy)).mpr hlog
+
+/-- For `c ≥ 1` and `c ≤ ln ln q` (with `1 < ln q`), the prime factors of `q` exceeding `ln q`
+contribute at least `1 - c⁻¹` to `∏ p ∣ q, (1 - p⁻¹)`. -/
+theorem one_sub_inv_le_prod_primeFactors_gt {q : ℕ} (hq : 0 < q) {c : ℝ} (hc : 1 ≤ c)
+    (hy : 1 < Real.log (q : ℝ)) (hloglog : c ≤ Real.log (Real.log (q : ℝ))) :
+    1 - c⁻¹ ≤ ∏ p ∈ q.primeFactors.filter fun p : ℕ ↦ ¬ ((p : ℝ) ≤ Real.log (q : ℝ)),
+      (1 - (p : ℝ)⁻¹) := by
+  classical
+  set y : ℝ := Real.log (q : ℝ)
+  set S₂ := q.primeFactors.filter fun p : ℕ ↦ ¬ ((p : ℝ) ≤ y)
+  have hy_inv_le : y⁻¹ ≤ 1 := inv_le_one_of_one_le₀ hy.le
+  have hterm : (1 - y⁻¹) ^ S₂.card ≤ ∏ p ∈ S₂, (1 - (p : ℝ)⁻¹) := by
+    rw [← Finset.prod_const]
+    exact Finset.prod_le_prod₀ (fun _ _ ↦ sub_nonneg.mpr hy_inv_le)
+      fun p hp ↦ sub_le_sub_left (inv_anti₀ (by linarith)
+        (lt_of_not_ge (Finset.mem_filter.mp hp).2).le) 1
+  have hbern : 1 - (S₂.card : ℝ) * y⁻¹ ≤ (1 - y⁻¹) ^ S₂.card := by
+    simpa [sub_eq_add_neg, mul_neg] using
+      one_add_mul_le_pow (by linarith : (-2 : ℝ) ≤ -y⁻¹) S₂.card
+  have hsub : (S₂.card : ℝ) * y⁻¹ ≤ c⁻¹ := by
+    calc (S₂.card : ℝ) * y⁻¹
+        ≤ (y / Real.log y) * y⁻¹ := by gcongr; exact card_primeFactors_gt_le hq hy
+      _ = (Real.log y)⁻¹ := by field_simp [show y ≠ 0 by linarith]
+      _ ≤ c⁻¹ := inv_anti₀ (by positivity) hloglog
+  linarith
 
 private lemma one_sub_inv_nonneg_of_pos {p : ℕ} (hp : 0 < p) : 0 ≤ 1 - (p : ℝ)⁻¹ :=
   sub_nonneg.mpr (inv_le_one_of_one_le₀ (by exact_mod_cast hp))
@@ -113,10 +164,7 @@ private lemma exp_nat_le_pow (n : ℕ) : Real.exp (n : ℝ) ≤ (68 / 25 : ℝ) 
 
 private lemma exp_mul_le_factorial {n a : ℕ} (h : Real.exp ((a + 1 : ℕ) : ℝ) ≤ (n : ℝ)) :
     Real.exp ((a * n : ℕ) : ℝ) ≤ (Nat.factorial n : ℝ) := by
-  have hterm : (n : ℝ) ^ n / (Nat.factorial n : ℝ) ≤ Real.exp (n : ℝ) := by
-    have hsum := Real.sum_le_exp_of_nonneg (Nat.cast_nonneg n) (n + 1)
-    exact (Finset.single_le_sum (fun _ _ ↦ by positivity) (Finset.mem_range.mpr (by omega))).trans
-      hsum
+  have hterm := Real.pow_div_factorial_le_exp (x := (n : ℝ)) (Nat.cast_nonneg n) n
   have hstep : Real.exp (a : ℝ) * Real.exp 1 ≤ (n : ℝ) := by
     rwa [← Real.exp_add, ← Nat.cast_add_one]
   have hpow : Real.exp ((a * n : ℕ) : ℝ) * Real.exp (n : ℝ) ≤ (n : ℝ) ^ n := by
@@ -124,17 +172,10 @@ private lemma exp_mul_le_factorial {n a : ℕ} (h : Real.exp ((a + 1 : ℕ) : �
         = (Real.exp (a : ℝ) * Real.exp 1) ^ n := by
           rw [mul_pow, ← Real.exp_natCast_mul, ← Real.exp_natCast_mul, ← Real.exp_add,
             ← Real.exp_add]
-          congr 1
-          push_cast
-          ring
+          congr 1; push_cast; ring
       _ ≤ (n : ℝ) ^ n := pow_le_pow_left₀ (by positivity) hstep n
   rw [div_le_iff₀ (by positivity)] at hterm
   exact le_of_mul_le_mul_right (hpow.trans (by linarith)) (Real.exp_pos n)
-
-private lemma log_log_pos_of_three_le {q : ℕ} (hq : 3 ≤ q) :
-    0 < Real.log (Real.log (q : ℝ)) :=
-  Real.log_pos <| (Real.lt_log_iff_exp_lt (by cast_linarith)).mpr <|
-    by linarith [Real.exp_one_lt_d9, (show (3 : ℝ) ≤ q by exact_mod_cast hq)]
 
 private lemma log_log_ge_of_exp_le {q r : ℕ} (hq : 0 < q) {m : ℝ}
     (hm_pos : 0 < m) (hm_le : Real.exp m ≤ (q : ℝ)) (hr : (68 / 25 : ℝ) ^ r ≤ m ^ 4) :
@@ -143,45 +184,6 @@ private lemma log_log_ge_of_exp_le {q r : ℕ} (hq : 0 < q) {m : ℝ}
   have hlog4 := (Real.le_log_iff_exp_le (pow_pos (hm_pos.trans_le hm_log) 4)).mpr
     ((exp_nat_le_pow r).trans (hr.trans (pow_le_pow_left₀ hm_pos.le hm_log 4)))
   rwa [Real.log_pow] at hlog4
-
-private lemma card_primeFactors_gt_le {n : ℕ} (hn : 0 < n) {y : ℝ} (hy : 1 < y) :
-    ((n.primeFactors.filter fun p : ℕ ↦ ¬ ((p : ℝ) ≤ y)).card : ℝ) ≤ Real.log n / Real.log y := by
-  classical
-  set S₂ := n.primeFactors.filter fun p : ℕ ↦ ¬ ((p : ℝ) ≤ y)
-  have hdvd : (∏ p ∈ S₂, p) ∣ n :=
-    (Finset.prod_dvd_prod_of_subset S₂ n.primeFactors id (Finset.filter_subset _ _)).trans
-      (Nat.prod_primeFactors_dvd n)
-  have hpow : y ^ S₂.card ≤ n := by
-    calc y ^ S₂.card = ∏ _ ∈ S₂, y := by simp
-      _ ≤ ∏ p ∈ S₂, (p : ℝ) := by
-          gcongr with p hp
-          exact (lt_of_not_ge (Finset.mem_filter.mp hp).2).le
-      _ ≤ n := by rw [← Nat.cast_prod]; exact Nat.cast_le.mpr (Nat.le_of_dvd hn hdvd)
-  have hlog : (S₂.card : ℝ) * Real.log y ≤ Real.log (n : ℝ) := by real_log [hpow]
-  exact (le_div_iff₀ (Real.log_pos hy)).mpr hlog
-
-private lemma prod_gt_log_ge_eight_ninths {q : ℕ} (hq : 3 ≤ q)
-    (h9 : 9 ≤ Real.log (Real.log (q : ℝ))) :
-    (8 / 9 : ℝ) ≤ ∏ p ∈ q.primeFactors.filter fun p : ℕ ↦ ¬ ((p : ℝ) ≤ Real.log (q : ℝ)),
-      (1 - (p : ℝ)⁻¹) := by
-  classical
-  set y : ℝ := Real.log (q : ℝ)
-  set S₂ := q.primeFactors.filter fun p : ℕ ↦ ¬ ((p : ℝ) ≤ y)
-  have hy_gt : 1 < y := (Real.log_pos_iff (by positivity)).mp (log_log_pos_of_three_le hq)
-  have hterm : (1 - y⁻¹) ^ S₂.card ≤ ∏ p ∈ S₂, (1 - (p : ℝ)⁻¹) := by
-    rw [← Finset.prod_const]
-    exact Finset.prod_le_prod₀ (fun _ _ ↦ sub_nonneg.mpr (inv_le_one_of_one_le₀ hy_gt.le))
-      fun p hp ↦ sub_le_sub_left (inv_anti₀ (by linarith)
-        (lt_of_not_ge (Finset.mem_filter.mp hp).2).le) 1
-  have hbern : 1 - (S₂.card : ℝ) * y⁻¹ ≤ (1 - y⁻¹) ^ S₂.card := by
-    simpa [sub_eq_add_neg, mul_neg] using
-      one_add_mul_le_pow (by linarith [inv_le_one_of_one_le₀ hy_gt.le] : (-2 : ℝ) ≤ -y⁻¹) S₂.card
-  have hsub : (S₂.card : ℝ) * y⁻¹ ≤ 1 / 9 := by
-    calc (S₂.card : ℝ) * y⁻¹
-        ≤ (y / Real.log y) * y⁻¹ := by gcongr; exact card_primeFactors_gt_le (by omega) hy_gt
-      _ = 1 / Real.log y := by field_simp [show y ≠ 0 by linarith]
-      _ ≤ 1 / 9 := one_div_le_one_div_of_le (by positivity) h9
-  linarith
 
 private lemma exp_neg_eleven_ninths_ge : (9 / 32 : ℝ) ≤ Real.exp (-11 / 9) := by
   have hexp11 : Real.exp 11 ≤ (32 / 9 : ℝ) ^ 9 := by
@@ -218,29 +220,17 @@ private lemma totient_div_ge_of_nine_le_log_log {q : ℕ} (hq : 3 ≤ q)
     hP_lb.trans <| Finset.prod_le_prod_of_subset_of_le_one₀ hS₁_sub
       (fun p hp ↦ one_sub_inv_nonneg_of_pos (Nat.prime_of_mem_primesLE hp).pos)
       (fun _ _ _ ↦ sub_le_self _ (by positivity))
+  have hS₂_lb : (8 / 9 : ℝ) ≤
+      ∏ p ∈ q.primeFactors.filter fun p : ℕ ↦ ¬ ((p : ℝ) ≤ y), (1 - (p : ℝ)⁻¹) := by
+    simpa only [show (1 : ℝ) - (9 : ℝ)⁻¹ = 8 / 9 by norm_num] using
+      one_sub_inv_le_prod_primeFactors_gt (by omega) (by norm_num : (1 : ℝ) ≤ 9) hy_gt h9
   rw [totient_real_eq_mul_prod_factors, mul_div_cancel_left₀ _ (by cast_linarith),
     ← Finset.prod_filter_mul_prod_filter_not q.primeFactors (fun p : ℕ ↦ (p : ℝ) ≤ y)]
   calc 1 / (4 * Real.log y)
       = ((9 / 32 : ℝ) / Real.log y) * (8 / 9) := by ring
     _ ≤ (Real.exp (-11 / 9) / Real.log y) * (8 / 9) := by gcongr; exact exp_neg_eleven_ninths_ge
-    _ ≤ _ := mul_le_mul hS₁_lb (prod_gt_log_ge_eight_ninths hq h9) (by positivity)
+    _ ≤ _ := mul_le_mul hS₁_lb hS₂_lb (by positivity)
         ((by positivity : (0 : ℝ) ≤ Real.exp (-11 / 9) / Real.log y).trans hS₁_lb)
-
-private lemma prod_one_sub_ge_one_sub_sum {ι : Type*} (s : Finset ι) (f : ι → ℝ)
-    (hf0 : ∀ i ∈ s, 0 ≤ f i) (hf1 : ∀ i ∈ s, f i ≤ 1) :
-    1 - ∑ i ∈ s, f i ≤ ∏ i ∈ s, (1 - f i) := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simp
-  | @insert a s ha ih =>
-    rw [Finset.sum_insert ha, Finset.prod_insert ha]
-    have ha0 := hf0 a (Finset.mem_insert_self a s)
-    have ha1 := hf1 a (Finset.mem_insert_self a s)
-    have ih' := ih (fun i hi ↦ hf0 i (Finset.mem_insert_of_mem hi))
-      (fun i hi ↦ hf1 i (Finset.mem_insert_of_mem hi))
-    have hsum : 0 ≤ ∑ i ∈ s, f i :=
-      Finset.sum_nonneg fun i hi ↦ hf0 i (Finset.mem_insert_of_mem hi)
-    nlinarith [mul_le_mul_of_nonneg_left ih' (sub_nonneg.mpr ha1), mul_nonneg ha0 hsum]
 
 private lemma factorial_add_one_le_of_primeFactors_card {q : ℕ} (hq : 0 < q) :
     Nat.factorial (q.primeFactors.card + 1) ≤ q := by
@@ -265,9 +255,9 @@ private lemma factorial_add_one_le_of_primeFactors_card {q : ℕ} (hq : 0 < q) :
     | succ m ih => rw [Finset.prod_range_succ, ← ih, Nat.factorial_succ, mul_comm]
   have hprod : (q.primeFactors.card + 1).factorial ≤ ∏ p ∈ q.primeFactors, p := by
     calc (q.primeFactors.card + 1).factorial
-        = ∏ i : Fin l.length, (i.val + 2) := by
+        = ∏ i : Fin (l.length), (i.val + 2) := by
           rw [hfac_eq, ← hlen, ← Fin.prod_univ_eq_prod_range (fun i ↦ i + 2)]
-      _ ≤ ∏ i : Fin l.length, l[i.val] := Finset.prod_le_prod fun i _ ↦ hge i.val i.isLt
+      _ ≤ ∏ i : Fin (l.length), l[i.val] := Finset.prod_le_prod fun i _ ↦ hge i.val i.isLt
       _ = l.prod := by rw [← List.prod_ofFn, List.ofFn_getElem]
       _ = ∏ p ∈ q.primeFactors, p := by
           rw [← List.map_id l, ← List.prod_toFinset id (q.primeFactors.sort_nodup _),
@@ -426,8 +416,7 @@ private lemma R210_sum_inv_le (b : ℕ) (hb : 1 ≤ b) :
     rw [two_mul]
     conv_lhs => rhs; rw [← hreidx]
     rw [← Finset.sum_add_distrib]
-    exact (Finset.sum_le_sum hpair).trans_eq
-      (by simp [R210_card])
+    exact (Finset.sum_le_sum hpair).trans_eq (by simp [R210_card])
   have hb0 : (b : ℝ) ≠ 0 := by exact_mod_cast (by omega : b ≠ 0)
   calc ∑ r ∈ R210, (210 * (b : ℝ) + r)⁻¹
       ≤ 48 * ((2 * (b : ℝ) + 1) / (210 * b * (b + 1))) / 2 := by linarith
@@ -465,28 +454,31 @@ private lemma block_primes_prod_ge (b : ℕ) (hb : 1 ≤ b) :
     have := (Finset.mem_filter.mp hp).2
     rw [show (210 : ℝ) * b + ((p - 210 * b : ℕ) : ℝ) = p by norm_cast; omega]
   have hsum := R210_sum_inv_le b hb
-  have hbern := prod_one_sub_ge_one_sub_sum R210 _ (fun _ _ ↦ by positivity) hr_ge
+  have hbern := Finset.one_sub_prod_le_sum_one_sub R210
+    (fun r hr ↦ sub_nonneg.mpr (hr_ge r hr)) (fun _ _ ↦ sub_le_self _ (by positivity))
+  simp only [sub_sub_cancel] at hbern
   linarith
 
 private lemma block_pow_four_ge (b : ℕ) (hb : 2 ≤ b) :
     (b : ℝ) / (b + 1) ≤ (1 - 4 * (2 * (b : ℝ) + 1) / (35 * b * (b + 1))) ^ 4 := by
-  set t : ℝ := (b : ℝ) - 2
-  have ht : 0 ≤ t := by cast_linarith
+  rcases lt_or_ge b 6 with hb6 | hb6
+  · interval_cases b <;> norm_num
   have hden : (0 : ℝ) < 35 * b * (b + 1) := by positivity
-  rw [show 1 - 4 * (2 * (b : ℝ) + 1) / (35 * b * (b + 1)) =
-      (35 * b * (b + 1) - 4 * (2 * b + 1)) / (35 * b * (b + 1)) by field_simp,
-    div_pow, div_le_div_iff₀ (by positivity) (pow_pos hden 4)]
-  have hpoly :
-      (35 * (b : ℝ) * (b + 1) - 4 * (2 * b + 1)) ^ 4 * (b + 1) - b * (35 * b * (b + 1)) ^ 4 =
-      20010000 + 138436000 * t + 302334200 * t ^ 2 + 329830040 * t ^ 3 +
-        208220193 * t ^ 4 + 79875356 * t ^ 5 + 18428270 * t ^ 6 + 2356900 * t ^ 7 +
-        128625 * t ^ 8 := by
-    rw [show (b : ℝ) = t + 2 by simp [t]]
-    ring
-  have hnn : (0 : ℝ) ≤ 20010000 + 138436000 * t + 302334200 * t ^ 2 + 329830040 * t ^ 3 +
-      208220193 * t ^ 4 + 79875356 * t ^ 5 + 18428270 * t ^ 6 + 2356900 * t ^ 7 +
-      128625 * t ^ 8 := by positivity
-  linarith
+  have hb_real : (6 : ℝ) ≤ b := by exact_mod_cast hb6
+  have hstep : 4 * (2 * (b : ℝ) + 1) / (35 * b * (b + 1)) ≤ 1 / (4 * ((b : ℝ) + 1)) := by
+    rw [div_le_div_iff₀ hden (by positivity)]
+    nlinarith
+  have hbern : (b : ℝ) / (b + 1) ≤ (1 - 1 / (4 * ((b : ℝ) + 1))) ^ 4 := by
+    have h1 := one_add_mul_le_pow (a := -(1 / (4 * ((b : ℝ) + 1))))
+      (by
+        have hpos : (0 : ℝ) < 4 * ((b : ℝ) + 1) := by positivity
+        rw [neg_le_neg_iff, div_le_iff₀ hpos]
+        linarith) 4
+    have h2 : (b : ℝ) / (b + 1) = 1 + 4 * -(1 / (4 * ((b : ℝ) + 1))) := by field_simp; ring
+    linarith [h1, h2]
+  refine hbern.trans (pow_le_pow_left₀ ?_ (by linarith) 4)
+  rw [sub_nonneg, div_le_one (by positivity)]
+  nlinarith
 
 private lemma prod_primesLE_split (B : ℕ) :
     ∏ p ∈ Nat.primesLE (210 * (B + 1) - 1), (1 - (p : ℝ)⁻¹) =
@@ -505,7 +497,6 @@ private lemma prod_primesLE_split (B : ℕ) :
         by_cases h : p ≤ 210 * (m + 1) - 1
         · exact Or.inl ⟨h, hp⟩
         · have hne : p ≠ 210 * (m + 1) := fun heq ↦ by
-            have := Nat.Prime.eq_one_or_self_of_dvd hp 210 (heq ▸ dvd_mul_right 210 _)
             have := Nat.Prime.eq_one_or_self_of_dvd hp 2 (by omega)
             omega
           exact Or.inr ⟨⟨hle, hp⟩, by omega⟩
@@ -612,12 +603,11 @@ private lemma two_hundred_ten_le_of_four_le {q : ℕ} (hq : 0 < q) (hk : 4 ≤ q
           obtain ⟨hpQ, hpP⟩ := Finset.mem_sdiff.mp hp
           by_contra h
           exact hpP (Nat.mem_primesLE.mpr ⟨by omega, Nat.prime_of_mem_primeFactors hpQ⟩)
-  have h210 : ∏ p ∈ P, p = 210 := by rw [hP_eq]; decide
   have hmul : (∏ p ∈ P \ Q, p) * ∏ p ∈ P ∩ Q, p ≤ (∏ p ∈ Q \ P, p) * ∏ p ∈ Q ∩ P, p := by
-    rw [Finset.inter_comm Q P]
-    exact Nat.mul_le_mul_right _ hPQ
+    rw [Finset.inter_comm Q P]; exact Nat.mul_le_mul_right _ hPQ
   rw [← Finset.prod_union (Finset.disjoint_sdiff_inter P Q), Finset.sdiff_union_inter,
-    ← Finset.prod_union (Finset.disjoint_sdiff_inter Q P), Finset.sdiff_union_inter, h210] at hmul
+    ← Finset.prod_union (Finset.disjoint_sdiff_inter Q P), Finset.sdiff_union_inter,
+    show ∏ p ∈ P, p = 210 by rw [hP_eq]; decide] at hmul
   exact hmul.trans (Nat.le_of_dvd hq (Nat.prod_primeFactors_dvd q))
 
 /-- Explicit totient density lower bound for all `q ≥ 25`:
@@ -678,4 +668,4 @@ theorem inv_four_log_log_le_totient_div {q : ℕ} (hq : 25 ≤ q) :
 
 end TotientDensityBound
 
-end Cslib.Crypto.LWE.CompositeNormalForm
+end Cslib.ForMathlib.NumberTheory
