@@ -172,7 +172,6 @@ open Cslib.ForMathlib.Matrix (continuousOn_spectrum_matrix)
 
 variable {n 𝕜 : Type*} [Fintype n] [DecidableEq n] [RCLike 𝕜] {A : Matrix n n 𝕜}
 
-
 private theorem IsHermitian.cfc_eq_mul_diagonal_conjTranspose (hA : A.IsHermitian) (f : ℝ → ℝ) :
     cfc f A = (hA.eigenvectorUnitary : Matrix n n 𝕜) *
       diagonal (fun i => (f (hA.eigenvalues i) : 𝕜)) *

@@ -12,6 +12,7 @@ public import Mathlib.Analysis.Matrix.Order
 public import Mathlib.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Rpow.Basic
 
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Spectral
+import Mathlib.Algebra.Algebra.Spectrum.Pi
 import Mathlib.LinearAlgebra.Lagrange
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Ring
@@ -20,128 +21,66 @@ import Mathlib.Tactic.Ring
 # Block-diagonal, reindex, and unitary dilation functional calculus for `RCLike` matrices
 
 This module provides reusable helper lemmas over any `[RCLike 𝕜]` scalar field for:
-* nonnegative real scalar scaling and positive-definite resolvent shifts in the Loewner order,
-* unitary conjugation and `fromBlocks` functional calculus compatibility,
-* the Halmos unitary dilation of a rectangular contraction and a Young-type `2 × 2` block bound,
-* compression of `cfc` along an isometry that intertwines two Hermitian matrices, and
-* matrix index-equivalence (`reindex`) compatibility for `cfc`, `spectrum`, and `≤`.
+* matrix index-equivalence (`reindex`) compatibility for `cfc`, `spectrum`, and `≤`,
+* unitary conjugation and `fromBlocks` functional calculus and spectrum compatibility,
+* the Halmos unitary dilation of a rectangular contraction and a Young-type `2 × 2` block bound, and
+* compression of `cfc` along an isometry that intertwines two Hermitian matrices.
 
 ## Main results
 
+* `Cslib.ForMathlib.Matrix.reindex_le_reindex_iff`: reindexing preserves and reflects `≤`.
+* `Cslib.ForMathlib.Matrix.add_smul_one_inv_eq_cfc`, `Cslib.ForMathlib.Matrix.cfc_div_add_eq`:
+  resolvent identities `(A + s • 1)⁻¹ = cfc (fun t => (t + s)⁻¹) A` and
+  `cfc (fun t => t / (t + s)) A = 1 - s • (A + s • 1)⁻¹`.
 * `Cslib.ForMathlib.Matrix.cfc_unitary_conj`, `Cslib.ForMathlib.Matrix.spectrum_unitary_conj`:
   unitary conjugation commutes with `cfc` and preserves the real spectrum.
 * `Cslib.ForMathlib.Matrix.cfc_fromBlocks_diagonal`: `cfc` acts blockwise on `fromBlocks A 0 0 B`.
 * `Cslib.ForMathlib.Matrix.fromBlocks_dilation_unitary`: the Halmos unitary dilation.
 * `Cslib.ForMathlib.Matrix.fromBlocks_conj_le_smul_diagonal`: the Young-type block inequality.
+* `Cslib.ForMathlib.Matrix.cfc_reindex`, `Cslib.ForMathlib.Matrix.spectrum_reindex`:
+  reindexing commutes with `cfc` and preserves the real spectrum.
+* `Cslib.ForMathlib.Matrix.spectrum_fromBlocks_diagonal_subset`: real spectrum inclusion for
+  `fromBlocks A 0 0 B`.
 * `Cslib.ForMathlib.Matrix.conjTranspose_mul_cfc_mul_of_mul_eq`: `Vᴴ * cfc f Q * V = cfc f N`
   for an isometry `V` with `Q * V = V * N`.
-* `Cslib.ForMathlib.Matrix.cfc_reindex`, `Cslib.ForMathlib.Matrix.spectrum_reindex`.
 -/
 
 public section
 
-open _root_.Matrix Finset
-open scoped BigOperators MatrixOrder ComplexOrder
+open _root_.Matrix
+open scoped MatrixOrder ComplexOrder
 
 namespace Cslib.ForMathlib.Matrix
 
 section OrderAndSpectral
 
-variable {m n k 𝕜 : Type*} [Fintype m] [Fintype n] [Fintype k]
-  [DecidableEq m] [DecidableEq n] [DecidableEq k] [RCLike 𝕜]
+variable {m n 𝕜 : Type*} [RCLike 𝕜]
 
-omit [Fintype n] [DecidableEq n] in
-/-- Nonnegative real scalar multiplication preserves matrix nonnegativity in the Loewner order. -/
-theorem smul_matrix_nonneg {A : Matrix n n 𝕜} (hA : 0 ≤ A) {c : ℝ} (hc : 0 ≤ c) :
-    0 ≤ c • A := by
-  rw [Matrix.nonneg_iff_posSemidef] at hA ⊢
-  have hck : (0 : 𝕜) ≤ (c : 𝕜) := by
-    rw [← RCLike.ofReal_nonneg (K := 𝕜)] at hc
-    exact hc
-  simpa only [← RCLike.real_smul_eq_coe_smul] using hA.smul hck
-
-omit [Fintype n] [DecidableEq n] in
-/-- Nonnegative real scalar multiplication is monotone in the Loewner order. -/
-theorem smul_matrix_le_smul_matrix {A B : Matrix n n 𝕜} (hAB : A ≤ B) {c : ℝ}
-    (hc : 0 ≤ c) : c • A ≤ c • B := by
-  have h : (0 : Matrix n n 𝕜) ≤ c • (B - A) :=
-    smul_matrix_nonneg (Matrix.le_iff.mp hAB).nonneg hc
-  rw [smul_sub] at h
-  exact Matrix.le_iff.mpr (Matrix.nonneg_iff_posSemidef.mp h)
-
-omit [Fintype n] in
-/-- Adding a strictly positive real multiple of the identity to a positive semidefinite matrix
-yields a positive definite matrix. -/
-theorem posSemidef_add_smul_one_posDef {A : Matrix n n 𝕜} (hA : 0 ≤ A) {s : ℝ}
-    (hs : 0 < s) : (A + s • (1 : Matrix n n 𝕜)).PosDef := by
-  have hsk : (0 : 𝕜) < (s : 𝕜) := RCLike.ofReal_pos.mpr hs
-  have hs1 : (s • (1 : Matrix n n 𝕜)).PosDef := by
-    simpa only [← RCLike.real_smul_eq_coe_smul] using (PosDef.one (n := n) (R := 𝕜)).smul hsk
-  simpa only [add_comm] using hs1.add_posSemidef (Matrix.nonneg_iff_posSemidef.mp hA)
-
-end OrderAndSpectral
-
-section FiniteOrder
-
-variable {m n k 𝕜 : Type*} [Finite m] [Finite n] [Finite k] [RCLike 𝕜]
-
-omit [Finite n] in
-/-- Positive definiteness is upward-closed in the Loewner order. -/
-theorem posDef_of_le {A B : Matrix n n 𝕜} (hA : A.PosDef) (hAB : A ≤ B) : B.PosDef := by
-  simpa only [add_sub_cancel] using hA.add_posSemidef (Matrix.le_iff.mp hAB)
-
-omit [Finite m] in
-/-- Conjugating a positive definite matrix by a rectangular isometry (`Vᴴ * V = 1`) preserves
-positive definiteness. -/
-theorem posDef_conjTranspose_mul_mul_of_isometry [Fintype m] [DecidableEq n]
-    {T : Matrix m m 𝕜} (hT : T.PosDef) {V : Matrix m n 𝕜} (hV : Vᴴ * V = 1) :
-    (Vᴴ * T * V).PosDef := by
-  let _ := Fintype.ofFinite n
-  rw [posDef_iff_dotProduct_mulVec]
-  refine ⟨?_, fun x hx => ?_⟩
-  · change (Vᴴ * T * V)ᴴ = Vᴴ * T * V
-    simp only [conjTranspose_mul, conjTranspose_conjTranspose, hT.isHermitian.eq, Matrix.mul_assoc]
-  · have hVx : V *ᵥ x ≠ 0 := fun h => by
-      have h1 : (Vᴴ * V) *ᵥ x = 0 := by rw [← mulVec_mulVec, h, mulVec_zero]
-      rw [hV, one_mulVec] at h1
-      exact hx h1
-    have hpos := hT.dotProduct_mulVec_pos hVx
-    rwa [Matrix.star_mulVec, dotProduct_mulVec, vecMul_vecMul, ← dotProduct_mulVec, mulVec_mulVec]
-      at hpos
-
-omit [Finite m] [Finite n] in
-/-- Reindexing preserves the Loewner order. -/
-theorem reindex_le_reindex (e : m ≃ n) {A B : Matrix m m 𝕜} (hAB : A ≤ B) :
-    A.reindex e e ≤ B.reindex e e := by
-  rw [Matrix.le_iff] at hAB ⊢
-  exact hAB.submatrix e.symm
-
-omit [Finite m] [Finite n] in
 /-- Reindexing reflects and preserves the Loewner order. -/
 theorem reindex_le_reindex_iff (e : m ≃ n) {A B : Matrix m m 𝕜} :
     A.reindex e e ≤ B.reindex e e ↔ A ≤ B :=
-  ⟨fun h => by simpa only [reindex_apply, submatrix_submatrix, Equiv.symm_symm,
-    Equiv.symm_comp_self, submatrix_id_id] using reindex_le_reindex e.symm h, reindex_le_reindex e⟩
+  Matrix.posSemidef_submatrix_equiv (M := B - A) e.symm
 
-end FiniteOrder
+variable [Fintype m] [Fintype n] [DecidableEq m] [DecidableEq n]
 
-section OrderAndSpectral
-
-variable {m n k 𝕜 : Type*} [Fintype m] [Fintype n] [Fintype k]
-  [DecidableEq m] [DecidableEq n] [DecidableEq k] [RCLike 𝕜]
+/-- For Hermitian `A` and scalar `s` with `hA.eigenvalues i + s ≠ 0` for every `i`,
+`(A + s • 1)⁻¹ = cfc (fun t => (t + s)⁻¹) A`. -/
+theorem add_smul_one_inv_eq_cfc {A : Matrix n n 𝕜} (hA : A.IsHermitian) {s : ℝ}
+    (hne : ∀ i, hA.eigenvalues i + s ≠ 0) :
+    (A + s • (1 : Matrix n n 𝕜))⁻¹ = cfc (fun t : ℝ => (t + s)⁻¹) A := by
+  have hAff : A + s • (1 : Matrix n n 𝕜) = cfc (fun t : ℝ => t + s) A := by
+    rw [add_comm, show cfc (fun t : ℝ => t + s) A = cfc (fun t : ℝ => s + 1 * t) A from
+      cfc_congr fun t _ => by ring, hA.cfc_affine s 1, one_smul]
+  rw [hAff]
+  exact hA.inv_cfc hne
 
 /-- Resolvent identity `cfc (fun t => t / (t + s)) A = 1 - s • (A + s • 1)⁻¹` for `0 ≤ A` and
 `0 < s`. -/
 theorem cfc_div_add_eq {A : Matrix n n 𝕜} (hA : 0 ≤ A) {s : ℝ} (hs : 0 < s) :
     cfc (fun t : ℝ => t / (t + s)) A = 1 - s • (A + s • (1 : Matrix n n 𝕜))⁻¹ := by
   have hAh : A.IsHermitian := (Matrix.nonneg_iff_posSemidef.mp hA).isHermitian
-  have hAff : A + s • (1 : Matrix n n 𝕜) = cfc (fun t : ℝ => t + s) A := by
-    rw [add_comm, show cfc (fun t : ℝ => t + s) A = cfc (fun t : ℝ => s + 1 * t) A from
-      cfc_congr fun t _ => by ring, hAh.cfc_affine s 1, one_smul]
-  have hinv : (A + s • (1 : Matrix n n 𝕜))⁻¹ = cfc (fun t : ℝ => (t + s)⁻¹) A := by
-    rw [hAff]
-    exact hAh.inv_cfc fun i =>
-      (add_pos_of_nonneg_of_pos ((Matrix.nonneg_iff_posSemidef.mp hA).eigenvalues_nonneg i) hs).ne'
+  have hinv := add_smul_one_inv_eq_cfc hAh fun i =>
+    (add_pos_of_nonneg_of_pos ((Matrix.nonneg_iff_posSemidef.mp hA).eigenvalues_nonneg i) hs).ne'
   rw [hinv, ← cfc_const_one ℝ A (ha := hAh.isSelfAdjoint),
     ← cfc_smul s (fun t : ℝ => (t + s)⁻¹) A (continuousOn_spectrum_matrix A _),
     ← cfc_sub _ _ A (continuousOn_spectrum_matrix A _) (continuousOn_spectrum_matrix A _)]
@@ -236,7 +175,7 @@ variable {m n k 𝕜 : Type*} [Fintype m] [Fintype n] [Fintype k]
 
 /-- For any rectangular contraction `A` (`Aᴴ * A ≤ 1`), its adjoint is also a contraction
 (`A * Aᴴ ≤ 1`). -/
-theorem mul_conjTranspose_le_one_of_conjTranspose_mul_le_one {A : Matrix m n 𝕜}
+private theorem mul_conjTranspose_le_one_of_conjTranspose_mul_le_one {A : Matrix m n 𝕜}
     (hA : Aᴴ * A ≤ 1) : A * Aᴴ ≤ 1 := by
   let _ : Invertible (1 : Matrix m m 𝕜) := invertibleOne
   let _ : Invertible (1 : Matrix n n 𝕜) := invertibleOne
@@ -257,7 +196,7 @@ private lemma cfc_sqrt_eq_aeval {M : Matrix k k 𝕜} (hM : 0 ≤ M) {P : Polyno
 
 /-- Intertwining identity `A * CFC.sqrt (1 - Aᴴ * A) = CFC.sqrt (1 - A * Aᴴ) * A` for a
 rectangular contraction `A`. -/
-theorem conjTranspose_mul_cfc_sqrt_comm {A : Matrix m n 𝕜} (hA : Aᴴ * A ≤ 1) :
+private theorem conjTranspose_mul_cfc_sqrt_comm {A : Matrix m n 𝕜} (hA : Aᴴ * A ≤ 1) :
     A * CFC.sqrt (1 - Aᴴ * A) = CFC.sqrt (1 - A * Aᴴ) * A := by
   have hA' : A * Aᴴ ≤ 1 := mul_conjTranspose_le_one_of_conjTranspose_mul_le_one hA
   let S := spectrum ℝ (1 - A * Aᴴ) ∪ spectrum ℝ (1 - Aᴴ * A)
@@ -330,108 +269,34 @@ theorem fromBlocks_conj_le_smul_diagonal {T : Matrix m m 𝕜} (hT : 0 ≤ T) (A
   rw [Matrix.le_iff, heq, add_sub_cancel_left]
   exact (Matrix.nonneg_iff_posSemidef.mp hT).conjTranspose_mul_mul_same C
 
-omit [Fintype m] [Fintype n] [DecidableEq m] [DecidableEq n] in
-/-- Reindexing both sides of a Hermitian matrix by the same equivalence preserves Hermiticity. -/
-lemma isHermitian_reindex (e : m ≃ n) {A : Matrix m m 𝕜} (hA : A.IsHermitian) :
-    (A.reindex e e).IsHermitian := by
-  change (A.reindex e e)ᴴ = A.reindex e e
-  rw [Matrix.reindex_apply, conjTranspose_submatrix, hA.eq]
-
-omit [DecidableEq m] [DecidableEq n] in
-/-- Reindexing distributes over matrix multiplication. -/
-lemma reindex_mul (e : m ≃ n) (A B : Matrix m m 𝕜) :
-    (A * B).reindex e e = A.reindex e e * B.reindex e e := by
-  simp only [Matrix.reindex_apply, Matrix.submatrix_mul_equiv]
-
 /-- Functional calculus commutes with matrix reindexing by an equivalence. -/
 theorem cfc_reindex (e : m ≃ n) (f : ℝ → ℝ) {A : Matrix m m 𝕜} (hA : A.IsHermitian) :
     cfc f (A.reindex e e) = (cfc f A).reindex e e :=
   ((reindexStarAlgEquiv ℝ 𝕜 e).toStarAlgHom.map_cfc f A (continuousOn_spectrum_matrix A f)
     (reindexStarAlgEquiv ℝ 𝕜 e).toStarAlgHom.toLinearMap.continuous_of_finiteDimensional
-    hA.isSelfAdjoint (isHermitian_reindex e hA).isSelfAdjoint).symm
+    hA.isSelfAdjoint (hA.submatrix e.symm).isSelfAdjoint).symm
 
 /-- Real spectrum is invariant under matrix reindexing by an equivalence. -/
 theorem spectrum_reindex (e : m ≃ n) (A : Matrix m m 𝕜) :
     spectrum ℝ (A.reindex e e) = spectrum ℝ A :=
   AlgEquiv.spectrum_eq (reindexAlgEquiv ℝ 𝕜 e) A
 
-/-- The real spectrum of the zero matrix is contained in `{0}`. -/
-theorem spectrum_zero_subset : spectrum ℝ (0 : Matrix n n 𝕜) ⊆ {0} := by
-  intro r hr
-  by_contra hr0
-  rw [spectrum.mem_iff, sub_zero] at hr
-  exact hr ((isUnit_iff_ne_zero.mpr hr0).map (algebraMap ℝ (Matrix n n 𝕜)))
-
-/-- Functional calculus of the zero matrix equals `f 0 • 1`. -/
-theorem cfc_zero_matrix (f : ℝ → ℝ) :
-    cfc f (0 : Matrix n n 𝕜) = f 0 • (1 : Matrix n n 𝕜) := by
-  have hcongr : cfc f (0 : Matrix n n 𝕜) =
-      cfc (fun r => Polynomial.eval r (Polynomial.C (f 0))) (0 : Matrix n n 𝕜) :=
-    cfc_congr fun r hr => by
-      have hr0 : r = 0 := spectrum_zero_subset hr
-      rw [hr0, Polynomial.eval_C]
-  rw [hcongr, cfc_polynomial (Polynomial.C (f 0)) (0 : Matrix n n 𝕜) isHermitian_zero.isSelfAdjoint]
-  simp [Algebra.algebraMap_eq_smul_one]
-
-omit [DecidableEq m] in
-/-- The real spectrum of a block-diagonal family is contained in the union of block spectra. -/
-theorem spectrum_blockDiagonal_subset (T : k → Matrix n n 𝕜) :
-    spectrum ℝ (blockDiagonal T) ⊆ ⋃ i : k, spectrum ℝ (T i) := by
-  intro μ hμ
-  by_contra hnone
-  simp only [Set.mem_iUnion, not_exists] at hnone
-  have hu : ∀ i : k, IsUnit (algebraMap ℝ (Matrix n n 𝕜) μ - T i) := fun i => by
-    have hi := hnone i
-    rwa [spectrum.mem_iff, not_not] at hi
-  let invs : k → Matrix n n 𝕜 := fun i => ↑(hu i).unit⁻¹
-  have halg : algebraMap ℝ (Matrix (n × k) (n × k) 𝕜) μ - blockDiagonal T =
-      blockDiagonal (fun i => algebraMap ℝ (Matrix n n 𝕜) μ - T i) := by
-    ext ⟨i₁, j₁⟩ ⟨i₂, j₂⟩
-    by_cases hj : j₁ = j₂ <;>
-      simp [Algebra.algebraMap_eq_smul_one, Matrix.sub_apply, Matrix.smul_apply,
-        Matrix.one_apply, blockDiagonal_apply, hj]
-  have hmul_r : (algebraMap ℝ (Matrix (n × k) (n × k) 𝕜) μ - blockDiagonal T) *
-      blockDiagonal invs = 1 := by
-    rw [halg, ← blockDiagonal_mul]
-    have hone : (fun i => (algebraMap ℝ (Matrix n n 𝕜) μ - T i) * invs i) = 1 :=
-      funext fun i => (hu i).mul_val_inv
-    rw [hone, blockDiagonal_one]
-  have hmul_l : blockDiagonal invs *
-      (algebraMap ℝ (Matrix (n × k) (n × k) 𝕜) μ - blockDiagonal T) = 1 := by
-    rw [halg, ← blockDiagonal_mul]
-    have hone : (fun i => invs i * (algebraMap ℝ (Matrix n n 𝕜) μ - T i)) = 1 :=
-      funext fun i => (hu i).val_inv_mul
-    rw [hone, blockDiagonal_one]
-  exact hμ ⟨⟨_, blockDiagonal invs, hmul_r, hmul_l⟩, rfl⟩
-
 /-- The real spectrum of `fromBlocks A 0 0 B` is contained in `spectrum ℝ A ∪ spectrum ℝ B`. -/
 theorem spectrum_fromBlocks_diagonal_subset (A : Matrix m m 𝕜) (B : Matrix n n 𝕜) :
     spectrum ℝ (fromBlocks A 0 0 B) ⊆ spectrum ℝ A ∪ spectrum ℝ B := by
-  intro μ hμ
-  by_contra hnone
-  simp only [Set.mem_union, not_or, spectrum.mem_iff, not_not] at hnone
-  let uA : Matrix m m 𝕜 := ↑hnone.1.unit⁻¹
-  let uB : Matrix n n 𝕜 := ↑hnone.2.unit⁻¹
-  have halg : algebraMap ℝ (Matrix (m ⊕ n) (m ⊕ n) 𝕜) μ - fromBlocks A 0 0 B =
-      fromBlocks (algebraMap ℝ (Matrix m m 𝕜) μ - A) 0 0
-        (algebraMap ℝ (Matrix n n 𝕜) μ - B) := by
-    ext x y; rcases x with i | i <;> rcases y with j | j <;>
-      simp [Algebra.algebraMap_eq_smul_one, Matrix.sub_apply, Matrix.smul_apply, Matrix.one_apply]
-  have hmul_r : (algebraMap ℝ (Matrix (m ⊕ n) (m ⊕ n) 𝕜) μ - fromBlocks A 0 0 B) *
-      fromBlocks uA 0 0 uB = 1 := by
-    simp only [uA, uB, halg, fromBlocks_multiply, Matrix.mul_zero, Matrix.zero_mul, add_zero,
-      zero_add, hnone.1.mul_val_inv, hnone.2.mul_val_inv, fromBlocks_one]
-  have hmul_l : fromBlocks uA 0 0 uB *
-      (algebraMap ℝ (Matrix (m ⊕ n) (m ⊕ n) 𝕜) μ - fromBlocks A 0 0 B) = 1 := by
-    simp only [uA, uB, halg, fromBlocks_multiply, Matrix.mul_zero, Matrix.zero_mul, add_zero,
-      zero_add, hnone.1.val_inv_mul, hnone.2.val_inv_mul, fromBlocks_one]
-  exact hμ ⟨⟨_, fromBlocks uA 0 0 uB, hmul_r, hmul_l⟩, rfl⟩
+  simpa only [fromBlocksProdAlgHom, AlgHom.coe_mk, RingHom.coe_mk, MonoidHom.coe_mk,
+    OneHom.coe_mk, Prod.spectrum_eq] using
+    AlgHom.spectrum_apply_subset (fromBlocksProdAlgHom (𝕜 := 𝕜) m n) (A, B)
 
-/-- Compression of `cfc` along an intertwining isometry: if `Vᴴ * V = 1` and `Q * V = V * N` for
-Hermitian `Q` and `N`, then `Vᴴ * cfc f Q * V = cfc f N`. -/
+/-- Compression of `cfc` along an intertwining isometry: if `Vᴴ * V = 1`, `Q` is Hermitian, and
+`Q * V = V * N`, then `Vᴴ * cfc f Q * V = cfc f N`. -/
 theorem conjTranspose_mul_cfc_mul_of_mul_eq (f : ℝ → ℝ) {V : Matrix m n 𝕜} (hV : Vᴴ * V = 1)
-    {Q : Matrix m m 𝕜} {N : Matrix n n 𝕜} (hQ : Q.IsHermitian) (hN : N.IsHermitian)
+    {Q : Matrix m m 𝕜} {N : Matrix n n 𝕜} (hQ : Q.IsHermitian)
     (hQV : Q * V = V * N) : Vᴴ * cfc f Q * V = cfc f N := by
+  have hN : N.IsHermitian := by
+    have hNeq : Vᴴ * Q * V = N := by
+      rw [Matrix.mul_assoc, hQV, ← Matrix.mul_assoc, hV, Matrix.one_mul]
+    exact hNeq ▸ isHermitian_conjTranspose_mul_mul V hQ
   let S := spectrum ℝ Q ∪ spectrum ℝ N
   have hS : S.Finite := Q.finite_real_spectrum.union N.finite_real_spectrum
   let R := Lagrange.interpolate hS.toFinset id f

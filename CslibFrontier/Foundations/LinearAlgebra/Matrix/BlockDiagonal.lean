@@ -8,8 +8,9 @@ module
 -- upstream: candidate (Mathlib, block-diagonal matrix calculus)
 
 public import CslibFrontier.Init
-public import Mathlib.Analysis.Matrix.Order
+public import Mathlib.Analysis.Matrix.HermitianFunctionalCalculus
 public import Mathlib.Data.Matrix.Block
+import Mathlib.Algebra.Algebra.Spectrum.Pi
 import Mathlib.LinearAlgebra.Lagrange
 
 /-!
@@ -25,6 +26,8 @@ that block diagonalization commutes with polynomial evaluation.
 * `Matrix.reindex_blockDiagonal`: relabel the blocks by an equivalence.
 * `Matrix.blockDiagonal_mulVec_apply`: blockwise action on vectors.
 * `Cslib.ForMathlib.Matrix.cfc_blockDiagonal`: blockwise evaluation in the functional calculus.
+* `Cslib.ForMathlib.Matrix.spectrum_blockDiagonal_subset`: the real spectrum of a block-diagonal
+  family is contained in the union of block spectra.
 -/
 
 public section
@@ -92,5 +95,12 @@ theorem cfc_blockDiagonal (f : ℝ → ℝ) (A : X → Matrix ι ι 𝕜)
   change Polynomial.aeval (blockDiagonalAlgHom 𝕜 A) P =
     blockDiagonalAlgHom 𝕜 fun x => Polynomial.aeval (A x) P
   rw [Polynomial.aeval_algHom_apply, Polynomial.aeval_pi_apply]
+
+/-- The real spectrum of a block-diagonal family is contained in the union of block spectra. -/
+theorem spectrum_blockDiagonal_subset (T : X → Matrix ι ι 𝕜) :
+    spectrum ℝ (blockDiagonal T) ⊆ ⋃ i : X, spectrum ℝ (T i) := by
+  simpa only [blockDiagonalAlgHom, AlgHom.coe_mk, RingHom.coe_mk, MonoidHom.coe_mk,
+    OneHom.coe_mk, blockDiagonalRingHom_apply, Pi.spectrum_eq] using
+    AlgHom.spectrum_apply_subset (_root_.Matrix.blockDiagonalAlgHom (ι := ι) (X := X) 𝕜) T
 
 end Cslib.ForMathlib.Matrix
