@@ -12,43 +12,47 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Sobolev
 public import Mathlib.Analysis.Fourier.FourierTransform
 
+import Mathlib.Analysis.Calculus.BumpFunction.InnerProduct
 import Mathlib.Analysis.Fourier.FourierTransformDeriv
-import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Fourier decay bounds for Sobolev and differentiable functions
+# Fourier decay bounds for classical `C^2` integrable-derivative and differentiable functions
 
-This module establishes Fourier-transform and whole-line oscillatory-integral decay bounds from
-integrable derivatives and `W^{2,1}(ℝ, ℂ)` regularity (`W21`), supporting downstream analytic
-number theory developments.
+This module establishes whole-line Fourier-transform and oscillatory-integral decay bounds from
+integrable classical derivatives and `C²(ℝ, ℂ) ∩ W^{2,1}(ℝ, ℂ)` regularity (`W21`, which uses
+ordinary `ContDiff ℝ 2` and `iteratedDeriv`, not weak Sobolev derivatives).
 
 Ported and adapted from `PrimeNumberTheoremAnd.Fourier` in
 [AlexKontorovich/PrimeNumberTheoremAnd](https://github.com/AlexKontorovich/PrimeNumberTheoremAnd)
 (Apache-2.0, commit `471f10c8164d59ed782680c5cd5d884e632e43c9`). Local adaptations place public
 declarations under `Cslib.ForMathlib.Analysis`, prune trivial Mathlib and `simp` wrappers,
-generalize `norm_fourier_le_integral_deriv_div` to arbitrary complex normed spaces, derive the
-`0 < T` oscillatory decay bound from the `T ≠ 0` case, and add the explicit quadratic-decay
-bound `norm_fourier_le_const_div_one_add_sq` for `W21` via Mathlib's
+generalize `norm_fourier_le_integral_deriv_div` to arbitrary complex normed spaces, and add the
+explicit quadratic-decay bound `norm_fourier_le_const_div_one_add_sq` for `W21` via Mathlib's
 `Real.one_add_sq_mul_norm_fourier_le`. These whole-line `L¹`-derivative bounds are disjoint from
 the finite-interval van der Corput and Kusmin–Landau bounds in
 `CslibFrontier/Foundations/Analysis/OscillatoryIntegral.lean`.
 
+Downstream consumers in the `PrimeNumberTheoremAnd` port include `PrimeNumberTheoremAnd.Wiener`
+(Tauberian/PNT Fourier-decay steps via `fourierIntegral_self_add_deriv_deriv` and
+`norm_fourier_le_const_div_one_add_sq`) and `PrimeNumberTheoremAnd.IEANTN.KadiriEq15`
+(explicit zero-free region oscillatory-integral bound via
+`norm_oscillatory_integral_le_integral_deriv_div_abs`).
+
 ## Main results
 
 * `Cslib.ForMathlib.Analysis.fourierIntegral_self_add_deriv_deriv`: for `f : W21` and `u : ℝ`,
-  `(1 + u ^ 2) * 𝓕 (f : ℝ → ℂ) u = 𝓕 (fun x => f x - (4 * π ^ 2)⁻¹ * deriv^[2] f x) u`.
+  `(1 + u ^ 2) * 𝓕 (f : ℝ → ℂ) u = 𝓕 (fun x => f x - (1 / (4 * π ^ 2)) * deriv^[2] f x) u`.
 * `Cslib.ForMathlib.Analysis.norm_fourier_le_const_div_one_add_sq`: explicit quadratic Fourier
   decay `‖𝓕 (f : ℝ → ℂ) u‖ ≤ ‖f‖ / (1 + u ^ 2)` for `f : W21`.
 * `Cslib.ForMathlib.Analysis.norm_fourier_le_integral_deriv_div`: first-order decay
   `‖𝓕 g w‖ ≤ (∫ x, ‖deriv g x‖) / (2 * π * |w|)` for differentiable `g` with `g, deriv g ∈ L¹`
   and `w ≠ 0`.
-* `Cslib.ForMathlib.Analysis.norm_oscillatory_integral_le_integral_deriv_div_abs`,
-  `Cslib.ForMathlib.Analysis.norm_oscillatory_integral_le_integral_deriv_div`: whole-line
-  oscillatory-integral bounds `‖∫ y, g y * Complex.exp (T * I * y)‖ ≤ (∫ x, ‖deriv g x‖) / |T|`
-  (for `T ≠ 0`) and `/ T` (for `0 < T`).
+* `Cslib.ForMathlib.Analysis.norm_oscillatory_integral_le_integral_deriv_div_abs`: whole-line
+  oscillatory-integral decay `‖∫ y, g y * Complex.exp (T * I * y)‖ ≤ (∫ x, ‖deriv g x‖) / |T|`
+  for `T ≠ 0`.
 -/
 
 public section
@@ -59,7 +63,7 @@ open FourierTransform Real Complex MeasureTheory
 open scoped FourierTransform
 
 /-- For `f : W21` and `u : ℝ`, multiplying `𝓕 f u` by `1 + u ^ 2` yields the Fourier transform
-of `x ↦ f x - (4 * π ^ 2)⁻¹ * deriv^[2] f x`. -/
+of `x ↦ f x - (1 / (4 * π ^ 2)) * deriv^[2] f x`. -/
 theorem fourierIntegral_self_add_deriv_deriv (f : W21) (u : ℝ) :
     (1 + (u : ℂ) ^ 2) * 𝓕 (f : ℝ → ℂ) u =
       𝓕 (fun x : ℝ => (f x - (1 / (4 * (π : ℂ) ^ 2)) * deriv^[2] f x : ℂ)) u := by
@@ -68,9 +72,10 @@ theorem fourierIntegral_self_add_deriv_deriv (f : W21) (u : ℝ) :
       congrFun (Real.fourier_deriv f.integrable_fun f.differentiable f.integrable_deriv) u
   have h2 : 𝓕 (deriv (deriv (f : ℝ → ℂ))) u =
       (2 * π * I * u) * 𝓕 (deriv (f : ℝ → ℂ)) u := by
+    have hdiff' : Differentiable ℝ (deriv (f : ℝ → ℂ)) := by
+      simpa using f.deriv.differentiable
     simpa [smul_eq_mul] using
-      congrFun
-        (Real.fourier_deriv f.integrable_deriv f.deriv.differentiable f.integrable_deriv_deriv) u
+      congrFun (Real.fourier_deriv f.integrable_deriv hdiff' f.integrable_deriv_deriv) u
   have h_sub :
       𝓕 (fun x : ℝ => (f x - (1 / (4 * (π : ℂ) ^ 2)) * deriv^[2] f x : ℂ)) u =
         𝓕 (f : ℝ → ℂ) u - (1 / (4 * (π : ℂ) ^ 2)) * 𝓕 (deriv (deriv (f : ℝ → ℂ))) u := by
@@ -100,8 +105,8 @@ theorem norm_fourier_le_const_div_one_add_sq (f : W21) (u : ℝ) :
     ext v
     simp [iteratedDeriv_succ]
   rw [h2] at h
-  rw [le_div_iff₀ (by positivity), mul_comm]
-  exact h.trans_eq rfl
+  rw [le_div_iff₀ (by positivity), mul_comm, W21.norm_def, W21.norm]
+  exact h
 
 /-- Fourier-transform decay from an integrable derivative: for differentiable `g : ℝ → E` with
 both `g` and `deriv g` integrable, `‖𝓕 g w‖ ≤ (∫ x, ‖deriv g x‖ ∂volume) / ((2 * π) * |w|)`
@@ -152,77 +157,26 @@ theorem norm_oscillatory_integral_le_integral_deriv_div_abs
     field_simp [Real.pi_ne_zero]
   rw [hden]
 
-/-- Oscillatory-integral decay bound for `0 < T`:
-`‖∫ y, g y * Complex.exp (T * I * y) ∂volume‖ ≤ (∫ x, ‖deriv g x‖ ∂volume) / T`. -/
-theorem norm_oscillatory_integral_le_integral_deriv_div
-    (g : ℝ → ℂ) (hg : Integrable g) (hdiff : Differentiable ℝ g)
-    (hg' : Integrable (deriv g)) {T : ℝ} (hT : 0 < T) :
-    ‖∫ y, g y * Complex.exp ((T : ℂ) * Complex.I * (y : ℂ)) ∂volume‖ ≤
-      (∫ x, ‖deriv g x‖ ∂volume) / T := by
-  simpa [abs_of_pos hT] using
-    norm_oscillatory_integral_le_integral_deriv_div_abs g hg hdiff hg' hT.ne'
-
 private example :
     ∃ f : W21, f 0 = 1 ∧
       (∀ u : ℝ, ‖𝓕 (f : ℝ → ℂ) u‖ ≤ ‖f‖ / (1 + u ^ 2)) ∧
       ‖∫ y, f y * Complex.exp ((2 : ℝ) * Complex.I * (y : ℂ)) ∂volume‖ ≤
-        (∫ x, ‖deriv f x‖ ∂volume) / 2 := by
-  let φ : ℝ → ℂ := fun x => (Real.exp (-x ^ 2) : ℂ)
-  have hcd : ContDiff ℝ 2 φ :=
-    Complex.ofRealCLM.contDiff.comp ((contDiff_id.pow 2).neg.exp)
-  have hd1 : ∀ x : ℝ, deriv φ x = ((-2 * x * Real.exp (-x ^ 2) : ℝ) : ℂ) := fun x => by
-    have h := ((((hasDerivAt_pow 2 x).neg).exp).ofReal_comp).deriv
-    simpa [φ, mul_comm, mul_left_comm, mul_assoc] using h
-  have hd2 : ∀ x : ℝ, deriv (deriv φ) x =
-      (((-2 + 4 * x ^ 2) * Real.exp (-x ^ 2) : ℝ) : ℂ) := fun x => by
-    rw [show deriv φ = fun y : ℝ => ((-2 * y * Real.exp (-y ^ 2) : ℝ) : ℂ) from funext hd1]
-    have hx : HasDerivAt (fun y : ℝ => -2 * y * Real.exp (-y ^ 2))
-        ((-2 + 4 * x ^ 2) * Real.exp (-x ^ 2)) x := by
-      have h1 : HasDerivAt (fun y : ℝ => -2 * y) (-2) x := by
-        simpa using (hasDerivAt_id x).const_mul (-2 : ℝ)
-      have h2 : HasDerivAt (fun y : ℝ => Real.exp (-y ^ 2))
-          ((-2 * x) * Real.exp (-x ^ 2)) x := by
-        simpa [mul_comm, mul_left_comm, mul_assoc] using ((hasDerivAt_pow 2 x).neg).exp
-      convert h1.mul h2 using 1
-      ring
-    simpa using hx.ofReal_comp.deriv
-  have h0r : Integrable (fun x : ℝ => Real.exp (-x ^ 2)) :=
-    (integrable_exp_neg_mul_sq one_pos).congr
-      (Filter.Eventually.of_forall fun x => by simp only [neg_one_mul])
-  have hint0 : Integrable φ := Complex.ofRealCLM.integrable_comp h0r
-  have hint1 : Integrable (deriv φ) := by
-    have h1r : Integrable (fun x : ℝ => -2 * x * Real.exp (-x ^ 2)) := by
-      refine ((integrable_mul_exp_neg_mul_sq one_pos).const_mul (-2)).congr ?_
-      exact Filter.Eventually.of_forall fun x => by simp only [neg_one_mul, mul_assoc]
-    exact (Complex.ofRealCLM.integrable_comp h1r).congr
-      (Filter.Eventually.of_forall fun x => (hd1 x).symm)
-  have hint2 : Integrable (deriv (deriv φ)) := by
-    have hbd : Integrable (fun x : ℝ => 10 * Real.exp (-(1 / 2 : ℝ) * x ^ 2)) :=
-      (integrable_exp_neg_mul_sq (b := 1 / 2) (by norm_num)).const_mul 10
-    refine hbd.mono' ((hcd.iterate_deriv' 0 2).continuous).aestronglyMeasurable ?_
-    refine Filter.Eventually.of_forall fun x => ?_
-    rw [hd2 x, Complex.norm_real, Real.norm_eq_abs, abs_mul, abs_of_pos (Real.exp_pos _)]
-    have hexp_sq : x ^ 2 ≤ 2 * Real.exp (x ^ 2 / 2) := by
-      linarith [Real.add_one_le_exp (x ^ 2 / 2)]
-    have habs : |-2 + 4 * x ^ 2| ≤ 2 + 4 * x ^ 2 :=
-      (abs_add_le (-2 : ℝ) (4 * x ^ 2)).trans (by simp [abs_of_nonneg (sq_nonneg x)])
-    have h1_le : (1 : ℝ) ≤ Real.exp (x ^ 2 / 2) := Real.one_le_exp (by positivity)
-    calc |-2 + 4 * x ^ 2| * Real.exp (-x ^ 2)
-        ≤ (2 + 4 * x ^ 2) * Real.exp (-x ^ 2) :=
-          mul_le_mul_of_nonneg_right habs (Real.exp_pos _).le
-      _ ≤ (10 * Real.exp (x ^ 2 / 2)) * Real.exp (-x ^ 2) := by
-          gcongr
-          linarith
-      _ = 10 * Real.exp (-(1 / 2 : ℝ) * x ^ 2) := by
-          rw [mul_assoc, ← Real.exp_add]
-          ring_nf
-  let f : W21 := ⟨φ, hcd, fun k hk => by
-    match k with
-    | 0 => simpa using hint0
-    | 1 => simpa [iteratedDeriv_one] using hint1
-    | 2 => simpa [iteratedDeriv_succ] using hint2⟩
-  refine ⟨f, by simp [f, φ], norm_fourier_le_const_div_one_add_sq f, ?_⟩
-  exact norm_oscillatory_integral_le_integral_deriv_div f f.integrable_fun f.differentiable
-    f.integrable_deriv (by norm_num)
+        (∫ x, ‖deriv f x‖ ∂volume) / |(2 : ℝ)| := by
+  let b : ContDiffBump (0 : ℝ) := ⟨1, 2, zero_lt_one, one_lt_two⟩
+  let φ : ℝ → ℂ := fun x => (b x : ℂ)
+  have hcd : ContDiff ℝ 2 φ := Complex.ofRealCLM.contDiff.comp b.contDiff
+  have hsupp : ∀ m : ℕ, HasCompactSupport (iteratedDeriv m φ) := fun m => by
+    induction m with
+    | zero => exact b.hasCompactSupport.comp_left Complex.ofReal_zero
+    | succ m ih =>
+        rw [iteratedDeriv_succ]
+        exact ih.deriv
+  let f : W21 := ⟨φ, hcd, fun k hk =>
+    (hcd.continuous_iteratedDeriv k (by exact_mod_cast hk)).integrable_of_hasCompactSupport
+      (hsupp k)⟩
+  refine ⟨f, ?_, norm_fourier_le_const_div_one_add_sq f, ?_⟩
+  · simpa [f, φ] using b.one_of_mem_closedBall (by simp [b])
+  · exact norm_oscillatory_integral_le_integral_deriv_div_abs f f.integrable_fun f.differentiable
+      f.integrable_deriv (by norm_num)
 
 end Cslib.ForMathlib.Analysis
