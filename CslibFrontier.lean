@@ -4000,6 +4000,7 @@ public import CslibFrontier.Computability.WordRAM.Glue
 public import CslibFrontier.Foundations.Data.Finsupp.Interval
 public import CslibFrontier.Computability.Circuit.Boolean.Formula.PatersonZwick.ThetaGap
 public import CslibFrontier.Logics.Propositional.Resolution.SpaceWidth
+public import CslibFrontier.Foundations.Analysis.Fourier.MehlerHermite
 public import CslibFrontier.DataStructure.PriorityQueue.FibonacciHeap.MinPQ
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.AndreevApproxMajority
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Efficient.Concrete
@@ -13400,6 +13401,7 @@ public import CslibFrontier.Foundations.Analysis.Fourier.GowersNorm
 public import CslibFrontier.Languages.Probabilistic.Oracle.Substitution
 public import CslibFrontier.DataStructure.SplayTree.WilberSecond
 public import CslibFrontier.Foundations.Data.Fintype.AgreeOn
+public import CslibFrontier.Foundations.Analysis.Fourier.MehlerPoly
 public import CslibFrontier.Computability.Complexity.Classes.NP.WitnessTree
 public import CslibFrontier.GameTheory.Congestion.CapacityAugmentation
 public import CslibFrontier.Computability.TreeEval.Ary.Packed.RawControllerEncoding
