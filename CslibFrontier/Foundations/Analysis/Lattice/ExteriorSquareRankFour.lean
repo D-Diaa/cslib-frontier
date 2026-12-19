@@ -767,10 +767,10 @@ private theorem wedge4_rk2_cross (e : OrthonormalBasis (Fin 4) ℝ E)
       fun h => hX0 (hX_tmul.trans (by rw [show x' = 0 from Subtype.ext h, zero_tmul]))
     have hn₀ : y 0 • s 2 + y 1 • s 3 ∈ N := add_mem (N.smul_mem _ hs2) (N.smul_mem _ hs3)
     have hy'_eq : (⟨S_subᗮ.starProjection (y 0 • s 2 + y 1 • s 3),
-        Submodule.subset_span ⟨_, hn₀, rfl⟩⟩ : Q_sub) = y' := by
-      refine Subtype.ext ?_
-      simp [y', ← Int.cast_smul_eq_zsmul ℝ]
-      module
+        Submodule.subset_span ⟨_, hn₀, rfl⟩⟩ : Q_sub) = y' :=
+      Subtype.ext (by
+        simp only [y', ← Int.cast_smul_eq_zsmul ℝ, map_add, map_smul,
+          Submodule.coe_add, Submodule.coe_smul])
     exact wedge4_rk2_cross_singular hsat.left hs_li hS_sp hrk1 hrk3
       (hsat.left (add_mem (S.smul_mem _ hs0) (S.smul_mem _ hs1))) hx'0 hn₀
       (hy'_eq ▸ hX_tmul ▸ hX0) (by
