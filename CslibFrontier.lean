@@ -7500,6 +7500,7 @@ public import CslibFrontier.Foundations.Combinatorics.AffineDisperser.AffineSubs
 public import CslibFrontier.Computability.Circuit.Boolean.GateElimination
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.RootPool.Base
 public import CslibFrontier.Computability.Circuit.Quantum.IQP.NoisyFourierCeiling
+public import CslibFrontier.Foundations.Data.Polynomial.GegenbauerRoots
 public import CslibFrontier.Computability.Circuit.Boolean.AffineDisperser4n.Corollary
 public import CslibFrontier.Foundations.BooleanAnalysis.Decomposition
 public import CslibFrontier.Computability.Complexity.FineGrained.FunctionRates
