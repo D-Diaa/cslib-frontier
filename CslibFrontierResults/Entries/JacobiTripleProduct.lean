@@ -10,7 +10,7 @@ import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.NumberTheory.JacobiTripleProduct
 
 /-!
-# Collected results: Jacobi triple product identity, theta products, and pentagonal theorem
+# Collected results: Jacobi triple product identity and theta product factorizations
 -/
 
 register_result "jacobi-triple-product" where
@@ -19,7 +19,8 @@ register_result "jacobi-triple-product" where
   sources := [
     { paper := Jacobi1829,
       theorem := "Triple product identity (§64; background Θ product §63, eq. (1.))",
-      locator := "Aycock 2018 English trans. (SHA-256 58f3a203), §64, pp. 204–208" }
+      locator := "Aycock 2018 English trans. (SHA-256 58f3a203), §63, pp. 203–204; \
+        §64, pp. 204–208" }
   ]
   theorems := [
     Cslib.ForMathlib.NumberTheory.jacobiTripleProduct_hasProd,
@@ -32,27 +33,18 @@ register_result "jacobi-triple-product" where
     Cslib.ForMathlib.NumberTheory.theta3_ne_zero,
     Cslib.ForMathlib.NumberTheory.theta4_ne_zero,
     Cslib.ForMathlib.NumberTheory.jacobiTheta_eq_theta3,
-    Cslib.ForMathlib.NumberTheory.jacobiTheta_I_mul_eq_theta3,
     Cslib.ForMathlib.NumberTheory.jacobiTheta_hasProd,
     Cslib.ForMathlib.NumberTheory.jacobiTheta₂_eq_tsum,
     Cslib.ForMathlib.NumberTheory.jacobiTheta₂_half_eq_theta4,
-    Cslib.ForMathlib.NumberTheory.jacobiTheta₂_hasProd,
-    Cslib.ForMathlib.NumberTheory.theta3_re_pos,
-    Cslib.ForMathlib.NumberTheory.theta4_re_pos,
-    Cslib.ForMathlib.NumberTheory.theta4_div_theta3_eq_prod,
-    Cslib.ForMathlib.NumberTheory.strictMonoOn_theta3,
-    Cslib.ForMathlib.NumberTheory.strictAntiOn_theta4,
-    Cslib.ForMathlib.NumberTheory.strictAntiOn_theta4_div_theta3,
-    Cslib.ForMathlib.NumberTheory.euler_pentagonal_hasProd,
-    Cslib.ForMathlib.NumberTheory.euler_pentagonal_tsum
+    Cslib.ForMathlib.NumberTheory.jacobiTheta₂_hasProd
   ]
   review := .recorded
   scope := "Holds for all complex nomes q with ‖q‖ < 1 and nonzero complex parameters z ≠ 0 \
-    (and for Mathlib's jacobiTheta / jacobiTheta₂ with 0 < τ.im via q = exp (π * I * τ)). \
+    (and for Mathlib's jacobiTheta / jacobiTheta₂ with 0 < τ.im via q = exp (π * I * τ)); \
+    summable_pow_sq_mul_zpow holds for all z : ℂ (at z = 0 via Lean's 0 ^ k = 0 for k < 0). \
     In §64, Jacobi writes the folded Laurent series 1 + ∑_{k ≥ 1} q ^ (k ^ 2) * (z ^ k + z⁻¹ ^ k), \
     which agrees with the bilateral ℤ tsum ∑' k : ℤ, q ^ (k ^ 2) * z ^ k proved here. \
     As corollaries, theta3_hasProd and theta4_hasProd specialize z = 1 and z = -1 \
-    (matching Θ(K) and Θ(0) from §63 eq. (1.) once §64 determines A = ∏ (1 - q ^ (2n))), \
-    euler_pentagonal_hasProd and euler_pentagonal_tsum specialize (q, z) ↦ (x ^ 3, -x) with \
-    x ^ 2 = q, and real positivity, theta4_div_theta3_eq_prod, and strict monotonicity / \
-    antitonicity hold on the full open interval Set.Ioo (-1) 1 (containing Set.Ico 0 1)."
+    (matching Θ(K) and Θ(0) from §63 eq. (1.) once §64 determines the denominator \
+    ∏ (1 - q ^ (2n))), and jacobiTheta_hasProd / jacobiTheta₂_hasProd translate the product \
+    factorizations to Mathlib's τ-parameterized jacobiTheta and jacobiTheta₂."
