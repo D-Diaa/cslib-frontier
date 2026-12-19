@@ -20,7 +20,10 @@ import Mathlib.Topology.MetricSpace.Pseudo.Lemmas
 # Annuli in pseudo(e)metric spaces
 
 This module defines annuli and exterior sets in pseudo(e)metric spaces by pulling back real or
-`ℝ≥0∞` intervals along `dist · x` and `edist · x`, respectively.
+`ℝ≥0∞` intervals along `dist · x` and `edist · x`, respectively. In the Hadamard factorization
+pipeline (`HadamardFactorization`), `annulusIcc` and `annulusIcc_eq` supply compact annuli separated
+from a center `z₀` for bounding canonical-product quotients `divisorCanonicalProduct / (z - z₀) ^ k`
+(`bddAbove_norm_divisorCanonicalProduct_div_pow_annulus`).
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source module
