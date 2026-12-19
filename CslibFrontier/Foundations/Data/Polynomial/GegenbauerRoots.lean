@@ -632,24 +632,12 @@ theorem largestRoot_nonneg (lam : ℝ) (n : ℕ) : 0 ≤ largestRoot lam n := by
       exact h0 (by rw [monicGegenbauer_def, hc0, map_zero, zero_mul, Polynomial.roots_zero])
     have hroots : (monicGegenbauer lam n).roots = (gegenbauer lam n).roots := by
       rw [monicGegenbauer_def, Polynomial.roots_C_mul _ hc]
-    have hne : Cslib.InterlacingFamilies.orderedRoots (monicGegenbauer lam n) ≠ [] := by
-      intro hnil
-      apply h0
-      have hcard : (monicGegenbauer lam n).roots.card = 0 := by
-        simpa [Cslib.InterlacingFamilies.orderedRoots, Multiset.length_sort] using
-          congrArg List.length hnil
-      exact Multiset.card_eq_zero.mp hcard
-    have hlast : ∀ (L : List ℝ), L ≠ [] → L.getLastD 0 ∈ L := by
-      intro L hL
-      induction L with
-      | nil => exact absurd rfl hL
-      | cons a l ih =>
-        cases l with
-        | nil => exact List.mem_cons_self
-        | cons b t => exact List.mem_cons_of_mem a (ih (List.cons_ne_nil b t))
+    have hne : Cslib.InterlacingFamilies.orderedRoots (monicGegenbauer lam n) ≠ [] := fun hnil =>
+      h0 (by simpa [Cslib.InterlacingFamilies.orderedRoots] using congrArg Multiset.ofList hnil)
     have hmem : largestRoot lam n ∈ (monicGegenbauer lam n).roots := by
-      rw [largestRoot_def, Cslib.InterlacingFamilies.maxRoot]
-      exact (Multiset.mem_sort (r := (· ≤ ·))).mp (hlast _ hne)
+      rw [largestRoot_def, Cslib.InterlacingFamilies.maxRoot, List.getLastD_eq_getLast?,
+        List.getLast?_eq_some_getLast hne, Option.getD_some]
+      exact (Multiset.mem_sort (r := (· ≤ ·))).mp (List.getLast_mem hne)
     have hneg : -largestRoot lam n ∈ (monicGegenbauer lam n).roots := by
       rw [hroots, neg_mem_roots_gegenbauer_iff, ← hroots]
       exact hmem
