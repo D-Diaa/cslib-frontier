@@ -642,12 +642,8 @@ private theorem eigenbasisMatrix_mul_jacobiMatrix {t : ℕ} (ht : t ≤ N) {ρ :
         F.jacobiMatrix t j k =
       (F.jacobiMatrix t).mulVec
         (fun j : Fin t => Real.sqrt (F.dualWeight j.val) * (F.poly j.val).eval (ρ i)) k := by
-    rw [Matrix.mulVec, dotProduct]
-    refine sum_congr rfl fun j _ => ?_
-    rw [show F.jacobiMatrix t j k = F.jacobiMatrix t k j by
-      rw [jacobiMatrix]
-      exact congrFun (congrFun (Cslib.ForMathlib.Matrix.isSymm_tridiagonal F.b F.jacobiOff t) k) j,
-      mul_comm]
+    rw [← Matrix.vecMul_apply_eq_sum, ← Matrix.mulVec_transpose, jacobiMatrix,
+      Cslib.ForMathlib.Matrix.isSymm_tridiagonal]
   rw [hmv, jacobiMatrix, Cslib.ForMathlib.Matrix.tridiagonal_mulVec
     (u := fun j => Real.sqrt (F.dualWeight j) * (F.poly j).eval (ρ i))]
   have hA_term : (if k.val + 1 < t then F.jacobiOff k.val * (Real.sqrt (F.dualWeight (k.val + 1)) *
