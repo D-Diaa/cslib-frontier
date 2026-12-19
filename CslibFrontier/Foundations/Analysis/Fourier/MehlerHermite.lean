@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Analysis.Fourier.MehlerPoly
 public import Mathlib.MeasureTheory.Function.LpSpace.Basic
 public import Mathlib.Probability.Distributions.Gaussian.Real
 
+import CslibFrontier.Foundations.Probability.Gaussian.ExpSq
 import CslibFrontier.Foundations.Probability.Gaussian.PolynomialDense
 import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Tactic.FieldSimp
@@ -31,8 +32,6 @@ proves a restricted pointwise integral version (`mehlerCLM_eq_mehlerOp_of_memLp_
 
 ## Main results
 
-* `Cslib.ForMathlib.Analysis.Fourier.dense_polyToLpLM`: polynomials are dense in
-  `L^p(gaussianReal 0 1)` for `1 ≤ p ≤ 2`.
 * `Cslib.ForMathlib.Analysis.Fourier.mehlerCLM`, `norm_mehlerCLM_le`, `mehlerCLM_poly`, and
   `eLpNorm_mehlerCLM_le`: the full `L^p` operator version of Beckner's Theorem 2, giving the
   contraction `L^p(gaussianReal 0 1) →L[ℂ] L^q(gaussianReal 0 1)` (`1 < p ≤ 2`) extending
@@ -202,7 +201,7 @@ private lemma exists_polyToLpLM_dist_lt {p : ℝ} (hp2 : p ≤ 2)
   linarith [dist_triangle f (s : Lp ℂ (ENNReal.ofReal p) (gaussianReal 0 1)) (polyToLpLM p hp1 P)]
 
 /-- Complex polynomials are dense in `L^p(gaussianReal 0 1)` for `1 ≤ p ≤ 2`. -/
-theorem dense_polyToLpLM {p : ℝ} (hp2 : p ≤ 2)
+private theorem dense_polyToLpLM {p : ℝ} (hp2 : p ≤ 2)
     [Fact (1 ≤ ENNReal.ofReal p)] :
     DenseRange (polyToLpLM p (by simpa using (Fact.out : 1 ≤ ENNReal.ofReal p))) :=
   Metric.denseRange_iff.2 fun f ε hε => by
@@ -324,35 +323,29 @@ private lemma memLp_mehlerKernel_two {p : ℝ} (hp1 : 1 < p) (hp2 : p < 2) (x : 
   have hp0 : 0 < p := by linarith
   have h1r : 1 + √(p - 1) ^ 2 = p := by rw [Real.sq_sqrt (by linarith)]; ring
   have hmeas : Measurable (mehlerKernel (I * ↑(√(p - 1))) x) := by
-    have : mehlerKernel (I * ↑(√(p - 1))) x = fun y : ℝ => _ := funext (mehlerKernel_apply _ x)
-    rw [this]; fun_prop
-  have hgm : Measurable fun y : ℝ => ENNReal.ofReal (gaussianPDFReal 0 1 y) := by
-    simp only [gaussianPDFReal_def]; fun_prop
-  rw [memLp_two_iff_integrable_sq_norm hmeas.aestronglyMeasurable,
-    gaussianReal_of_var_ne_zero 0 one_ne_zero, gaussianPDF_def,
-    integrable_withDensity_iff_integrable_smul' hgm (.of_forall fun _ => ENNReal.ofReal_lt_top)]
-  refine ((integrable_exp_neg_mul_sq (div_pos (by linarith) (by positivity) :
-    0 < (2 - p) / (2 * p))).const_mul ((√(2 * π))⁻¹ * p⁻¹ *
-      Real.exp ((p - 1) / p * x ^ 2))).congr <| .of_forall fun y => ?_
+    rw [show mehlerKernel (I * ↑(√(p - 1))) x = fun y : ℝ => _ from funext (mehlerKernel_apply _ x)]
+    fun_prop
+  have hc : ((p - 1) / p) * ((1 : ℝ≥0) : ℝ) < 1 / 2 := by
+    rw [NNReal.coe_one, mul_one, div_lt_div_iff₀ hp0 (by norm_num)]; linarith
+  rw [memLp_two_iff_integrable_sq_norm hmeas.aestronglyMeasurable]
+  refine ((integrable_exp_mul_sq_gaussianReal hc).const_mul
+    (p⁻¹ * Real.exp ((p - 1) / p * x ^ 2))).congr <| .of_forall fun y => ?_
   have hnorm := norm_mehlerKernel_mul_gaussian (√(p - 1)) x y
   rw [h1r, Real.sq_sqrt (by linarith), Complex.norm_mul, Complex.norm_real,
-    Real.norm_of_nonneg (gaussianPDFReal_nonneg 0 1 y)] at hnorm
-  have hg₀ : 0 < gaussianPDFReal 0 1 y := by rw [gaussianPDFReal_def]; positivity
+    Real.norm_of_nonneg (gaussianPDFReal_nonneg 0 1 y), gaussianPDFReal_def] at hnorm
+  simp only [NNReal.coe_one, mul_one, sub_zero] at hnorm
+  have hmul : (√(2 * π))⁻¹ * Real.exp (-y ^ 2 / 2) * ‖mehlerKernel (I * ↑(√(p - 1))) x y‖ =
+      (√(2 * π))⁻¹ * Real.exp (-y ^ 2 / 2) * ((√p)⁻¹ * Real.exp ((p - 1) * x ^ 2 / (2 * p)) *
+        Real.exp ((p - 1) / (2 * p) * y ^ 2)) := by
+    rw [mul_comm _ ‖_‖, hnorm, mul_inv,
+      show -(2 * p)⁻¹ * y ^ 2 = -y ^ 2 / 2 + (p - 1) / (2 * p) * y ^ 2 by
+        field_simp [hp0.ne']; ring, Real.exp_add]; ring
   dsimp only
-  rw [eq_comm, ENNReal.toReal_ofReal hg₀.le, smul_eq_mul,
-    show gaussianPDFReal 0 1 y * ‖mehlerKernel (I * ↑(√(p - 1))) x y‖ ^ 2 =
-      (‖mehlerKernel (I * ↑(√(p - 1))) x y‖ * gaussianPDFReal 0 1 y) ^ 2 /
-        gaussianPDFReal 0 1 y by field_simp [hg₀.ne'],
-    hnorm, gaussianPDFReal_def]
-  simp only [NNReal.coe_one, mul_one, sub_zero]
-  rw [mul_pow, mul_pow, inv_pow, mul_pow, Real.sq_sqrt (by positivity), Real.sq_sqrt hp0.le,
+  rw [mul_left_cancel₀ (mul_ne_zero (inv_ne_zero (Real.sqrt_pos.2 (by positivity)).ne')
+    (Real.exp_pos _).ne') hmul, mul_pow, mul_pow, inv_pow, Real.sq_sqrt hp0.le,
     ← Real.exp_natCast_mul, ← Real.exp_natCast_mul, Nat.cast_ofNat,
     show 2 * ((p - 1) * x ^ 2 / (2 * p)) = (p - 1) / p * x ^ 2 by ring,
-    show 2 * (-(2 * p)⁻¹ * y ^ 2) = -((2 - p) / (2 * p)) * y ^ 2 + -y ^ 2 / 2 by
-      field_simp [hp0.ne']; ring, Real.exp_add]
-  have hsq : √(2 * π) ^ 2 = 2 * π := Real.sq_sqrt (by positivity)
-  field_simp [hp0.ne', (Real.sqrt_pos.2 (by positivity)).ne', (Real.exp_pos _).ne']
-  rw [hsq]
+    show 2 * ((p - 1) / (2 * p) * y ^ 2) = (p - 1) / p * y ^ 2 by ring]
 
 private lemma tendsto_mehlerOp_poly_of_memLp_two {p : ℝ} (hp1 : 1 < p) (hp2 : p < 2)
     {f : ℝ → ℂ} (hf : MemLp f 2 (gaussianReal 0 1)) (P : ℕ → ℂ[X])
