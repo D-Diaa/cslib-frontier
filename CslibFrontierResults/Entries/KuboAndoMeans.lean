@@ -18,9 +18,9 @@ register_result "kubo-ando-parallel-sum" where
   topic := "matrix analysis"
   sources := [
     { paper := KuboAndo1980,
-      theorem := "Parallel addition (Eq. (2.4)), properties (I)/(II)/(II)₀, and Theorem 3.5 \
-        (I')/(II') specialized to parallel addition",
-      locator := "§2 (pp. 206–207, Eq. (2.1), (2.4)–(2.5), (I)–(II)/(II)₀, PDF pp. 3–4); \
+      theorem := "Parallel addition (Eq. (2.4)), monotonicity (I), invertible congruence (II)₀, \
+        and Theorem 3.5 (I')/(II') specialized to parallel addition",
+      locator := "§2 (pp. 206–207, Eq. (2.1), (2.4)–(2.5), (I), (II)₀, PDF pp. 3–4); \
         §3 Theorem 3.5 (p. 211, (I')–(II') for parallel addition, PDF p. 8)" }
   ]
   theorems := [
@@ -47,30 +47,35 @@ register_result "kubo-ando-parallel-sum" where
     definitions and theorem statements; awaiting independent post-edit check."
   scope := "Finite-dimensional matrix parallel addition parallelSum A B := (A⁻¹ + B⁻¹)⁻¹ on \
     Matrix n n 𝕜 over any [RCLike 𝕜] under the Loewner partial order (MatrixOrder). \
-    [KuboAndo1980] §2 states Eq. (2.4) for invertible operators and cites Anderson–Trapp for \
-    axioms (I)–(III), which are proved directly here on positive definite matrices (the \
-    general continuity axiom (III) and semidefinite extension are not formalized). Order and \
-    rectangular transformer statements require A.PosDef, B.PosDef (and (Cᴴ * A * C).PosDef); \
-    parallelSum_conj_le_add_smul_one proves a finite-ε (ε > 0) upper bound for arbitrary singular \
-    C rather than taking the ε ↓ 0 limit. The Anderson–Duffin identity (parallelSum_eq_sub), \
+    [KuboAndo1980] §2 defines Eq. (2.4) for invertible operators and cites Anderson–Trapp for \
+    (I)–(III); here we prove monotonicity (I), invertible congruence (II)₀ (for arbitrary \
+    invertible C), superadditivity Theorem 3.5 (I'), and the rectangular transformer inequality \
+    Theorem 3.5 (II') directly on positive definite matrices (requiring A.PosDef, B.PosDef, and \
+    (Cᴴ * A * C).PosDef; outside this domain Matrix.inv falls back to 0 on singular inputs, so \
+    e.g. (Cᴴ * A * C) : (Cᴴ * B * C) = 0 while Cᴴ * (A : B) * C ≠ 0 for A = B = I₂ and \
+    C = diag(1, 0)). Neither the decreasing strong-operator continuity axiom (III) (p. 206) nor \
+    the semidefinite limit extension is formalized; instead, parallelSum_conj_le_add_smul_one \
+    proves finite-ε (ε > 0) regularization upper bounds for arbitrary (possibly singular) C \
+    rather than taking the ε ↓ 0 limit. The Anderson–Duffin identity (parallelSum_eq_sub), \
     2 × 2 block characterization (le_parallelSum_iff), associativity, scaling, and the \
     self-parallel-sum identity parallelSum A A = (1/2) • A (harmonic-mean idempotence) are \
     supporting algebraic/Schur corollaries proved directly here (not numbered theorems in \
     [KuboAndo1980])."
 
 register_result "kubo-ando-geometric-mean" where
-  title := "Matrix operator geometric mean, weighted power means, and HM–GM–AM inequalities"
+  title := "Matrix operator geometric mean, weighted geometric means, and HM–GM–AM inequalities"
   topic := "matrix analysis"
   sources := [
     { paper := KuboAndo1980,
-      theorem := "Geometric mean (Eq. (2.6)) and weighted power means #_t (§4 p. 213, 0 < t < 1); \
-        specializations to # / #_t of Theorem 3.3 (IV'), Theorem 3.5 (I')/(II'), Corollary 4.2 \
-        (transpose symmetry of #_t), Eq. (4.1) self-adjointness, Corollary 4.3 (self-duality of \
-        #), Theorem 4.5 (HM–GM–AM for symmetric #), and Theorem 4.8 (I'')",
-      locator := "§2 (pp. 206–207, Eq. (2.1), (2.5)–(2.6), ! ≤ # ≤ ∇, PDF pp. 3–4); \
-        §3 Theorems 3.3 & 3.5 (p. 211, specialized to # / #_t, PDF p. 8); \
-        §4 (pp. 213–215, Cor. 4.2, Eq. (4.1)–(4.2), Cor. 4.3, Thms 4.5 & 4.8 specialized to \
-        # / #_t, PDF pp. 10–12)" }
+      theorem := "Geometric mean (Eq. (2.6)) and weighted geometric means #_t (Eq. (3.8) on \
+        p. 210 with representing functions x^t in §4 p. 213, 0 < t < 1); specializations to \
+        # / #_t of Theorem 3.3 (IV'), Theorem 3.5 (I')/(II'), Corollary 4.2 (transpose symmetry of \
+        #_t), Eq. (4.1) self-adjointness, Corollary 4.3 (self-duality of #), Theorem 4.5 \
+        (HM–GM–AM for symmetric #), and Theorem 4.8 (I'')",
+      locator := "§2 (pp. 206–207, Eq. (2.1), (2.5)–(2.6), (I), (II)₀, ! ≤ # ≤ ∇, PDF pp. 3–4); \
+        §3 Eq. (3.8) (p. 210, PDF p. 7) and Theorems 3.3 & 3.5 (p. 211, specialized to # / #_t, \
+        PDF p. 8); §4 (pp. 213–215, Cor. 4.2, Eq. (4.1)–(4.2), Cor. 4.3, Thms 4.5 & 4.8 and \
+        representing functions x^p (0 < p < 1) specialized to # / #_t, PDF pp. 10–12)" }
   ]
   theorems := [
     Cslib.ForMathlib.Matrix.geomMean_comm,
@@ -117,16 +122,20 @@ register_result "kubo-ando-geometric-mean" where
     Theorem 3.5 (I')/(II'), Corollary 4.2 weight-reversal symmetry, Eq. (4.1) self-adjointness \
     of #_t and Corollary 4.3 self-duality of #, Theorem 4.5 HM–GM–AM 2 • (A : B) ≤ A # B ≤ \
     (1/2) • (A + B), and Theorem 4.8 (I'') (A : C) # (B : D) ≤ (A # B) : (C # D). \
-    [KuboAndo1980] §4 considers 0 < t < 1 for power connections x^t (while noting ! ≤ # ≤ ∇ \
-    in §2 from Pusz–Woronowicz and Ando); the finite-matrix formulas for geomMeanWeighted extend \
-    cleanly to all t : ℝ. The Riccati equation/uniqueness (geomMean_mul_inv_mul_eq, \
+    [KuboAndo1980] §3 Eq. (3.8) (p. 210) together with §4 (p. 213) defines the self-adjoint \
+    weighted geometric means with representing functions x^t for 0 < t < 1 (distinct from the \
+    Bhagwat–Subramanian 'power means' mentioned on p. 205, which are not connections, and while \
+    noting ! ≤ # ≤ ∇ in §2 from Pusz–Woronowicz and Ando); the finite-matrix formulas for \
+    geomMeanWeighted extend cleanly to all t : ℝ. Monotonicity and concavity are proved here only \
+    for t = 1/2 (geomMean), so geomMeanWeighted t is not shown to be a connection for general \
+    t ∈ (0, 1). The Riccati equation/uniqueness (geomMean_mul_inv_mul_eq, \
     eq_geomMean_of_posSemidef_mul_inv_mul_eq), 2 × 2 block Schur maximality \
     (isGreatest_fromBlocks_geomMean), and weighted HM–GM–AM (operator_weighted_hm_gm_am_ineq for \
     t ∈ [0, 1], proved directly via scalar Young's inequality rather than Theorem 4.5) are \
     supporting algebraic/Schur corollaries not numbered as theorems in [KuboAndo1980]. Does not \
     formalize general operator connections, operator-monotone integral representations (Theorems \
-    3.2 and 3.4), uniqueness of # as the sole self-dual connection, or extremality over all \
-    symmetric means. Uses finite-matrix hypotheses A.PosDef (and (Cᴴ * A * C).PosDef for exact \
-    rectangular transformers) rather than bounded Hilbert-space operators; the ε • 1 lemmas prove \
-    finite-ε (ε > 0) upper bounds rather than the ε ↓ 0 limit defining the semidefinite \
-    extension."
+    3.2 and 3.4), decreasing strong-operator continuity axiom (III) (p. 206), uniqueness of # as \
+    the sole self-dual connection, or extremality over all symmetric means. Uses finite-matrix \
+    hypotheses A.PosDef (and (Cᴴ * A * C).PosDef for exact rectangular transformers) rather than \
+    bounded Hilbert-space operators; the ε • 1 lemmas prove finite-ε (ε > 0) upper bounds \
+    rather than the ε ↓ 0 limit defining the semidefinite extension."

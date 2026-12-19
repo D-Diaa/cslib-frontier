@@ -12,10 +12,11 @@ public import Mathlib.Analysis.Matrix.Order
 public import Mathlib.Analysis.Matrix.PosDef
 public import Mathlib.Analysis.SpecialFunctions.ContinuousFunctionalCalculus.Rpow.Basic
 
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.BlockCFC
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.BlockDiagonalOrder
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.OperatorJensen
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Order
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Spectral
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
 /-!
@@ -36,11 +37,14 @@ limit:
    monotonicity, joint superadditivity and concavity, and the transformer inequality/identity.
 2. **Weighted geometric mean** (`Cslib.ForMathlib.Matrix.geomMeanWeighted`):
    `geomMeanWeighted t A B := S * CFC.rpow (S⁻¹ * B * S⁻¹) t * S` where `S := CFC.sqrt A`
-   ([KuboAndo1980], §4 p. 213 for `0 < t < 1`, extended here to all `t : ℝ`), establishing
-   endpoint specializations (`t = 0, 1, 1/2`), idempotence, weight-reversal symmetry
+   ([KuboAndo1980], §3 Eq. (3.8) on p. 210 specialized to the representing functions `x^t`
+   in §4 p. 213 for `0 < t < 1`, extended here to all `t : ℝ`), establishing endpoint
+   specializations (`t = 0, 1, 1/2`), idempotence, weight-reversal symmetry
    `geomMeanWeighted (1 - t) B A = geomMeanWeighted t A B`, self-adjointness (Eq. (4.1)),
    invertible congruence invariance, and the weighted HM–GM–AM inequality for `t ∈ [0, 1]`
-   (proved directly via scalar Young's inequality).
+   (proved directly via scalar Young's inequality). Monotonicity and concavity are proved here
+   only for `t = 1 / 2`, so `geomMeanWeighted t` is not shown to be a connection for general
+   `t ∈ (0, 1)`.
 3. **Operator geometric mean** (`Cslib.ForMathlib.Matrix.geomMean`):
    `geomMean A B := S * CFC.sqrt (S⁻¹ * B * S⁻¹) * S` where `S := CFC.sqrt A`
    ([KuboAndo1980], §2, Eq. (2.6); equal to `geomMeanWeighted (1 / 2) A B`), establishing positive
@@ -63,33 +67,21 @@ limit:
 
 ## Main results
 
-* `Cslib.ForMathlib.Matrix.parallelSum_posDef`,
-  `Cslib.ForMathlib.Matrix.parallelSum_eq_sub`,
-  `Cslib.ForMathlib.Matrix.parallelSum_comm`, `Cslib.ForMathlib.Matrix.parallelSum_assoc`,
-  `Cslib.ForMathlib.Matrix.parallelSum_smul`, `Cslib.ForMathlib.Matrix.parallelSum_self`,
+* `Cslib.ForMathlib.Matrix.parallelSum_eq_sub`,
   `Cslib.ForMathlib.Matrix.le_parallelSum_iff`, `Cslib.ForMathlib.Matrix.parallelSum_mono`,
   `Cslib.ForMathlib.Matrix.parallelSum_superadd`, `Cslib.ForMathlib.Matrix.parallelSum_concave`,
   `Cslib.ForMathlib.Matrix.parallelSum_conj_le`, `Cslib.ForMathlib.Matrix.parallelSum_conj_eq`,
   `Cslib.ForMathlib.Matrix.parallelSum_conj_le_add_smul_one`.
-* `Cslib.ForMathlib.Matrix.geomMeanWeighted_posDef`,
-  `Cslib.ForMathlib.Matrix.geomMeanWeighted_zero`,
-  `Cslib.ForMathlib.Matrix.geomMeanWeighted_one`,
-  `Cslib.ForMathlib.Matrix.geomMeanWeighted_half`,
-  `Cslib.ForMathlib.Matrix.geomMeanWeighted_self`,
-  `Cslib.ForMathlib.Matrix.geomMeanWeighted_symm`,
+* `Cslib.ForMathlib.Matrix.geomMeanWeighted_symm`,
   `Cslib.ForMathlib.Matrix.geomMeanWeighted_inv`,
   `Cslib.ForMathlib.Matrix.geomMeanWeighted_conj_eq`,
   `Cslib.ForMathlib.Matrix.operator_weighted_hm_gm_am_ineq`.
-* `Cslib.ForMathlib.Matrix.geomMean_posSemidef`, `Cslib.ForMathlib.Matrix.geomMean_posDef`,
-  `Cslib.ForMathlib.Matrix.geomMean_mul_inv_mul_eq`,
+* `Cslib.ForMathlib.Matrix.geomMean_mul_inv_mul_eq`,
   `Cslib.ForMathlib.Matrix.eq_geomMean_of_posSemidef_mul_inv_mul_eq`,
   `Cslib.ForMathlib.Matrix.isGreatest_fromBlocks_geomMean`,
-  `Cslib.ForMathlib.Matrix.geomMean_comm`, `Cslib.ForMathlib.Matrix.geomMean_inv`,
-  `Cslib.ForMathlib.Matrix.geomMean_self`, `Cslib.ForMathlib.Matrix.geomMean_smul_smul`,
-  `Cslib.ForMathlib.Matrix.geomMean_smul`, `Cslib.ForMathlib.Matrix.geomMean_mono`,
-  `Cslib.ForMathlib.Matrix.geomMean_conj_le`, `Cslib.ForMathlib.Matrix.geomMean_conj_eq`,
-  `Cslib.ForMathlib.Matrix.geomMean_superadd`, `Cslib.ForMathlib.Matrix.geomMean_concave`,
-  `Cslib.ForMathlib.Matrix.operator_hm_gm_am_ineq`,
+  `Cslib.ForMathlib.Matrix.geomMean_smul_smul`, `Cslib.ForMathlib.Matrix.geomMean_mono`,
+  `Cslib.ForMathlib.Matrix.geomMean_conj_le`, `Cslib.ForMathlib.Matrix.geomMean_superadd`,
+  `Cslib.ForMathlib.Matrix.geomMean_concave`, `Cslib.ForMathlib.Matrix.operator_hm_gm_am_ineq`,
   `Cslib.ForMathlib.Matrix.geomMean_parallelSum_le_parallelSum_geomMean`,
   `Cslib.ForMathlib.Matrix.le_geomMean_add_smul_one_of_posSemidef_fromBlocks`,
   `Cslib.ForMathlib.Matrix.geomMean_conj_le_add_smul_one`.
@@ -114,27 +106,6 @@ section AuxNoDec
 
 variable {𝕜 : Type*} [RCLike 𝕜] {n m : Type*} [Fintype n]
 
-omit [Fintype n] in
-private theorem smul_posSemidef_real {A : Matrix n n 𝕜} (hA : A.PosSemidef) {c : ℝ}
-    (hc : 0 ≤ c) : (c • A).PosSemidef := by
-  rw [← algebraMap_smul 𝕜 c A, RCLike.algebraMap_eq_ofReal]
-  exact hA.smul (RCLike.ofReal_nonneg.mpr hc)
-
-omit [Fintype n] in
-private theorem smul_posDef_real {A : Matrix n n 𝕜} (hA : A.PosDef) {c : ℝ} (hc : 0 < c) :
-    (c • A).PosDef := by
-  rw [← algebraMap_smul 𝕜 c A, RCLike.algebraMap_eq_ofReal]
-  exact hA.smul (RCLike.ofReal_pos.mpr hc)
-
-private theorem conj_le_conj [Finite m] {A B : Matrix n n 𝕜} (hAB : A ≤ B) (C : Matrix n m 𝕜) :
-    Cᴴ * A * C ≤ Cᴴ * B * C := by
-  have := Fintype.ofFinite m
-  rw [Matrix.le_iff] at hAB ⊢
-  have heq : Cᴴ * B * C - Cᴴ * A * C = Cᴴ * (B - A) * C := by
-    simp only [Matrix.mul_sub, Matrix.sub_mul]
-  rw [heq]
-  exact hAB.conjTranspose_mul_mul_same C
-
 private theorem sqrt_posDef {A : Matrix n n 𝕜} (hA : A.PosDef) :
     (open scoped Classical in CFC.sqrt A).PosDef := by
   classical
@@ -151,81 +122,16 @@ private theorem fromBlocks_diag_conj_mul (X Y Z W : Matrix n n 𝕜) (C : Matrix
   simp only [fromBlocks_conjTranspose, conjTranspose_zero, fromBlocks_multiply, Matrix.mul_zero,
     Matrix.zero_mul, add_zero, zero_add]
 
-private theorem fromBlocks_diag_conj_le [Finite m] {X₁ Y₁ Z₁ W₁ X₂ Y₂ Z₂ W₂ : Matrix n n 𝕜}
+private theorem fromBlocks_diag_conj_le {X₁ Y₁ Z₁ W₁ X₂ Y₂ Z₂ W₂ : Matrix n n 𝕜}
     (h : fromBlocks X₁ Y₁ Z₁ W₁ ≤ fromBlocks X₂ Y₂ Z₂ W₂) (C : Matrix n m 𝕜) :
     fromBlocks (Cᴴ * X₁ * C) (Cᴴ * Y₁ * C) (Cᴴ * Z₁ * C) (Cᴴ * W₁ * C) ≤
       fromBlocks (Cᴴ * X₂ * C) (Cᴴ * Y₂ * C) (Cᴴ * Z₂ * C) (Cᴴ * W₂ * C) := by
   simpa only [fromBlocks_diag_conj_mul] using conj_le_conj h (fromBlocks C 0 0 C)
 
-private theorem fromBlocks_diag_conj_posSemidef [Finite m] {X Y Z W : Matrix n n 𝕜}
+private theorem fromBlocks_diag_conj_posSemidef {X Y Z W : Matrix n n 𝕜}
     (hM : (fromBlocks X Y Z W).PosSemidef) (C : Matrix n m 𝕜) :
     (fromBlocks (Cᴴ * X * C) (Cᴴ * Y * C) (Cᴴ * Z * C) (Cᴴ * W * C)).PosSemidef := by
-  have := Fintype.ofFinite m
   simpa only [fromBlocks_diag_conj_mul] using hM.conjTranspose_mul_mul_same (fromBlocks C 0 0 C)
-
-private theorem le_of_sq_le_sq {P Q : Matrix n n 𝕜} (hP : P.PosSemidef) (hQ : Q.PosSemidef)
-    (hPQ : P * P ≤ Q * Q) : P ≤ Q := by
-  classical
-  have hX : (Q - P).IsHermitian := hQ.isHermitian.sub hP.isHermitian
-  rw [Matrix.le_iff, hX.posSemidef_iff_eigenvalues_nonneg]
-  intro i
-  set X : Matrix n n 𝕜 := Q - P
-  set μ : ℝ := hX.eigenvalues i
-  set v : n → 𝕜 := ⇑(hX.eigenvectorBasis i)
-  have hv_norm : ‖hX.eigenvectorBasis i‖ = 1 := hX.eigenvectorBasis.orthonormal.1 i
-  have hv_ne : v ≠ 0 := fun hv => by
-    have h0 : hX.eigenvectorBasis i = 0 := PiLp.ext (congrFun hv)
-    simp [h0] at hv_norm
-  have hXv : X *ᵥ v = (μ : 𝕜) • v := by
-    simpa only [X, μ, v, algebraMap_smul, RCLike.algebraMap_eq_ofReal] using
-      hX.mulVec_eigenvectorBasis i
-  have hid : (Q + P) * X + X * (Q + P) = (2 : 𝕜) • (Q * Q - P * P) := by
-    simp only [X, Matrix.mul_sub, Matrix.sub_mul, Matrix.add_mul, Matrix.mul_add, two_smul]
-    abel
-  have hquad_id : RCLike.re (star v ⬝ᵥ (((Q + P) * X + X * (Q + P)) *ᵥ v)) =
-      2 * μ * RCLike.re (star v ⬝ᵥ ((Q + P) *ᵥ v)) := by
-    have h1 : star v ⬝ᵥ (((Q + P) * X) *ᵥ v) = (μ : 𝕜) * (star v ⬝ᵥ ((Q + P) *ᵥ v)) := by
-      rw [← mulVec_mulVec, hXv, mulVec_smul, dotProduct_smul, smul_eq_mul]
-    have h2 : star v ⬝ᵥ ((X * (Q + P)) *ᵥ v) = (μ : 𝕜) * (star v ⬝ᵥ ((Q + P) *ᵥ v)) := by
-      rw [← mulVec_mulVec, dotProduct_mulVec]
-      have hXstar : star (X *ᵥ v) = (μ : 𝕜) • star v := by
-        rw [hXv, star_smul, RCLike.star_def, RCLike.conj_ofReal]
-      conv_lhs => rw [← hX.eq]
-      rw [← star_mulVec, hXstar, smul_dotProduct, smul_eq_mul]
-    rw [Matrix.add_mulVec, dotProduct_add, h1, h2, map_add, RCLike.re_ofReal_mul]
-    ring
-  rw [hid, two_smul, Matrix.add_mulVec, dotProduct_add, map_add, ← two_mul] at hquad_id
-  have hlhs : 0 ≤ RCLike.re (star v ⬝ᵥ ((Q * Q - P * P) *ᵥ v)) :=
-    (Matrix.le_iff.mp hPQ).re_dotProduct_nonneg v
-  set c : ℝ := RCLike.re (star v ⬝ᵥ ((Q + P) *ᵥ v))
-  have hc : 0 ≤ c := (hQ.add hP).re_dotProduct_nonneg v
-  dsimp only [Pi.zero_apply]
-  rcases hc.eq_or_lt with hc0 | hcpos
-  · have hsum : RCLike.re (star v ⬝ᵥ (Q *ᵥ v)) + RCLike.re (star v ⬝ᵥ (P *ᵥ v)) = c := by
-      simp only [c, Matrix.add_mulVec, dotProduct_add, map_add]
-    have hq0 : RCLike.re (star v ⬝ᵥ (Q *ᵥ v)) = 0 := by
-      linarith [hQ.re_dotProduct_nonneg v, hP.re_dotProduct_nonneg v]
-    have hp0 : RCLike.re (star v ⬝ᵥ (P *ᵥ v)) = 0 := by linarith
-    have hdotQ : star v ⬝ᵥ (Q *ᵥ v) = 0 := by
-      have hreim := RCLike.nonneg_iff.mp (hQ.dotProduct_mulVec_nonneg v)
-      exact RCLike.ext (hq0.trans (map_zero RCLike.re).symm)
-        (hreim.2.trans (map_zero RCLike.im).symm)
-    have hdotP : star v ⬝ᵥ (P *ᵥ v) = 0 := by
-      have hreim := RCLike.nonneg_iff.mp (hP.dotProduct_mulVec_nonneg v)
-      exact RCLike.ext (hp0.trans (map_zero RCLike.re).symm)
-        (hreim.2.trans (map_zero RCLike.im).symm)
-    have hXv0 : X *ᵥ v = 0 := by
-      simp only [X, Matrix.sub_mulVec, hQ.dotProduct_mulVec_zero_iff.mp hdotQ,
-        hP.dotProduct_mulVec_zero_iff.mp hdotP, sub_zero]
-    rw [hXv0, eq_comm, smul_eq_zero, RCLike.ofReal_eq_zero] at hXv
-    exact (hXv.resolve_right hv_ne).symm.le
-  · nlinarith
-
-private theorem sqrt_mono {A B : Matrix n n 𝕜} (hA : A.PosSemidef) (hB : B.PosSemidef)
-    (hAB : A ≤ B) : open scoped Classical in CFC.sqrt A ≤ CFC.sqrt B := by
-  classical
-  exact le_of_sq_le_sq (CFC.sqrt_nonneg A).posSemidef (CFC.sqrt_nonneg B).posSemidef
-    (by simpa only [sqrt_eq_self_sq hA, sqrt_eq_self_sq hB] using hAB)
 
 private theorem isHermitian_le_sqrt_sq {Y : Matrix n n 𝕜} (hY : Y.IsHermitian) :
     open scoped Classical in Y ≤ CFC.sqrt (Y * Y) := by
@@ -291,24 +197,15 @@ private theorem sqrt_conj_aux {A : Matrix n n 𝕜} (hA : A.PosDef) :
 
 private theorem conj_unitary_rpow {U M : Matrix n n 𝕜} (hU : U ∈ unitaryGroup n 𝕜)
     (hM : 0 ≤ M) (t : ℝ) : CFC.rpow (U * M * Uᴴ) t = U * CFC.rpow M t * Uᴴ := by
-  let u : unitary (Matrix n n 𝕜) := ⟨U, hU⟩
-  let φ : Matrix n n 𝕜 →⋆ₐ[ℝ] Matrix n n 𝕜 :=
-    (Unitary.conjStarAlgAut 𝕜 (Matrix n n 𝕜) u).toStarAlgHom.restrictScalars ℝ
-  have hcont : Continuous φ := φ.toLinearMap.continuous_of_finiteDimensional
-  have hMsa : IsSelfAdjoint M := hM.isSelfAdjoint
-  have hM' : 0 ≤ φ M := by
-    rw [nonneg_iff_posSemidef] at hM ⊢
-    exact hM.mul_mul_conjTranspose_same U
-  have hspec : ContinuousOn (fun x : ℝ => x ^ t) (spectrum ℝ M) :=
-    continuousOn_spectrum_matrix M _
-  have hlhs : CFC.rpow (U * M * Uᴴ) t = cfc (fun x : ℝ => x ^ t) (φ M) := by
-    rw [CFC.rpow_eq_pow]
-    exact CFC.rpow_eq_cfc_real hM'
-  have hrhs : CFC.rpow M t = cfc (fun x : ℝ => x ^ t) M := by
-    rw [CFC.rpow_eq_pow]
-    exact CFC.rpow_eq_cfc_real hM
-  rw [hlhs, hrhs]
-  exact (φ.map_cfc _ M hspec hcont hMsa hM'.isSelfAdjoint).symm
+  have hM' : 0 ≤ U * M * Uᴴ :=
+    nonneg_iff_posSemidef.mpr ((nonneg_iff_posSemidef.mp hM).mul_mul_conjTranspose_same U)
+  rw [CFC.rpow_eq_pow, CFC.rpow_eq_cfc_real hM', CFC.rpow_eq_pow, CFC.rpow_eq_cfc_real hM]
+  simpa only [conjTranspose_conjTranspose] using (cfc_unitary_conj Uᴴ
+    (by simpa only [conjTranspose_conjTranspose, star_eq_conjTranspose] using
+      mem_unitaryGroup_iff.mp hU)
+    (by simpa only [conjTranspose_conjTranspose, star_eq_conjTranspose] using
+      mem_unitaryGroup_iff'.mp hU)
+    (fun x : ℝ => x ^ t) (nonneg_iff_posSemidef.mp hM).isHermitian).symm
 
 end Aux
 
@@ -446,27 +343,16 @@ theorem parallelSum_concave {A₁ A₂ B₁ B₂ : Matrix n n 𝕜} (hA₁ : A�
   · rcases ht.eq_or_lt with rfl | ht_pos
     · simp only [zero_smul, add_zero, parallelSum_smul, le_refl]
     · rw [← parallelSum_smul s A₁ B₁, ← parallelSum_smul t A₂ B₂]
-      exact parallelSum_superadd (smul_posDef_real hA₁ hs_pos) (smul_posDef_real hB₁ hs_pos)
-        (smul_posDef_real hA₂ ht_pos) (smul_posDef_real hB₂ ht_pos)
+      exact parallelSum_superadd (hA₁.smul hs_pos) (hB₁.smul hs_pos)
+        (hA₂.smul ht_pos) (hB₂.smul ht_pos)
 
 /-- **Transformer inequality** for the parallel sum ([KuboAndo1980], Theorem 3.5, property (II'))
 for rectangular `C : Matrix n m 𝕜` preserving positive definiteness. -/
 theorem parallelSum_conj_le [Fintype m] [DecidableEq m] {A B : Matrix n n 𝕜} (hA : A.PosDef)
     (hB : B.PosDef) (C : Matrix n m 𝕜) (hCA : (Cᴴ * A * C).PosDef) :
     Cᴴ * parallelSum A B * C ≤ parallelSum (Cᴴ * A * C) (Cᴴ * B * C) := by
-  have hCB : (Cᴴ * B * C).PosDef := by
-    rw [posDef_iff_dotProduct_mulVec]
-    refine ⟨isHermitian_conjTranspose_mul_mul C hB.isHermitian, fun x hx => ?_⟩
-    have hCx : C *ᵥ x ≠ 0 := by
-      intro h0
-      have hpos : 0 < RCLike.re (star x ⬝ᵥ ((Cᴴ * A * C) *ᵥ x)) :=
-        hCA.re_dotProduct_pos hx
-      have hzero : (Cᴴ * A * C) *ᵥ x = 0 := by
-        rw [Matrix.mul_assoc, ← mulVec_mulVec, ← mulVec_mulVec, h0, mulVec_zero, mulVec_zero]
-      simp [hzero] at hpos
-    have hposB := hB.dotProduct_mulVec_pos hCx
-    simpa only [Matrix.mul_assoc, ← mulVec_mulVec, dotProduct_mulVec, vecMul_conjTranspose,
-      star_star] using hposB
+  have hCB : (Cᴴ * B * C).PosDef := hB.conjTranspose_mul_mul_same fun x y hxy =>
+    hCA.mulVec_injective (by simp only [Matrix.mul_assoc, ← mulVec_mulVec, hxy])
   rw [le_parallelSum_iff hCA hCB]
   have h1 := (le_parallelSum_iff hA hB (parallelSum A B)).mp le_rfl
   simpa only [Matrix.mul_zero, Matrix.zero_mul] using fromBlocks_diag_conj_le h1 C
@@ -501,9 +387,9 @@ theorem parallelSum_conj_le_add_smul_one [Fintype m] [DecidableEq m] {A B : Matr
     (hA : A.PosDef) (hB : B.PosDef) (C : Matrix n m 𝕜) {ε : ℝ} (hε : 0 < ε) :
     Cᴴ * parallelSum A B * C ≤ parallelSum (Cᴴ * A * C + ε • 1) (Cᴴ * B * C + ε • 1) := by
   have hCAε : (Cᴴ * A * C + ε • 1).PosDef :=
-    (smul_posDef_real PosDef.one hε).posSemidef_add (hA.posSemidef.conjTranspose_mul_mul_same C)
+    (PosDef.one.smul hε).posSemidef_add (hA.posSemidef.conjTranspose_mul_mul_same C)
   have hCBε : (Cᴴ * B * C + ε • 1).PosDef :=
-    (smul_posDef_real PosDef.one hε).posSemidef_add (hB.posSemidef.conjTranspose_mul_mul_same C)
+    (PosDef.one.smul hε).posSemidef_add (hB.posSemidef.conjTranspose_mul_mul_same C)
   rw [le_parallelSum_iff hCAε hCBε]
   have hconj : fromBlocks (Cᴴ * parallelSum A B * C) (Cᴴ * parallelSum A B * C)
         (Cᴴ * parallelSum A B * C) (Cᴴ * parallelSum A B * C) ≤
@@ -516,8 +402,8 @@ theorem parallelSum_conj_le_add_smul_one [Fintype m] [DecidableEq m] {A B : Matr
         fromBlocks (Cᴴ * A * C) 0 0 (Cᴴ * B * C) = fromBlocks (ε • 1) 0 0 (ε • 1) := by
       ext (i | i) (j | j) <;> simp
     rw [Matrix.le_iff, hsub]
-    exact fromBlocks_posSemidef_diagonal _ _ (smul_posSemidef_real PosDef.one.posSemidef hε.le)
-      (smul_posSemidef_real PosDef.one.posSemidef hε.le)
+    exact fromBlocks_posSemidef_diagonal _ _ (PosDef.one.posSemidef.smul hε.le)
+      (PosDef.one.posSemidef.smul hε.le)
   exact hconj.trans hadd
 
 end ParallelSum
@@ -529,9 +415,10 @@ section GeomMeanWeighted
 variable {𝕜 : Type*} [RCLike 𝕜] {n : Type*} [Fintype n] [DecidableEq n]
 
 /-- The **weighted operator geometric mean** `A #_t B = S * (S⁻¹ * B * S⁻¹)^t * S` where
-`S := CFC.sqrt A` ([KuboAndo1980], §4, p. 213). While [KuboAndo1980] §4 restricts power
-connections `x^t` to `0 < t < 1`, this algebraic formula and its finite-matrix identities below
-extend cleanly to all `t : ℝ`. Matches [KuboAndo1980] for `A.PosDef` and `B.PosSemidef`
+`S := CFC.sqrt A` ([KuboAndo1980], §3 Eq. (3.8) on p. 210 specialized to the self-adjoint means
+with representing functions `x^t` in §4 p. 213 for `0 < t < 1`, distinct from the "power means"
+`{½(Aᵖ + Bᵖ)}^{1/p}` mentioned on p. 205). This algebraic formula and its finite-matrix identities
+below extend cleanly to all `t : ℝ`. Matches [KuboAndo1980] for `A.PosDef` and `B.PosSemidef`
 (`B.PosDef` when `t ≤ 0` or inverting); outside this domain `S⁻¹` falls back to `Matrix.inv`
 (`0` on singular `A`). -/
 @[expose] noncomputable def geomMeanWeighted (t : ℝ) (A B : Matrix n n 𝕜) : Matrix n n 𝕜 :=
@@ -605,10 +492,8 @@ theorem geomMeanWeighted_symm {A B : Matrix n n 𝕜} (hA : A.PosDef) (hB : B.Po
   set S : Matrix n n 𝕜 := CFC.sqrt A
   set T : Matrix n n 𝕜 := CFC.sqrt B
   set K : Matrix n n 𝕜 := S⁻¹ * T
-  have hKK_pos : (Kᴴ * K).PosDef := by
-    have hu := (hS.inv.isUnit.mul hT.isUnit).posDef_star_left_conjugate_iff.mpr
-      (PosDef.one (n := n) (R := 𝕜))
-    simpa only [star_eq_conjTranspose, Matrix.mul_one] using hu
+  have hKK_pos : (Kᴴ * K).PosDef :=
+    PosDef.conjTranspose_mul_self K (mulVec_injective_of_isUnit (hS.inv.isUnit.mul hT.isUnit))
   set P : Matrix n n 𝕜 := CFC.sqrt (Kᴴ * K)
   have hP : P.PosDef := sqrt_posDef hKK_pos
   have hPP : P * P = Kᴴ * K := sqrt_eq_self_sq hKK_pos.posSemidef
@@ -894,7 +779,7 @@ theorem isGreatest_fromBlocks_geomMean {A B : Matrix n n 𝕜} (hA : A.PosDef)
     have hY2 : ((S⁻¹ * X * S⁻¹) * (S⁻¹ * X * S⁻¹)).PosSemidef := by
       simpa only [hY_herm.eq] using posSemidef_conjTranspose_mul_self (S⁻¹ * X * S⁻¹)
     have hY_le : S⁻¹ * X * S⁻¹ ≤ CFC.sqrt (S⁻¹ * B * S⁻¹) :=
-      (isHermitian_le_sqrt_sq hY_herm).trans (sqrt_mono hY2 hM hY2_le)
+      (isHermitian_le_sqrt_sq hY_herm).trans (loewnerHeinz_sqrt hY2.nonneg hY2_le)
     have hback := conj_le_conj hY_le S
     rw [hSH] at hback
     have hleft : S * (S⁻¹ * X * S⁻¹) * S = X := by
@@ -930,7 +815,7 @@ theorem geomMean_smul_smul {A B : Matrix n n 𝕜} (hA : A.PosDef) (hB : B.PosSe
   obtain ⟨hS, _, hSinvH, hSS, _, _, _, _⟩ := sqrt_conj_aux hA
   set S : Matrix n n 𝕜 := CFC.sqrt A
   have hSα : CFC.sqrt (α • A) = Real.sqrt α • S := by
-    refine CFC.sqrt_unique ?_ (smul_posSemidef_real hS.posSemidef (Real.sqrt_nonneg α)).nonneg
+    refine CFC.sqrt_unique ?_ (hS.posSemidef.smul (Real.sqrt_nonneg α)).nonneg
     rw [Matrix.smul_mul, Matrix.mul_smul, smul_smul, Real.mul_self_sqrt hα.le, hSS]
   have hM : (S⁻¹ * B * S⁻¹).PosSemidef := by
     simpa only [hSinvH] using hB.conjTranspose_mul_mul_same S⁻¹
@@ -945,8 +830,7 @@ theorem geomMean_smul_smul {A B : Matrix n n 𝕜} (hA : A.PosDef) (hB : B.PosSe
       _ = β / α := by rw [Real.mul_self_sqrt hα.le, div_eq_mul_inv]
   have hR : CFC.sqrt ((β / α) • (S⁻¹ * B * S⁻¹)) =
       Real.sqrt (β / α) • CFC.sqrt (S⁻¹ * B * S⁻¹) := by
-    refine CFC.sqrt_unique ?_ (smul_posSemidef_real (CFC.sqrt_nonneg _).posSemidef
-      (Real.sqrt_nonneg _)).nonneg
+    refine CFC.sqrt_unique ?_ ((CFC.sqrt_nonneg _).posSemidef.smul (Real.sqrt_nonneg _)).nonneg
     rw [Matrix.smul_mul, Matrix.mul_smul, smul_smul,
       Real.mul_self_sqrt (div_nonneg hβ hα.le), sqrt_eq_self_sq hM]
   dsimp only [geomMean]
@@ -1020,8 +904,8 @@ theorem geomMean_concave {A₁ A₂ B₁ B₂ : Matrix n n 𝕜} (hA₁ : A₁.P
   · rcases ht.eq_or_lt with rfl | ht_pos
     · simp only [zero_smul, add_zero, geomMean_smul hA₁ hB₁ hs_pos, le_refl]
     · rw [← geomMean_smul hA₁ hB₁ hs_pos, ← geomMean_smul hA₂ hB₂ ht_pos]
-      exact geomMean_superadd (smul_posDef_real hA₁ hs_pos) (smul_posSemidef_real hB₁ hs_pos.le)
-        (smul_posDef_real hA₂ ht_pos) (smul_posSemidef_real hB₂ ht_pos.le)
+      exact geomMean_superadd (hA₁.smul hs_pos) (hB₁.smul hs_pos.le)
+        (hA₂.smul ht_pos) (hB₂.smul ht_pos.le)
 
 /-- **Operator AM–GM–HM inequality** ([KuboAndo1980], §2 p. 207 and Theorem 4.5 for `#`):
 for positive definite `A` and `B`,
@@ -1060,16 +944,15 @@ theorem le_geomMean_add_smul_one_of_posSemidef_fromBlocks {A B X : Matrix n n �
   have hB : B.PosSemidef := by
     simpa only [show (fromBlocks A X X B).submatrix Sum.inr Sum.inr = B by ext i j; rfl] using
       hM.submatrix Sum.inr
-  have hAε : (A + ε • 1).PosDef := (smul_posDef_real PosDef.one hε).posSemidef_add hA
-  have hBε : (B + ε • 1).PosSemidef := hB.add (smul_posSemidef_real PosDef.one.posSemidef hε.le)
+  have hAε : (A + ε • 1).PosDef := (PosDef.one.smul hε).posSemidef_add hA
+  have hBε : (B + ε • 1).PosSemidef := hB.add (PosDef.one.posSemidef.smul hε.le)
   have hMε : (fromBlocks (A + ε • 1) X X (B + ε • 1)).PosSemidef := by
     have heq : fromBlocks (A + ε • 1) X X (B + ε • 1) =
         fromBlocks A X X B + fromBlocks (ε • 1) 0 0 (ε • 1) := by
       simp only [fromBlocks_add, add_zero]
     rw [heq]
     exact hM.add (fromBlocks_posSemidef_diagonal _ _
-      (smul_posSemidef_real PosDef.one.posSemidef hε.le)
-      (smul_posSemidef_real PosDef.one.posSemidef hε.le))
+      (PosDef.one.posSemidef.smul hε.le) (PosDef.one.posSemidef.smul hε.le))
   exact (isGreatest_fromBlocks_geomMean hAε hBε).2 hMε
 
 /-- Positive-semidefinite regularization of the transformer inequality for the geometric mean:
@@ -1096,7 +979,7 @@ private example :
     have hAinv : A⁻¹ = !![(1 / 4 : ℝ), 0; 0, 1 / 9] := by
       refine Matrix.inv_eq_right_inv ?_
       ext i j; fin_cases i <;> fin_cases j <;> norm_num [A]
-    have hX : X.PosSemidef := smul_posSemidef_real PosDef.one.posSemidef (by norm_num)
+    have hX : X.PosSemidef := PosDef.one.posSemidef.smul (by norm_num)
     refine (eq_geomMean_of_posSemidef_mul_inv_mul_eq hA hX ?_).symm
     rw [hAinv]
     ext i j; fin_cases i <;> fin_cases j <;> norm_num [X]
