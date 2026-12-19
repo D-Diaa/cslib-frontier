@@ -13,7 +13,7 @@ public import Mathlib.Analysis.InnerProductSpace.PiL2
 
 import CslibFrontier.Foundations.Algebra.PBWGrassmann.GrassmannPlucker
 import CslibFrontier.Foundations.Analysis.InnerProductSpace.GramSchmidtOrtho -- shake: keep
-import CslibFrontier.Foundations.Analysis.Lattice.TensorProduct
+import CslibFrontier.Foundations.Analysis.Lattice.Sublattice
 
 /-!
 # Exterior squares of Euclidean lattices and low-rank slope semistability
@@ -247,6 +247,40 @@ theorem wedgeVec_zero_right {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E) (u : 
     wedgeVec e u 0 = 0 :=
   (wedgeVecLinearRight e u).map_zero
 
+@[simp]
+theorem wedgeVec_neg_right {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E) (x y : E) :
+    wedgeVec e x (-y) = -wedgeVec e x y :=
+  (wedgeVecLinearRight e x).map_neg y
+
+/-- Every wedge product of vectors in `span ℝ {u₀, u₁}` lies in `span ℝ {u₀ ∧ u₁}`. -/
+theorem wedge_mem_span_of_mem_span_two {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
+    (u₀ u₁ x y : E) (hx : x ∈ Submodule.span ℝ (Set.range ![u₀, u₁]))
+    (hy : y ∈ Submodule.span ℝ (Set.range ![u₀, u₁])) :
+    wedgeVec e x y ∈ Submodule.span ℝ ({wedgeVec e u₀ u₁} : Set (Wedge2Space a)) := by
+  obtain ⟨cx, hcx⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).mp hx
+  obtain ⟨cy, hcy⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).mp hy
+  simp only [Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one] at hcx hcy
+  have hw : wedgeVec e x y = (cx 0 * cy 1 - cx 1 * cy 0) • wedgeVec e u₀ u₁ := by
+    rw [← hcx, ← hcy, wedgeVec_add_left, wedgeVec_add_right, wedgeVec_add_right]
+    simp only [wedgeVec_smul_left, wedgeVec_smul_right, wedgeVec_self, smul_zero, add_zero,
+      zero_add, wedgeVec_swap e u₁ u₀]
+    module
+  exact hw ▸ Submodule.smul_mem _ _ (Submodule.subset_span (Set.mem_singleton _))
+
+/-- Projecting the right factor onto `(span ℝ {s₀, s₁})ᗮ` changes `x ∧ y` (`x ∈ span ℝ {s₀, s₁}`)
+only along `span ℝ {s₀ ∧ s₁}`. -/
+theorem wedgeVec_starProjection_sub_mem [FiniteDimensional ℝ E] {a : ℕ}
+    (e : OrthonormalBasis (Fin a) ℝ E) {s₀ s₁ : E} {S_sub : Submodule ℝ E}
+    (hS_sub : S_sub = Submodule.span ℝ (Set.range ![s₀, s₁])) {x : E} (hx : x ∈ S_sub) (y : E) :
+    wedgeVec e x (S_subᗮ.starProjection y) - wedgeVec e x y ∈
+      Submodule.span ℝ ({wedgeVec e s₀ s₁} : Set (Wedge2Space a)) := by
+  rw [sub_eq_add_neg, ← wedgeVec_neg_right, ← wedgeVec_add_right, ← sub_eq_add_neg]
+  have hy : S_subᗮ.starProjection y - y ∈ S_sub := by
+    have h := Submodule.neg_mem S_sub <|
+      (Submodule.orthogonal_orthogonal S_sub) ▸ S_subᗮ.sub_starProjection_mem_orthogonal y
+    rwa [neg_sub] at h
+  exact wedge_mem_span_of_mem_span_two e s₀ s₁ x _ (hS_sub ▸ hx) (hS_sub ▸ hy)
+
 private theorem sum_pair_wedgeCoeff_eq {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
     (u₁ u₂ v₁ v₂ : E) :
     let A (x y : E) (i j : Fin a) : ℝ :=
@@ -254,11 +288,9 @@ private theorem sum_pair_wedgeCoeff_eq {a : ℕ} (e : OrthonormalBasis (Fin a) �
     (∑ i : Fin a, ∑ j : Fin a, A u₁ u₂ i j * A v₁ v₂ i j) =
       2 * (⟪u₁, v₁⟫_ℝ * ⟪u₂, v₂⟫_ℝ - ⟪u₁, v₂⟫_ℝ * ⟪u₂, v₁⟫_ℝ) := by
   intro A
-  have h1 : ∀ x y : E, ⟪x, y⟫_ℝ = ∑ i : Fin a, e.repr x i * e.repr y i := fun x y => by
-    have h := e.repr.inner_map_map x y
-    simp only [PiLp.inner_apply, RCLike.inner_apply, conj_trivial] at h
-    exact h.symm.trans (Finset.sum_congr rfl fun _ _ => mul_comm _ _)
-  simp only [A, sub_mul, mul_sub, Finset.sum_sub_distrib]
+  have h1 (x y : E) : ⟪x, y⟫_ℝ = ∑ i : Fin a, e.repr x i * e.repr y i := by
+    simpa only [PiLp.inner_apply, RCLike.inner_apply, conj_trivial, mul_comm] using
+      (e.repr.inner_map_map x y).symm
   have hf (x₁ y₁ x₂ y₂ : E) :
       (∑ i : Fin a, ∑ j : Fin a,
         (e.repr x₁ i * e.repr y₁ j) * (e.repr x₂ i * e.repr y₂ j)) =
@@ -266,24 +298,20 @@ private theorem sum_pair_wedgeCoeff_eq {a : ℕ} (e : OrthonormalBasis (Fin a) �
     rw [h1 x₁ x₂, h1 y₁ y₂, Finset.sum_mul]
     refine Finset.sum_congr rfl fun i _ => ?_
     rw [Finset.mul_sum]
-    refine Finset.sum_congr rfl fun j _ => by ring
-  have hg (x₁ y₁ x₂ y₂ : E) :
-      (∑ i : Fin a, ∑ j : Fin a,
-        (e.repr x₁ i * e.repr y₁ j) * (e.repr x₂ j * e.repr y₂ i)) =
-      ⟪x₁, y₂⟫_ℝ * ⟪y₁, x₂⟫_ℝ := by
-    rw [h1 x₁ y₂, h1 y₁ x₂, Finset.sum_mul]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    rw [Finset.mul_sum]
-    refine Finset.sum_congr rfl fun j _ => by ring
-  rw [hf u₁ u₂ v₁ v₂, hg u₁ u₂ v₁ v₂]
-  have hf2 : (∑ i : Fin a, ∑ j : Fin a,
-      (e.repr u₁ j * e.repr u₂ i) * (e.repr v₁ i * e.repr v₂ j)) = ⟪u₁, v₂⟫_ℝ * ⟪u₂, v₁⟫_ℝ := by
-    simpa only [mul_comm] using hg u₂ u₁ v₂ v₁
-  have hg2 : (∑ i : Fin a, ∑ j : Fin a,
-      (e.repr u₁ j * e.repr u₂ i) * (e.repr v₁ j * e.repr v₂ i)) = ⟪u₁, v₁⟫_ℝ * ⟪u₂, v₂⟫_ℝ := by
+    exact Finset.sum_congr rfl fun j _ => by ring
+  simp only [A, sub_mul, mul_sub, Finset.sum_sub_distrib]
+  have h2 : (∑ i, ∑ j, (e.repr u₁ i * e.repr u₂ j) * (e.repr v₁ j * e.repr v₂ i)) =
+      ⟪u₁, v₂⟫_ℝ * ⟪u₂, v₁⟫_ℝ := by
+    simpa only [mul_comm (e.repr v₁ _)] using hf u₁ u₂ v₂ v₁
+  have h3 : (∑ i, ∑ j, (e.repr u₁ j * e.repr u₂ i) * (e.repr v₁ i * e.repr v₂ j)) =
+      ⟪u₁, v₂⟫_ℝ * ⟪u₂, v₁⟫_ℝ := by
     rw [Finset.sum_comm]
-    simpa only [mul_comm] using hf u₁ u₂ v₁ v₂
-  rw [hf2, hg2]
+    simpa only [mul_comm (e.repr u₂ _), mul_comm (e.repr v₁ _)] using hf u₁ u₂ v₂ v₁
+  have h4 : (∑ i, ∑ j, (e.repr u₁ j * e.repr u₂ i) * (e.repr v₁ j * e.repr v₂ i)) =
+      ⟪u₁, v₁⟫_ℝ * ⟪u₂, v₂⟫_ℝ := by
+    rw [Finset.sum_comm]
+    simpa only [mul_comm (e.repr u₂ _), mul_comm (e.repr v₂ _)] using hf u₁ u₂ v₁ v₂
+  rw [hf u₁ u₂ v₁ v₂, h2, h3, h4]
   ring
 
 private theorem sum_pair_wedgeCoeff_eq_two_mul_inner {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
@@ -293,44 +321,39 @@ private theorem sum_pair_wedgeCoeff_eq_two_mul_inner {a : ℕ} (e : OrthonormalB
     (∑ i : Fin a, ∑ j : Fin a, A u₁ u₂ i j * A v₁ v₂ i j) =
       2 * ⟪wedgeVec e u₁ u₂, wedgeVec e v₁ v₂⟫_ℝ := by
   intro A
-  have hinner : ⟪wedgeVec e u₁ u₂, wedgeVec e v₁ v₂⟫_ℝ =
-      ∑ p : UpperPairs a, A u₁ u₂ p.fst p.snd * A v₁ v₂ p.fst p.snd := by
-    simp only [PiLp.inner_apply, RCLike.inner_apply, conj_trivial, wedgeVec]
-    exact Finset.sum_congr rfl fun _ _ => mul_comm _ _
-  have hlt :
-      (∑ p : Fin a × Fin a with p.fst < p.snd,
-        A u₁ u₂ p.fst p.snd * A v₁ v₂ p.fst p.snd) =
-      ∑ p : UpperPairs a, A u₁ u₂ p.fst p.snd * A v₁ v₂ p.fst p.snd := by
-    refine Finset.sum_bij (fun p hp => ⟨p.fst, p.snd, (Finset.mem_filter.mp hp).right⟩)
-      (fun _ _ => Finset.mem_univ _) ?_ ?_ (fun _ _ => rfl)
-    · intro p₁ _ p₂ _ h
-      exact Prod.ext (congrArg UpperPairs.fst h) (congrArg UpperPairs.snd h)
-    · intro q _
-      exact ⟨(q.fst, q.snd), Finset.mem_filter.mpr ⟨Finset.mem_univ _, q.lt⟩, rfl⟩
-  have hgt :
-      (∑ p : Fin a × Fin a with p.snd < p.fst,
-        A u₁ u₂ p.fst p.snd * A v₁ v₂ p.fst p.snd) =
-      ∑ p : Fin a × Fin a with p.fst < p.snd,
-        A u₁ u₂ p.fst p.snd * A v₁ v₂ p.fst p.snd := by
-    refine Finset.sum_bij (fun p _ => (p.snd, p.fst)) ?_ ?_ ?_ ?_
-    · intro p hp; simp_all
-    · intro p₁ _ p₂ _ h; ext <;> simp_all [Prod.ext_iff]
-    · intro q hq; refine ⟨(q.snd, q.fst), by simp_all, rfl⟩
-    · intro p _; simp only [A]; ring
-  have hsplit : (∑ i : Fin a, ∑ j : Fin a, A u₁ u₂ i j * A v₁ v₂ i j) =
-      (∑ p : Fin a × Fin a with p.fst < p.snd, A u₁ u₂ p.fst p.snd * A v₁ v₂ p.fst p.snd) +
-        (∑ p : Fin a × Fin a with p.snd < p.fst,
-          A u₁ u₂ p.fst p.snd * A v₁ v₂ p.fst p.snd) := by
-    have hpart (p : Fin a × Fin a) : A u₁ u₂ p.fst p.snd * A v₁ v₂ p.fst p.snd =
-        (if p.fst < p.snd then A u₁ u₂ p.fst p.snd * A v₁ v₂ p.fst p.snd else 0) +
-          (if p.snd < p.fst then A u₁ u₂ p.fst p.snd * A v₁ v₂ p.fst p.snd else 0) := by
-      rcases lt_trichotomy p.fst p.snd with h | he | h
-      · simp [h, h.not_gt]
-      · simp [A, he]
-      · simp [h, h.not_gt]
-    rw [← Fintype.sum_prod_type', Finset.sum_filter, Finset.sum_filter, ← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun p _ => hpart p
-  rw [hsplit, hgt, hlt, hinner, two_mul]
+  let f (p : Fin a × Fin a) : ℝ := A u₁ u₂ p.1 p.2 * A v₁ v₂ p.1 p.2
+  have hswap (p : Fin a × Fin a) : f p.swap = f p := by
+    simp only [f, A, Prod.fst_swap, Prod.snd_swap]
+    ring
+  let eP : UpperPairs a ≃ {p : Fin a × Fin a // p.1 < p.2} :=
+    { toFun := fun p => ⟨(p.fst, p.snd), p.lt⟩
+      invFun := fun p => ⟨p.val.fst, p.val.snd, p.property⟩
+      left_inv := fun _ => rfl
+      right_inv := fun _ => rfl }
+  have hlt : (∑ p : Fin a × Fin a, if p.1 < p.2 then f p else 0) =
+      ⟪wedgeVec e u₁ u₂, wedgeVec e v₁ v₂⟫_ℝ := by
+    rw [← Finset.sum_filter,
+      Finset.sum_subtype (Finset.univ.filter fun p : Fin a × Fin a => p.1 < p.2)
+        (p := fun p => p.1 < p.2) (fun _ => by simp) f,
+      ← Equiv.sum_comp eP, PiLp.inner_apply]
+    refine Finset.sum_congr rfl fun p _ => ?_
+    simp only [eP, Equiv.coe_fn_mk, RCLike.inner_apply, conj_trivial, wedgeVec, f]
+    ring
+  have hgt : (∑ p : Fin a × Fin a, if p.2 < p.1 then f p else 0) =
+      ∑ p : Fin a × Fin a, if p.1 < p.2 then f p else 0 := by
+    rw [← Equiv.sum_comp (Equiv.prodComm (Fin a) (Fin a))]
+    exact Finset.sum_congr rfl fun p _ => by
+      simp only [Equiv.prodComm_apply, Prod.fst_swap, Prod.snd_swap, hswap]
+  have hsplit : ∑ p : Fin a × Fin a, f p =
+      (∑ p : Fin a × Fin a, if p.1 < p.2 then f p else 0) +
+        (∑ p : Fin a × Fin a, if p.2 < p.1 then f p else 0) := by
+    rw [← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun p _ => ?_
+    rcases lt_trichotomy p.1 p.2 with h | he | h
+    · simp [h, h.not_gt]
+    · simp [f, A, he]
+    · simp [h, h.not_gt]
+  rw [← Fintype.sum_prod_type', hsplit, hgt, hlt, two_mul]
 
 /-- Exact inner product identity for exterior products:
 `⟪u₁ ∧ u₂, v₁ ∧ v₂⟫ = ⟪u₁, v₁⟫ ⟪u₂, v₂⟫ - ⟪u₁, v₂⟫ ⟪u₂, v₁⟫`. -/
@@ -387,7 +410,7 @@ theorem wedge2Lattice_smul {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
   wedgeVec e (b ij.fst) (b ij.snd)
 
 /-- Definition unfolding of `wedgeBasis`. -/
-theorem wedgeBasis_apply {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E) (b : Fin a → E)
+@[simp] theorem wedgeBasis_apply {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E) (b : Fin a → E)
     (ij : UpperPairs a) : wedgeBasis e b ij = wedgeVec e (b ij.fst) (b ij.snd) := rfl
 
 private theorem wedgeVec_mem_span_wedgeBasis {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
@@ -416,74 +439,72 @@ private theorem wedgeVec_mem_span_wedgeBasis {a : ℕ} (e : OrthonormalBasis (Fi
   · rw [wedgeVec_swap, smul_neg]
     exact Submodule.neg_mem _ (Submodule.smul_mem _ _ (Submodule.subset_span ⟨⟨j, i, hji⟩, rfl⟩))
 
-/-- A `ℤ`-submodule `M` equals the `ℤ`-span of any `ℤ`-basis `b` of `M`. -/
-theorem span_eq_of_basis {E' : Type*} [AddCommGroup E'] {n : ℕ}
-    {M : Submodule ℤ E'} (b : Basis (Fin n) ℤ M) :
-    M = Submodule.span ℤ (Set.range fun i => (b i : E')) := by
-  refine le_antisymm (fun x hx => ?_) (Submodule.span_le.mpr fun _ ⟨i, hi⟩ => hi ▸ (b i).property)
-  have hs : x = ∑ i, b.repr ⟨x, hx⟩ i • (b i : E') := by
-    simpa only [Submodule.coe_subtype, map_sum, map_zsmul] using
-      congrArg M.subtype (b.sum_repr ⟨x, hx⟩).symm
-  rw [hs]
-  exact Submodule.sum_mem _ fun i _ => Submodule.smul_mem _ _ (Submodule.subset_span ⟨i, rfl⟩)
-
 theorem wedge2Lattice_eq_span_wedgeBasis {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
     {L : Submodule ℤ E} (b : Basis (Fin a) ℤ L) :
     wedge2Lattice e L = Submodule.span ℤ (Set.range (wedgeBasis e fun i => (b i : E))) := by
-  have hL_sp := span_eq_of_basis b
+  have hL_sp := span_int_eq_of_basis b
   refine le_antisymm (Submodule.span_le.mpr ?_) (Submodule.span_le.mpr ?_)
   · rintro _ ⟨x, hx, y, hy, rfl⟩
-    rw [hL_sp] at hx hy
+    rw [← hL_sp] at hx hy
     exact wedgeVec_mem_span_wedgeBasis e _ x y hx hy
   · rintro _ ⟨ij, rfl⟩
     exact wedgeVec_mem_wedge2Lattice e (b ij.fst).property (b ij.snd).property
+
+private theorem upperPairs_ne_swap {a : ℕ} (p q : UpperPairs a) :
+    p.fst ≠ q.snd ∨ p.snd ≠ q.fst := by
+  by_contra h
+  obtain ⟨h1, h2⟩ := not_or.mp h
+  exact (lt_trans (not_ne_iff.mp h1 ▸ q.lt) (not_ne_iff.mp h2 ▸ p.lt)).false
 
 private theorem wedgeBasis_dual_pairing {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
     {b bStar : Fin a → E} (hpair : ∀ i j, ⟪bStar i, b j⟫_ℝ = if i = j then 1 else 0)
     (p q : UpperPairs a) :
     ⟪wedgeBasis e bStar p, wedgeBasis e b q⟫_ℝ = if p = q then 1 else 0 := by
   rw [wedgeBasis, wedgeBasis, inner_wedgeVec_wedgeVec, hpair, hpair, hpair, hpair]
-  have h12 : p.fst ≠ q.snd ∨ p.snd ≠ q.fst := by
-    by_contra h
-    have h' := not_or.mp h
-    exact absurd (lt_trans (not_ne_iff.mp h'.left ▸ q.lt)
-      (not_ne_iff.mp h'.right ▸ p.lt)) (lt_irrefl _)
   rcases eq_or_ne p q with rfl | hpq
   · simp [p.lt.ne, p.lt.ne']
   · have hne : p.fst ≠ q.fst ∨ p.snd ≠ q.snd := by
       by_contra h
-      have h' := not_or.mp h
-      exact hpq (UpperPairs.ext (not_ne_iff.mp h'.left) (not_ne_iff.mp h'.right))
-    rcases h12 with h12 | h12 <;> rcases hne with hne | hne <;> simp [hpq, h12, hne]
+      obtain ⟨h1, h2⟩ := not_or.mp h
+      exact hpq (UpperPairs.ext (not_ne_iff.mp h1) (not_ne_iff.mp h2))
+    rcases upperPairs_ne_swap p q with h12 | h12 <;>
+      rcases hne with hne | hne <;> simp [hpq, h12, hne]
 
-/-- The real dimension of a space with an orthonormal basis of length `a` is `a`. -/
-theorem finrank_of_onb {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E) :
+private theorem finrank_of_onb {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E) :
     finrank ℝ E = a := by
   rw [finrank_eq_card_basis e.toBasis, Fintype.card_fin]
 
-/-- Any `ℤ`-basis `b : Fin a → L` of a full-rank discrete lattice gives an `ℝ`-basis of `E`. -/
-theorem realBasis_of_lattice {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
+private theorem exists_dualBasis_of_lattice {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
     {L : Submodule ℤ E} [DiscreteTopology L] [IsZLattice ℝ L] (b : Basis (Fin a) ℤ L) :
-    LinearIndependent ℝ (fun i => (b i : E)) ∧
-      Submodule.span ℝ (Set.range fun i => (b i : E)) = ⊤ := by
-  have hdim : finrank ℝ E = a := finrank_of_onb e
+    ∃ bStar : Basis (Fin a) ℝ E,
+      Submodule.span ℝ (Set.range fun i => (b i : E)) = ⊤ ∧
+      (∀ i j, ⟪bStar i, (b j : E)⟫_ℝ = if i = j then 1 else 0) ∧
+      LinearMap.BilinForm.dualSubmodule (innerₗ E) L = Submodule.span ℤ (Set.range bStar) := by
   have hsp : Submodule.span ℝ (Set.range fun i => (b i : E)) = ⊤ := by
-    rw [← Submodule.span_span_of_tower ℤ ℝ, ← span_eq_of_basis b, IsZLattice.span_top]
-  exact ⟨linearIndependent_of_top_le_span_of_card_eq_finrank hsp.ge
-    (by rw [Fintype.card_fin, hdim]), hsp⟩
+    rw [← Submodule.span_span_of_tower ℤ ℝ, span_int_eq_of_basis b, IsZLattice.span_top]
+  have hli : LinearIndependent ℝ fun i => (b i : E) :=
+    linearIndependent_of_top_le_span_of_card_eq_finrank hsp.ge
+      (by rw [Fintype.card_fin, finrank_of_onb e])
+  let B : Basis (Fin a) ℝ E := Basis.mk hli hsp.ge
+  let bStar := LinearMap.BilinForm.dualBasis (innerₗ E) innerₗ_nondegenerate B
+  have hpair (i j : Fin a) : ⟪bStar i, (b j : E)⟫_ℝ = if i = j then 1 else 0 := by
+    simpa only [B, Basis.mk_apply, innerₗ_apply_apply, eq_comm] using
+      LinearMap.BilinForm.apply_dualBasis_left innerₗ_nondegenerate B i j
+  have hD_sp :
+      LinearMap.BilinForm.dualSubmodule (innerₗ E) L = Submodule.span ℤ (Set.range bStar) := by
+    have hd : LinearMap.BilinForm.dualSubmodule (innerₗ E) (Submodule.span ℤ (Set.range B)) =
+        Submodule.span ℤ (Set.range bStar) :=
+      LinearMap.BilinForm.dualSubmodule_span_of_basis (innerₗ E) innerₗ_nondegenerate B
+    have hrB : Set.range B = Set.range (fun i => (b i : E)) := by
+      ext y; simp only [Set.mem_range, B, Basis.coe_mk]
+    rwa [hrB, span_int_eq_of_basis b] at hd
+  exact ⟨bStar, hsp, hpair, hD_sp⟩
 
 /-- The canonical exterior-square basis family `bᵢ ∧ bⱼ` (`i < j`) is `ℝ`-linearly independent. -/
 theorem wedgeBasis_linearIndependent_real {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
     {L : Submodule ℤ E} [DiscreteTopology L] [IsZLattice ℝ L] (b : Basis (Fin a) ℤ L) :
     LinearIndependent ℝ (wedgeBasis e fun i => (b i : E)) := by
-  obtain ⟨hli, hsp⟩ := realBasis_of_lattice e b
-  let B : Basis (Fin a) ℝ E := Basis.mk hli hsp.ge
-  let bStar := LinearMap.BilinForm.dualBasis (innerₗ E) innerₗ_nondegenerate B
-  have hpair (i j : Fin a) : ⟪bStar i, (b j : E)⟫_ℝ = if i = j then 1 else 0 := by
-    have h := LinearMap.BilinForm.apply_dualBasis_left innerₗ_nondegenerate B i j
-    dsimp only [B] at h
-    rw [Basis.mk_apply] at h
-    simpa only [innerₗ_apply_apply, eq_comm] using h
+  obtain ⟨bStar, -, hpair, -⟩ := exists_dualBasis_of_lattice e b
   rw [Fintype.linearIndependent_iff]
   intro c hc p
   have hin := congrArg (fun z => ⟪wedgeBasis e bStar p, z⟫_ℝ) hc
@@ -566,46 +587,15 @@ private theorem gramSchmidt_wedgeVec_orthogonal {a : ℕ} (e : OrthonormalBasis 
   rw [inner_wedgeVec_wedgeVec]
   by_cases h1 : p.fst = q.fst
   · have h2 : p.snd ≠ q.snd := fun h => hpq (UpperPairs.ext h1 h)
-    have h3 : p.fst ≠ q.snd := (h1 ▸ q.lt).ne
-    have h4 : p.snd ≠ q.fst := (h1 ▸ p.lt).ne'
-    rw [gramSchmidt_orthogonal ℝ f h2, gramSchmidt_orthogonal ℝ f h3,
-      gramSchmidt_orthogonal ℝ f h4]
+    have h0a := gramSchmidt_orthogonal ℝ f h2
+    have h0b := gramSchmidt_orthogonal ℝ f (h1 ▸ q.lt).ne
+    have h0c := gramSchmidt_orthogonal ℝ f (h1 ▸ p.lt).ne'
+    rw [h0a, h0b, h0c]
     ring
-  · have h3 : p.fst ≠ q.snd ∨ p.snd ≠ q.fst := by
-      by_contra h
-      have h' := not_or.mp h
-      exact absurd (lt_trans (not_ne_iff.mp h'.left ▸ q.lt)
-        (not_ne_iff.mp h'.right ▸ p.lt)) (lt_irrefl _)
-    rw [gramSchmidt_orthogonal ℝ f h1]
-    rcases h3 with ha | hb
-    · rw [gramSchmidt_orthogonal ℝ f ha]; ring
-    · rw [gramSchmidt_orthogonal ℝ f hb]; ring
-
-private theorem wedgeVec_sub_gramSchmidt_mem_aux {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
-    (f : Fin a → E) (p : UpperPairs a) :
-    wedgeVec e (gramSchmidt ℝ f p.fst) (f p.snd - gramSchmidt ℝ f p.snd) ∈
-      Submodule.span ℝ (wedgeBasis e f '' Set.Iio p) := by
-  have hsj : f p.snd - gramSchmidt ℝ f p.snd ∈ Submodule.span ℝ (f '' Set.Iio p.snd) := by
-    rw [← neg_sub]
-    exact Submodule.neg_mem _ (gramSchmidt_sub_mem_span_Iio ℝ f p.snd)
-  have hgi_mem : gramSchmidt ℝ f p.fst ∈ Submodule.span ℝ (f '' Set.Iic p.fst) := by
-    rw [← span_gramSchmidt_Iic ℝ f p.fst]
-    exact Submodule.subset_span (Set.mem_image_of_mem _ (Set.mem_Iic.mpr le_rfl))
-  refine Submodule.span_induction ?_ (by rw [wedgeVec_zero_right]; exact Submodule.zero_mem _)
-    (fun _ _ _ _ ha hb => by rw [wedgeVec_add_right]; exact Submodule.add_mem _ ha hb)
-    (fun c _ _ ha => by rw [wedgeVec_smul_right]; exact Submodule.smul_mem _ c ha) hsj
-  rintro _ ⟨l, hl, rfl⟩
-  refine Submodule.span_induction ?_ (by rw [wedgeVec_zero_left]; exact Submodule.zero_mem _)
-    (fun _ _ _ _ ha hb => by rw [wedgeVec_add_left]; exact Submodule.add_mem _ ha hb)
-    (fun c _ _ ha => by rw [wedgeVec_smul_left]; exact Submodule.smul_mem _ c ha) hgi_mem
-  rintro _ ⟨k, hk, rfl⟩
-  rcases lt_trichotomy k l with hkl | rfl | hlk
-  · exact Submodule.subset_span ⟨⟨k, l, hkl⟩, (upperPairs_lt_iff _ _).mpr (Or.inl hl), rfl⟩
-  · rw [wedgeVec_self]
-    exact Submodule.zero_mem _
-  · rw [wedgeVec_swap]
-    exact Submodule.neg_mem _ (Submodule.subset_span
-      ⟨⟨l, k, hlk⟩, (upperPairs_lt_iff _ _).mpr (Or.inl (lt_of_le_of_lt hk p.lt)), rfl⟩)
+  · have h0a := gramSchmidt_orthogonal ℝ f h1
+    rcases upperPairs_ne_swap p q with ha | hb
+    · have h0b := gramSchmidt_orthogonal ℝ f ha; rw [h0a, h0b]; ring
+    · have h0b := gramSchmidt_orthogonal ℝ f hb; rw [h0a, h0b]; ring
 
 private theorem wedgeVec_sub_gramSchmidt_mem {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
     (f : Fin a → E) (p : UpperPairs a) :
@@ -615,29 +605,38 @@ private theorem wedgeVec_sub_gramSchmidt_mem {a : ℕ} (e : OrthonormalBasis (Fi
   let gi : E := gramSchmidt ℝ f p.fst
   let gj : E := gramSchmidt ℝ f p.snd
   have hsub : wedgeVec e (f p.fst) (f p.snd) - wedgeVec e gi gj =
-      wedgeVec e (f p.fst - gi) (f p.snd) + wedgeVec e gi (f p.snd - gj) := by
-    have h1 : wedgeVec e (f p.fst - gi) (f p.snd) =
-        wedgeVec e (f p.fst) (f p.snd) - wedgeVec e gi (f p.snd) :=
-      (wedgeVecLinearLeft e (f p.snd)).map_sub _ _
-    have h2 : wedgeVec e gi (f p.snd - gj) =
-        wedgeVec e gi (f p.snd) - wedgeVec e gi gj :=
-      (wedgeVecLinearRight e gi).map_sub _ _
-    rw [h1, h2]
-    abel
-  have h1 : wedgeVec e (f p.fst - gi) (f p.snd) ∈
-      Submodule.span ℝ (wedgeBasis e f '' Set.Iio p) := by
-    have hsi : f p.fst - gi ∈ Submodule.span ℝ (f '' Set.Iio p.fst) := by
-      rw [← neg_sub]
-      exact Submodule.neg_mem _ (gramSchmidt_sub_mem_span_Iio ℝ f p.fst)
-    refine Submodule.span_induction ?_ (by rw [wedgeVec_zero_left]; exact Submodule.zero_mem _)
-      (fun _ _ _ _ ha hb => by rw [wedgeVec_add_left]; exact Submodule.add_mem _ ha hb)
-      (fun c _ _ ha => by rw [wedgeVec_smul_left]; exact Submodule.smul_mem _ c ha) hsi
-    rintro _ ⟨k, hk, rfl⟩
-    have hkp : k < p.snd := lt_trans hk p.lt
-    exact Submodule.subset_span
-      ⟨⟨k, p.snd, hkp⟩, (upperPairs_lt_iff _ _).mpr (Or.inr ⟨rfl, hk⟩), rfl⟩
-  rw [hsub]
-  exact Submodule.add_mem _ h1 (wedgeVec_sub_gramSchmidt_mem_aux e f p)
+      wedgeVec e (f p.fst - gi) (f p.snd) + wedgeVec e gi (f p.snd - gj) :=
+    (sub_add_sub_cancel _ (wedgeVec e gi (f p.snd)) _).symm.trans (congrArg₂ (· + ·)
+      ((wedgeVecLinearLeft e (f p.snd)).map_sub (f p.fst) gi).symm
+      ((wedgeVecLinearRight e gi).map_sub (f p.snd) gj).symm)
+  have hsi : f p.fst - gi ∈ Submodule.span ℝ (f '' Set.Iio p.fst) :=
+    neg_sub gi (f p.fst) ▸ Submodule.neg_mem _ (gramSchmidt_sub_mem_span_Iio ℝ f p.fst)
+  have hsj : f p.snd - gj ∈ Submodule.span ℝ (f '' Set.Iio p.snd) :=
+    neg_sub gj (f p.snd) ▸ Submodule.neg_mem _ (gramSchmidt_sub_mem_span_Iio ℝ f p.snd)
+  have hgi : gi ∈ Submodule.span ℝ (f '' Set.Iic p.fst) := by
+    rw [← span_gramSchmidt_Iic ℝ f p.fst]
+    exact Submodule.subset_span ⟨p.fst, Set.mem_Iic.mpr le_rfl, rfl⟩
+  have h1 :
+      wedgeVec e (f p.fst - gi) (f p.snd) ∈ Submodule.span ℝ (wedgeBasis e f '' Set.Iio p) := by
+    refine (Submodule.map_span (wedgeVecLinearLeft e (f p.snd)) (f '' Set.Iio p.fst) ▸
+      Submodule.span_le.mpr ?_) (Submodule.mem_map_of_mem hsi)
+    rintro _ ⟨_, ⟨k, hk, rfl⟩, rfl⟩
+    exact Submodule.subset_span ⟨⟨k, p.snd, lt_trans hk p.lt⟩,
+      (upperPairs_lt_iff _ _).mpr (Or.inr ⟨rfl, hk⟩), rfl⟩
+  have h2 : wedgeVec e gi (f p.snd - gj) ∈ Submodule.span ℝ (wedgeBasis e f '' Set.Iio p) := by
+    refine (Submodule.map_span (wedgeVecLinearRight e gi) _ ▸ Submodule.span_le.mpr ?_)
+      (Submodule.mem_map_of_mem hsj)
+    rintro _ ⟨_, ⟨l, hl, rfl⟩, rfl⟩
+    refine (Submodule.map_span (wedgeVecLinearLeft e (f l)) _ ▸ Submodule.span_le.mpr ?_)
+      (Submodule.mem_map_of_mem hgi)
+    rintro _ ⟨_, ⟨k, hk, rfl⟩, rfl⟩
+    change wedgeVec e (f k) (f l) ∈ _
+    rcases lt_trichotomy k l with hkl | rfl | hlk
+    · exact Submodule.subset_span ⟨⟨k, l, hkl⟩, (upperPairs_lt_iff _ _).mpr (Or.inl hl), rfl⟩
+    · rw [wedgeVec_self]; exact Submodule.zero_mem _
+    · rw [wedgeVec_swap]; exact Submodule.neg_mem _ (Submodule.subset_span
+        ⟨⟨l, k, hlk⟩, (upperPairs_lt_iff _ _).mpr (Or.inl (lt_of_le_of_lt hk p.lt)), rfl⟩)
+  exact hsub ▸ Submodule.add_mem _ h1 h2
 
 private theorem gramSchmidt_wedgeBasis_eq {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
     (f : Fin a → E) (p : UpperPairs a) :
@@ -651,9 +650,8 @@ private theorem gramSchmidt_wedgeBasis_eq {a : ℕ} (e : OrthonormalBasis (Fin a
         Submodule.span ℝ (v '' Set.Iio p) := by
       rw [← span_gramSchmidt_Iio ℝ (wedgeBasis e f) p]
       exact congrArg (Submodule.span ℝ) (Set.image_congr fun q hq => ih q hq)
-    have hsub : v p - wedgeBasis e f p ∈ Submodule.span ℝ (wedgeBasis e f '' Set.Iio p) := by
-      rw [← neg_sub (wedgeBasis e f p) (v p)]
-      exact neg_mem (wedgeVec_sub_gramSchmidt_mem e f p)
+    have hsub : v p - wedgeBasis e f p ∈ Submodule.span ℝ (wedgeBasis e f '' Set.Iio p) :=
+      neg_sub (wedgeBasis e f p) (v p) ▸ neg_mem (wedgeVec_sub_gramSchmidt_mem e f p)
     have horth : v p ∈ (Submodule.span ℝ (wedgeBasis e f '' Set.Iio p))ᗮ := by
       rw [hspan, Submodule.mem_orthogonal']
       rintro _ hu
@@ -666,50 +664,35 @@ private theorem gramSchmidt_wedgeBasis_eq {a : ℕ} (e : OrthonormalBasis (Fin a
 
 private theorem prod_upperPairs_norms {a : ℕ} (g : Fin a → ℝ) :
     ∏ p : UpperPairs a, (g p.fst * g p.snd) = (∏ k : Fin a, g k) ^ (a - 1) := by
-  rw [Finset.prod_mul_distrib]
-  have hp1 : ∏ p : UpperPairs a, g p.fst = ∏ i : Fin a, g i ^ (a - 1 - i.val) := by
-    let e1 : UpperPairs a ≃ (i : Fin a) × {j : Fin a // i < j} :=
-      { toFun := fun p => ⟨p.fst, ⟨p.snd, p.lt⟩⟩
-        invFun := fun s => ⟨s.fst, s.snd.val, s.snd.property⟩
-        left_inv := fun _ => rfl
-        right_inv := fun _ => rfl }
-    rw [← Equiv.prod_comp e1.symm fun p => g p.fst, Fintype.prod_sigma]
-    refine Finset.prod_congr rfl fun i _ => ?_
-    dsimp only [e1, Equiv.coe_fn_symm_mk]
-    rw [Finset.prod_const, Finset.card_univ]
-    congr 1
-    let eIoi : {j : Fin a // i < j} ≃ Fin (a - 1 - i.val) :=
-      { toFun := fun j => ⟨j.val.val - i.val - 1, by omega⟩
-        invFun := fun k => ⟨⟨i.val + 1 + k.val, by omega⟩, by simp [Fin.lt_def]; omega⟩
-        left_inv := fun j => Subtype.ext (Fin.ext (by
-          have hij : i.val < j.val.val := j.property
-          dsimp
-          omega))
-        right_inv := fun k => Fin.ext (by
-          have hk : k.val < a - 1 - i.val := k.isLt
-          dsimp
-          omega) }
-    exact (Fintype.card_congr eIoi).trans (Fintype.card_fin _)
-  have hp2 : ∏ p : UpperPairs a, g p.snd = ∏ j : Fin a, g j ^ j.val := by
-    let e2 : UpperPairs a ≃ (j : Fin a) × {i : Fin a // i < j} :=
-      { toFun := fun p => ⟨p.snd, ⟨p.fst, p.lt⟩⟩
-        invFun := fun s => ⟨s.snd.val, s.fst, s.snd.property⟩
-        left_inv := fun _ => rfl
-        right_inv := fun _ => rfl }
-    rw [← Equiv.prod_comp e2.symm fun p => g p.snd, Fintype.prod_sigma]
-    refine Finset.prod_congr rfl fun j _ => ?_
-    dsimp only [e2, Equiv.coe_fn_symm_mk]
-    rw [Finset.prod_const, Finset.card_univ]
-    congr 1
-    let eIio : {i : Fin a // i < j} ≃ Fin j.val :=
-      { toFun := fun i => ⟨i.val.val, i.property⟩
-        invFun := fun k => ⟨⟨k.val, by omega⟩, k.isLt⟩
-        left_inv := fun _ => Subtype.ext (Fin.ext rfl)
-        right_inv := fun _ => Fin.ext rfl }
-    exact (Fintype.card_congr eIio).trans (Fintype.card_fin _)
-  rw [hp1, hp2, ← Finset.prod_mul_distrib, ← Finset.prod_pow]
-  refine Finset.prod_congr rfl fun k _ => ?_
-  rw [← pow_add, show a - 1 - k.val + k.val = a - 1 by omega]
+  induction a with
+  | zero => simp [show IsEmpty (UpperPairs 0) from ⟨fun p => p.fst.elim0⟩]
+  | succ n ih =>
+    cases n with
+    | zero => simp [show IsEmpty (UpperPairs 1) from ⟨fun p => by have := p.lt; omega⟩]
+    | succ m =>
+      let eSplit : UpperPairs (m + 2) ≃ UpperPairs (m + 1) ⊕ Fin (m + 1) :=
+        { toFun := fun p => if h : p.snd.val < m + 1
+            then Sum.inl ⟨⟨p.fst.val, lt_trans p.lt h⟩, ⟨p.snd.val, h⟩, p.lt⟩
+            else Sum.inr ⟨p.fst.val, by have := p.lt; have := p.snd.isLt; omega⟩
+          invFun := Sum.elim (fun q => ⟨q.fst.castSucc, q.snd.castSucc, q.lt⟩)
+            (fun i => ⟨i.castSucc, Fin.last (m + 1), i.isLt⟩)
+          left_inv := fun p => by
+            by_cases h : p.snd.val < m + 1 <;>
+              simp only [h, ↓reduceDIte, Sum.elim_inl, Sum.elim_inr]
+            · rfl
+            · exact UpperPairs.ext rfl (Fin.ext (by
+                have := p.snd.isLt; simp only [Fin.val_last]; omega))
+          right_inv := fun x => by
+            rcases x with q | i
+            · simp [q.snd.isLt]
+            · simp }
+      rw [← Equiv.prod_comp eSplit.symm, Fintype.prod_sum_type]
+      simp only [eSplit, Equiv.coe_fn_symm_mk, Sum.elim_inl, Sum.elim_inr]
+      rw [ih (fun k : Fin (m + 1) => g k.castSucc), Finset.prod_mul_distrib, Finset.prod_const,
+        Finset.card_univ, Fintype.card_fin, Nat.add_sub_cancel,
+        show m + 1 + 1 - 1 = m + 1 from by omega]
+      conv_rhs => rw [Fin.prod_univ_castSucc, mul_pow]
+      ring
 
 /-- Exact determinant of the exterior-square lattice: `det(∧² L) = (det L) ^ (a - 1)`. -/
 theorem latticeDet_wedge2Lattice {a : ℕ} [FiniteDimensional ℝ E]
@@ -717,30 +700,22 @@ theorem latticeDet_wedge2Lattice {a : ℕ} [FiniteDimensional ℝ E]
     (L : Submodule ℤ E) [DiscreteTopology L] [IsZLattice ℝ L] :
     latticeDet (wedge2Lattice e L) = latticeDet L ^ (a - 1) := by
   have : DiscreteTopology (wedge2Lattice e L) := discreteTopology_wedge2Lattice e L
-  have hdim : finrank ℝ E = a := finrank_of_onb e
   have hrk : finrank ℤ L = a := by
-    rw [finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top, hdim]
+    rw [finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top, finrank_of_onb e]
   let b := (Module.finBasis ℤ L).reindex (finCongr hrk)
-  let bW := wedgeBasisInt e b
-  rw [latticeDet_eq_prod_norm_gramSchmidt bW, latticeDet_eq_prod_norm_gramSchmidt b]
-  dsimp only [bW]
+  let gs := fun i => gramSchmidt ℝ (fun j => (b j : E)) i
+  rw [latticeDet_eq_prod_norm_gramSchmidt (wedgeBasisInt e b),
+    latticeDet_eq_prod_norm_gramSchmidt b]
   simp_rw [wedgeBasisInt_coe, gramSchmidt_wedgeBasis_eq]
-  have hnorm (p : UpperPairs a) :
-      ‖wedgeVec e (gramSchmidt ℝ (fun j => (b j : E)) p.fst)
-        (gramSchmidt ℝ (fun j => (b j : E)) p.snd)‖ =
-      ‖gramSchmidt ℝ (fun j => (b j : E)) p.fst‖ *
-        ‖gramSchmidt ℝ (fun j => (b j : E)) p.snd‖ := by
-    have hsq : ‖wedgeVec e (gramSchmidt ℝ (fun j => (b j : E)) p.fst)
-        (gramSchmidt ℝ (fun j => (b j : E)) p.snd)‖ ^ 2 =
-        (‖gramSchmidt ℝ (fun j => (b j : E)) p.fst‖ *
-          ‖gramSchmidt ℝ (fun j => (b j : E)) p.snd‖) ^ 2 := by
+  change ∏ p : UpperPairs a, ‖wedgeVec e (gs p.fst) (gs p.snd)‖ = _
+  have hnorm (p : UpperPairs a) : ‖wedgeVec e (gs p.fst) (gs p.snd)‖ = ‖gs p.fst‖ * ‖gs p.snd‖ :=
+    (sq_eq_sq₀ (norm_nonneg _) (mul_nonneg (norm_nonneg _) (norm_nonneg _))).mp (by
       rw [← real_inner_self_eq_norm_sq, inner_wedgeVec_wedgeVec,
         gramSchmidt_orthogonal ℝ (fun j => (b j : E)) p.lt.ne,
         real_inner_self_eq_norm_sq, real_inner_self_eq_norm_sq]
-      ring
-    exact (sq_eq_sq₀ (norm_nonneg _) (mul_nonneg (norm_nonneg _) (norm_nonneg _))).mp hsq
+      ring)
   simp_rw [hnorm]
-  exact prod_upperPairs_norms fun i => ‖gramSchmidt ℝ (fun j => (b j : E)) i‖
+  exact prod_upperPairs_norms fun i => ‖gs i‖
 
 /-- Exact normalized determinant for `2 ≤ a`: `nd(∧² L) = (nd L) ^ 2`. -/
 theorem normalizedDet_wedge2Lattice {a : ℕ} [FiniteDimensional ℝ E] (ha : 2 ≤ a)
@@ -803,28 +778,10 @@ theorem dualSubmodule_wedge2Lattice {a : ℕ} [FiniteDimensional ℝ E]
   let D := LinearMap.BilinForm.dualSubmodule (innerₗ E) L
   have : DiscreteTopology D := discreteTopology_dualSubmodule L
   have : IsZLattice ℝ D := isZLattice_dualSubmodule L
-  have hdim : finrank ℝ E = a := finrank_of_onb e
-  have hrk : finrank ℤ L = a := by
-    rw [finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top, hdim]
-  let b := (Module.finBasis ℤ L).reindex (finCongr hrk)
-  obtain ⟨hli, hsp⟩ := realBasis_of_lattice e b
-  let B : Basis (Fin a) ℝ E := Basis.mk hli hsp.ge
-  let bStar : Basis (Fin a) ℝ E := LinearMap.BilinForm.dualBasis (innerₗ E) innerₗ_nondegenerate B
-  have hpair (i j : Fin a) : ⟪bStar i, (b j : E)⟫_ℝ = if i = j then 1 else 0 := by
-    have h := LinearMap.BilinForm.apply_dualBasis_left innerₗ_nondegenerate B i j
-    dsimp only [B] at h
-    rw [Basis.mk_apply] at h
-    simpa only [innerₗ_apply_apply, eq_comm] using h
-  have hD_sp : D = Submodule.span ℤ (Set.range bStar) := by
-    have hd : LinearMap.BilinForm.dualSubmodule (innerₗ E) (Submodule.span ℤ (Set.range B)) =
-        Submodule.span ℤ (Set.range bStar) :=
-      LinearMap.BilinForm.dualSubmodule_span_of_basis (innerₗ E) innerₗ_nondegenerate B
-    have hrB : Set.range B = Set.range (fun i => (b i : E)) := by
-      ext y; simp only [Set.mem_range, B, Basis.coe_mk]
-    rw [hrB, ← span_eq_of_basis b] at hd
-    exact hd
-  let bD : Basis (Fin a) ℤ D :=
-    ((bStar.restrictScalars ℤ).map (LinearEquiv.ofEq _ _ hD_sp.symm))
+  let b := (Module.finBasis ℤ L).reindex
+    (finCongr ((ZLattice.rank ℝ L).trans (finrank_of_onb e)))
+  obtain ⟨bStar, -, hpair, hD_sp⟩ := exists_dualBasis_of_lattice e b
+  let bD : Basis (Fin a) ℤ D := (bStar.restrictScalars ℤ).map (LinearEquiv.ofEq _ _ hD_sp.symm)
   have hbD (i : Fin a) : (bD i : E) = bStar i := by simp [bD]
   let BW := Basis.mk (wedgeBasis_linearIndependent_real e b) (wedgeBasis_span_top_real e b).ge
   have hdualW : LinearMap.BilinForm.dualSubmodule (innerₗ (Wedge2Space a))
@@ -836,12 +793,31 @@ theorem dualSubmodule_wedge2Lattice {a : ℕ} [FiniteDimensional ℝ E]
   have hrBW : Set.range BW = Set.range (wedgeBasis e fun i => (b i : E)) := by
     ext y; simp only [Set.mem_range, BW, Basis.coe_mk]
   rw [hrBW, ← wedge2Lattice_eq_span_wedgeBasis e b] at hdualW
-  have hBW (p : UpperPairs a) : BW p = wedgeBasis e (fun i => (b i : E)) p := by simp [BW]
   have hrStar : Set.range (LinearMap.BilinForm.dualBasis (innerₗ (Wedge2Space a))
       innerₗ_nondegenerate BW) = Set.range (wedgeBasis e fun i => (bD i : E)) := by
     ext z
-    simp only [Set.mem_range, dualBasis_wedgeBasis_eq e hpair BW hBW, hbD, wedgeBasis]
+    simp only [Set.mem_range, dualBasis_wedgeBasis_eq e hpair BW (fun p => by simp [BW]),
+      hbD, wedgeBasis]
   rw [hdualW, wedge2Lattice_eq_span_wedgeBasis e bD, hrStar]
+
+/-- Magnitude of the determinant of the coordinate matrix of a lattice `ℤ`-basis in an
+orthonormal basis equals `latticeDet N`. -/
+theorem lattice_toMatrix_det_eq_latticeDet {a : ℕ}
+    (e : OrthonormalBasis (Fin a) ℝ E) {N : Submodule ℤ E}
+    (b : Basis (Fin a) ℤ N) :
+    |(e.toBasis.toMatrix (fun i => (b i : E))).det| = latticeDet N := by
+  let M := e.toBasis.toMatrix (fun i => (b i : E))
+  have hId : Matrix.gram ℝ (fun i => (e i : E)) = 1 := by
+    ext i j
+    exact (Matrix.gram_apply ..).trans <|
+      (orthonormal_iff_ite.mp e.orthonormal i j).trans (Matrix.one_apply ..).symm
+  have hv (j : Fin a) : (b j : E) = ∑ i, M i j • e i :=
+    (e.toBasis.sum_toMatrix_smul_self (fun i => (b i : E)) j).symm
+  have hg : Matrix.gram ℝ (fun i => (b i : E)) = Mᵀ * M := by
+    simpa only [funext hv, hId, Matrix.mul_one, Matrix.conjTranspose_eq_transpose_of_trivial] using
+      Cslib.ForMathlib.Matrix.gram_linearCombination (fun i => (e i : E)) M
+  rw [latticeDet_eq_sqrt_det_gram b, hg, Matrix.det_mul, Matrix.det_transpose, ← sq,
+    Real.sqrt_sq_eq_abs]
 
 /-- Unconditional lower bound for rank `a = 2`: `nd_min(L)^2 ≤ nd_min(∧² L) = nd(L)^2`. -/
 theorem minNormalizedDet_sq_le_wedge2Lattice_two [FiniteDimensional ℝ E]
@@ -885,19 +861,6 @@ private theorem upperPairs_three_cases (p : UpperPairs 3) :
   fin_cases i <;> fin_cases j <;>
     first | exact absurd hij (by decide) | simp [p301, p302, p312]
 
-private theorem orthonormalBasis_repr_eq_inner {ι : Type*} [Fintype ι]
-    {F : Type*} [NormedAddCommGroup F] [InnerProductSpace ℝ F]
-    (e : OrthonormalBasis ι ℝ F) (v : F) (r : ι) : e.repr v r = ⟪e r, v⟫_ℝ := by
-  classical
-  have hv := e.sum_repr v
-  calc e.repr v r = ∑ i : ι, e.repr v i * (if r = i then (1 : ℝ) else 0) := by
-        simp only [mul_ite, mul_one, mul_zero, Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
-    _ = ∑ i : ι, e.repr v i * ⟪e r, e i⟫_ℝ := by
-        simp only [orthonormal_iff_ite.mp e.orthonormal]
-    _ = ⟪e r, ∑ i : ι, e.repr v i • e i⟫_ℝ := by
-        simp only [inner_sum, real_inner_smul_right]
-    _ = ⟪e r, v⟫_ℝ := by rw [hv]
-
 private theorem univ_upperPairs_three :
     (Finset.univ : Finset (UpperPairs 3)) = {p301, p302, p312} := by
   ext p
@@ -916,23 +879,15 @@ private noncomputable def hodgeStar3LinearEquiv (e : OrthonormalBasis (Fin 3) �
     if p = p312 then e.repr v 0 else if p = p302 then -e.repr v 1 else e.repr v 2
   left_inv w := by
     ext p
-    have h01 : p301 ≠ p312 := by decide
-    have h01' : p301 ≠ p302 := by decide
-    have h02 : p302 ≠ p312 := by decide
     have hcoord (k m : Fin 3) : e.repr (e k) m = if m = k then 1 else 0 := by
-      rw [orthonormalBasis_repr_eq_inner e (e k) m, orthonormal_iff_ite.mp e.orthonormal]
+      rw [e.repr_apply_apply, orthonormal_iff_ite.mp e.orthonormal]
     simp only [map_add, map_sub, map_smul, PiLp.add_apply, PiLp.sub_apply, PiLp.smul_apply,
       smul_eq_mul, hcoord]
-    rcases upperPairs_three_cases p with rfl | rfl | rfl
-    · simp [h01, h01']
-    · simp [h02]
-    · simp
+    rcases upperPairs_three_cases p with rfl | rfl | rfl <;>
+      simp [show p301 ≠ p312 by decide, show p301 ≠ p302 by decide, show p302 ≠ p312 by decide]
   right_inv v := by
-    have h01 : p301 ≠ p312 := by decide
-    have h01' : p301 ≠ p302 := by decide
-    have h02 : p302 ≠ p312 := by decide
-    have hp01 : p301 ≠ p312 ∧ p301 ≠ p302 := ⟨h01, h01'⟩
-    simp only [h02, hp01, ↓reduceIte]
+    have h01 : p301 ≠ p312 ∧ p301 ≠ p302 := ⟨by decide, by decide⟩
+    simp only [show p302 ≠ p312 by decide, h01, ↓reduceIte]
     conv_rhs => rw [← e.sum_repr v, Fin.sum_univ_three]
     module
 
@@ -941,8 +896,7 @@ private theorem inner_linComb3_onb (e : OrthonormalBasis (Fin 3) ℝ E) (a₀ a�
     ⟪a₀ • e 0 + a₁ • e 1 + a₂ • e 2, z⟫_ℝ =
       a₀ * e.repr z 0 + a₁ * e.repr z 1 + a₂ * e.repr z 2 := by
   rw [inner_add_left, inner_add_left, real_inner_smul_left, real_inner_smul_left,
-    real_inner_smul_left, ← orthonormalBasis_repr_eq_inner, ← orthonormalBasis_repr_eq_inner,
-    ← orthonormalBasis_repr_eq_inner]
+    real_inner_smul_left, ← e.repr_apply_apply, ← e.repr_apply_apply, ← e.repr_apply_apply]
 
 /-- Hodge star linear isometry equivalence `⋆ : ∧² ℝ³ ≃ₗᵢ ℝ³` in orthonormal basis `e`. -/
 private noncomputable def hodgeStar3Equiv (e : OrthonormalBasis (Fin 3) ℝ E) :
@@ -951,7 +905,7 @@ private noncomputable def hodgeStar3Equiv (e : OrthonormalBasis (Fin 3) ℝ E) :
   norm_map' w := by
     have hsq : ‖hodgeStar3LinearEquiv e w‖ ^ 2 = ‖w‖ ^ 2 := by
       have hcoord (k m : Fin 3) : e.repr (e k) m = if m = k then 1 else 0 := by
-        rw [orthonormalBasis_repr_eq_inner e (e k) m, orthonormal_iff_ite.mp e.orthonormal]
+        rw [e.repr_apply_apply, orthonormal_iff_ite.mp e.orthonormal]
       have he1 : ‖(hodgeStar3LinearEquiv e w : E)‖ ^ 2 =
           w p312 ^ 2 + w p302 ^ 2 + w p301 ^ 2 := by
         rw [← real_inner_self_eq_norm_sq]
@@ -1018,36 +972,19 @@ private theorem hodgeStar3_wedgeBasis_dual (e : OrthonormalBasis (Fin 3) ℝ E)
       hodgeStar3Equiv e (wedgeBasis e b p302) = -(M.det • bD 1) ∧
       hodgeStar3Equiv e (wedgeBasis e b p301) = M.det • bD 2 := by
   intro M
-  have hdet_eq (i j k : Fin 3) :
-      ⟪hodgeStar3Equiv e (wedgeVec e (b i) (b j)), b k⟫_ℝ =
-        (e.toBasis.toMatrix ![b i, b j, b k]).det :=
-    inner_hodgeStar3_wedgeVec e _ _ _
-  have hzero (p : UpperPairs 3) (k : Fin 3) (hk : k = p.fst ∨ k = p.snd) :
-      ⟪hodgeStar3Equiv e (wedgeBasis e b p), b k⟫_ℝ = 0 := by
-    rw [wedgeBasis, hdet_eq, Matrix.det_fin_three]
-    rcases hk with rfl | rfl <;>
-      simp only [toMatrix_col, vec3_zero, vec3_one, vec3_two] <;> ring
-  refine ⟨?_, ?_, ?_⟩
-  · rw [eq_sum_dualBasis_three b bD hb_span hpair (hodgeStar3Equiv e (wedgeBasis e b p312))]
-    have h0 : ⟪hodgeStar3Equiv e (wedgeBasis e b p312), b 0⟫_ℝ = M.det := by
-      rw [wedgeBasis, hdet_eq, Matrix.det_fin_three, Matrix.det_fin_three]
-      simp only [M, toMatrix_col, vec3_zero, vec3_one, vec3_two]
-      ring
-    rw [Fin.sum_univ_three, h0, hzero p312 1 (Or.inl rfl), hzero p312 2 (Or.inr rfl),
-      zero_smul, zero_smul, add_zero, add_zero]
-  · rw [eq_sum_dualBasis_three b bD hb_span hpair (hodgeStar3Equiv e (wedgeBasis e b p302))]
-    have h1 : ⟪hodgeStar3Equiv e (wedgeBasis e b p302), b 1⟫_ℝ = -M.det := by
-      rw [wedgeBasis, hdet_eq, Matrix.det_fin_three, Matrix.det_fin_three]
-      simp only [M, toMatrix_col, vec3_zero, vec3_one, vec3_two]
-      ring
-    rw [Fin.sum_univ_three, hzero p302 0 (Or.inl rfl), h1, hzero p302 2 (Or.inr rfl),
-      zero_smul, zero_smul, zero_add, add_zero, neg_smul]
-  · rw [eq_sum_dualBasis_three b bD hb_span hpair (hodgeStar3Equiv e (wedgeBasis e b p301))]
-    have h2 : ⟪hodgeStar3Equiv e (wedgeBasis e b p301), b 2⟫_ℝ = M.det := by
-      rw [wedgeBasis, hdet_eq, Matrix.det_fin_three, Matrix.det_fin_three]
-      simp only [M, toMatrix_col, vec3_zero, vec3_one, vec3_two]
-    rw [Fin.sum_univ_three, hzero p301 0 (Or.inl rfl), hzero p301 1 (Or.inr rfl), h2,
-      zero_smul, zero_smul, zero_add, zero_add]
+  have hstar (p : UpperPairs 3) (s : ℝ) (k₀ : Fin 3)
+      (hk₀ : ∀ k : Fin 3, (e.toBasis.toMatrix ![b p.fst, b p.snd, b k]).det =
+        if k = k₀ then s * M.det else 0) :
+      hodgeStar3Equiv e (wedgeBasis e b p) = s • (M.det • bD k₀) := by
+    rw [eq_sum_dualBasis_three b bD hb_span hpair (hodgeStar3Equiv e (wedgeBasis e b p))]
+    simp_rw [wedgeBasis_apply, inner_hodgeStar3_wedgeVec, hk₀, ite_smul, zero_smul,
+      Finset.sum_ite_eq', Finset.mem_univ, ite_true, smul_smul]
+  refine ⟨(hstar p312 1 0 ?_).trans (one_smul _ _),
+    (hstar p302 (-1) 1 ?_).trans (neg_one_smul _ _),
+    (hstar p301 1 2 ?_).trans (one_smul _ _)⟩
+  · intro k; fin_cases k <;> simp [M, Matrix.det_fin_three, toMatrix_col, vec3_two]; ring
+  · intro k; fin_cases k <;> simp [M, Matrix.det_fin_three, toMatrix_col, vec3_two]; ring
+  · intro k; fin_cases k <;> simp [M, Matrix.det_fin_three, toMatrix_col, vec3_two]
 
 private theorem map_hodgeStar3_wedge2Lattice (L : Submodule ℤ E)
     [DiscreteTopology L] [IsZLattice ℝ L] (e : OrthonormalBasis (Fin 3) ℝ E)
@@ -1060,55 +997,32 @@ private theorem map_hodgeStar3_wedge2Lattice (L : Submodule ℤ E)
   let D := LinearMap.BilinForm.dualSubmodule (innerₗ E) L
   have : DiscreteTopology D := discreteTopology_dualSubmodule L
   have : IsZLattice ℝ D := isZLattice_dualSubmodule L
-  obtain ⟨hli, hsp⟩ := realBasis_of_lattice e b
-  let B : Basis (Fin 3) ℝ E := Basis.mk hli hsp.ge
-  let bD := LinearMap.BilinForm.dualBasis (innerₗ E) innerₗ_nondegenerate B
-  have hpair (i j : Fin 3) : ⟪bD i, (b j : E)⟫_ℝ = if i = j then 1 else 0 := by
-    have h := LinearMap.BilinForm.apply_dualBasis_left innerₗ_nondegenerate B i j
-    dsimp only [B] at h
-    rw [Basis.mk_apply] at h
-    dsimp only [bD]
-    simpa only [innerₗ_apply_apply, eq_comm] using h
-  have hD_sp : D = Submodule.span ℤ (Set.range bD) := by
-    have hd : LinearMap.BilinForm.dualSubmodule (innerₗ E) (Submodule.span ℤ (Set.range B)) =
-        Submodule.span ℤ (Set.range bD) :=
-      LinearMap.BilinForm.dualSubmodule_span_of_basis (innerₗ E) innerₗ_nondegenerate B
-    have hrB : Set.range B = Set.range (fun i => (b i : E)) := by ext y; simp [B]
-    rwa [hrB, ← span_eq_of_basis b] at hd
+  obtain ⟨bD, hsp, hpair, hD_sp⟩ := exists_dualBasis_of_lattice e b
   obtain ⟨him0, him1, him2⟩ := hodgeStar3_wedgeBasis_dual e (fun i => (b i : E)) bD hsp hpair
-  have him0' : ((hodgeStar3Equiv e).toLinearMap.restrictScalars ℤ)
-      (wedgeBasis e (fun i => (b i : E)) p312) = M.det • bD 0 := him0
-  have him1' : ((hodgeStar3Equiv e).toLinearMap.restrictScalars ℤ)
-      (wedgeBasis e (fun i => (b i : E)) p302) = -(M.det • bD 1) := him1
-  have him2' : ((hodgeStar3Equiv e).toLinearMap.restrictScalars ℤ)
-      (wedgeBasis e (fun i => (b i : E)) p301) = M.det • bD 2 := him2
+  change ((hodgeStar3Equiv e).toLinearMap.restrictScalars ℤ)
+      (wedgeBasis e (fun i => (b i : E)) p312) = M.det • bD 0 at him0
+  change ((hodgeStar3Equiv e).toLinearMap.restrictScalars ℤ)
+      (wedgeBasis e (fun i => (b i : E)) p302) = -(M.det • bD 1) at him1
+  change ((hodgeStar3Equiv e).toLinearMap.restrictScalars ℤ)
+      (wedgeBasis e (fun i => (b i : E)) p301) = M.det • bD 2 at him2
   change (wedge2Lattice e L).map ((hodgeStar3Equiv e).toLinearMap.restrictScalars ℤ) = M.det • D
-  rw [wedge2Lattice_eq_span_wedgeBasis e b, Submodule.map_span]
-  refine le_antisymm (Submodule.span_le.mpr ?_) ?_
+  change D = Submodule.span ℤ (Set.range bD) at hD_sp
+  have hsmul : M.det • D = Submodule.span ℤ (Set.range fun k : Fin 3 => M.det • bD k) := by
+    rw [hD_sp, Submodule.smul_span, ← Set.image_smul, ← Set.range_comp]
+    rfl
+  rw [wedge2Lattice_eq_span_wedgeBasis e b, Submodule.map_span, hsmul]
+  refine le_antisymm (Submodule.span_le.mpr ?_) (Submodule.span_le.mpr ?_)
   · rintro _ ⟨_, ⟨p, rfl⟩, rfl⟩
-    refine (Submodule.mem_smul_pointwise_iff_exists _ _ _).mpr ?_
     rcases upperPairs_three_cases p with rfl | rfl | rfl
-    · exact ⟨bD 2, hD_sp ▸ Submodule.subset_span ⟨2, rfl⟩, him2'.symm⟩
-    · exact ⟨-bD 1, hD_sp ▸ Submodule.neg_mem _ (Submodule.subset_span ⟨1, rfl⟩),
-        by rw [smul_neg, him1']⟩
-    · exact ⟨bD 0, hD_sp ▸ Submodule.subset_span ⟨0, rfl⟩, him0'.symm⟩
-  · intro z hz
-    obtain ⟨x, hx, rfl⟩ := (Submodule.mem_smul_pointwise_iff_exists _ _ _).mp hz
-    rw [hD_sp] at hx
-    refine Submodule.span_induction ?_ (by rw [smul_zero]; exact Submodule.zero_mem _)
-      (fun u v _ _ hu hv => by rw [smul_add]; exact Submodule.add_mem _ hu hv)
-      (fun n u _ hu => by rw [smul_comm]; exact Submodule.smul_mem _ n hu) hx
-    rintro _ ⟨k, rfl⟩
-    fin_cases k
-    · change M.det • bD 0 ∈ _
-      rw [← him0']
-      exact Submodule.subset_span ⟨_, ⟨p312, rfl⟩, rfl⟩
-    · change M.det • bD 1 ∈ _
-      rw [← neg_neg (M.det • bD 1), ← him1']
+    · exact him2 ▸ Submodule.subset_span ⟨2, rfl⟩
+    · exact him1 ▸ Submodule.neg_mem _ (Submodule.subset_span ⟨1, rfl⟩)
+    · exact him0 ▸ Submodule.subset_span ⟨0, rfl⟩
+  · rintro _ ⟨k, rfl⟩
+    fin_cases k <;> dsimp only
+    · change M.det • bD 0 ∈ _; rw [← him0]; exact Submodule.subset_span ⟨_, ⟨p312, rfl⟩, rfl⟩
+    · change M.det • bD 1 ∈ _; rw [← neg_neg (M.det • bD 1), ← him1]
       exact Submodule.neg_mem _ (Submodule.subset_span ⟨_, ⟨p302, rfl⟩, rfl⟩)
-    · change M.det • bD 2 ∈ _
-      rw [← him2']
-      exact Submodule.subset_span ⟨_, ⟨p301, rfl⟩, rfl⟩
+    · change M.det • bD 2 ∈ _; rw [← him2]; exact Submodule.subset_span ⟨_, ⟨p301, rfl⟩, rfl⟩
 
 private theorem dual_three_det_le (L : Submodule ℤ E) [DiscreteTopology L] [IsZLattice ℝ L]
     (hL : finrank ℤ L = 3) (hdim : finrank ℝ E = 3) {V : Submodule ℤ E}
@@ -1124,33 +1038,23 @@ private theorem dual_three_det_le (L : Submodule ℤ E) [DiscreteTopology L] [Is
   have hW_pos : 0 < finrank ℤ W := by omega
   have hW0 : W ≠ ⊥ := fun h => hW_pos.ne' (by rw [h, finrank_bot])
   have hleW := minNormalizedDet_le_normalizedDet (inf_le_left : W ≤ L) hW0
+  have hmul := (pow_finrank_le_latticeDet hW0 (minNormalizedDet_nonneg L) hleW).trans
+    (latticeDet_inf_orthogonal_le_mul hV)
   rcases (by omega : finrank ℤ V = 1 ∨ finrank ℤ V = 2) with h1 | h2
   · have hW2 : finrank ℤ W = 2 := by omega
-    rw [normalizedDet_eq W, hW2] at hleW
-    have hp := pow_le_pow_left₀ (minNormalizedDet_nonneg L) hleW 2
-    conv_rhs at hp =>
-      rw [← Real.rpow_natCast, ← Real.rpow_mul (latticeDet_nonneg _), Nat.cast_ofNat,
-        inv_mul_cancel₀ (by norm_num), Real.rpow_one]
-    have hmul := hp.trans (latticeDet_inf_orthogonal_le_mul hV)
-    rwa [normalizedDet_eq V, h1, Nat.cast_one, inv_one, Real.rpow_one]
+    rwa [hW2, ← normalizedDet_eq_of_finrank_eq_one h1] at hmul
   · have hW1 : finrank ℤ W = 1 := by omega
-    rw [normalizedDet_eq W, hW1, Nat.cast_one, inv_one, Real.rpow_one] at hleW
-    have hmul := hleW.trans (latticeDet_inf_orthogonal_le_mul hV)
-    have hnd3 : minNormalizedDet L ^ 3 ≤ latticeDet L := by
-      have hp := pow_le_pow_left₀ (minNormalizedDet_nonneg L)
-        (minNormalizedDet_le_normalizedDet le_rfl hL0) 3
-      have hpow := normalizedDet_pow_finrank (hL.symm ▸ (by decide : 0 < 3))
-      rw [hL] at hpow
-      rwa [hpow] at hp
-    have hVdet := normalizedDet_pow_finrank (h2.symm ▸ Nat.two_pos)
-    rw [h2] at hVdet
-    have hpow4 : minNormalizedDet L ^ 4 ≤ (latticeDet L * normalizedDet V) ^ 2 := calc
-      minNormalizedDet L ^ 4 = minNormalizedDet L ^ 3 * minNormalizedDet L := by ring
-      _ ≤ latticeDet L * minNormalizedDet L :=
-          mul_le_mul_of_nonneg_right hnd3 (minNormalizedDet_nonneg L)
-      _ ≤ latticeDet L * (latticeDet L * latticeDet V) :=
-          mul_le_mul_of_nonneg_left hmul (latticeDet_nonneg L)
-      _ = (latticeDet L * normalizedDet V) ^ 2 := by rw [← hVdet]; ring
+    rw [hW1, pow_one] at hmul
+    have hnd3 : minNormalizedDet L ^ 3 ≤ latticeDet L :=
+      hL ▸ pow_finrank_le_latticeDet hL0 (minNormalizedDet_nonneg L)
+        (minNormalizedDet_le_normalizedDet le_rfl hL0)
+    have hVdet : normalizedDet V ^ 2 = latticeDet V :=
+      h2 ▸ normalizedDet_pow_finrank (by omega : 0 < finrank ℤ V)
+    have hpow4 : minNormalizedDet L ^ 4 ≤ (latticeDet L * normalizedDet V) ^ 2 := by
+      calc minNormalizedDet L ^ 4 = minNormalizedDet L ^ 3 * minNormalizedDet L := by ring
+        _ ≤ latticeDet L * (latticeDet L * latticeDet V) :=
+            mul_le_mul hnd3 hmul (minNormalizedDet_nonneg L) (latticeDet_nonneg L)
+        _ = (latticeDet L * normalizedDet V) ^ 2 := by rw [← hVdet]; ring
     nlinarith [sq_nonneg (minNormalizedDet L),
       mul_nonneg (latticeDet_nonneg L) (normalizedDet_nonneg V)]
 
@@ -1161,20 +1065,14 @@ private theorem latticeDet_mul_minNormalizedDet_dual_three (L : Submodule ℤ E)
   let D := LinearMap.BilinForm.dualSubmodule (innerₗ E) L
   have : DiscreteTopology D := discreteTopology_dualSubmodule L
   have : IsZLattice ℝ D := isZLattice_dualSubmodule L
-  have hdim : finrank ℝ E = 3 := by
-    rw [← hL, finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top]
+  have hdim : finrank ℝ E = 3 := (ZLattice.rank ℝ L).symm.trans hL
   have hL0 : L ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL; omega
   have : Nontrivial E := (Module.finrank_pos_iff (R := ℝ) (M := E)).mp (by rw [hdim]; decide)
   have hdet_pos : 0 < latticeDet L := latticeDet_pos L
   rw [mul_comm (latticeDet L), ← div_le_iff₀ hdet_pos, le_minNormalizedDet_iff (ZLattice.ne_bot D)]
   intro V hV hV0
   have : DiscreteTopology V := DiscreteTopology.of_subset inferInstance hV
-  have hV_rk_pos : 0 < finrank ℤ V := by
-    obtain ⟨v, hv, hv0⟩ := Submodule.exists_mem_ne_zero_of_ne_bot hV0
-    have : Nontrivial (Submodule.span ℝ (V : Set E)) :=
-      ⟨⟨⟨v, Submodule.subset_span hv⟩, 0, by simpa using hv0⟩⟩
-    rw [finrank_eq_finrank_span V]
-    exact Module.finrank_pos
+  have hV_rk_pos : 0 < finrank ℤ V := finrank_pos_of_ne_bot hV0
   have hV_rk_le : finrank ℤ V ≤ 3 := by
     rw [← hdim, finrank_eq_finrank_span V]; exact Submodule.finrank_le _
   rw [div_le_iff₀ hdet_pos, mul_comm (normalizedDet V)]
@@ -1187,12 +1085,9 @@ private theorem latticeDet_mul_minNormalizedDet_dual_three (L : Submodule ℤ E)
       rw [normalizedDet_eq D, normalizedDet_eq V, ZLattice.rank ℝ D, hdim, h3]
       exact Real.rpow_le_rpow (latticeDet_nonneg D) hDle (by positivity)
     have hdetD : latticeDet L * normalizedDet D = normalizedDet L ^ 2 := by
-      have hLpow := normalizedDet_pow_finrank (by rw [hL]; decide : 0 < finrank ℤ L)
-      rw [hL] at hLpow
-      have hnd_ne : normalizedDet L ≠ 0 := by
-        intro h0
-        rw [h0, zero_pow (by decide)] at hLpow
-        exact hdet_pos.ne' hLpow.symm
+      have hLpow : normalizedDet L ^ 3 = latticeDet L :=
+        hL ▸ normalizedDet_pow_finrank (by omega : 0 < finrank ℤ L)
+      have hnd_ne : normalizedDet L ≠ 0 := (normalizedDet_pos hL0).ne'
       rw [normalizedDet_dualSubmodule L, ← hLpow]
       field_simp [hnd_ne]
     have hnd2 : minNormalizedDet L ^ 2 ≤ normalizedDet L ^ 2 :=
@@ -1204,29 +1099,11 @@ theorem minNormalizedDet_sq_le_wedge2Lattice_three (e : OrthonormalBasis (Fin 3)
     (L : Submodule ℤ E) [DiscreteTopology L] [IsZLattice ℝ L] :
     minNormalizedDet L ^ 2 ≤ minNormalizedDet (wedge2Lattice e L) := by
   have : DiscreteTopology (wedge2Lattice e L) := discreteTopology_wedge2Lattice e L
-  have hdim : finrank ℝ E = 3 := finrank_of_onb e
-  have hL : finrank ℤ L = 3 := by
-    rw [finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top, hdim]
+  have hL : finrank ℤ L = 3 := (ZLattice.rank ℝ L).trans (finrank_of_onb e)
   let b := (Module.finBasis ℤ L).reindex (finCongr hL)
   let M := e.toBasis.toMatrix (fun i => (b i : E))
-  have hgram : (Matrix.gram ℝ fun i => (b i : E)).det = M.det ^ 2 := by
-    have hId : Matrix.gram ℝ (fun i => (e i : E)) = 1 := by
-      ext i j
-      exact (Matrix.gram_apply ..).trans <|
-        (orthonormal_iff_ite.mp e.orthonormal i j).trans (Matrix.one_apply ..).symm
-    have hv (j : Fin 3) : (b j : E) = ∑ i, M i j • e i :=
-      (e.toBasis.sum_toMatrix_smul_self (fun i => (b i : E)) j).symm
-    have hg : Matrix.gram ℝ (fun i => (b i : E)) = Mᵀ * M := by
-      simpa only [funext hv, hId, Matrix.mul_one,
-        Matrix.conjTranspose_eq_transpose_of_trivial] using
-        Cslib.ForMathlib.Matrix.gram_linearCombination (fun i => (e i : E)) M
-    rw [hg, Matrix.det_mul, Matrix.det_transpose, sq]
-  have hdet_eq : |M.det| = latticeDet L := by
-    rw [latticeDet_eq_sqrt_det_gram b, hgram, Real.sqrt_sq_eq_abs]
-  have hdet_ne : M.det ≠ 0 := by
-    intro h
-    rw [h, abs_zero] at hdet_eq
-    exact (latticeDet_pos L).ne' hdet_eq.symm
+  have hdet_eq : |M.det| = latticeDet L := lattice_toMatrix_det_eq_latticeDet e b
+  have hdet_ne : M.det ≠ 0 := abs_ne_zero.mp (hdet_eq.symm ▸ (latticeDet_pos L).ne')
   have hmap :=
     minNormalizedDet_map_isometry (hodgeStar3Equiv e).toLinearIsometry (wedge2Lattice e L)
   have hsmul : ((wedge2Lattice e L).map

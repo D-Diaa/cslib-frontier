@@ -69,10 +69,6 @@ section RankFourHelpers
 
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
 
-private theorem int_linearIndependent {E' ι : Type*} [AddCommGroup E'] [Module ℝ E']
-    {f : ι → E'} (h : LinearIndependent ℝ f) : LinearIndependent ℤ f :=
-  h.restrict_scalars fun a b hab => by simpa [← Int.cast_smul_eq_zsmul ℝ] using hab
-
 /-- Every `2 × 2` integer matrix with vanishing determinant factors as an outer product
 `A i j = x i * y j` over `ℤ`. -/
 private theorem int_mat2_factor_of_det_eq_zero (A : Fin 2 → Fin 2 → ℤ)
@@ -82,11 +78,7 @@ private theorem int_mat2_factor_of_det_eq_zero (A : Fin 2 → Fin 2 → ℤ)
   · refine ⟨![0, 1], ![A 1 0, A 1 1], fun i j => ?_⟩
     fin_cases i <;> fin_cases j <;> simp [hrow0.left, hrow0.right]
   · let g : ℤ := Int.gcd (A 0 0) (A 0 1)
-    have hg0 : g ≠ 0 := by
-      intro hg
-      apply hrow0
-      rw [Int.natCast_eq_zero, Int.gcd_eq_zero_iff] at hg
-      exact hg
+    have hg0 : g ≠ 0 := fun hg => hrow0 <| (Int.gcd_eq_zero_iff).mp (Int.natCast_eq_zero.mp hg)
     have hbez : g = A 0 0 * Int.gcdA (A 0 0) (A 0 1) + A 0 1 * Int.gcdB (A 0 0) (A 0 1) :=
       Int.gcd_eq_gcd_ab (A 0 0) (A 0 1)
     have hd0 : g ∣ A 0 0 := Int.gcd_dvd_left (A 0 0) (A 0 1)
@@ -97,14 +89,10 @@ private theorem int_mat2_factor_of_det_eq_zero (A : Fin 2 → Fin 2 → ℤ)
     · exact (Int.mul_ediv_cancel' hd0).symm
     · exact (Int.mul_ediv_cancel' hd1).symm
     · apply Int.eq_of_mul_eq_mul_left hg0
-      change g * A 1 0 = g * ((A 1 0 * Int.gcdA (A 0 0) (A 0 1) +
-        A 1 1 * Int.gcdB (A 0 0) (A 0 1)) * (A 0 0 / g))
-      rw [mul_comm _ (A 0 0 / g), ← mul_assoc g, Int.mul_ediv_cancel' hd0]
+      dsimp; rw [mul_comm _ (A 0 0 / g), ← mul_assoc g, Int.mul_ediv_cancel' hd0]
       linear_combination -(Int.gcdB (A 0 0) (A 0 1) * hdet) + A 1 0 * hbez
     · apply Int.eq_of_mul_eq_mul_left hg0
-      change g * A 1 1 = g * ((A 1 0 * Int.gcdA (A 0 0) (A 0 1) +
-        A 1 1 * Int.gcdB (A 0 0) (A 0 1)) * (A 0 1 / g))
-      rw [mul_comm _ (A 0 1 / g), ← mul_assoc g, Int.mul_ediv_cancel' hd1]
+      dsimp; rw [mul_comm _ (A 0 1 / g), ← mul_assoc g, Int.mul_ediv_cancel' hd1]
       linear_combination Int.gcdA (A 0 0) (A 0 1) * hdet + A 1 1 * hbez
 
 /-- Adjoining `n₀` with nonzero orthogonal projection `y` modulo `S = span ℤ {s₀, s₁}` gives a
@@ -117,63 +105,60 @@ private theorem latticeDet_span_three_with_proj [FiniteDimensional ℝ E]
     DiscreteTopology M ∧ finrank ℤ M = 3 ∧
       latticeDet M = latticeDet S * ‖(Submodule.span ℝ (S : Set E))ᗮ.starProjection n₀‖ := by
   intro M
-  set S_sub := Submodule.span ℝ (S : Set E)
-  set y := S_subᗮ.starProjection n₀
-  have hS_sub : S_sub = Submodule.span ℝ (Set.range ![s₀, s₁]) := by
-    dsimp only [S_sub]
-    rw [← hS_sp, Submodule.span_span_of_tower ℤ ℝ]
+  let S_sub := Submodule.span ℝ (S : Set E)
+  let y := S_subᗮ.starProjection n₀
+  have hp (i : Fin 2) : S_subᗮ.starProjection (![s₀, s₁] i) = 0 :=
+    Submodule.starProjection_orthogonal_apply_eq_zero (by
+      dsimp only [S_sub]; rw [← hS_sp, Submodule.span_span_of_tower ℤ ℝ]
+      exact Submodule.subset_span ⟨i, rfl⟩)
+  have hproj (c : Fin 3 → ℝ) :
+      S_subᗮ.starProjection (∑ i, c i • ![s₀, s₁, n₀] i) = c 2 • y := by
+    simp only [Fin.sum_univ_three, Matrix.cons_val_zero, Matrix.cons_val_one, map_add, map_smul]
+    rw [show S_subᗮ.starProjection s₀ = 0 from hp 0,
+      show S_subᗮ.starProjection s₁ = 0 from hp 1]
+    simp [y]
   have hli3 : LinearIndependent ℝ ![s₀, s₁, n₀] := by
     refine Fintype.linearIndependent_iff.mpr fun c hc => ?_
-    have hp (i : Fin 2) : S_subᗮ.starProjection (![s₀, s₁] i) = 0 :=
-      (Submodule.starProjection_apply_eq_zero_iff S_subᗮ).mpr (by
-        rw [Submodule.orthogonal_orthogonal, hS_sub]
-        exact Submodule.subset_span ⟨i, rfl⟩)
-    have hc2 : c 2 = 0 := by
-      have h0 := congrArg (fun v : E => S_subᗮ.starProjection v) hc
-      have hp0 : S_subᗮ.starProjection s₀ = 0 := hp 0
-      have hp1 : S_subᗮ.starProjection s₁ = 0 := hp 1
-      simp only [Fin.sum_univ_three, Matrix.cons_val_zero, Matrix.cons_val_one,
-        Matrix.cons_val_two, map_add, map_smul, map_zero, hp0, hp1, smul_zero, zero_add] at h0
-      exact (smul_eq_zero.mp h0).resolve_right hy0
+    have hc2 : c 2 = 0 :=
+      (smul_eq_zero.mp ((hproj c).symm.trans (by rw [hc, map_zero]))).resolve_right hy0
     have hc' := Fintype.linearIndependent_iff.mp hs_li (fun i => c i.castSucc)
       (by simpa [Fin.sum_univ_three, Fin.sum_univ_two, hc2] using hc)
     exact fun i => match i with | 0 => hc' 0 | 1 => hc' 1 | 2 => hc2
   have : DiscreteTopology M := discreteTopology_span_int hli3
   have : DiscreteTopology S := hS_sp ▸ discreteTopology_span_int hs_li
-  let bM : Basis (Fin 3) ℤ M := Basis.span (int_linearIndependent hli3)
-  let bS : Basis (Fin 2) ℤ S :=
-    (Basis.span (int_linearIndependent hs_li)).map (LinearEquiv.ofEq _ _ hS_sp)
-  have hbM (i : Fin 3) : (bM i : E) = ![s₀, s₁, n₀] i :=
-    Basis.coe_span_apply (int_linearIndependent hli3) i
-  have hbS (i : Fin 2) : (bS i : E) = ![s₀, s₁] i := by simp [bS]
-  have hf_comp : ![s₀, s₁, n₀] ∘ Fin.castAdd 1 = ![s₀, s₁] := funext fun j => by fin_cases j <;> rfl
-  have hcomp (i : Fin 2) : gramSchmidt ℝ ![s₀, s₁] i = gramSchmidt ℝ ![s₀, s₁, n₀] (i.castAdd 1) :=
-    hf_comp ▸ gramSchmidt_comp (𝕜 := ℝ) ![s₀, s₁, n₀] (e := Fin.castAdd 1) (fun _ _ h => h)
-      (fun _ _ hab ⟨x, hx⟩ => ⟨⟨_, lt_of_le_of_lt hab (congrArg Fin.val hx ▸ x.isLt)⟩,
-        Fin.ext rfl⟩) i
-  have hg2 : y = gramSchmidt ℝ ![s₀, s₁, n₀] 2 := by
-    have hsp2 : Submodule.span ℝ (![s₀, s₁, n₀] '' Set.Iio 2) = S_sub := by
-      rw [hS_sub]
-      refine le_antisymm (Submodule.span_le.mpr fun _ ⟨i, hi, heq⟩ => heq ▸ by
-        fin_cases i <;> [exact Submodule.subset_span ⟨0, rfl⟩;
-          exact Submodule.subset_span ⟨1, rfl⟩; exact absurd hi (by decide)])
-        (Submodule.span_le.mpr fun _ ⟨i, heq⟩ => heq ▸ by
-          fin_cases i <;> [exact Submodule.subset_span ⟨0, by decide, rfl⟩;
-            exact Submodule.subset_span ⟨1, by decide, rfl⟩])
-    refine eq_gramSchmidt_of_sub_mem_of_mem_orthogonal ?_
-      (hsp2 ▸ Submodule.starProjection_apply_mem _ _)
-    have hsub := S_subᗮ.sub_starProjection_mem_orthogonal n₀
-    rw [Submodule.orthogonal_orthogonal] at hsub
-    rw [hsp2, show y - ![s₀, s₁, n₀] 2 = -(n₀ - S_subᗮ.starProjection n₀) from
-      (neg_sub n₀ y).symm]
-    exact neg_mem hsub
-  refine ⟨inferInstance, (finrank_eq_card_basis bM).trans (Fintype.card_fin 3), ?_⟩
-  rw [latticeDet_eq_prod_norm_gramSchmidt bM, latticeDet_eq_prod_norm_gramSchmidt bS,
-    show (fun j => (bM j : E)) = ![s₀, s₁, n₀] from funext hbM,
-    show (fun j => (bS j : E)) = ![s₀, s₁] from funext hbS,
-    Fin.prod_univ_three, Fin.prod_univ_two,
-    show gramSchmidt ℝ ![s₀, s₁, n₀] 0 = gramSchmidt ℝ ![s₀, s₁] 0 from (hcomp 0).symm,
-    show gramSchmidt ℝ ![s₀, s₁, n₀] 1 = gramSchmidt ℝ ![s₀, s₁] 1 from (hcomp 1).symm, ← hg2]
+  have hS_sat : IsSaturated S M := ⟨hS_sp ▸ Submodule.span_mono (Set.range_subset_iff.mpr fun i =>
+    by fin_cases i <;> simp), fun x hxM hxS => by
+      obtain ⟨c, rfl⟩ := (Submodule.mem_span_range_iff_exists_fun ℤ).mp hxM
+      have h0 := (hproj fun i => (c i : ℝ)).symm.trans (by
+        simpa only [map_sum, map_zsmul, ← Int.cast_smul_eq_zsmul ℝ] using
+          Submodule.starProjection_orthogonal_apply_eq_zero hxS)
+      have hc2 : (c 2 : ℝ) = 0 := (smul_eq_zero.mp h0).resolve_right hy0
+      rw [Fin.sum_univ_three, Int.cast_eq_zero.mp hc2, zero_zsmul, add_zero, ← hS_sp]
+      exact Submodule.add_mem _ (Submodule.smul_mem _ _ (Submodule.subset_span ⟨0, rfl⟩))
+        (Submodule.smul_mem _ _ (Submodule.subset_span ⟨1, rfl⟩))⟩
+  have hQ_eq : quotientLattice S M = Submodule.span ℤ {y} := by
+    change M.map (S_subᗮ.starProjection.toLinearMap.restrictScalars ℤ) = Submodule.span ℤ {y}
+    rw [show M = Submodule.span ℤ (Set.range ![s₀, s₁, n₀]) from rfl, Submodule.map_span]
+    refine le_antisymm (Submodule.span_le.mpr ?_) (Submodule.span_le.mpr ?_)
+    · rintro _ ⟨_, ⟨i, rfl⟩, rfl⟩
+      fin_cases i
+      · exact (by simpa using hp 0 : S_subᗮ.starProjection s₀ = 0) ▸ Submodule.zero_mem _
+      · exact (by simpa using hp 1 : S_subᗮ.starProjection s₁ = 0) ▸ Submodule.zero_mem _
+      · exact Submodule.subset_span (Set.mem_singleton _)
+    · rintro _ rfl
+      exact Submodule.subset_span ⟨n₀, ⟨2, rfl⟩, rfl⟩
+  have : DiscreteTopology (quotientLattice S M) := discreteTopology_quotientLattice hS_sat.1
+  have : DiscreteTopology (Submodule.span ℤ ({y} : Set E)) := hQ_eq ▸ inferInstance
+  have hS_rk : finrank ℤ S = 2 := by
+    rw [finrank_eq_finrank_span S, ← hS_sp, Submodule.span_span_of_tower,
+      finrank_span_eq_card hs_li, Fintype.card_fin]
+  have hQ_rk : finrank ℤ (quotientLattice S M) = 1 := by
+    rw [hQ_eq, finrank_eq_finrank_span, Submodule.span_span_of_tower, finrank_span_singleton hy0]
+  have hM_rk : finrank ℤ M = 3 := by
+    linarith [finrank_add_quotientLattice hS_sat.1, hS_rk, hQ_rk]
+  refine ⟨inferInstance, hM_rk, ?_⟩
+  rw [latticeDet_eq_mul_of_isSaturated hS_sat,
+    ← normalizedDet_eq_of_finrank_eq_one hQ_rk, hQ_eq, normalizedDet_span_singleton hy0]
 
 /-- Isometric embedding `Wedge2Space 3 →ₗᵢ[ℝ] Wedge2Space 4` induced by an orthonormal basis
 `e₃` of a 3-dimensional subspace `S ⊆ E`. -/
@@ -404,80 +389,41 @@ private theorem tensorLattice_two_two_rk2_setup {E₁ E₂ : Type*}
     exact ⟨x, hQU_le hx, rfl⟩
   exact ⟨hrk_add, hdet_mul, hK_le, hMq_le⟩
 
-/-- Rank-0 kernel filtration bound inside `S'' ⊗ Q'` when `1 ≤ nd_min S''` and
-`det Q₁' ≤ det (quotientLattice Q₁' Q')`. -/
-private theorem tensorLattice_two_two_rk2_ge_of_ker_zero {E₁ E₂ : Type*}
+private theorem det_tensor_right_rk_one_le {E₁ E₂ : Type*}
     [NormedAddCommGroup E₁] [InnerProductSpace ℝ E₁] [FiniteDimensional ℝ E₁]
     [NormedAddCommGroup E₂] [InnerProductSpace ℝ E₂] [FiniteDimensional ℝ E₂]
-    {S'' : Submodule ℤ E₁} {Q₁' Q' : Submodule ℤ E₂}
-    [DiscreteTopology S''] [IsZLattice ℝ S''] [DiscreteTopology Q']
-    (hS_min : 1 ≤ minNormalizedDet S'') (hQ₁'_sat : IsSaturated Q₁' Q')
-    (hQ₂'_rk : finrank ℤ (quotientLattice Q₁' Q') = 1)
-    (hdet_le : latticeDet Q₁' ≤ latticeDet (quotientLattice Q₁' Q'))
-    {Q_U : Submodule ℤ (E₁ ⊗[ℝ] E₂)} (hQU_le : Q_U ≤ tensorLattice S'' Q')
-    (hQU_rk : finrank ℤ Q_U = 2)
-    (hK0 : finrank ℤ ((Q_U ⊓ (Submodule.span ℝ (tensorLattice S'' Q₁' :
-      Set (E₁ ⊗[ℝ] E₂))).restrictScalars ℤ : Submodule ℤ (E₁ ⊗[ℝ] E₂))) = 0) :
-    latticeDet Q' ≤ latticeDet Q_U := by
-  let V₁ := Submodule.span ℝ (tensorLattice S'' Q₁' : Set (E₁ ⊗[ℝ] E₂))
-  let K := Q_U ⊓ V₁.restrictScalars ℤ
-  change finrank ℤ K = 0 at hK0
-  let Mq := Q_U.map
-    ((V₁ᗮ.starProjection : (E₁ ⊗[ℝ] E₂) →L[ℝ] (E₁ ⊗[ℝ] E₂)).toLinearMap.restrictScalars ℤ)
-  let Q₂' := quotientLattice Q₁' Q'
-  obtain ⟨hrk_add, hdet_mul, _, hMq_le⟩ :=
-    tensorLattice_two_two_rk2_setup hQ₁'_sat hQU_le
-  change finrank ℤ K + finrank ℤ Mq = finrank ℤ Q_U at hrk_add
-  change latticeDet K * latticeDet Mq ≤ latticeDet Q_U at hdet_mul
-  have : DiscreteTopology Q_U :=
-    DiscreteTopology.of_subset (discreteTopology_tensorLattice S'' Q') hQU_le
-  have : DiscreteTopology K := DiscreteTopology.of_subset inferInstance inf_le_left
-  have : DiscreteTopology Q₂' := discreteTopology_quotientLattice hQ₁'_sat.left
-  have : DiscreteTopology Mq :=
-    DiscreteTopology.of_subset (discreteTopology_tensorLattice S'' Q₂') hMq_le
-  have hMq_rk : finrank ℤ Mq = 2 := by omega
-  have hMq_ne : Mq ≠ ⊥ := fun h => by rw [h, finrank_bot] at hMq_rk; omega
-  have hK_det : latticeDet K = 1 := by
-    let b0 : Basis (Fin 0) ℤ K := Module.finBasisOfFinrankEq ℤ K hK0
-    rw [latticeDet_eq_prod_norm_gramSchmidt b0, Fin.prod_univ_zero]
-  have hnd := (minNormalizedDet_tensorLattice_rank_one_right S'' Q₂' hQ₂'_rk).symm.le.trans
-    (minNormalizedDet_le_normalizedDet hMq_le hMq_ne)
-  rw [minNormalizedDet_eq_latticeDet_of_finrank_eq_one hQ₂'_rk] at hnd
-  have hnd_sq : latticeDet Q₂' ^ 2 ≤ latticeDet Mq := by
-    have hpow : normalizedDet Mq ^ 2 = latticeDet Mq := by
-      simpa [hMq_rk] using normalizedDet_pow_finrank (by omega : 0 < finrank ℤ Mq)
-    rw [← hpow]
-    exact pow_le_pow_left₀ (latticeDet_nonneg Q₂')
-      ((le_mul_of_one_le_left (latticeDet_nonneg Q₂') hS_min).trans hnd) 2
-  rw [hK_det, one_mul] at hdet_mul
-  calc latticeDet Q' = latticeDet Q₁' * latticeDet Q₂' := latticeDet_eq_mul_of_isSaturated hQ₁'_sat
-    _ ≤ latticeDet Q₂' * latticeDet Q₂' :=
-        mul_le_mul_of_nonneg_right hdet_le (latticeDet_nonneg Q₂')
-    _ = latticeDet Q₂' ^ 2 := (sq _).symm
-    _ ≤ latticeDet Mq := hnd_sq
-    _ ≤ latticeDet Q_U := hdet_mul
+    {S'' : Submodule ℤ E₁} {R : Submodule ℤ E₂} [DiscreteTopology S'']
+    [DiscreteTopology R] (hS_min : 1 ≤ minNormalizedDet S'') (hR : finrank ℤ R = 1)
+    {X : Submodule ℤ (E₁ ⊗[ℝ] E₂)} [DiscreteTopology X]
+    (hX : X ≤ tensorLattice S'' R) (hX0 : X ≠ ⊥) :
+    latticeDet R ^ finrank ℤ X ≤ latticeDet X := by
+  have hnd := (minNormalizedDet_tensorLattice_rank_one_right S'' R hR).symm.le.trans
+    (minNormalizedDet_le_normalizedDet hX hX0)
+  rw [minNormalizedDet_eq_latticeDet_of_finrank_eq_one hR] at hnd
+  exact pow_finrank_le_latticeDet hX0 (latticeDet_nonneg R)
+    ((le_mul_of_one_le_left (latticeDet_nonneg R) hS_min).trans hnd)
 
-/-- Rank-1 kernel filtration bound inside `S'' ⊗ Q'` when `1 ≤ nd_min S''`. -/
-private theorem tensorLattice_two_two_rk2_ge_of_ker_one {E₁ E₂ : Type*}
+/-- Rank-`≤ 1` kernel filtration bound inside `S'' ⊗ Q'` when `1 ≤ nd_min S''` and
+`det Q₁' ≤ det (quotientLattice Q₁' Q')`. -/
+private theorem tensorLattice_two_two_rk2_ge_of_ker_le_one {E₁ E₂ : Type*}
     [NormedAddCommGroup E₁] [InnerProductSpace ℝ E₁] [FiniteDimensional ℝ E₁]
     [NormedAddCommGroup E₂] [InnerProductSpace ℝ E₂] [FiniteDimensional ℝ E₂]
     {S'' : Submodule ℤ E₁} {Q₁' Q' : Submodule ℤ E₂}
     [DiscreteTopology S''] [IsZLattice ℝ S''] [DiscreteTopology Q']
     (hS_min : 1 ≤ minNormalizedDet S'') (hQ₁'_sat : IsSaturated Q₁' Q')
     (hQ₁'_rk : finrank ℤ Q₁' = 1) (hQ₂'_rk : finrank ℤ (quotientLattice Q₁' Q') = 1)
+    (hdet_le : latticeDet Q₁' ≤ latticeDet (quotientLattice Q₁' Q'))
     {Q_U : Submodule ℤ (E₁ ⊗[ℝ] E₂)} (hQU_le : Q_U ≤ tensorLattice S'' Q')
     (hQU_rk : finrank ℤ Q_U = 2)
-    (hK1 : finrank ℤ ((Q_U ⊓ (Submodule.span ℝ (tensorLattice S'' Q₁' :
-      Set (E₁ ⊗[ℝ] E₂))).restrictScalars ℤ : Submodule ℤ (E₁ ⊗[ℝ] E₂))) = 1) :
+    (hK_le : finrank ℤ ((Q_U ⊓ (Submodule.span ℝ (tensorLattice S'' Q₁' :
+      Set (E₁ ⊗[ℝ] E₂))).restrictScalars ℤ : Submodule ℤ (E₁ ⊗[ℝ] E₂))) ≤ 1) :
     latticeDet Q' ≤ latticeDet Q_U := by
   let V₁ := Submodule.span ℝ (tensorLattice S'' Q₁' : Set (E₁ ⊗[ℝ] E₂))
   let K := Q_U ⊓ V₁.restrictScalars ℤ
-  change finrank ℤ K = 1 at hK1
   let Mq := Q_U.map
     ((V₁ᗮ.starProjection : (E₁ ⊗[ℝ] E₂) →L[ℝ] (E₁ ⊗[ℝ] E₂)).toLinearMap.restrictScalars ℤ)
   let Q₂' := quotientLattice Q₁' Q'
-  obtain ⟨hrk_add, hdet_mul, hK_le, hMq_le⟩ :=
-    tensorLattice_two_two_rk2_setup hQ₁'_sat hQU_le
+  obtain ⟨hrk_add, hdet_mul, hK_sub, hMq_le⟩ := tensorLattice_two_two_rk2_setup hQ₁'_sat hQU_le
   change finrank ℤ K + finrank ℤ Mq = finrank ℤ Q_U at hrk_add
   change latticeDet K * latticeDet Mq ≤ latticeDet Q_U at hdet_mul
   have : DiscreteTopology Q₁' := DiscreteTopology.of_subset inferInstance hQ₁'_sat.left
@@ -487,88 +433,61 @@ private theorem tensorLattice_two_two_rk2_ge_of_ker_one {E₁ E₂ : Type*}
   have : DiscreteTopology K := DiscreteTopology.of_subset inferInstance inf_le_left
   have : DiscreteTopology Mq :=
     DiscreteTopology.of_subset (discreteTopology_tensorLattice S'' Q₂') hMq_le
-  have hMq_rk : finrank ℤ Mq = 1 := by omega
-  have hK_ne : K ≠ ⊥ := fun h => by rw [h, finrank_bot] at hK1; omega
-  have hMq_ne : Mq ≠ ⊥ := fun h => by rw [h, finrank_bot] at hMq_rk; omega
-  have hndK := (minNormalizedDet_tensorLattice_rank_one_right S'' Q₁' hQ₁'_rk).symm.le.trans
-    (minNormalizedDet_le_normalizedDet hK_le hK_ne)
-  have hndMq := (minNormalizedDet_tensorLattice_rank_one_right S'' Q₂' hQ₂'_rk).symm.le.trans
-    (minNormalizedDet_le_normalizedDet hMq_le hMq_ne)
-  rw [minNormalizedDet_eq_latticeDet_of_finrank_eq_one hQ₁'_rk] at hndK
-  rw [minNormalizedDet_eq_latticeDet_of_finrank_eq_one hQ₂'_rk] at hndMq
-  have h1 : latticeDet Q₁' ≤ latticeDet K := by
-    have h := normalizedDet_pow_finrank (by omega : 0 < finrank ℤ K)
-    rw [hK1, pow_one] at h
-    exact h ▸ (le_mul_of_one_le_left (latticeDet_nonneg Q₁') hS_min).trans hndK
-  have h2 : latticeDet Q₂' ≤ latticeDet Mq := by
-    have h := normalizedDet_pow_finrank (by omega : 0 < finrank ℤ Mq)
-    rw [hMq_rk, pow_one] at h
-    exact h ▸ (le_mul_of_one_le_left (latticeDet_nonneg Q₂') hS_min).trans hndMq
-  calc latticeDet Q' = latticeDet Q₁' * latticeDet Q₂' := latticeDet_eq_mul_of_isSaturated hQ₁'_sat
-    _ ≤ latticeDet K * latticeDet Mq :=
-        mul_le_mul h1 h2 (latticeDet_nonneg Q₂') (latticeDet_nonneg K)
-    _ ≤ latticeDet Q_U := hdet_mul
-
-/-- If a real scalar multiple of `s 0 ∧ s 1` belongs to `wedge2Lattice e L'`, where `s` is an
-`ℝ`-linearly independent `ℤ`-basis of `L'` with `s 0, s 1 ∈ S₃`, it lies in `wedge2Lattice e S₃`. -/
-private theorem wedge2Lattice_real_smul_basis01_mem
-    (e : OrthonormalBasis (Fin 4) ℝ E) {L' S₃ : Submodule ℤ E}
-    [DiscreteTopology L'] [IsZLattice ℝ L'] {s : Fin 4 → E} (hs_li : LinearIndependent ℝ s)
-    (hs_sp : Submodule.span ℤ (Set.range s) = L') (hs0 : s 0 ∈ S₃) (hs1 : s 1 ∈ S₃)
-    {t : ℝ} (ht_mem : t • wedgeVec e (s 0) (s 1) ∈ wedge2Lattice e L') :
-    t • wedgeVec e (s 0) (s 1) ∈ wedge2Lattice e S₃ := by
-  let bL' : Basis (Fin 4) ℤ L' :=
-    (Basis.span (int_linearIndependent hs_li)).map (LinearEquiv.ofEq _ _ hs_sp)
-  have hbL' (i : Fin 4) : (bL' i : E) = s i := by simp [bL']
-  have hspW : Submodule.span ℤ (Set.range (wedgeBasis e s)) = wedge2Lattice e L' := by
-    rw [wedge2Lattice_eq_span_wedgeBasis e bL']
-    simp only [hbL']
-  have ht_sp : t • wedgeVec e (s 0) (s 1) ∈ Submodule.span ℤ (Set.range (wedgeBasis e s)) :=
-    hspW ▸ ht_mem
-  obtain ⟨c, hc⟩ := (Submodule.mem_span_range_iff_exists_fun ℤ).mp ht_sp
-  let p01 : UpperPairs 4 := ⟨0, 1, by decide⟩
-  have hW_li : LinearIndependent ℝ (wedgeBasis e s) := by
-    simpa [hbL'] using wedgeBasis_linearIndependent_real e bL'
-  have hc' : ∑ p : UpperPairs 4, (c p : ℝ) • wedgeBasis e s p = t • wedgeBasis e s p01 := by
-    rw [show wedgeBasis e s p01 = wedgeVec e (s 0) (s 1) from rfl]
-    simpa only [← Int.cast_smul_eq_zsmul ℝ] using hc
-  have hc01 : ∑ p : UpperPairs 4,
-      ((c p : ℝ) - if p = p01 then t else 0) • wedgeBasis e s p = 0 := by
-    simp only [sub_smul, Finset.sum_sub_distrib, ite_smul, zero_smul, Finset.sum_ite_eq',
-      Finset.mem_univ, ite_true]
-    exact sub_eq_zero.mpr hc'
-  have ht_int : (c p01 : ℝ) = t :=
-    sub_eq_zero.mp (by simpa using Fintype.linearIndependent_iff.mp hW_li _ hc01 p01)
-  rw [← ht_int, Int.cast_smul_eq_zsmul]
-  exact Submodule.smul_mem _ (c p01) (wedgeVec_mem_wedge2Lattice e hs0 hs1)
+  have hK_le' : finrank ℤ K ≤ 1 := hK_le
+  rcases (by omega : finrank ℤ K = 0 ∨ finrank ℤ K = 1) with hK0 | hK1
+  · have hMq_rk : finrank ℤ Mq = 2 := by omega
+    have hMq_ne : Mq ≠ ⊥ := fun h => by rw [h, finrank_bot] at hMq_rk; omega
+    have hK_det : latticeDet K = 1 := by
+      let b0 : Basis (Fin 0) ℤ K := Module.finBasisOfFinrankEq ℤ K hK0
+      rw [latticeDet_eq_prod_norm_gramSchmidt b0, Fin.prod_univ_zero]
+    have h2 : latticeDet Q₂' ^ 2 ≤ latticeDet Mq :=
+      hMq_rk ▸ det_tensor_right_rk_one_le hS_min hQ₂'_rk hMq_le hMq_ne
+    calc latticeDet Q' = latticeDet Q₁' * latticeDet Q₂' :=
+          latticeDet_eq_mul_of_isSaturated hQ₁'_sat
+      _ ≤ latticeDet Q₂' * latticeDet Q₂' :=
+          mul_le_mul_of_nonneg_right hdet_le (latticeDet_nonneg Q₂')
+      _ = latticeDet Q₂' ^ 2 := (sq _).symm
+      _ ≤ latticeDet K * latticeDet Mq := by rw [hK_det, one_mul]; exact h2
+      _ ≤ latticeDet Q_U := hdet_mul
+  · have hMq_rk : finrank ℤ Mq = 1 := by omega
+    have hK_ne : K ≠ ⊥ := fun h => by rw [h, finrank_bot] at hK1; omega
+    have hMq_ne : Mq ≠ ⊥ := fun h => by rw [h, finrank_bot] at hMq_rk; omega
+    have h1 : latticeDet Q₁' ≤ latticeDet K := by
+      have h := det_tensor_right_rk_one_le hS_min hQ₁'_rk hK_sub hK_ne
+      rwa [hK1, pow_one] at h
+    have h2 : latticeDet Q₂' ≤ latticeDet Mq := by
+      have h := det_tensor_right_rk_one_le hS_min hQ₂'_rk hMq_le hMq_ne
+      rwa [hMq_rk, pow_one] at h
+    calc latticeDet Q' = latticeDet Q₁' * latticeDet Q₂' :=
+          latticeDet_eq_mul_of_isSaturated hQ₁'_sat
+      _ ≤ latticeDet K * latticeDet Mq :=
+          mul_le_mul h1 h2 (latticeDet_nonneg Q₂') (latticeDet_nonneg K)
+      _ ≤ latticeDet Q_U := hdet_mul
 
 /-- Lifting criterion along a rank-3 sublattice `S₃ ≤ L'`: if the cross-tensor quotient `Q_U`
 lies in `S' ⊗ Q₁'`, then `U ≤ wedge2Lattice e S₃`. -/
 private theorem wedge2Lattice_three_of_tensor_filtration [FiniteDimensional ℝ E]
     (e : OrthonormalBasis (Fin 4) ℝ E) {L' S S₃ : Submodule ℤ E}
-    [DiscreteTopology L'] [IsZLattice ℝ L'] (hsat : IsSaturated S L')
+    [DiscreteTopology L'] [IsZLattice ℝ L'] (hS_L' : S ≤ L')
     {s : Fin 4 → E} (hs_li : LinearIndependent ℝ s) (hs_sp : Submodule.span ℤ (Set.range s) = L')
     (hS_sp : Submodule.span ℤ (Set.range ![s 0, s 1]) = S)
     (hS_S₃ : S ≤ S₃) (hS₃_L' : S₃ ≤ L')
     {U : Submodule ℤ (Wedge2Space 4)} (hU : U ≤ wedge2Lattice e L')
     (hv0 : ∃ m : ℤ, m ≠ 0 ∧ m • wedgeVec e (s 0) (s 1) ∈ U)
+    {Q_U : Submodule ℤ (Submodule.span ℝ (S : Set E) ⊗[ℝ]
+      Submodule.span ℝ ((quotientLattice S L' : Submodule ℤ E) : Set E))}
     (hQU :
       let S_sub := Submodule.span ℝ (S : Set E)
       let Q := quotientLattice S L'
       let Q_sub := Submodule.span ℝ (Q : Set E)
-      have hQS : Q_sub ≤ S_subᗮ := by
-        dsimp only [Q_sub, Q]
-        rw [span_quotientLattice hsat.left]
-        exact inf_le_right
+      have hQS : Q_sub ≤ S_subᗮ := (span_quotientLattice hS_L').le.trans inf_le_right
       let Q₁_in_Q : Submodule ℤ Q_sub :=
         (quotientLattice S S₃).comap (Q_sub.subtype.restrictScalars ℤ)
       let φ := tensorWedgeIsometry e hQS
       let U₁ := U ⊓ (Submodule.span ℝ ({wedgeVec e (s 0) (s 1)} :
         Set (Wedge2Space 4))).restrictScalars ℤ
-      ((quotientLattice U₁ U).comap (φ.toLinearMap.restrictScalars ℤ)).map
-          (φ.toLinearMap.restrictScalars ℤ) = quotientLattice U₁ U ∧
-        (quotientLattice U₁ U).comap (φ.toLinearMap.restrictScalars ℤ) ≤
-          tensorLattice (restrictToSpan S) Q₁_in_Q) :
+      Q_U.map (φ.toLinearMap.restrictScalars ℤ) = quotientLattice U₁ U ∧
+        Q_U ≤ tensorLattice (restrictToSpan S) Q₁_in_Q) :
     U ≤ wedge2Lattice e S₃ := by
   let S_sub := Submodule.span ℝ (S : Set E)
   let W₁ := Submodule.span ℝ ({wedgeVec e (s 0) (s 1)} : Set (Wedge2Space 4))
@@ -594,16 +513,6 @@ private theorem wedge2Lattice_three_of_tensor_filtration [FiniteDimensional ℝ 
     add_mem (wedgeVec_mem_wedge2Lattice e (hS_S₃ hs0_S) hn₁)
       (wedgeVec_mem_wedge2Lattice e (hS_S₃ hs1_S) hn₂)
   have hdiff_W₁ : u - base ∈ W₁ := by
-    have hPdiff (x : E) (hx : x ∈ S_sub) (n : E) :
-        wedgeVec e x (S_subᗮ.starProjection n) - wedgeVec e x n ∈ W₁ := by
-      rw [sub_eq_add_neg, ← wedgeVec_neg_right, ← wedgeVec_add_right, ← sub_eq_add_neg]
-      have hyn : S_subᗮ.starProjection n - n ∈ S_sub := by
-        have h := S_subᗮ.sub_starProjection_mem_orthogonal n
-        rw [Submodule.orthogonal_orthogonal] at h
-        have hneg := Submodule.neg_mem S_sub h
-        rwa [neg_sub] at hneg
-      exact wedge_mem_span_of_mem_span_two e (s 0) (s 1) x (S_subᗮ.starProjection n - n)
-        (hS_sub ▸ hx) (hS_sub ▸ hyn)
     have hproj_eq : W₁ᗮ.starProjection u =
         wedgeVec e (s 0) (y₁ : E) + wedgeVec e (s 1) (y₂ : E) := by
       simpa [map_add, tensorWedgeIsometry_tmul] using hX_eq.symm
@@ -617,14 +526,16 @@ private theorem wedge2Lattice_three_of_tensor_filtration [FiniteDimensional ℝ 
       conv_lhs => rw [← Submodule.starProjection_add_starProjection_orthogonal (K := W₁) u]
       abel
     exact h2 ▸ add_mem (Submodule.starProjection_apply_mem W₁ u)
-      (hsub_add ▸ add_mem (hPdiff (s 0) s'0.property n₁) (hPdiff (s 1) s'1.property n₂))
+      (hsub_add ▸ add_mem (wedgeVec_starProjection_sub_mem e hS_sub s'0.property n₁)
+        (wedgeVec_starProjection_sub_mem e hS_sub s'1.property n₂))
   obtain ⟨t, ht⟩ := Submodule.mem_span_singleton.mp hdiff_W₁
   have ht_mem : t • wedgeVec e (s 0) (s 1) ∈ wedge2Lattice e L' := ht ▸ sub_mem (hU huU)
     (Submodule.span_mono (Set.image2_subset (fun _ hx => hS₃_L' hx) fun _ hy => hS₃_L' hy)
       hbase_mem)
+  have ht_S := (wedge2Lattice_pair_det_le e hs_li hs_sp hS_sp _ ht_mem
+    (Submodule.mem_span_singleton.mpr ⟨t, rfl⟩)).1
   rw [show u = base + t • wedgeVec e (s 0) (s 1) from by rw [ht]; abel]
-  exact add_mem hbase_mem
-    (wedge2Lattice_real_smul_basis01_mem e hs_li hs_sp (hS_S₃ hs0_S) (hS_S₃ hs1_S) ht_mem)
+  exact add_mem hbase_mem (Submodule.span_mono (Set.image2_subset hS_S₃ hS_S₃) ht_S)
 
 end RankFourHelpers
 
@@ -679,15 +590,94 @@ private theorem wedge4_rk2_cross_matrix {N S : Submodule ℤ E}
 factoring `X = x' ⊗ₜ y'` bounds `‖x'‖` via `rk 1` and `det S * ‖y'‖` via `rk 3`. -/
 private theorem wedge4_rk2_cross_singular {N S : Submodule ℤ E}
     (hSN : S ≤ N) {s : Fin 4 → E} (hs_li : LinearIndependent ℝ s)
-    (hs_sp : Submodule.span ℤ (Set.range s) = N)
     (hS_sp : Submodule.span ℤ (Set.range ![s 0, s 1]) = S) {D : ℝ}
     (hrk1 : ∀ W ≤ N, W ≠ ⊥ → finrank ℤ W = 1 → 1 ≤ latticeDet W)
     (hrk3 : ∀ W ≤ N, finrank ℤ W = 3 → D ^ 2 ≤ latticeDet W)
     {U : Submodule ℤ (Wedge2Space 4)} {dQ : ℝ}
+    {x' : Submodule.span ℝ (S : Set E)} {n₀ : E} (hx'_mem : (x' : E) ∈ N) (hx'0 : (x' : E) ≠ 0)
+    (hn₀ : n₀ ∈ N) (hX0 : (x' ⊗ₜ[ℝ] (⟨(Submodule.span ℝ (S : Set E))ᗮ.starProjection n₀,
+      Submodule.subset_span ⟨n₀, hn₀, rfl⟩⟩ :
+        Submodule.span ℝ ((quotientLattice S N : Submodule ℤ E) : Set E))) ≠ 0)
+    (hX_norm : dQ = ‖x'‖ * ‖(Submodule.span ℝ (S : Set E))ᗮ.starProjection n₀‖)
+    (hdet_mul : latticeDet S * dQ ≤ latticeDet U) :
+    D ^ 2 ≤ latticeDet U := by
+  let y := (Submodule.span ℝ (S : Set E))ᗮ.starProjection n₀
+  have hy0 : y ≠ 0 := fun h => hX0 (by
+    have hy' : (⟨y, Submodule.subset_span ⟨n₀, hn₀, rfl⟩⟩ :
+        Submodule.span ℝ ((quotientLattice S N : Submodule ℤ E) : Set E)) = 0 := Subtype.ext h
+    rw [hy', tmul_zero])
+  have hx_ge : 1 ≤ ‖x'‖ := by
+    let Lx := Submodule.span ℤ ({(x' : E)} : Set E)
+    have hLx_le : Lx ≤ N := (Submodule.span_singleton_le_iff_mem _ N).mpr hx'_mem
+    have hli_x : LinearIndependent ℝ (fun _ : Fin 1 => (x' : E)) :=
+      linearIndependent_unique_iff.mpr hx'0
+    have hsp_x : Submodule.span ℤ (Set.range fun _ : Fin 1 => (x' : E)) = Lx := by
+      rw [Set.range_const]
+    have : DiscreteTopology Lx := hsp_x ▸ discreteTopology_span_int hli_x
+    have hrk : finrank ℤ Lx = 1 := by
+      rw [finrank_eq_finrank_span, Submodule.span_span_of_tower, finrank_span_singleton hx'0]
+    have h1 := hrk1 Lx hLx_le (by simpa [Lx] using hx'0) hrk
+    rwa [← normalizedDet_eq_of_finrank_eq_one hrk, normalizedDet_span_singleton hx'0] at h1
+  obtain ⟨_, hM_rk, hM_det⟩ := latticeDet_span_three_with_proj
+    ((by ext i; fin_cases i <;> rfl : s ∘ ![0, 1] = ![s 0, s 1]) ▸
+      hs_li.comp ![0, 1] (by decide)) hS_sp hy0
+  have hM_le : Submodule.span ℤ (Set.range ![s 0, s 1, n₀]) ≤ N :=
+    Submodule.span_le.mpr (Set.range_subset_iff.mpr fun i => match i with
+      | 0 => hSN (hS_sp ▸ Submodule.subset_span ⟨0, rfl⟩)
+      | 1 => hSN (hS_sp ▸ Submodule.subset_span ⟨1, rfl⟩)
+      | 2 => hn₀)
+  have hMy : D ^ 2 ≤ latticeDet S * ‖y‖ := hM_det ▸ hrk3 _ hM_le hM_rk
+  calc D ^ 2 = 1 * D ^ 2 := (one_mul _).symm
+    _ ≤ ‖x'‖ * (latticeDet S * ‖y‖) := mul_le_mul hx_ge hMy (sq_nonneg D) (norm_nonneg x')
+    _ = latticeDet S * dQ := by rw [hX_norm]; ring
+    _ ≤ latticeDet U := hdet_mul
+
+private structure RankFourAssumptions (N : Submodule ℤ E) (D : ℝ) : Prop where
+  one_le_D : 1 ≤ D
+  pow_le_det : D ^ 3 ≤ latticeDet N
+  rk1 : ∀ W ≤ N, W ≠ ⊥ → finrank ℤ W = 1 → 1 ≤ latticeDet W
+  rk2 : ∀ W ≤ N, finrank ℤ W = 2 → D ≤ latticeDet W
+  rk3 : ∀ W ≤ N, finrank ℤ W = 3 → D ^ 2 ≤ latticeDet W
+
+private theorem wedge4_rk1 (e : OrthonormalBasis (Fin 4) ℝ E)
+    {N : Submodule ℤ E} [DiscreteTopology N] [IsZLattice ℝ N]
+    {D : ℝ} (hA : RankFourAssumptions N D) {U : Submodule ℤ (Wedge2Space 4)}
+    [DiscreteTopology U] (hU : U ≤ wedge2Lattice e N) (hU1 : finrank ℤ U = 1) :
+    D ≤ latticeDet U := by
+  let bU : Basis (Fin 1) ℤ U := (Module.finBasis ℤ U).reindex (finCongr hU1)
+  let w : Wedge2Space 4 := bU 0
+  have hwN : w ∈ wedge2Lattice e N := hU (bU 0).property
+  have hw0 : w ≠ 0 := fun h => bU.ne_zero 0 (Subtype.ext h)
+  have hDet : latticeDet U = ‖w‖ := latticeDet_eq_norm_of_basis_one bU
+  by_cases hk : kleinQ w = 0
+  · obtain ⟨S, s, m, hsat, hs_li, _, hS_sp, hS_rk, hm0, hw_eq⟩ :=
+      decomposable_of_kleinQ_eq_zero e hwN hw0 hk
+    have hm1 : (1 : ℝ) ≤ |(m : ℝ)| := by exact_mod_cast Int.one_le_abs hm0
+    have hS_det : latticeDet S = ‖wedgeVec e (s 0) (s 1)‖ :=
+      hS_sp ▸ latticeDet_pair_eq_norm_wedgeVec e
+        ((by ext i; fin_cases i <;> rfl : s ∘ ![0, 1] = ![s 0, s 1]) ▸
+          hs_li.comp ![0, 1] (by decide))
+    have hnorm_ge : latticeDet S ≤ ‖w‖ := by
+      rw [hw_eq, ← Int.cast_smul_eq_zsmul ℝ, norm_smul, Real.norm_eq_abs, hS_det]
+      exact le_mul_of_one_le_left (norm_nonneg _) hm1
+    exact (hA.rk2 S hsat.left hS_rk).trans (hDet ▸ hnorm_ge)
+  · have hq1 := abs_kleinQ_mem_ge_latticeDet e hwN hk
+    have hq2 := abs_kleinQ_le w
+    have hD2 : D ^ 2 ≤ ‖w‖ ^ 2 := by nlinarith [hA.one_le_D, hA.pow_le_det, sq_nonneg (D - 1)]
+    rw [hDet]
+    exact (sq_le_sq₀ (by linarith [hA.one_le_D]) (norm_nonneg w)).mp hD2
+
+private theorem wedge4_rk2_cross_nonsingular (e : OrthonormalBasis (Fin 4) ℝ E)
+    {N S : Submodule ℤ E}
+    {D : ℝ} (hD1 : 1 ≤ D) (hN_pow : D ^ 3 ≤ latticeDet N) (hS_det : D ≤ latticeDet S)
+    {s : Fin 4 → E} (hs_li : LinearIndependent ℝ s) (hs_sp : Submodule.span ℤ (Set.range s) = N)
+    (hS_sp : Submodule.span ℤ (Set.range ![s 0, s 1]) = S) {U : Submodule ℤ (Wedge2Space 4)}
+    {hQS : Submodule.span ℝ ((quotientLattice S N : Submodule ℤ E) : Set E) ≤
+      (Submodule.span ℝ (S : Set E))ᗮ}
     {X : Submodule.span ℝ (S : Set E) ⊗[ℝ]
       Submodule.span ℝ ((quotientLattice S N : Submodule ℤ E) : Set E)}
-    (hX_norm : dQ = ‖X‖) (hX0 : X ≠ 0) (hdet_mul : latticeDet S * dQ ≤ latticeDet U)
-    (A : Fin 2 → Fin 2 → ℤ) (hdetA : A 0 0 * A 1 1 - A 0 1 * A 1 0 = 0)
+    (dQ : ℝ) (hdQ_eq : dQ = ‖X‖) (hdet_mul : latticeDet S * dQ ≤ latticeDet U)
+    {A : Fin 2 → Fin 2 → ℤ} (hdetA : A 0 0 * A 1 1 - A 0 1 * A 1 0 ≠ 0)
     (hX_eq : X =
       A 0 0 • (⟨s 0, Submodule.subset_span (hS_sp ▸ Submodule.subset_span ⟨0, rfl⟩)⟩ ⊗ₜ[ℝ]
         ⟨(Submodule.span ℝ (S : Set E))ᗮ.starProjection (s 2),
@@ -702,110 +692,30 @@ private theorem wedge4_rk2_cross_singular {N S : Submodule ℤ E}
         ⟨(Submodule.span ℝ (S : Set E))ᗮ.starProjection (s 3),
           Submodule.subset_span ⟨s 3, hs_sp ▸ Submodule.subset_span ⟨3, rfl⟩, rfl⟩⟩)) :
     D ^ 2 ≤ latticeDet U := by
-  let S_sub := Submodule.span ℝ (S : Set E)
-  let Q_sub := Submodule.span ℝ ((quotientLattice S N : Submodule ℤ E) : Set E)
-  have hs0_S : s 0 ∈ S := hS_sp ▸ Submodule.subset_span ⟨0, rfl⟩
-  have hs1_S : s 1 ∈ S := hS_sp ▸ Submodule.subset_span ⟨1, rfl⟩
-  have hs2_N : s 2 ∈ N := hs_sp ▸ Submodule.subset_span ⟨2, rfl⟩
-  have hs3_N : s 3 ∈ N := hs_sp ▸ Submodule.subset_span ⟨3, rfl⟩
-  let s'0 : S_sub := ⟨s 0, Submodule.subset_span hs0_S⟩
-  let s'1 : S_sub := ⟨s 1, Submodule.subset_span hs1_S⟩
-  let q'2 : Q_sub := ⟨S_subᗮ.starProjection (s 2), Submodule.subset_span ⟨s 2, hs2_N, rfl⟩⟩
-  let q'3 : Q_sub := ⟨S_subᗮ.starProjection (s 3), Submodule.subset_span ⟨s 3, hs3_N, rfl⟩⟩
-  obtain ⟨x, y, hAxy⟩ := int_mat2_factor_of_det_eq_zero A hdetA
-  let x' : S_sub := x 0 • s'0 + x 1 • s'1
-  let y' : Q_sub := y 0 • q'2 + y 1 • q'3
-  have hX_tmul : X = x' ⊗ₜ[ℝ] y' := by
-    rw [hX_eq]
-    simp only [x', y', hAxy, ← Int.cast_smul_eq_zsmul ℝ, add_tmul, tmul_add, smul_tmul,
-      tmul_smul, Int.cast_mul]
-    module
-  have hx'0 : (x' : E) ≠ 0 :=
-    fun h => hX0 (hX_tmul.trans (by rw [show x' = 0 from Subtype.ext h, zero_tmul]))
-  have hy'0 : (y' : E) ≠ 0 :=
-    fun h => hX0 (hX_tmul.trans (by rw [show y' = 0 from Subtype.ext h, tmul_zero]))
-  have hx'_mem : (x' : E) ∈ N := hSN (add_mem (S.smul_mem _ hs0_S) (S.smul_mem _ hs1_S))
-  have hx_ge : 1 ≤ ‖x'‖ := by
-    have hli : LinearIndependent ℝ (fun _ : Fin 1 => (x' : E)) :=
-      linearIndependent_unique_iff.mpr hx'0
-    have hrg : Set.range (fun _ : Fin 1 => (x' : E)) = {(x' : E)} := Set.range_const
-    let Lx := Submodule.span ℤ ({(x' : E)} : Set E)
-    have : DiscreteTopology Lx :=
-      (congrArg (fun s : Set E => DiscreteTopology (Submodule.span ℤ s)) hrg).mp
-        (discreteTopology_span_int hli)
-    have hrk : finrank ℤ Lx = 1 := by
-      rw [finrank_eq_finrank_span, Submodule.span_span_of_tower, ← hrg, finrank_span_eq_card hli,
-        Fintype.card_fin]
-    have h1 := hrk1 Lx ((Submodule.span_singleton_le_iff_mem _ N).mpr hx'_mem)
-      (by simpa [Lx] using hx'0) hrk
-    have h3 := normalizedDet_pow_finrank (hrk.symm ▸ Nat.zero_lt_one : 0 < finrank ℤ Lx)
-    rw [hrk, pow_one, normalizedDet_span_singleton hx'0] at h3
-    change 1 ≤ ‖(x' : E)‖
-    linarith
-  let n₀ : E := y 0 • s 2 + y 1 • s 3
-  have hy'_proj : S_subᗮ.starProjection n₀ = (y' : E) := by
-    simp only [n₀, y', Submodule.coe_add, SetLike.val_smul, ← Int.cast_smul_eq_zsmul ℝ,
-      map_add, map_smul, q'2, q'3]
-  obtain ⟨_, hM_rk, hM_det⟩ := latticeDet_span_three_with_proj
-    (linearIndependent_pair_of_four hs_li) hS_sp (hy'_proj.symm ▸ hy'0)
-  have hM_le : Submodule.span ℤ (Set.range ![s 0, s 1, n₀]) ≤ N :=
-    Submodule.span_le.mpr (Set.range_subset_iff.mpr fun i => match i with
-      | 0 => hSN hs0_S | 1 => hSN hs1_S | 2 => add_mem (N.smul_mem _ hs2_N) (N.smul_mem _ hs3_N))
-  have hMy : D ^ 2 ≤ latticeDet S * ‖y'‖ := by
-    change D ^ 2 ≤ latticeDet S * ‖(y' : E)‖
-    rw [← hy'_proj, ← hM_det]
-    exact hrk3 _ hM_le hM_rk
-  calc D ^ 2 = 1 * D ^ 2 := (one_mul _).symm
-    _ ≤ ‖x'‖ * (latticeDet S * ‖y'‖) :=
-        mul_le_mul hx_ge hMy (sq_nonneg D) (norm_nonneg x')
-    _ = latticeDet S * ‖X‖ := by rw [hX_tmul, TensorProduct.norm_tmul]; ring
-    _ = latticeDet S * dQ := by rw [hX_norm]
-    _ ≤ latticeDet U := hdet_mul
-
-private structure RankFourAssumptions (N : Submodule ℤ E) (D : ℝ) : Prop where
-  one_le_D : 1 ≤ D
-  pow_le_det : D ^ 3 ≤ latticeDet N
-  rk1 : ∀ W ≤ N, W ≠ ⊥ → finrank ℤ W = 1 → 1 ≤ latticeDet W
-  rk2 : ∀ W ≤ N, finrank ℤ W = 2 → D ≤ latticeDet W
-  rk3 : ∀ W ≤ N, finrank ℤ W = 3 → D ^ 2 ≤ latticeDet W
-
-private theorem latticeDet_finrank_one {E' : Type*} [NormedAddCommGroup E']
-    [InnerProductSpace ℝ E'] {U : Submodule ℤ E'} (b : Basis (Fin 1) ℤ U) :
-    latticeDet U = ‖(b 0 : E')‖ := by
-  rw [latticeDet_eq_sqrt_det_gram b, Matrix.det_fin_one, Matrix.gram_apply,
-    real_inner_self_eq_norm_sq, Real.sqrt_sq (norm_nonneg _)]
-
-private theorem wedge4_rk1 (e : OrthonormalBasis (Fin 4) ℝ E)
-    {N : Submodule ℤ E} [DiscreteTopology N] [IsZLattice ℝ N] (hN : finrank ℤ N = 4)
-    {D : ℝ} (hA : RankFourAssumptions N D) {U : Submodule ℤ (Wedge2Space 4)}
-    [DiscreteTopology U] (hU : U ≤ wedge2Lattice e N) (hU1 : finrank ℤ U = 1) :
-    D ≤ latticeDet U := by
-  let bU : Basis (Fin 1) ℤ U := (Module.finBasis ℤ U).reindex (finCongr hU1)
-  let w : Wedge2Space 4 := bU 0
-  have hwN : w ∈ wedge2Lattice e N := hU (bU 0).property
-  have hw0 : w ≠ 0 := fun h => bU.ne_zero 0 (Subtype.ext h)
-  have hDet : latticeDet U = ‖w‖ := latticeDet_finrank_one bU
-  by_cases hk : kleinQ w = 0
-  · obtain ⟨S, s, m, hsat, hs_li, _, hS_sp, hS_rk, hm0, hw_eq⟩ :=
-      decomposable_of_kleinQ_eq_zero e hN hwN hw0 hk
-    have hm1 : (1 : ℝ) ≤ |(m : ℝ)| := by exact_mod_cast Int.one_le_abs hm0
-    have hS_det : latticeDet S = ‖wedgeVec e (s 0) (s 1)‖ :=
-      hS_sp ▸ latticeDet_pair_eq_norm_wedgeVec e (linearIndependent_pair_of_four hs_li)
-    have hnorm_ge : latticeDet S ≤ ‖w‖ := by
-      rw [hw_eq, ← Int.cast_smul_eq_zsmul ℝ, norm_smul, Real.norm_eq_abs, hS_det]
-      exact le_mul_of_one_le_left (norm_nonneg _) hm1
-    exact (hA.rk2 S hsat.left hS_rk).trans (hDet ▸ hnorm_ge)
-  · have hq1 := abs_kleinQ_mem_ge_latticeDet e hN hwN hk
-    have hq2 := abs_kleinQ_le w
-    have hD2 : D ^ 2 ≤ ‖w‖ ^ 2 := by
-      nlinarith [hA.one_le_D, hA.pow_le_det, sq_nonneg (D - 1)]
-    rw [hDet]
-    exact (sq_le_sq₀ (by linarith [hA.one_le_D]) (norm_nonneg w)).mp hD2
+  let bN : Basis (Fin 4) ℤ N :=
+    (Basis.span (hs_li.restrict_scalars' ℤ)).map (LinearEquiv.ofEq _ _ hs_sp)
+  let φ := tensorWedgeIsometry e hQS
+  have hkq : latticeDet N ≤ |kleinQ (φ X)| := by
+    rw [congrArg kleinQ (congrArg φ hX_eq), kleinQ_tensorWedge_det e hs_sp hS_sp A, abs_mul,
+      abs_neg, ← show (fun i => (bN i : E)) = s from funext fun i => by simp [bN],
+      lattice_toMatrix_det_eq_latticeDet e bN]
+    exact le_mul_of_one_le_right (latticeDet_nonneg N) (by exact_mod_cast Int.one_le_abs hdetA)
+  have hX_sq : 2 * D ^ 3 ≤ ‖X‖ ^ 2 := by
+    have hle := hkq.trans (abs_kleinQ_le (φ X))
+    rw [φ.norm_map] at hle
+    nlinarith [hD1, hN_pow]
+  have hU_ge : D * ‖X‖ ≤ latticeDet U :=
+    (mul_le_mul_of_nonneg_right hS_det (norm_nonneg X)).trans (hdQ_eq ▸ hdet_mul)
+  have hsq : (D ^ 2) ^ 2 ≤ (D * ‖X‖) ^ 2 := by
+    rw [mul_pow]
+    nlinarith [hD1, hX_sq, sq_nonneg D]
+  exact (sq_le_sq₀ (sq_nonneg D) (latticeDet_nonneg U)).mp
+    (hsq.trans (pow_le_pow_left₀ (mul_nonneg (zero_le_one.trans hD1) (norm_nonneg X)) hU_ge 2))
 
 /-- Cross-tensor rank-2 exterior-square lower bound when the `kleinB`-Gram determinant on `U`
 vanishes (`det G = 0`). -/
 private theorem wedge4_rk2_cross (e : OrthonormalBasis (Fin 4) ℝ E)
-    {N : Submodule ℤ E} [DiscreteTopology N] [IsZLattice ℝ N] (hN : finrank ℤ N = 4)
+    {N : Submodule ℤ E} [DiscreteTopology N] [IsZLattice ℝ N]
     {D : ℝ} (hD1 : 1 ≤ D) (hN_pow : D ^ 3 ≤ latticeDet N)
     (hrk1 : ∀ W ≤ N, W ≠ ⊥ → finrank ℤ W = 1 → 1 ≤ latticeDet W)
     (hrk2 : ∀ W ≤ N, finrank ℤ W = 2 → D ≤ latticeDet W)
@@ -814,114 +724,84 @@ private theorem wedge4_rk2_cross (e : OrthonormalBasis (Fin 4) ℝ E)
     (hU2 : finrank ℤ U = 2) (bU : Basis (Fin 2) ℤ U)
     (hdet : (Matrix.of fun i j => kleinB (bU i : Wedge2Space 4) (bU j : Wedge2Space 4)).det = 0) :
     D ^ 2 ≤ latticeDet U := by
-  obtain ⟨w₀, hw₀U, hw₀0, hq₀, horth⟩ := exists_null_int_of_kleinB_det_eq_zero e hN hU bU hdet
+  obtain ⟨w₀, hw₀U, hw₀0, hq₀, horth⟩ := exists_null_int_of_kleinB_det_eq_zero e hU bU hdet
   obtain ⟨S, s, m, hsat, hs_li, hs_sp, hS_sp, hS_rk, hm0, hw₀_eq⟩ :=
-    decomposable_of_kleinQ_eq_zero e hN (hU hw₀U) hw₀0 hq₀
-  obtain ⟨_, _, _, hQU_le, _, hQU_rk, hdet_mul⟩ := wedgeCross_decomp e hsat hs_li hs_sp hS_sp hU
+    decomposable_of_kleinQ_eq_zero e (hU hw₀U) hw₀0 hq₀
+  obtain ⟨_, _, _, hQU_le, _, hQU_rk, hdet_mul⟩ := wedgeCross_decomp e hs_li hs_sp hS_sp hU
     (fun u hu => (mul_eq_zero.mp (by
       simpa [hw₀_eq, ← Int.cast_smul_eq_zsmul ℝ, kleinB_smul_left] using horth u hu)).resolve_left
-      (Int.cast_ne_zero.mpr hm0))
-    ⟨m, hm0, hw₀_eq ▸ hw₀U⟩
+      (Int.cast_ne_zero.mpr hm0)) ⟨m, hm0, hw₀_eq ▸ hw₀U⟩
   let S_sub := Submodule.span ℝ (S : Set E)
   let Q := quotientLattice S N
   let Q_sub := Submodule.span ℝ (Q : Set E)
   have hQS : Q_sub ≤ S_subᗮ := (span_quotientLattice hsat.left).le.trans inf_le_right
-  let φ := tensorWedgeIsometry e hQS
-  let U₁ := U ⊓ (Submodule.span ℝ ({wedgeVec e (s 0) (s 1)} :
-    Set (Wedge2Space 4))).restrictScalars ℤ
-  let Q_U := (quotientLattice U₁ U).comap (φ.toLinearMap.restrictScalars ℤ)
+  let Q_U := (quotientLattice (U ⊓ (Submodule.span ℝ ({wedgeVec e (s 0) (s 1)} :
+    Set (Wedge2Space 4))).restrictScalars ℤ) U).comap
+    ((tensorWedgeIsometry e hQS).toLinearMap.restrictScalars ℤ)
   have : DiscreteTopology Q := discreteTopology_quotientLattice hsat.left
   have : DiscreteTopology S := DiscreteTopology.of_subset inferInstance hsat.left
   have : DiscreteTopology (restrictToSpan S) := discreteTopology_restrictToSpan S
   have : DiscreteTopology (restrictToSpan Q) := discreteTopology_restrictToSpan Q
-  have : DiscreteTopology (tensorLattice (restrictToSpan S) (restrictToSpan Q)) :=
-    discreteTopology_tensorLattice _ _
-  have : DiscreteTopology Q_U := DiscreteTopology.of_subset inferInstance hQU_le
-  have hQU1 : finrank ℤ Q_U = 1 := by change finrank ℤ Q_U + 1 = finrank ℤ U at hQU_rk; omega
+  have : DiscreteTopology Q_U :=
+    DiscreteTopology.of_subset (discreteTopology_tensorLattice _ _) hQU_le
+  have hQU1 : finrank ℤ Q_U = 1 := Nat.succ_injective (by simpa [hU2] using hQU_rk)
   let bQ : Basis (Fin 1) ℤ Q_U := (Module.finBasis ℤ Q_U).reindex (finCongr hQU1)
-  let X : S_sub ⊗[ℝ] Q_sub := bQ 0
-  have hX_norm : latticeDet Q_U = ‖X‖ := latticeDet_finrank_one bQ
-  have hX0 : X ≠ 0 := fun h => bQ.ne_zero 0 (Subtype.ext h)
+  have hX0 : (bQ 0 : S_sub ⊗[ℝ] Q_sub) ≠ 0 := fun h => bQ.ne_zero 0 (Subtype.ext h)
   obtain ⟨A, hX_eq⟩ := wedge4_rk2_cross_matrix hs_li hs_sp hS_sp (hQU_le (bQ 0).property)
   by_cases hdetA : A 0 0 * A 1 1 - A 0 1 * A 1 0 = 0
-  · exact wedge4_rk2_cross_singular hsat.left hs_li hs_sp hS_sp hrk1 hrk3 hX_norm hX0
-      hdet_mul A hdetA hX_eq
-  · let bN : Basis (Fin 4) ℤ N :=
-      (Basis.span (int_linearIndependent hs_li)).map (LinearEquiv.ofEq _ _ hs_sp)
-    have hbN (i : Fin 4) : (bN i : E) = s i := by simp [bN]
-    have hnorm_det : |(e.toBasis.toMatrix s).det| = latticeDet N := by
-      simpa [hbN] using lattice_toMatrix_det_eq_latticeDet e bN
-    have hkq : latticeDet N ≤ |kleinQ (φ X)| := by
-      have hXq := congrArg kleinQ (congrArg φ hX_eq)
-      dsimp only [φ] at hXq ⊢
-      rw [hXq, kleinQ_tensorWedge_det e hsat hs_sp hS_sp A, abs_mul, abs_neg, hnorm_det]
-      exact le_mul_of_one_le_right (latticeDet_nonneg N) (by exact_mod_cast Int.one_le_abs hdetA)
-    have hX_sq : 2 * D ^ 3 ≤ ‖X‖ ^ 2 := by
-      have hle := hkq.trans (abs_kleinQ_le (φ X))
-      rw [φ.norm_map] at hle
-      nlinarith [hD1, hN_pow]
-    have hU_ge : D * ‖X‖ ≤ latticeDet U :=
-      (mul_le_mul_of_nonneg_right (hrk2 S hsat.left hS_rk) (norm_nonneg X)).trans
-        (hX_norm ▸ hdet_mul)
-    have hD4 : (D ^ 2) ^ 2 ≤ latticeDet U ^ 2 := by
-      calc (D ^ 2) ^ 2 = D ^ 4 * 1 := by ring
-        _ ≤ D ^ 4 * (2 * D) := mul_le_mul_of_nonneg_left (by linarith) (pow_nonneg (by linarith) 4)
-        _ = D ^ 2 * (2 * D ^ 3) := by ring
-        _ ≤ D ^ 2 * ‖X‖ ^ 2 := mul_le_mul_of_nonneg_left hX_sq (sq_nonneg D)
-        _ = (D * ‖X‖) ^ 2 := by ring
-        _ ≤ latticeDet U ^ 2 :=
-            pow_le_pow_left₀ (mul_nonneg (by linarith) (norm_nonneg X)) hU_ge 2
-    exact (sq_le_sq₀ (sq_nonneg D) (latticeDet_nonneg U)).mp hD4
+  · obtain ⟨x, y, hAxy⟩ := int_mat2_factor_of_det_eq_zero A hdetA
+    have hs0 : s 0 ∈ S := hS_sp ▸ Submodule.subset_span ⟨0, rfl⟩
+    have hs1 : s 1 ∈ S := hS_sp ▸ Submodule.subset_span ⟨1, rfl⟩
+    have hs2 : s 2 ∈ N := hs_sp ▸ Submodule.subset_span ⟨2, rfl⟩
+    have hs3 : s 3 ∈ N := hs_sp ▸ Submodule.subset_span ⟨3, rfl⟩
+    let x' : S_sub :=
+      x 0 • ⟨s 0, Submodule.subset_span hs0⟩ + x 1 • ⟨s 1, Submodule.subset_span hs1⟩
+    let y' : Q_sub := y 0 • ⟨S_subᗮ.starProjection (s 2), Submodule.subset_span ⟨s 2, hs2, rfl⟩⟩ +
+      y 1 • ⟨S_subᗮ.starProjection (s 3), Submodule.subset_span ⟨s 3, hs3, rfl⟩⟩
+    have hX_tmul : (bQ 0 : S_sub ⊗[ℝ] Q_sub) = x' ⊗ₜ[ℝ] y' := by
+      rw [hX_eq]
+      simp only [x', y', hAxy, ← Int.cast_smul_eq_zsmul ℝ, add_tmul, tmul_add,
+        smul_tmul, tmul_smul, Int.cast_mul]
+      module
+    have hx'0 : (x' : E) ≠ 0 :=
+      fun h => hX0 (hX_tmul.trans (by rw [show x' = 0 from Subtype.ext h, zero_tmul]))
+    have hn₀ : y 0 • s 2 + y 1 • s 3 ∈ N := add_mem (N.smul_mem _ hs2) (N.smul_mem _ hs3)
+    have hy'_eq : (⟨S_subᗮ.starProjection (y 0 • s 2 + y 1 • s 3),
+        Submodule.subset_span ⟨_, hn₀, rfl⟩⟩ : Q_sub) = y' := by
+      refine Subtype.ext ?_
+      simp [y', ← Int.cast_smul_eq_zsmul ℝ]
+      module
+    exact wedge4_rk2_cross_singular hsat.left hs_li hS_sp hrk1 hrk3
+      (hsat.left (add_mem (S.smul_mem _ hs0) (S.smul_mem _ hs1))) hx'0 hn₀
+      (hy'_eq ▸ hX_tmul ▸ hX0) (by
+        rw [latticeDet_eq_norm_of_basis_one bQ, hX_tmul, TensorProduct.norm_tmul, ← hy'_eq]
+        rfl) hdet_mul
+  · exact wedge4_rk2_cross_nonsingular e hD1 hN_pow (hrk2 S hsat.left hS_rk) hs_li hs_sp hS_sp
+      (hQS := hQS) (latticeDet Q_U) (latticeDet_eq_norm_of_basis_one bQ) hdet_mul hdetA hX_eq
 
 private theorem wedge4_rk2 (e : OrthonormalBasis (Fin 4) ℝ E)
-    {N : Submodule ℤ E} [DiscreteTopology N] [IsZLattice ℝ N] (hN : finrank ℤ N = 4)
+    {N : Submodule ℤ E} [DiscreteTopology N] [IsZLattice ℝ N]
     {D : ℝ} (hA : RankFourAssumptions N D) {U : Submodule ℤ (Wedge2Space 4)}
     [DiscreteTopology U] (hU : U ≤ wedge2Lattice e N) (hU2 : finrank ℤ U = 2) :
     D ^ 2 ≤ latticeDet U := by
   let bU : Basis (Fin 2) ℤ U := (Module.finBasis ℤ U).reindex (finCongr hU2)
   by_cases hdet :
       (Matrix.of fun i j => kleinB (bU i : Wedge2Space 4) (bU j : Wedge2Space 4)).det ≠ 0
-  · have hge := det_kleinB_basis_ge_of_ne_zero e hN hU bU hdet
-    have hD46 : D ^ 4 ≤ D ^ 6 := by
-      have h1 : D ^ 4 * 1 ≤ D ^ 4 * D ^ 2 :=
-        mul_le_mul_of_nonneg_left (by nlinarith [hA.one_le_D])
-          (pow_nonneg (by linarith [hA.one_le_D]) 4)
-      linarith
+  · have hge := det_kleinB_basis_ge_of_ne_zero e hU bU hdet
     have hD4 : (D ^ 2) ^ 2 ≤ latticeDet U ^ 2 := by
+      have hD0 : 0 ≤ D := zero_le_one.trans hA.one_le_D
+      have hD46 : D ^ 4 ≤ (D ^ 3) ^ 2 := by
+        have h1D : 1 ≤ D := hA.one_le_D
+        calc D ^ 4 = D ^ 4 * 1 := by ring
+          _ ≤ D ^ 4 * D ^ 2 := mul_le_mul_of_nonneg_left (one_le_pow₀ h1D) (pow_nonneg hD0 4)
+          _ = (D ^ 3) ^ 2 := by ring
       calc (D ^ 2) ^ 2 = D ^ 4 := by ring
-        _ ≤ D ^ 6 := hD46
-        _ = (D ^ 3) ^ 2 := by ring
-        _ ≤ latticeDet N ^ 2 :=
-            pow_le_pow_left₀ (pow_nonneg (by linarith [hA.one_le_D]) 3) hA.pow_le_det 2
+        _ ≤ (D ^ 3) ^ 2 := hD46
+        _ ≤ latticeDet N ^ 2 := pow_le_pow_left₀ (pow_nonneg hD0 3) hA.pow_le_det 2
         _ ≤ latticeDet U ^ 2 := hge
     exact (sq_le_sq₀ (sq_nonneg D) (latticeDet_nonneg U)).mp hD4
-  · exact wedge4_rk2_cross e hN hA.one_le_D hA.pow_le_det hA.rk1 hA.rk2 hA.rk3 hU hU2 bU
+  · exact wedge4_rk2_cross e hA.one_le_D hA.pow_le_det hA.rk1 hA.rk2 hA.rk3 hU hU2 bU
       (not_not.mp hdet)
-
-/-- If `K ≤ Q` is saturated, `φ : E₁ →ₗᵢ[ℝ] E₂` has discrete image `Q.map φ`, and
-`finrank ℤ K = finrank ℤ Q`, then `K = Q`. -/
-private theorem eq_of_isSaturated_of_finrank_eq_of_isometry {E₁ E₂ : Type*}
-    [NormedAddCommGroup E₁] [InnerProductSpace ℝ E₁] [FiniteDimensional ℝ E₁]
-    [NormedAddCommGroup E₂] [InnerProductSpace ℝ E₂] [FiniteDimensional ℝ E₂]
-    (φ : E₁ →ₗᵢ[ℝ] E₂) {K Q : Submodule ℤ E₁} [DiscreteTopology Q]
-    [DiscreteTopology (Q.map (φ.toLinearMap.restrictScalars ℤ))]
-    (hK : IsSaturated K Q) (hrk : finrank ℤ K = finrank ℤ Q) : K = Q := by
-  have : DiscreteTopology K := DiscreteTopology.of_subset inferInstance hK.left
-  have : DiscreteTopology (K.map (φ.toLinearMap.restrictScalars ℤ)) :=
-    DiscreteTopology.of_subset inferInstance (Submodule.map_mono hK.left)
-  have hsp (M : Submodule ℤ E₁) :
-      finrank ℝ (Submodule.span ℝ (M : Set E₁)) = finrank ℝ (Submodule.span ℝ
-        ((M.map (φ.toLinearMap.restrictScalars ℤ)) : Set E₂)) := by
-    have hcoe : ((M.map (φ.toLinearMap.restrictScalars ℤ)) : Set E₂) = φ '' (M : Set E₁) := by
-      ext z; simp
-    have he := (Submodule.equivMapOfInjective φ.toLinearMap φ.injective
-      (Submodule.span ℝ (M : Set E₁))).finrank_eq
-    rw [Submodule.map_span] at he
-    rw [hcoe]
-    exact he
-  refine hK.eq_of_finrank_span_le ?_
-  rw [hsp Q, hsp K, ← finrank_eq_finrank_span, ← finrank_eq_finrank_span,
-    finrank_map_isometry φ, finrank_map_isometry φ, hrk]
 
 private theorem quotient_finrank_two {L' S : Submodule ℤ E}
     [DiscreteTopology L'] (hsat : IsSaturated S L') {s : Fin 4 → E}
@@ -933,84 +813,82 @@ private theorem quotient_finrank_two {L' S : Submodule ℤ E}
   rw [finrank_eq_finrank_span (quotientLattice S L'), ← hQ_sp, Submodule.span_span_of_tower,
     finrank_span_eq_card hQ_li, Fintype.card_fin]
 
+private theorem eq_of_isSaturated_of_finrank_eq {E' : Type*} [AddCommGroup E'] [Module ℝ E']
+    {K L : Submodule ℤ E'} [Module.Free ℤ K] [Module.Finite ℤ K] [Module.Finite ℤ L]
+    (hsat : IsSaturated K L) (hk : finrank ℤ K = finrank ℤ L) : K = L := by
+  refine le_antisymm hsat.left fun x hx => ?_
+  let bK := Module.finBasis ℤ K
+  let v : Fin (finrank ℤ K) ⊕ Unit → L :=
+    Sum.elim (fun i => ⟨(bK i : E'), hsat.left (bK i).property⟩) (fun _ => ⟨x, hx⟩)
+  have hv_not : ¬ LinearIndependent ℤ v := fun hli => by
+    have hcard := hli.fintype_card_le_finrank
+    simp only [Fintype.card_sum, Fintype.card_fin, Fintype.card_unit, ← hk] at hcard
+    omega
+  obtain ⟨c, hc, ⟨j, hj⟩⟩ := Fintype.not_linearIndependent_iff.mp hv_not
+  have hunit : (Finset.univ : Finset Unit) = {()} := rfl
+  rw [Fintype.sum_sum_type, hunit, Finset.sum_singleton] at hc
+  have hc0 : (∑ i, (c (Sum.inl i) : ℝ) • (bK i : E')) + (c (Sum.inr ()) : ℝ) • x = 0 := by
+    have hs := congrArg L.subtype hc
+    dsimp only [v, Sum.elim_inl, Sum.elim_inr] at hs
+    simpa only [map_add, map_sum, map_zsmul, map_zero, Submodule.coe_subtype,
+      Submodule.coe_mk, ← Int.cast_smul_eq_zsmul ℝ] using hs
+  have hcU : c (Sum.inr ()) ≠ 0 := fun hU => by
+    have hsub : ∑ i, c (Sum.inl i) • bK i = 0 := by
+      apply Subtype.ext
+      have hs := congrArg L.subtype hc
+      dsimp only [v, Sum.elim_inl, Sum.elim_inr] at hs
+      simp only [map_sum, map_zsmul, map_zero, Submodule.coe_subtype,
+        hU, zero_zsmul, add_zero] at hs
+      simpa using hs
+    have hz := (Fintype.linearIndependent_iff.mp bK.linearIndependent) (fun i => c (Sum.inl i)) hsub
+    rcases j with i | ⟨⟩
+    · exact hj (hz i)
+    · exact hj hU
+  have hcUr : (c (Sum.inr ()) : ℝ) ≠ 0 := Int.cast_ne_zero.mpr hcU
+  have hcx : (c (Sum.inr ()) : ℝ) • x = -∑ i, (c (Sum.inl i) : ℝ) • (bK i : E') :=
+    eq_neg_of_add_eq_zero_right hc0
+  have hx_eq : x = (c (Sum.inr ()) : ℝ)⁻¹ • (-∑ i, (c (Sum.inl i) : ℝ) • (bK i : E')) := by
+    rw [← one_smul ℝ x, ← inv_mul_cancel₀ hcUr, mul_smul, hcx]
+  have hsum_mem : -∑ i, (c (Sum.inl i) : ℝ) • (bK i : E') ∈ Submodule.span ℝ (K : Set E') :=
+    neg_mem (Submodule.sum_mem _ fun i _ =>
+      Submodule.smul_mem _ _ (Submodule.subset_span (bK i).property))
+  exact hsat.right x hx (hx_eq ▸ Submodule.smul_mem _ _ hsum_mem)
+
 /-- Rank-2 cross-tensor kernel case (`finrank ℤ K = 2`) for the rank-3 sublattice bound in
 rank 4: `Q_U` factors through `S' ⊗ Q₁'`, lifting `U` to `wedge2Lattice e S₃`. -/
 private theorem wedge4_rk3_unstable_ker_two_det_ge (e : OrthonormalBasis (Fin 4) ℝ E)
     {L' S Q₁ : Submodule ℤ E} [DiscreteTopology L'] [IsZLattice ℝ L'] [DiscreteTopology S]
     (hmin : minNormalizedDet L' = 1) (hsat : IsSaturated S L') (hQ₁_le : Q₁ ≤ quotientLattice S L')
-    (hQ₁_sat : IsSaturated Q₁ (quotientLattice S L')) (hQ₁_rk : finrank ℤ Q₁ = 1)
+    (hQ₁_rk : finrank ℤ Q₁ = 1)
     {s : Fin 4 → E} (hs_li : LinearIndependent ℝ s) (hs_sp : Submodule.span ℤ (Set.range s) = L')
     (hS_sp : Submodule.span ℤ (Set.range ![s 0, s 1]) = S)
     {U : Submodule ℤ (Wedge2Space 4)} (hU : U ≤ wedge2Lattice e L') (hU3 : finrank ℤ U = 3)
     (hv0 : ∃ m : ℤ, m ≠ 0 ∧ m • wedgeVec e (s 0) (s 1) ∈ U)
-    (hcross :
-      let S_sub := Submodule.span ℝ (S : Set E)
-      let Q := quotientLattice S L'
-      let Q_sub := Submodule.span ℝ (Q : Set E)
-      have hQS : Q_sub ≤ S_subᗮ := by
-        dsimp only [Q_sub, Q]
-        rw [span_quotientLattice hsat.left]
-        exact inf_le_right
-      let φ := tensorWedgeIsometry e hQS
-      let U₁ := U ⊓ (Submodule.span ℝ ({wedgeVec e (s 0) (s 1)} :
-        Set (Wedge2Space 4))).restrictScalars ℤ
-      let Q_U := (quotientLattice U₁ U).comap (φ.toLinearMap.restrictScalars ℤ)
-      let Q₁' : Submodule ℤ Q_sub := Q₁.comap (Q_sub.subtype.restrictScalars ℤ)
-      Q_U ≤ tensorLattice (restrictToSpan S) (restrictToSpan Q) ∧
-        Q_U.map (φ.toLinearMap.restrictScalars ℤ) = quotientLattice U₁ U ∧
-        finrank ℤ Q_U = 2 ∧
-        finrank ℤ ((Q_U ⊓ (Submodule.span ℝ (tensorLattice (restrictToSpan S) Q₁' :
-          Set (S_sub ⊗[ℝ] Q_sub))).restrictScalars ℤ : Submodule ℤ (S_sub ⊗[ℝ] Q_sub))) = 2) :
+    {Q_U : Submodule ℤ (Submodule.span ℝ (S : Set E) ⊗[ℝ]
+      Submodule.span ℝ ((quotientLattice S L' : Submodule ℤ E) : Set E))}
+    (hQU_map : Q_U.map ((tensorWedgeIsometry e
+      ((span_quotientLattice hsat.left).le.trans inf_le_right)).toLinearMap.restrictScalars ℤ) =
+      quotientLattice (U ⊓ (Submodule.span ℝ ({wedgeVec e (s 0) (s 1)} :
+        Set (Wedge2Space 4))).restrictScalars ℤ) U)
+    (hQU_sub : Q_U ≤ tensorLattice (restrictToSpan S) (Q₁.comap ((Submodule.span ℝ
+      ((quotientLattice S L' : Submodule ℤ E) : Set E)).subtype.restrictScalars ℤ))) :
     1 ≤ latticeDet U := by
-  let S_sub := Submodule.span ℝ (S : Set E)
-  let Q := quotientLattice S L'
-  let Q_sub := Submodule.span ℝ (Q : Set E)
-  have hQS : Q_sub ≤ S_subᗮ := by
-    rw [show Q_sub = Submodule.span ℝ (Q : Set E) from rfl, span_quotientLattice hsat.left]
-    exact inf_le_right
-  let φ := tensorWedgeIsometry e hQS
-  let U₁ := U ⊓ (Submodule.span ℝ ({wedgeVec e (s 0) (s 1)} :
-    Set (Wedge2Space 4))).restrictScalars ℤ
-  let Q_U := (quotientLattice U₁ U).comap (φ.toLinearMap.restrictScalars ℤ)
-  let Q₁' : Submodule ℤ Q_sub := Q₁.comap (Q_sub.subtype.restrictScalars ℤ)
-  let S' := restrictToSpan S
-  let V₁ : Submodule ℝ (S_sub ⊗[ℝ] Q_sub) := Submodule.span ℝ (tensorLattice S' Q₁' : Set _)
-  let K := Q_U ⊓ V₁.restrictScalars ℤ
-  obtain ⟨hQU_le, hQU_map, hQU2, hK_rk⟩ := hcross
-  have : DiscreteTopology Q := discreteTopology_quotientLattice hsat.left
-  obtain ⟨_, hQ₁'_sat, _, _, _, _⟩ := restrictToSpan_pair_sat hQ₁_sat
-  have : DiscreteTopology S' := discreteTopology_restrictToSpan S
-  have : IsZLattice ℝ S' := isZLattice_restrictToSpan S
-  have : DiscreteTopology (restrictToSpan Q) := discreteTopology_restrictToSpan Q
-  have : DiscreteTopology (tensorLattice S' (restrictToSpan Q)) :=
-    discreteTopology_tensorLattice S' (restrictToSpan Q)
-  have : DiscreteTopology Q_U := DiscreteTopology.of_subset inferInstance hQU_le
-  have : DiscreteTopology K := DiscreteTopology.of_subset inferInstance inf_le_left
-  obtain ⟨hΛ_sat, _⟩ := tensorLattice_lTensor_isSaturated S' hQ₁'_sat
-  have hUm : DiscreteTopology U :=
-    DiscreteTopology.of_subset (discreteTopology_wedge2Lattice e L') hU
-  have : DiscreteTopology (quotientLattice U₁ U) := discreteTopology_quotientLattice inf_le_left
-  have : DiscreteTopology (Q_U.map (φ.toLinearMap.restrictScalars ℤ)) :=
-    hQU_map.symm ▸ inferInstance
-  have hKQ : K = Q_U := eq_of_isSaturated_of_finrank_eq_of_isometry φ (isSaturated_inf Q_U V₁)
-    (hK_rk.trans hQU2.symm)
-  have hQU_sub : Q_U ≤ tensorLattice S' Q₁' := fun x hx =>
-    hΛ_sat.right x (hQU_le hx) (hKQ.symm ▸ hx).right
   obtain ⟨S₃, hS₃_L', hS_S₃, hS₃_quot, hS₃_rk, _⟩ := exists_lift_of_le_quotient hsat.1 hQ₁_le
   have hS_rk : finrank ℤ S = 2 := by
     rw [finrank_eq_finrank_span S, ← hS_sp, Submodule.span_span_of_tower,
-      finrank_span_eq_card (linearIndependent_pair_of_four hs_li), Fintype.card_fin]
+      finrank_span_eq_card
+        ((by ext i; fin_cases i <;> rfl : s ∘ ![0, 1] = ![s 0, s 1]) ▸
+          hs_li.comp ![0, 1] (by decide)), Fintype.card_fin]
   have hS₃_rk3 : finrank ℤ S₃ = 3 := by omega
   have hU_S₃ : U ≤ wedge2Lattice e S₃ :=
-    wedge2Lattice_three_of_tensor_filtration e hsat hs_li hs_sp hS_sp hS_S₃.left hS₃_L' hU hv0
+    wedge2Lattice_three_of_tensor_filtration e hsat.left hs_li hs_sp hS_sp hS_S₃.left hS₃_L' hU hv0
       ⟨hQU_map, hS₃_quot ▸ hQU_sub⟩
   have : DiscreteTopology S₃ := DiscreteTopology.of_subset inferInstance hS₃_L'
   have hS₃_det : 1 ≤ latticeDet S₃ := by
-    have hnd : 1 ≤ normalizedDet S₃ := hmin ▸ minNormalizedDet_le_normalizedDet hS₃_L'
-      (fun h => by rw [h, finrank_bot] at hS₃_rk3; omega)
-    have hpow : normalizedDet S₃ ^ 3 = latticeDet S₃ := by
-      simpa [hS₃_rk3] using normalizedDet_pow_finrank (by rw [hS₃_rk3]; decide : 0 < finrank ℤ S₃)
-    exact hpow ▸ one_le_pow₀ hnd
+    simpa [hS₃_rk3] using pow_finrank_le_latticeDet
+      (fun h => by rw [h, finrank_bot] at hS₃_rk3; omega) zero_le_one
+      (hmin ▸ minNormalizedDet_le_normalizedDet hS₃_L'
+        (fun h => by rw [h, finrank_bot] at hS₃_rk3; omega))
   exact (one_le_pow₀ hS₃_det).trans (latticeDet_wedge2Lattice_rank_three e hS₃_rk3 hU_S₃ hU3)
 
 /-- Unstable-quotient subcase of the rank-3 sublattice bound in rank 4: when `Q = L' / S` is
@@ -1029,10 +907,7 @@ private theorem wedge4_rk3_unstable_det_ge (e : OrthonormalBasis (Fin 4) ℝ E)
       let S_sub := Submodule.span ℝ (S : Set E)
       let Q := quotientLattice S L'
       let Q_sub := Submodule.span ℝ (Q : Set E)
-      have hQS : Q_sub ≤ S_subᗮ := by
-        dsimp only [Q_sub, Q]
-        rw [span_quotientLattice hsat.left]
-        exact inf_le_right
+      have hQS : Q_sub ≤ S_subᗮ := (span_quotientLattice hsat.left).le.trans inf_le_right
       let φ := tensorWedgeIsometry e hQS
       let U₁ := U ⊓ (Submodule.span ℝ ({wedgeVec e (s 0) (s 1)} :
         Set (Wedge2Space 4))).restrictScalars ℤ
@@ -1044,18 +919,13 @@ private theorem wedge4_rk3_unstable_det_ge (e : OrthonormalBasis (Fin 4) ℝ E)
   let S_sub := Submodule.span ℝ (S : Set E)
   let Q := quotientLattice S L'
   let Q_sub := Submodule.span ℝ (Q : Set E)
-  have hQS : Q_sub ≤ S_subᗮ := by
-    rw [show Q_sub = Submodule.span ℝ (Q : Set E) from rfl, span_quotientLattice hsat.left]
-    exact inf_le_right
+  let hQS : Q_sub ≤ S_subᗮ := (span_quotientLattice hsat.left).le.trans inf_le_right
   let φ := tensorWedgeIsometry e hQS
   let U₁ := U ⊓ (Submodule.span ℝ ({wedgeVec e (s 0) (s 1)} :
     Set (Wedge2Space 4))).restrictScalars ℤ
   let Q_U := (quotientLattice U₁ U).comap (φ.toLinearMap.restrictScalars ℤ)
   obtain ⟨hQU_le, hQU_map, hQU_rk, hdet_mul⟩ := hcross
-  have hQU2 : finrank ℤ Q_U = 2 := by
-    change finrank ℤ Q_U + 1 = finrank ℤ U at hQU_rk
-    rw [hU3] at hQU_rk
-    omega
+  have hQU2 : finrank ℤ Q_U = 2 := by change finrank ℤ Q_U + 1 = finrank ℤ U at hQU_rk; omega
   have : DiscreteTopology Q := discreteTopology_quotientLattice hsat.left
   have hQ_rk : finrank ℤ Q = 2 := quotient_finrank_two hsat hs_li hs_sp hS_sp
   obtain ⟨Q₁, hQ₁_le, _, hQ₁_sat, hQ₁_rk, _, hQ₁_le_Q₂⟩ :=
@@ -1078,27 +948,26 @@ private theorem wedge4_rk3_unstable_det_ge (e : OrthonormalBasis (Fin 4) ℝ E)
   have hS'_min : 1 ≤ minNormalizedDet S' := (minNormalizedDet_restrictToSpan S) ▸ hS_min
   have hQ_eq : latticeDet Q' = latticeDet Q := by
     have h := (latticeDet_map_isometry Q_sub.subtypeₗᵢ Q').symm
-    rwa [show Q_sub.subtypeₗᵢ.toLinearMap = Q_sub.subtype from rfl,
-      restrictToSpan_map Q] at h
+    rwa [show Q_sub.subtypeₗᵢ.toLinearMap = Q_sub.subtype from rfl, restrictToSpan_map Q] at h
   have hQ₁'_rk1 : finrank ℤ Q₁' = 1 := hQ₁'_rk.trans hQ₁_rk
   have hQ₂'_rk1 : finrank ℤ (quotientLattice Q₁' Q') = 1 := by
     have : DiscreteTopology (quotientLattice Q₁ Q) := discreteTopology_quotientLattice hQ₁_le
-    have hadd := finrank_span_add_quotientLattice hQ₁_le
-    rw [← finrank_eq_finrank_span Q₁, ← finrank_eq_finrank_span (quotientLattice Q₁ Q),
-      ← finrank_eq_finrank_span Q, hQ₁_rk, hQ_rk] at hadd
-    rw [hQ₂'_rk]
-    omega
-  rcases (by omega : finrank ℤ K = 0 ∨ finrank ℤ K = 1 ∨ finrank ℤ K = 2) with
-      hK0 | hK1 | hK2
-  · have hdetQ : latticeDet Q ≤ latticeDet Q_U := hQ_eq ▸
-      tensorLattice_two_two_rk2_ge_of_ker_zero hS'_min hQ₁'_sat hQ₂'_rk1
-        (hQ₁'_det ▸ hQ₂'_det ▸ hQ₁_le_Q₂) hQU_le hQU2 hK0
+    have := finrank_add_quotientLattice hQ₁_le
+    rw [hQ₂'_rk]; omega
+  by_cases hK2 : finrank ℤ K = 2
+  · obtain ⟨hΛ_sat, _⟩ := tensorLattice_lTensor_isSaturated S' hQ₁'_sat
+    have : Module.Finite ℤ K := Module.Finite.of_basis (Module.finBasis ℤ K)
+    have hKQ : K = Q_U :=
+      eq_of_isSaturated_of_finrank_eq (isSaturated_inf Q_U V₁) (hK2.trans hQU2.symm)
+    have hQU_Q₁ : Q_U ≤ tensorLattice S' Q₁' := fun x hx =>
+      hΛ_sat.right x (hQU_le hx) (hKQ.symm ▸ hx).right
+    exact wedge4_rk3_unstable_ker_two_det_ge e hmin hsat hQ₁_le hQ₁_rk hs_li hs_sp hS_sp
+      hU hU3 hv0 hQU_map hQU_Q₁
+  · have hK_le1 : finrank ℤ K ≤ 1 := by omega
+    have hdetQ : latticeDet Q ≤ latticeDet Q_U := hQ_eq ▸
+      tensorLattice_two_two_rk2_ge_of_ker_le_one hS'_min hQ₁'_sat hQ₁'_rk1 hQ₂'_rk1
+        (hQ₁'_det ▸ hQ₂'_det ▸ hQ₁_le_Q₂) hQU_le hQU2 hK_le1
     exact (hdet_SQ.trans (mul_le_mul_of_nonneg_left hdetQ (latticeDet_nonneg S))).trans hdet_mul
-  · have hdetQ : latticeDet Q ≤ latticeDet Q_U := hQ_eq ▸
-      tensorLattice_two_two_rk2_ge_of_ker_one hS'_min hQ₁'_sat hQ₁'_rk1 hQ₂'_rk1 hQU_le hQU2 hK1
-    exact (hdet_SQ.trans (mul_le_mul_of_nonneg_left hdetQ (latticeDet_nonneg S))).trans hdet_mul
-  · exact wedge4_rk3_unstable_ker_two_det_ge e hmin hsat hQ₁_le hQ₁_sat hQ₁_rk hs_li hs_sp hS_sp
-      hU hU3 hv0 ⟨hQU_le, hQU_map, hQU2, hK2⟩
 
 /-- Rank-3 sublattice bound in rank 4: if `minNormalizedDet L' = 1`, every rank-3 sublattice
 `U ≤ wedge2Lattice e L'` satisfies `1 ≤ latticeDet U`. -/
@@ -1110,21 +979,19 @@ private theorem latticeDet_wedge2Lattice_four_rk3 (e : OrthonormalBasis (Fin 4) 
   let bU : Basis (Fin 3) ℤ U := (Module.finBasis ℤ U).reindex (finCongr hU3)
   have hL'_ne : L' ≠ ⊥ := fun h => (by decide : (4 : ℕ) ≠ 0) (by rw [← hL', h, finrank_bot])
   have hL'_det : 1 ≤ latticeDet L' := by
-    have hnd : 1 ≤ normalizedDet L' := hmin ▸ minNormalizedDet_le_normalizedDet le_rfl hL'_ne
-    have hpow := normalizedDet_pow_finrank (hL'.symm ▸ (by decide : 0 < 4))
-    rw [hL'] at hpow
-    exact hpow ▸ one_le_pow₀ hnd
+    simpa [hL'] using pow_finrank_le_latticeDet hL'_ne zero_le_one
+      (hmin ▸ minNormalizedDet_le_normalizedDet le_rfl hL'_ne)
   by_cases hdet :
       (Matrix.of fun i j => kleinB (bU i : Wedge2Space 4) (bU j : Wedge2Space 4)).det ≠ 0
   · exact (sq_le_sq₀ zero_le_one (latticeDet_nonneg U)).mp
       (show (1 : ℝ) ^ 2 ≤ latticeDet U ^ 2 by
-        simpa using (one_le_pow₀ hL'_det).trans (det_kleinB_basis_ge_of_ne_zero e hL' hU bU hdet))
+        simpa using (one_le_pow₀ hL'_det).trans (det_kleinB_basis_ge_of_ne_zero e hU bU hdet))
   · obtain ⟨w₀, hw₀U, hw₀0, hq₀, horth⟩ :=
-      exists_null_int_of_kleinB_det_eq_zero e hL' hU bU (not_not.mp hdet)
+      exists_null_int_of_kleinB_det_eq_zero e hU bU (not_not.mp hdet)
     obtain ⟨S, s, m, hsat, hs_li, hs_sp, hS_sp, hS_rk, hm0, hw₀_eq⟩ :=
-      decomposable_of_kleinQ_eq_zero e hL' (hU hw₀U) hw₀0 hq₀
+      decomposable_of_kleinQ_eq_zero e (hU hw₀U) hw₀0 hq₀
     obtain ⟨_, _, _, hQU_le, hQU_map, hQU_rk, hdet_mul⟩ :=
-      wedgeCross_decomp e hsat hs_li hs_sp hS_sp hU (fun u hu =>
+      wedgeCross_decomp e hs_li hs_sp hS_sp hU (fun u hu =>
         (mul_eq_zero.mp (by
           rw [← kleinB_smul_left, Int.cast_smul_eq_zsmul ℝ, ← hw₀_eq]
           exact horth u hu)).resolve_left (Int.cast_ne_zero.mpr hm0)) ⟨m, hm0, hw₀_eq ▸ hw₀U⟩
@@ -1140,21 +1007,26 @@ private theorem latticeDet_wedge2Lattice_four_rk3 (e : OrthonormalBasis (Fin 4) 
     have hdet_SQ : 1 ≤ latticeDet S * latticeDet Q :=
       (latticeDet_eq_mul_of_isSaturated hsat).symm ▸ hL'_det
     by_cases hQ_ss : minNormalizedDet Q = normalizedDet Q
-    · have hbost := bost_tensor_two_two (restrictToSpan S) (restrictToSpan Q)
+    · have hQS : Submodule.span ℝ ((Q : Submodule ℤ E) : Set E) ≤
+          (Submodule.span ℝ (S : Set E))ᗮ := (span_quotientLattice hsat.left).le.trans inf_le_right
+      let Q_U := (quotientLattice (U ⊓ (Submodule.span ℝ ({wedgeVec e (s 0) (s 1)} :
+        Set (Wedge2Space 4))).restrictScalars ℤ) U).comap
+        ((tensorWedgeIsometry e hQS).toLinearMap.restrictScalars ℤ)
+      have : DiscreteTopology Q_U :=
+        DiscreteTopology.of_subset (discreteTopology_tensorLattice _ _) hQU_le
+      have hQU2 : finrank ℤ Q_U = 2 := Nat.succ_injective (by simpa [hU3] using hQU_rk)
+      have hQU_ne : Q_U ≠ ⊥ := fun h => (by decide : 2 ≠ 0) (by rw [← hQU2, h, finrank_bot])
+      have hbost := bost_tensor_two_two (restrictToSpan S) (restrictToSpan Q)
         ((finrank_restrictToSpan S).trans hS_rk) ((finrank_restrictToSpan Q).trans hQ_rk)
-      have hQU2 := Nat.succ_injective (hU3 ▸ hQU_rk)
-      have hnd := hbost.ge.trans (minNormalizedDet_le_normalizedDet hQU_le
-        (fun h => (by decide : 2 ≠ 0) (by rw [← hQU2, h, finrank_bot])))
-      rw [minNormalizedDet_restrictToSpan S, minNormalizedDet_restrictToSpan Q, hQ_ss]
-        at hnd
-      have hnd2 := pow_le_pow_left₀ (mul_nonneg zero_le_one (normalizedDet_nonneg Q))
-        ((mul_le_mul_of_nonneg_right hS_min (normalizedDet_nonneg Q)).trans hnd) 2
-      have hpowQ := normalizedDet_pow_finrank (hQ_rk.symm ▸ Nat.two_pos)
-      have hpowQU := normalizedDet_pow_finrank (hQU2.symm ▸ Nat.two_pos)
-      rw [hQ_rk] at hpowQ
-      rw [hQU2] at hpowQU
-      rw [one_mul, hpowQ, hpowQU] at hnd2
-      exact (hdet_SQ.trans (mul_le_mul_of_nonneg_left hnd2 (latticeDet_nonneg S))).trans hdet_mul
+      have hnd := hbost.ge.trans (minNormalizedDet_le_normalizedDet hQU_le hQU_ne)
+      rw [minNormalizedDet_restrictToSpan S, minNormalizedDet_restrictToSpan Q, hQ_ss] at hnd
+      have hndQ : normalizedDet Q ≤ normalizedDet Q_U := (one_mul (normalizedDet Q)).symm.trans_le
+        ((mul_le_mul_of_nonneg_right hS_min (normalizedDet_nonneg Q)).trans hnd)
+      have hpowQ := hQ_rk ▸ normalizedDet_pow_finrank (hQ_rk.symm ▸ Nat.two_pos)
+      have hpowQU := hQU2 ▸ normalizedDet_pow_finrank (hQU2.symm ▸ Nat.two_pos)
+      have hQQ_U : latticeDet Q ≤ latticeDet Q_U := hpowQ ▸ hpowQU ▸
+        pow_le_pow_left₀ (normalizedDet_nonneg Q) hndQ 2
+      exact (hdet_SQ.trans (mul_le_mul_of_nonneg_left hQQ_U (latticeDet_nonneg S))).trans hdet_mul
     · exact wedge4_rk3_unstable_det_ge e hmin hsat hs_li hs_sp hS_sp hU hU3
         ⟨m, hm0, hw₀_eq ▸ hw₀U⟩ hS_min hdet_SQ
         (lt_of_le_of_ne (minNormalizedDet_le_normalizedDet le_rfl hQ_ne) hQ_ss)
@@ -1174,26 +1046,22 @@ private theorem dual_scaled_sublattice_det_ge (e : OrthonormalBasis (Fin 4) ℝ 
   let N : Submodule ℤ E := D • LStar
   have hL'_ne : L' ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL'; omega
   have hD1 : 1 ≤ D := by
-    have hnd : 1 ≤ normalizedDet L' := hmin ▸ minNormalizedDet_le_normalizedDet le_rfl hL'_ne
-    have hpow : normalizedDet L' ^ 4 = D := by
-      simpa [hL'] using normalizedDet_pow_finrank (by rw [hL']; decide : 0 < finrank ℤ L')
-    exact hpow ▸ one_le_pow₀ hnd
+    simpa [hL'] using pow_finrank_le_latticeDet hL'_ne zero_le_one
+      (hmin ▸ minNormalizedDet_le_normalizedDet le_rfl hL'_ne)
   have hD0 : D ≠ 0 := by linarith
   have : DiscreteTopology LStar := discreteTopology_dualSubmodule L'
   have : IsZLattice ℝ LStar := isZLattice_dualSubmodule L'
   have : DiscreteTopology N := discreteTopology_smul LStar D
   have hN_pow : D ^ 3 ≤ latticeDet N := by
-    have hrkStar : finrank ℤ LStar = 4 := by
-      rw [finrank_eq_finrank_span LStar, IsZLattice.span_top, finrank_top, finrank_of_onb e]
-    rw [latticeDet_smul LStar hD0, hrkStar, abs_of_nonneg (by linarith),
+    have hrkStar : finrank ℤ LStar = 4 :=
+      (ZLattice.rank ℝ LStar).trans ((finrank_eq_card_basis e.toBasis).trans (Fintype.card_fin 4))
+    rw [latticeDet_smul LStar hD0, hrkStar, abs_of_nonneg (zero_le_one.trans hD1),
       latticeDet_dualSubmodule L']
-    have hpow : D ^ 4 * D⁻¹ = D ^ 3 := by field_simp [hD0]
-    rw [hpow]
+    rw [show D ^ 4 * D⁻¹ = D ^ 3 by field_simp [hD0]]
   refine ⟨hD1, hN_pow, fun W hW hW0 hW_le => ?_⟩
   let W₀ : Submodule ℤ E := D⁻¹ • W
   have hW₀_le : W₀ ≤ LStar := by
-    simpa [W₀, N, LStar_mul, smul_smul, inv_mul_cancel₀ hD0, one_smul] using
-      smul_mono_right D⁻¹ hW
+    simpa [W₀, N, LStar_mul, smul_smul, inv_mul_cancel₀ hD0, one_smul] using smul_mono_right D⁻¹ hW
   have : DiscreteTopology W := DiscreteTopology.of_subset inferInstance hW
   have : DiscreteTopology W₀ := discreteTopology_smul W D⁻¹
   have hW₀_rk : finrank ℤ W₀ = finrank ℤ W := finrank_smul W (inv_ne_zero hD0)
@@ -1201,24 +1069,22 @@ private theorem dual_scaled_sublattice_det_ge (e : OrthonormalBasis (Fin 4) ℝ 
   have : DiscreteTopology K := DiscreteTopology.of_subset inferInstance inf_le_left
   have hsum := finrank_inf_orthogonal_add hW₀_le
   change finrank ℤ K + finrank ℤ W₀ = finrank ℝ E at hsum
-  rw [finrank_of_onb e, hW₀_rk] at hsum
+  rw [(ZLattice.rank ℝ L').symm.trans hL', hW₀_rk] at hsum
   have hK_pos : 0 < finrank ℤ K := by omega
   have hK_ne : K ≠ ⊥ := fun h => by rw [h, finrank_bot] at hK_pos; omega
   have hK_ge : 1 ≤ latticeDet K := by
-    have hnd : 1 ≤ normalizedDet K := hmin ▸ minNormalizedDet_le_normalizedDet inf_le_left hK_ne
-    exact (normalizedDet_pow_finrank hK_pos) ▸ one_le_pow₀ hnd
+    simpa using pow_finrank_le_latticeDet hK_ne zero_le_one
+      (hmin ▸ minNormalizedDet_le_normalizedDet inf_le_left hK_ne)
   have hmul := hK_ge.trans (latticeDet_inf_orthogonal_le_mul hW₀_le)
   have hdetW : latticeDet W = D ^ finrank ℤ W * latticeDet W₀ := by
-    have hWW₀ : W = D • W₀ := by simp [W₀, smul_smul, mul_inv_cancel₀ hD0]
-    conv_lhs => rw [hWW₀]
-    rw [latticeDet_smul W₀ hD0, hW₀_rk, abs_of_nonneg (by linarith)]
+    conv_lhs => rw [show W = D • W₀ by simp [W₀, smul_smul, mul_inv_cancel₀ hD0]]
+    rw [latticeDet_smul W₀ hD0, hW₀_rk, abs_of_nonneg (zero_le_one.trans hD1)]
   rw [hdetW]
   calc D ^ (finrank ℤ W - 1) = D ^ (finrank ℤ W - 1) * 1 := (mul_one _).symm
     _ ≤ D ^ (finrank ℤ W - 1) * (D * latticeDet W₀) :=
-        mul_le_mul_of_nonneg_left hmul (pow_nonneg (by linarith) _)
+        mul_le_mul_of_nonneg_left hmul (pow_nonneg (zero_le_one.trans hD1) (finrank ℤ W - 1))
     _ = D ^ (finrank ℤ W - 1 + 1) * latticeDet W₀ := by rw [pow_succ]; ring
-    _ = D ^ finrank ℤ W * latticeDet W₀ := by
-        rw [Nat.sub_add_cancel (finrank_pos_of_ne_bot hW0)]
+    _ = D ^ finrank ℤ W * latticeDet W₀ := by rw [Nat.sub_add_cancel (finrank_pos_of_ne_bot hW0)]
 
 /-- Dual sublattice normalized-determinant lower bound in rank 4: every rank-`1` or rank-`2`
 sublattice `W ≤ (∧² L')*` satisfies `(det L')⁻¹ ≤ nd W` when `minNormalizedDet L' = 1`. -/
@@ -1238,13 +1104,9 @@ private theorem dual_corank_wedge_inv_le (e : OrthonormalBasis (Fin 4) ℝ E)
   have : IsZLattice ℝ LStar := isZLattice_dualSubmodule L'
   have : DiscreteTopology N := discreteTopology_smul LStar D
   have : IsZLattice ℝ N := isZLattice_smul LStar hD0
-  have hN_rk : finrank ℤ N = 4 := by
-    rw [finrank_smul LStar hD0, finrank_eq_finrank_span LStar, IsZLattice.span_top, finrank_top,
-      finrank_of_onb e]
   have hsub_rk (k : ℕ) (hk0 : 0 < k) (hk3 : k ≤ 3) {K : Submodule ℤ E}
       (hK : K ≤ N) (hk : finrank ℤ K = k) : D ^ (k - 1) ≤ latticeDet K := by
-    have hK0 : K ≠ ⊥ := fun h => hk0.ne' (by rw [← hk, h, finrank_bot])
-    simpa [hk] using hsub_dual K hK hK0 (hk ▸ hk3)
+    simpa [hk] using hsub_dual K hK (fun h => hk0.ne' (by rw [← hk, h, finrank_bot])) (hk ▸ hk3)
   have hA : RankFourAssumptions N D :=
     ⟨hD1, hN_pow, fun _ hK _ h1 => by simpa using hsub_rk 1 Nat.one_pos (by decide) hK h1,
       fun _ hK h2 => by simpa using hsub_rk 2 Nat.two_pos (by decide) hK h2,
@@ -1254,39 +1116,25 @@ private theorem dual_corank_wedge_inv_le (e : OrthonormalBasis (Fin 4) ℝ E)
   have : DiscreteTopology (LinearMap.BilinForm.dualSubmodule (innerₗ (Wedge2Space 4))
     (wedge2Lattice e L')) := discreteTopology_dualSubmodule (wedge2Lattice e L')
   have : DiscreteTopology W := DiscreteTopology.of_subset inferInstance hW
-  have hW_sub : W ≤ wedge2Lattice e LStar := (dualSubmodule_wedge2Lattice e L') ▸ hW
-  have hV_sub : (D ^ 2) • W ≤ wedge2Lattice e N := by
+  have hW_ne : W ≠ ⊥ := fun h => by rw [h, finrank_bot] at hW1; omega
+  let V := (D ^ 2) • W
+  have hV_sub : V ≤ wedge2Lattice e N := by
     rw [wedge2Lattice_smul e LStar D]
-    exact smul_mono_right (D ^ 2) hW_sub
-  have : DiscreteTopology ((D ^ 2) • W : Submodule ℤ (Wedge2Space 4)) :=
-    discreteTopology_smul W (D ^ 2)
-  have hdetV : latticeDet ((D ^ 2) • W) = D ^ (2 * finrank ℤ W) * latticeDet W := by
-    rw [latticeDet_smul W (pow_ne_zero 2 hD0), abs_of_nonneg (sq_nonneg D), ← pow_mul, mul_comm 2]
-  rcases (by omega : finrank ℤ W = 1 ∨ finrank ℤ W = 2) with h1 | h2
-  · have hV1 : finrank ℤ ((D ^ 2) • W : Submodule ℤ (Wedge2Space 4)) = 1 := by
-      rw [finrank_smul W (pow_ne_zero 2 hD0), h1]
-    have hge := wedge4_rk1 e hN_rk hA hV_sub hV1
-    rw [hdetV, h1, mul_one] at hge
-    have hpowW := normalizedDet_pow_finrank (h1.symm ▸ Nat.zero_lt_one)
-    rw [h1, pow_one] at hpowW
-    rw [hpowW]
-    have hmul := mul_le_mul_of_nonneg_left hge (pow_nonneg (inv_nonneg.mpr (by linarith : 0 ≤ D)) 2)
-    rwa [show (D⁻¹) ^ 2 * D = D⁻¹ from by field_simp [hD0],
-      show (D⁻¹) ^ 2 * (D ^ 2 * latticeDet W) = latticeDet W from by field_simp [hD0]] at hmul
-  · have hV2 : finrank ℤ ((D ^ 2) • W : Submodule ℤ (Wedge2Space 4)) = 2 := by
-      rw [finrank_smul W (pow_ne_zero 2 hD0), h2]
-    have hge := wedge4_rk2 e hN_rk hA hV_sub hV2
-    rw [hdetV, h2] at hge
-    have hpowW := normalizedDet_pow_finrank (h2.symm ▸ Nat.two_pos)
-    rw [h2] at hpowW
-    have hinv_sq : (D⁻¹) ^ 2 ≤ normalizedDet W ^ 2 := by
-      rw [hpowW]
-      have hmul := mul_le_mul_of_nonneg_left hge
-        (pow_nonneg (inv_nonneg.mpr (by linarith : 0 ≤ D)) 4)
-      rwa [show (D⁻¹) ^ 4 * D ^ 2 = (D⁻¹) ^ 2 from by field_simp [hD0],
-        show (D⁻¹) ^ 4 * (D ^ (2 * 2) * latticeDet W) = latticeDet W from by field_simp [hD0]]
-        at hmul
-    exact (sq_le_sq₀ (inv_nonneg.mpr (by linarith : 0 ≤ D)) (normalizedDet_nonneg W)).mp hinv_sq
+    exact smul_mono_right (D ^ 2) ((dualSubmodule_wedge2Lattice e L') ▸ hW)
+  have : DiscreteTopology V := discreteTopology_smul W (D ^ 2)
+  have hD_le_ndV : D ≤ normalizedDet V := by
+    rcases (by omega : finrank ℤ W = 1 ∨ finrank ℤ W = 2) with h1 | h2
+    · have hV1 : finrank ℤ V = 1 := by rw [finrank_smul W (pow_ne_zero 2 hD0), h1]
+      exact (normalizedDet_eq_of_finrank_eq_one hV1).symm ▸ wedge4_rk1 e hA hV_sub hV1
+    · have hV2 : finrank ℤ V = 2 := by rw [finrank_smul W (pow_ne_zero 2 hD0), h2]
+      have hpow := hV2 ▸ normalizedDet_pow_finrank (hV2.symm ▸ Nat.two_pos)
+      exact (sq_le_sq₀ (by linarith) (normalizedDet_nonneg V)).mp
+        (hpow.symm ▸ wedge4_rk2 e hA hV_sub hV2)
+  rw [normalizedDet_smul W hW_ne (pow_ne_zero 2 hD0), abs_of_nonneg (sq_nonneg D)] at hD_le_ndV
+  have hmul := mul_le_mul_of_nonneg_left hD_le_ndV
+    (pow_nonneg (inv_nonneg.mpr (by linarith : 0 ≤ D)) 2)
+  rwa [show (D⁻¹) ^ 2 * D = D⁻¹ by field_simp [hD0],
+    show (D⁻¹) ^ 2 * (D ^ 2 * normalizedDet W) = normalizedDet W by field_simp [hD0]] at hmul
 
 /-- Corank `≤ 2` duality bound in rank 4: if `minNormalizedDet L' = 1`, every sublattice
 `U ≤ wedge2Lattice e L'` of rank `4` or `5` satisfies `1 ≤ latticeDet U`. -/
@@ -1298,30 +1146,23 @@ private theorem latticeDet_wedge2Lattice_four_corank_le_two (e : OrthonormalBasi
   let D : ℝ := latticeDet L'
   have hL'_ne : L' ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL'; omega
   have hD1 : 1 ≤ D := by
-    have hnd : 1 ≤ normalizedDet L' := hmin ▸ minNormalizedDet_le_normalizedDet le_rfl hL'_ne
-    have hpow : normalizedDet L' ^ 4 = D := by
-      simpa [hL'] using normalizedDet_pow_finrank (by rw [hL']; decide : 0 < finrank ℤ L')
-    exact hpow ▸ one_le_pow₀ hnd
+    simpa [hL'] using pow_finrank_le_latticeDet hL'_ne zero_le_one
+      (hmin ▸ minNormalizedDet_le_normalizedDet le_rfl hL'_ne)
   have hD0 : D ≠ 0 := by linarith
   let Γ := wedge2Lattice e L'
   have : DiscreteTopology Γ := discreteTopology_wedge2Lattice e L'
   have : IsZLattice ℝ Γ := isZLattice_wedge2Lattice e L'
   have hΓ_rk : finrank ℤ Γ = 6 := by rw [finrank_wedge2Lattice e L']; decide
-  have hΓ_det : latticeDet Γ = D ^ 3 := by rw [latticeDet_wedge2Lattice e L']
   have hduality := latticeDet_mul_le_latticeDet_of_duality Γ hU
     (by omega : finrank ℤ U < finrank ℤ Γ)
     (inv_nonneg.mpr (by linarith : 0 ≤ D)) fun W hW hWrk =>
       dual_corank_wedge_inv_le e hL' hmin hW (by omega) (by omega)
-  rw [hΓ_det, hΓ_rk] at hduality
+  rw [latticeDet_wedge2Lattice e L', hΓ_rk] at hduality
   have hleft : 1 ≤ D ^ 3 * D⁻¹ ^ (6 - finrank ℤ U) := by
     rcases (by omega : finrank ℤ U = 4 ∨ finrank ℤ U = 5) with h | h <;> rw [h]
-    · have h64 : (6 - 4 : ℕ) = 2 := by decide
-      have hpow : D ^ 3 * D⁻¹ ^ 2 = D := by field_simp [hD0]
-      rw [h64, hpow]
+    · rw [show (6 - 4 : ℕ) = 2 by decide, show D ^ 3 * D⁻¹ ^ 2 = D by field_simp [hD0]]
       linarith
-    · have h65 : (6 - 5 : ℕ) = 1 := by decide
-      have hpow : D ^ 3 * D⁻¹ ^ 1 = D ^ 2 := by field_simp [hD0]
-      rw [h65, hpow]
+    · rw [show (6 - 5 : ℕ) = 1 by decide, show D ^ 3 * D⁻¹ ^ 1 = D ^ 2 by field_simp [hD0]]
       nlinarith [sq_nonneg (D - 1)]
   exact hleft.trans hduality
 
@@ -1333,28 +1174,24 @@ private theorem minNormalizedDet_sq_le_wedge2Lattice_four_unit
     1 ≤ minNormalizedDet (wedge2Lattice e L') := by
   have : DiscreteTopology (wedge2Lattice e L') := discreteTopology_wedge2Lattice e L'
   have : IsZLattice ℝ (wedge2Lattice e L') := isZLattice_wedge2Lattice e L'
-  have hL'_rk : finrank ℤ L' = 4 := by
-    rw [finrank_eq_finrank_span L', IsZLattice.span_top, finrank_top, finrank_of_onb e]
+  have hL'_rk : finrank ℤ L' = 4 :=
+    (ZLattice.rank ℝ L').trans ((finrank_eq_card_basis e.toBasis).trans (Fintype.card_fin 4))
   have hL'_ne : L' ≠ ⊥ := fun h => (by decide : (4 : ℕ) ≠ 0) (by rw [← hL'_rk, h, finrank_bot])
-  have hW_rk : finrank ℤ (wedge2Lattice e L') = 6 := by
-    rw [finrank_wedge2Lattice e L']
-    decide
+  have hW_rk : finrank ℤ (wedge2Lattice e L') = 6 := by rw [finrank_wedge2Lattice e L']; decide
   have hW_ne : wedge2Lattice e L' ≠ ⊥ :=
     fun h => (by decide : (6 : ℕ) ≠ 0) (by rw [← hW_rk, h, finrank_bot])
   have hL'_det : 1 ≤ latticeDet L' := by
-    have hnd : 1 ≤ normalizedDet L' := hmin ▸ minNormalizedDet_le_normalizedDet le_rfl hL'_ne
-    have hpow := normalizedDet_pow_finrank (hL'_rk.symm ▸ (by decide : 0 < 4))
-    rw [hL'_rk] at hpow
-    exact hpow ▸ one_le_pow₀ hnd
+    simpa [hL'_rk] using pow_finrank_le_latticeDet hL'_ne zero_le_one
+      (hmin ▸ minNormalizedDet_le_normalizedDet le_rfl hL'_ne)
   have hsub (k : ℕ) (hk0 : 0 < k) {W : Submodule ℤ E} (hW : W ≤ L') (hk : finrank ℤ W = k) :
-      1 ^ k ≤ latticeDet W := by
+      1 ≤ latticeDet W := by
+    have : DiscreteTopology W := DiscreteTopology.of_subset inferInstance hW
     have hW0 : W ≠ ⊥ := fun h => hk0.ne' (by rw [← hk, h, finrank_bot])
-    have hpow := normalizedDet_pow_finrank (hk.symm ▸ hk0)
-    rw [hk] at hpow
-    exact hpow ▸ pow_le_pow_left₀ zero_le_one (hmin ▸ minNormalizedDet_le_normalizedDet hW hW0) k
+    simpa [hk] using pow_finrank_le_latticeDet hW0 zero_le_one
+      (hmin ▸ minNormalizedDet_le_normalizedDet hW hW0)
   have hA : RankFourAssumptions L' 1 :=
-    ⟨le_rfl, by simpa using hL'_det, fun _ hW _ h1 => by simpa using hsub 1 Nat.one_pos hW h1,
-      fun _ hW h2 => by simpa using hsub 2 Nat.two_pos hW h2,
+    ⟨le_rfl, by simpa using hL'_det, fun _ hW _ h1 => hsub 1 Nat.one_pos hW h1,
+      fun _ hW h2 => hsub 2 Nat.two_pos hW h2,
       fun _ hW h3 => by simpa using hsub 3 (by decide) hW h3⟩
   refine (le_minNormalizedDet_iff hW_ne).mpr fun U hU hU0 => ?_
   have : DiscreteTopology U := DiscreteTopology.of_subset inferInstance hU
@@ -1369,13 +1206,12 @@ private theorem minNormalizedDet_sq_le_wedge2Lattice_four_unit
   rcases (by omega : finrank ℤ U = 1 ∨ finrank ℤ U = 2 ∨ finrank ℤ U = 3 ∨
       (4 ≤ finrank ℤ U ∧ finrank ℤ U ≤ 5) ∨ finrank ℤ U = 6) with
     h1 | h2 | h3 | ⟨h4, h5⟩ | h6
-  · exact wedge4_rk1 e hL'_rk hA hU h1
-  · simpa using wedge4_rk2 e hL'_rk hA hU h2
+  · exact wedge4_rk1 e hA hU h1
+  · simpa using wedge4_rk2 e hA hU h2
   · exact latticeDet_wedge2Lattice_four_rk3 e hL'_rk hmin hU h3
   · exact latticeDet_wedge2Lattice_four_corank_le_two e hL'_rk hmin hU h4 h5
-  · have hge := latticeDet_le_of_le_of_finrank_eq hU (h6.trans hW_rk.symm)
-    rw [latticeDet_wedge2Lattice e L'] at hge
-    exact (one_le_pow₀ hL'_det).trans hge
+  · exact (one_le_pow₀ hL'_det).trans
+      ((latticeDet_wedge2Lattice e L') ▸ latticeDet_le_of_le_of_finrank_eq hU (h6.trans hW_rk.symm))
 
 /-- Unconditional exterior-square slope semistability for rank `a = 4`:
 `nd_min(L)^2 ≤ nd_min(∧² L)`. -/
@@ -1383,8 +1219,8 @@ theorem minNormalizedDet_sq_le_wedge2Lattice_four (e : OrthonormalBasis (Fin 4) 
     (L : Submodule ℤ E) [DiscreteTopology L] [IsZLattice ℝ L] :
     minNormalizedDet L ^ 2 ≤ minNormalizedDet (wedge2Lattice e L) := by
   have : DiscreteTopology (wedge2Lattice e L) := discreteTopology_wedge2Lattice e L
-  have hL_rk : finrank ℤ L = 4 := by
-    rw [finrank_eq_finrank_span L, IsZLattice.span_top, finrank_top, finrank_of_onb e]
+  have hL_rk : finrank ℤ L = 4 :=
+    (ZLattice.rank ℝ L).trans ((finrank_eq_card_basis e.toBasis).trans (Fintype.card_fin 4))
   have hL0 : L ≠ ⊥ := fun h => by rw [h, finrank_bot] at hL_rk; omega
   have hpos : 0 < minNormalizedDet L := minNormalizedDet_pos hL0
   let c : ℝ := (minNormalizedDet L)⁻¹
@@ -1407,7 +1243,7 @@ theorem minNormalizedDet_sq_le_wedge2Lattice_four (e : OrthonormalBasis (Fin 4) 
 
 end RankFourExteriorSquare
 
-/-! ### 3. Unified low-rank exterior-square theorem and concrete examples -/
+/-! ### 3. Unified low-rank exterior-square theorem -/
 
 section UnifiedLowRank
 
