@@ -18,10 +18,10 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Perron's vertical integral formula for the smoothed weight `x ^ s / (s * (s + 1))`
+# Smoothed Perron vertical integral formula for `x ^ s / (s * (s + 1))`
 
-Formalization of Perron's vertical contour integral formula for the smoothed Cesàro / Riesz weight
-`Perron.kernel x s = x ^ s / (s * (s + 1))`:
+Unregistered `Cslib.ForMathlib` library infrastructure evaluating the smoothed Cesàro / Riesz
+vertical contour integral for `Perron.kernel x s = x ^ s / (s * (s + 1))`:
 
 * For `0 < x ≤ 1` and `σ > 0`, pulling the contour right gives
   `(2 * π * I)⁻¹ • ∫_{(σ)} x ^ s / (s * (s + 1)) ds = 0` (`Perron.formulaLeOne`).
@@ -33,7 +33,9 @@ Adapted from `PerronFormula.lean` in `PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0). Pointwise `r ^ 2 + t ^ 2` denominator
 bounds and `Mathlib.Analysis.SpecialFunctions.ImproperIntegrals` replace `Uniformly.lean`,
 duplicate right/left vertical bound proofs, and `Square`-shrinking residue helpers, giving explicit
-constants `π * x ^ σ` (right) and `x ^ σ` (left) and extending the zero-value regime to `x = 1`.
+constants `(π / r) * x ^ σ` (away from `0, -1`) and `x ^ σ` (left, `σ ≤ -3 / 2`) and extending
+the zero-value regime to `x = 1`. These declarations are library infrastructure and are not
+registered as formalizations of `[Perron1908]`.
 
 ## Main definitions
 
@@ -45,19 +47,21 @@ constants `π * x ^ σ` (right) and `x ^ σ` (left) and extending the zero-value
 * `Cslib.ForMathlib.Complex.Perron.differentiableOn_kernel`: holomorphicity on `{0, -1}ᶜ`.
 * `Cslib.ForMathlib.Complex.Perron.integrable_kernel_vertical`: vertical-line integrability away
   from `σ = 0, -1`.
-* `Cslib.ForMathlib.Complex.Perron.norm_verticalIntegral_kernel_le`,
+* `Cslib.ForMathlib.Complex.Perron.norm_verticalIntegral_kernel_le_of_dist`,
   `Cslib.ForMathlib.Complex.Perron.norm_verticalIntegral'_kernel_le_left`: explicit vertical
-  integral bounds for `1 < σ` and `σ < -3 / 2`.
+  integral bounds for `r ≤ |σ|, |σ + 1|` and `σ ≤ -3 / 2`.
 * `Cslib.ForMathlib.Complex.Perron.contourPull`: contour-pull invariance away from `0` and `-1`.
 * `Cslib.ForMathlib.Complex.Perron.formulaLeOne`: smoothed Perron formula for `0 < x ≤ 1`.
 * `Cslib.ForMathlib.Complex.Perron.formulaGtOne`: smoothed Perron formula for `1 < x`.
 
 ## References
 
-* [Perron1908], §4 (pp. 114–122, Hilfssatz eq. (19) and eq. (22) via rectangle contour shifting)
-  and §5 (pp. 122–124, eqs. (32)–(33) and (38); p. 131 remark on higher-power smoothing `z ^ (-μ)`
-  with `μ ≥ 1`). The classical Perron integral uses the unsmoothed kernel `x ^ s / s`, whereas
-  `Perron.kernel` uses the smoothed weight `x ^ s / (s * (s + 1))`.
+* Adapted from `PrimeNumberTheoremAnd` (commit
+  `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0).
+* `[Perron1908]`, §4 (pp. 114–116, Hilfssatz eqs. (19) and (22)) and §5 (pp. 122–124,
+  eqs. (32)–(33), (36), (38) for the unsmoothed kernel; p. 131 remark on `∫ f(z) / z^μ dz` for
+  `μ ≥ 1`), cited as historical background only; neither the smoothed kernel
+  `x ^ s / (s * (s + 1))` nor its value `1 - 1 / x` appears in `[Perron1908]`.
 -/
 
 public section
@@ -150,15 +154,8 @@ theorem norm_verticalIntegral_kernel_le_of_dist {x σ r : ℝ} (hx : 0 < x) (hr 
     _ = Real.pi / r * x ^ σ := by
         rw [integral_const_mul, integral_inv_sq_add_sq hr, mul_comm]
 
-/-- Right-half-plane vertical integral bound for `1 < σ`. -/
-theorem norm_verticalIntegral_kernel_le {x σ : ℝ} (hx : 0 < x) (hσ : 1 < σ) :
-    ‖VerticalIntegral (kernel x) σ‖ ≤ Real.pi * x ^ σ := by
-  simpa using norm_verticalIntegral_kernel_le_of_dist hx one_pos
-    (by rw [abs_of_pos (zero_lt_one.trans hσ)]; exact hσ.le)
-    (by rw [abs_of_pos (by linarith)]; linarith)
-
-/-- Left-half-plane normalized vertical integral bound for `σ < -3 / 2`. -/
-theorem norm_verticalIntegral'_kernel_le_left {x σ : ℝ} (hx : 0 < x) (hσ : σ < -3 / 2) :
+/-- Left-half-plane normalized vertical integral bound for `σ ≤ -3 / 2`. -/
+theorem norm_verticalIntegral'_kernel_le_left {x σ : ℝ} (hx : 0 < x) (hσ : σ ≤ -3 / 2) :
     ‖VerticalIntegral' (kernel x) σ‖ ≤ x ^ σ := by
   have hbase := norm_verticalIntegral_kernel_le_of_dist hx (by norm_num : (0 : ℝ) < 1 / 2)
     (by rw [abs_of_neg (by linarith)]; linarith) (by rw [abs_of_neg (by linarith)]; linarith)
@@ -339,7 +336,7 @@ theorem formulaGtOne {x σ : ℝ} (hx1 : 1 < x) (hσ : 0 < σ) :
         (notMem_uIcc_of_gt (by linarith) (by norm_num))
   have htend : Tendsto (VerticalIntegral' (kernel x)) atBot (𝓝 0) :=
     squeeze_zero_norm'
-      ((eventually_lt_atBot (-3 / 2)).mono fun σ' hσ' =>
+      ((eventually_le_atBot (-3 / 2)).mono fun σ' hσ' =>
         norm_verticalIntegral'_kernel_le_left hx hσ')
       (tendsto_rpow_atBot_of_base_gt_one x hx1)
   have hzero : VerticalIntegral' (kernel x) (-3 / 2) = 0 :=

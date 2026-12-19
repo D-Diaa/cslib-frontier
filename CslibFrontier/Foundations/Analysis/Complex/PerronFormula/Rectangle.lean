@@ -31,8 +31,6 @@ Mathlib
 
 ## Main results
 
-* `Cslib.ForMathlib.Complex.mem_rectangle_iff`: coordinate characterization for `z.re ≤ w.re` and
-  `z.im ≤ w.im`.
 * `Cslib.ForMathlib.Complex.rectangle_mem_nhds_iff`: interior characterization via `Set.uIoo`.
 * `Cslib.ForMathlib.Complex.rectangle_mem_nhds_of_interior`: closed rectangle membership away from
   `RectangleBorder` yields a neighborhood.
@@ -52,12 +50,6 @@ closed horizontal and vertical sides. -/
 @[expose] def RectangleBorder (z w : ℂ) : Set ℂ :=
   [[z.re, w.re]] ×ℂ {z.im} ∪ {z.re} ×ℂ [[z.im, w.im]] ∪
     [[z.re, w.re]] ×ℂ {w.im} ∪ {w.re} ×ℂ [[z.im, w.im]]
-
-/-- Coordinate characterization of `Rectangle z w` when `z.re ≤ w.re` and `z.im ≤ w.im`. -/
-theorem mem_rectangle_iff {z w p : ℂ} (hzre : z.re ≤ w.re) (hzim : z.im ≤ w.im) :
-    p ∈ Rectangle z w ↔ z.re ≤ p.re ∧ p.re ≤ w.re ∧ z.im ≤ p.im ∧ p.im ≤ w.im := by
-  rw [Rectangle, uIcc_of_le hzre, uIcc_of_le hzim]
-  exact and_assoc
 
 /-- Every point of `RectangleBorder z w` belongs to `Rectangle z w`. -/
 theorem rectangleBorder_subset_rectangle (z w : ℂ) : RectangleBorder z w ⊆ Rectangle z w := by
@@ -85,22 +77,27 @@ theorem rectangle_mem_nhds_iff {z w p : ℂ} :
   simp_rw [← mem_interior_iff_mem_nhds, Rectangle, Complex.interior_reProdIm, uIoo, uIcc,
     interior_Icc]
 
-/-- A point inside a positively oriented closed rectangle that does not lie on `RectangleBorder`
-lies in the interior of the rectangle. -/
-theorem rectangle_mem_nhds_of_interior {z w p : ℂ} (hzre : z.re ≤ w.re) (hzim : z.im ≤ w.im)
+private theorem mem_uIoo_of_mem_uIcc {a b x : ℝ} (hx : x ∈ [[a, b]]) (ha : x ≠ a) (hb : x ≠ b) :
+    x ∈ Set.uIoo a b := by
+  refine ⟨lt_of_le_of_ne hx.1 ?_, lt_of_le_of_ne hx.2 ?_⟩
+  · rcases min_choice a b with h | h <;> rw [h]
+    · exact ha.symm
+    · exact hb.symm
+  · rcases max_choice a b with h | h <;> rw [h]
+    · exact ha
+    · exact hb
+
+/-- A point in `Rectangle z w` that does not lie on `RectangleBorder z w` lies in the interior of
+the rectangle. -/
+theorem rectangle_mem_nhds_of_interior {z w p : ℂ}
     (hpR : p ∈ Rectangle z w) (hpnot : p ∉ RectangleBorder z w) :
     Rectangle z w ∈ 𝓝 p := by
-  rw [mem_rectangle_iff hzre hzim] at hpR
-  have hre_lo : z.re < p.re := lt_of_le_of_ne hpR.1 fun he => hpnot (by
-    simp [RectangleBorder, he, hpR.2.2.1, hpR.2.2.2, hzim, mem_reProdIm])
-  have hre_hi : p.re < w.re := lt_of_le_of_ne hpR.2.1 fun he => hpnot (by
-    simp [RectangleBorder, he, hpR.2.2.1, hpR.2.2.2, hzim, mem_reProdIm])
-  have him_lo : z.im < p.im := lt_of_le_of_ne hpR.2.2.1 fun he => hpnot (by
-    simp [RectangleBorder, he, hpR.1, hpR.2.1, hzre, mem_reProdIm])
-  have him_hi : p.im < w.im := lt_of_le_of_ne hpR.2.2.2 fun he => hpnot (by
-    simp [RectangleBorder, he, hpR.1, hpR.2.1, hzre, mem_reProdIm])
-  rw [rectangle_mem_nhds_iff, mem_reProdIm, Set.uIoo_of_le hzre, Set.uIoo_of_le hzim]
-  exact ⟨⟨hre_lo, hre_hi⟩, ⟨him_lo, him_hi⟩⟩
+  refine rectangle_mem_nhds_iff.mpr ⟨mem_uIoo_of_mem_uIcc hpR.1 ?_ ?_,
+    mem_uIoo_of_mem_uIcc hpR.2 ?_ ?_⟩
+  · exact fun h => hpnot (Or.inl (Or.inl (Or.inr ⟨h, hpR.2⟩)))
+  · exact fun h => hpnot (Or.inr ⟨h, hpR.2⟩)
+  · exact fun h => hpnot (Or.inl (Or.inl (Or.inl ⟨hpR.1, h⟩)))
+  · exact fun h => hpnot (Or.inl (Or.inr ⟨hpR.1, h⟩))
 
 /-- Interior points of a rectangle do not lie on `RectangleBorder`. -/
 theorem not_mem_rectangleBorder_of_rectangle_mem_nhds {z w p : ℂ}

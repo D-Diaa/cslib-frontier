@@ -11,13 +11,10 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Complex.PerronFormula.Rectangle
 public import Mathlib.Analysis.Asymptotics.Defs
 public import Mathlib.Analysis.Calculus.FDeriv.Defs
-public import Mathlib.Analysis.Meromorphic.Order
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 public import Mathlib.MeasureTheory.Integral.Bochner.Basic
 public import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
-public import Mathlib.Topology.Algebra.InfiniteSum.Defs
 import Mathlib.Analysis.Complex.RemovableSingularity
-import Mathlib.Analysis.Meromorphic.NormalForm
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Tactic.Abel
 import Mathlib.Tactic.FieldSimp
@@ -28,17 +25,18 @@ import Mathlib.Tactic.Ring
 /-!
 # Cauchy rectangle integrals, simple-pole residues, and contour shifts
 
-Contour integration along axis-parallel rectangles (`RectangleIntegral`, `RectangleIntegral'`) and
-vertical lines (`VerticalIntegral`, `VerticalIntegral'`), Cauchy-Goursat rectangle vanishing,
-Cauchy's simple-pole residue theorem on rectangles (both for a single pole and for finitely many
-simple poles of a meromorphic function), and truncated vertical contour shifting through a simple
-pole.
+Unregistered `Cslib.ForMathlib` infrastructure for contour integration along axis-parallel
+rectangles (`RectangleIntegral`, `RectangleIntegral'`) and vertical lines (`VerticalIntegral`,
+`VerticalIntegral'`), Cauchy-Goursat rectangle vanishing, Cauchy's residue theorem for a single
+simple pole on a rectangle (`residueTheoremOnRectangleWithSimplePole`), and truncated vertical
+contour shifting through a single simple pole.
 
 Adapted from `ResidueCalcOnRectangles.lean` and the general contour-shift lemmas of
 `PerronFormula.lean` in `PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0), using Mathlib's `DifferentiableOn ℂ`
 directly and replacing square-shrinking scaffolding with direct evaluation via
-`residueTheoremInRectangle`.
+`residueTheoremInRectangle`. These declarations are library infrastructure and are not registered
+as formalizations of a cited source.
 
 ## Main definitions
 
@@ -47,21 +45,27 @@ directly and replacing square-shrinking scaffolding with direct evaluation via
 * `Cslib.ForMathlib.Complex.VerticalIntegral`, `VerticalIntegral'`: vertical line integrals
   `I • ∫ t : ℝ, f (σ + t * I)` and `(2 * π * I)⁻¹ • VerticalIntegral f σ`.
 * `Cslib.ForMathlib.Complex.RectangleBorderIntegrable`: interval integrability on all four sides.
-* `Cslib.ForMathlib.Complex.HasSimplePolesOn`, `residue`, `sumResiduesIn`: simple-pole order
-  bound, punctured limit `(z - z₀) * f z`, and residue sum over a region.
 
 ## Main results
 
 * `Cslib.ForMathlib.Complex.rectangleIntegral_eq_zero_of_differentiableOn`: Cauchy-Goursat
-  vanishing on rectangles (corresponding to `HolomorphicOn.vanishesOnRectangle`).
+  vanishing on rectangles.
 * `Cslib.ForMathlib.Complex.residueTheoremInRectangle`: evaluation of `c / (s - p)` on any
   positively oriented rectangle enclosing `p`.
 * `Cslib.ForMathlib.Complex.residueTheoremOnRectangleWithSimplePole`: single-pole residue theorem
   from `(f - fun s => A / (s - p)) =O[𝓝[≠] p] 1`.
-* `Cslib.ForMathlib.Complex.residueTheoremOnRectangleWithSimplePoles`: simple-pole residue
-  theorem for meromorphic functions with finitely many poles inside a rectangle.
 * `Cslib.ForMathlib.Complex.tendsto_truncated_vertical_shift_with_simple_pole`: vertical contour
   shift through a single simple pole with symmetric truncation on the left line.
+* `Cslib.ForMathlib.Complex.verticalIntegral'_sub_eq_of_simple_pole`: full vertical contour
+  shift through a single simple pole when both vertical lines are integrable.
+
+## References
+
+* Adapted from `PrimeNumberTheoremAnd` (commit
+  `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0).
+* `[Perron1908]`, §4 (pp. 114–116, Hilfssatz eqs. (19) and (22) for `e^{-λz} / (z - γ)` on a
+  half-strip), cited as historical background for rectangle contour shifting; general simple-pole
+  rectangle residue theorems do not appear in `[Perron1908]`.
 -/
 
 public section
@@ -135,22 +139,29 @@ theorem rectangleIntegral'_congr (h : Set.EqOn f g (RectangleBorder z w)) :
     RectangleIntegral' f z w = RectangleIntegral' g z w := by
   rw [RectangleIntegral', rectangleIntegral_congr h]
 
-theorem rectangleIntegral_symm (f : ℂ → E) (z w : ℂ) :
-    RectangleIntegral f z w = RectangleIntegral f w z := by
-  simp_rw [RectangleIntegral, HIntegral, VIntegral, intervalIntegral.integral_symm w.re,
-    intervalIntegral.integral_symm w.im, sub_neg_eq_add, smul_neg, sub_neg_eq_add,
-    ← sub_eq_add_neg, neg_add_eq_sub, sub_add_eq_add_sub]
+private theorem add_mul_I_re (x y : ℝ) : ((x : ℂ) + (y : ℂ) * I).re = x := by
+  simp
+
+private theorem add_mul_I_im (x y : ℝ) : ((x : ℂ) + (y : ℂ) * I).im = y := by
+  simp
+
+private theorem sub_I_mul_re (x y : ℝ) : ((x : ℂ) - I * (y : ℂ)).re = x := by
+  simp
+
+private theorem sub_I_mul_im (x y : ℝ) : ((x : ℂ) - I * (y : ℂ)).im = -y := by
+  simp
+
+private theorem add_I_mul_re (x y : ℝ) : ((x : ℂ) + I * (y : ℂ)).re = x := by
+  simp
+
+private theorem add_I_mul_im (x y : ℝ) : ((x : ℂ) + I * (y : ℂ)).im = y := by
+  simp
 
 theorem rectangleIntegral_symm_re (f : ℂ → E) (z w : ℂ) :
     RectangleIntegral f (w.re + z.im * I) (z.re + w.im * I) = -RectangleIntegral f z w := by
-  simp only [RectangleIntegral, add_re, ofReal_re, mul_re, I_re, mul_zero, ofReal_im, I_im,
-    mul_one, sub_self, add_zero, add_im, mul_im, zero_add]
+  simp only [RectangleIntegral, add_mul_I_re, add_mul_I_im]
   rw [HIntegral_symm (y := z.im), HIntegral_symm (y := w.im)]
   abel
-
-theorem rectangleIntegral_const_smul (f : ℂ → E) (z w c : ℂ) :
-    RectangleIntegral (fun s => c • f s) z w = c • RectangleIntegral f z w := by
-  simp [RectangleIntegral, HIntegral, VIntegral, smul_add, smul_sub, smul_smul, mul_comm]
 
 theorem rectangleIntegral_translate (f : ℂ → E) (z w p : ℂ) :
     RectangleIntegral (fun s => f (s - p)) z w = RectangleIntegral f (z - p) (w - p) := by
@@ -162,7 +173,7 @@ theorem rectangleIntegral'_translate (f : ℂ → E) (z w p : ℂ) :
     RectangleIntegral' (fun s => f (s - p)) z w = RectangleIntegral' f (z - p) (w - p) := by
   simp_rw [RectangleIntegral', rectangleIntegral_translate]
 
-theorem rectangleBorderIntegrable_add (hf : RectangleBorderIntegrable f z w)
+theorem rectangleIntegral_add (hf : RectangleBorderIntegrable f z w)
     (hg : RectangleBorderIntegrable g z w) :
     RectangleIntegral (f + g) z w = RectangleIntegral f z w + RectangleIntegral g z w := by
   dsimp [RectangleIntegral, HIntegral, VIntegral]
@@ -170,27 +181,6 @@ theorem rectangleBorderIntegrable_add (hf : RectangleBorderIntegrable f z w)
     intervalIntegral.integral_add hf.2.2.1 hg.2.2.1,
     intervalIntegral.integral_add hf.2.2.2 hg.2.2.2]
   module
-
-theorem rectangleIntegral'_finset_sum {ι : Type*} (s : Finset ι) (F : ι → ℂ → E)
-    (hF : ∀ i ∈ s, RectangleBorderIntegrable (F i) z w) :
-    RectangleIntegral' (fun u => ∑ i ∈ s, F i u) z w =
-      ∑ i ∈ s, RectangleIntegral' (F i) z w := by
-  classical
-  induction s using Finset.induction with
-  | empty => simp [RectangleIntegral', RectangleIntegral, HIntegral, VIntegral]
-  | insert a t ha ih =>
-    have ha' : RectangleBorderIntegrable (F a) z w := hF a (Finset.mem_insert_self a t)
-    have ht : ∀ i ∈ t, RectangleBorderIntegrable (F i) z w :=
-      fun i hi => hF i (Finset.mem_insert_of_mem hi)
-    have htInt : RectangleBorderIntegrable (fun u => ∑ i ∈ t, F i u) z w :=
-      ⟨(IntervalIntegrable.sum t fun i hi => (ht i hi).1).congr (by intro _ _; simp),
-        (IntervalIntegrable.sum t fun i hi => (ht i hi).2.1).congr (by intro _ _; simp),
-        (IntervalIntegrable.sum t fun i hi => (ht i hi).2.2.1).congr (by intro _ _; simp),
-        (IntervalIntegrable.sum t fun i hi => (ht i hi).2.2.2).congr (by intro _ _; simp)⟩
-    have hfun : (fun u => ∑ i ∈ insert a t, F i u) = F a + fun u => ∑ i ∈ t, F i u := by
-      ext u; simp [Finset.sum_insert ha]
-    rw [hfun, RectangleIntegral', rectangleBorderIntegrable_add ha' htInt, smul_add,
-      ← RectangleIntegral', ← RectangleIntegral', ih ht, Finset.sum_insert ha]
 
 omit [NormedSpace ℂ E] in
 theorem rectangleBorderIntegrable_of_continuousOn (hf : ContinuousOn f (RectangleBorder z w)) :
@@ -368,301 +358,26 @@ theorem residueTheoremOnRectangleWithSimplePole {f : ℂ → ℂ} {z w p A : ℂ
     rectangleBorderIntegrable_of_continuousOn
       (hgExt.continuousOn.mono (rectangleBorder_subset_rectangle z w))
   rw [rectangleIntegral'_congr hEqBorder, RectangleIntegral',
-    rectangleBorderIntegrable_add hgInt hpoleInt, smul_add,
+    rectangleIntegral_add hgInt hpoleInt, smul_add,
     rectangleIntegral_eq_zero_of_differentiableOn hgExt subset_rfl, smul_zero, zero_add]
   exact residueTheoremInRectangle hzre hzim hp
 
 end SinglePole
-
-section SimplePoles
-
-/-- Every point of `s` has meromorphic order at least `-1` (at most a simple pole). -/
-@[expose] def HasSimplePolesOn (f : ℂ → ℂ) (s : Set ℂ) : Prop :=
-  ∀ z ∈ s, (-1 : ℤ) ≤ meromorphicOrderAt f z
-
-theorem HasSimplePolesOn.mono {f : ℂ → ℂ} {s t : Set ℂ} (h : HasSimplePolesOn f t) (hst : s ⊆ t) :
-    HasSimplePolesOn f s :=
-  fun z hz => h z (hst hz)
-
-/-- Simple-pole residue `lim_{z → z₀, z ≠ z₀} (z - z₀) * f z`. This agrees with the standard
-residue at points of analyticity (giving `0`) and at simple poles. -/
-@[expose] noncomputable def residue (f : ℂ → ℂ) (z₀ : ℂ) : ℂ :=
-  Filter.limUnder (𝓝[≠] z₀) (fun z => (z - z₀) * f z)
-
-/-- Sum of `residue f z` over `z ∈ S`, as an infinite sum (equal to the finite sum over the poles
-of `f` in `S` when those poles are finite). -/
-@[expose] noncomputable def sumResiduesIn (f : ℂ → ℂ) (S : Set ℂ) : ℂ :=
-  ∑' z : S, residue f z
-
-theorem residue_eq_of_tendsto {f : ℂ → ℂ} {p c : ℂ}
-    (h : Filter.Tendsto (fun z => (z - p) * f z) (𝓝[≠] p) (𝓝 c)) :
-    residue f p = c :=
-  h.limUnder_eq
-
-theorem residue_analyticAt_eq_zero {f : ℂ → ℂ} {p : ℂ} (hf : AnalyticAt ℂ f p) :
-    residue f p = 0 := by
-  refine residue_eq_of_tendsto ?_
-  have hsub : Filter.Tendsto (fun z : ℂ => z - p) (𝓝[≠] p) (𝓝 0) :=
-    tendsto_sub_nhds_zero_iff.mpr (tendsto_id.mono_left nhdsWithin_le_nhds)
-  simpa using hsub.mul hf.continuousAt.continuousWithinAt.tendsto
-
-theorem residue_eq_zero_of_not_pole_of_meromorphicAt {f : ℂ → ℂ} {p : ℂ}
-    (hf : MeromorphicAt f p) (hnonneg : 0 ≤ meromorphicOrderAt f p) :
-    residue f p = 0 := by
-  refine residue_eq_of_tendsto ?_
-  obtain ⟨c, hc⟩ := tendsto_nhds_of_meromorphicOrderAt_nonneg hf hnonneg
-  have hsub : Filter.Tendsto (fun z : ℂ => z - p) (𝓝[≠] p) (𝓝 0) :=
-    tendsto_sub_nhds_zero_iff.mpr (tendsto_id.mono_left nhdsWithin_le_nhds)
-  simpa using hsub.mul hc
-
-theorem sumResiduesIn_inter_eq_of_set_eq {f : ℂ → ℂ} {R S₂ P : Set ℂ}
-    (hset : R ∩ P = S₂ ∩ P) (hzero : ∀ s ∈ S₂, s ∉ P → residue f s = 0) :
-    sumResiduesIn f (R ∩ P) = sumResiduesIn f S₂ := by
-  rw [sumResiduesIn, sumResiduesIn, tsum_subtype, tsum_subtype]
-  refine tsum_congr fun s => ?_
-  by_cases hsS : s ∈ S₂
-  · by_cases hsP : s ∈ P
-    · have hsRP : s ∈ R ∩ P := hset.symm ▸ ⟨hsS, hsP⟩
-      simp [hsS, hsRP]
-    · have hsNot : s ∉ R ∩ P := fun hs => hsP hs.2
-      simp [hsS, hsNot, hzero s hsS hsP]
-  · have hsNot : s ∉ R ∩ P := fun hs => hsS (hset ▸ hs).1
-    simp [hsS, hsNot]
-
-private theorem simplePole_sub_residue_isBigO_one {f : ℂ → ℂ} {p : ℂ}
-    (hf : MeromorphicAt f p) (hord : meromorphicOrderAt f p = (-1 : ℤ)) :
-    (f - fun z => residue f p / (z - p)) =O[𝓝[≠] p] (1 : ℂ → ℂ) := by
-  obtain ⟨g, hgan, _, hgeq⟩ := (meromorphicOrderAt_eq_int_iff hf).1 hord
-  have hres : residue f p = g p := residue_eq_of_tendsto <|
-    hgan.continuousAt.continuousWithinAt.tendsto.congr' <| by
-      filter_upwards [hgeq, self_mem_nhdsWithin] with z hz hzne
-      simp [hz, sub_ne_zero.mpr hzne]
-  have hcont : ContinuousAt (dslope g p) p := continuousAt_dslope_same.2 hgan.differentiableAt
-  have hbig : dslope g p =O[𝓝[≠] p] (1 : ℂ → ℂ) :=
-    (hcont.norm.isBoundedUnder_le.isBigO_one ℂ).mono inf_le_left
-  refine (hbig.congr' (dslope_eventuallyEq_slope_nhdsNE g) .rfl).congr' ?_ .rfl
-  filter_upwards [hgeq, self_mem_nhdsWithin] with z hz _
-  simp only [Pi.sub_apply, slope_def_field, hz, hres, zpow_neg_one, smul_eq_mul, div_eq_mul_inv]
-  ring
-
-private theorem affinePath_not_eventuallyConst (a : ℂ) {b : ℂ} (hb : b ≠ 0) (x : ℝ) :
-    ¬Filter.EventuallyConst (fun t : ℝ => a + (t : ℂ) * b) (𝓝 x) := by
-  intro hc
-  obtain ⟨c, hc⟩ := Filter.eventuallyConst_iff_exists_eventuallyEq.1 hc
-  have h1 : HasDerivAt (fun t : ℝ => a + (t : ℂ) * b) b x := by
-    simpa using ((Complex.ofRealCLM.hasDerivAt (x := x)).mul_const b).const_add a
-  have h2 : HasDerivAt (fun t : ℝ => a + (t : ℂ) * b) 0 x :=
-    (hasDerivAt_const x c).congr_of_eventuallyEq hc
-  exact hb (h1.unique h2)
-
-private theorem integral_congr_codiscreteWithin_path {f g : ℂ → ℂ} {R : Set ℂ}
-    (heq : {s : ℂ | f s = g s} ∈ Filter.codiscreteWithin R) {a b : ℝ} {p : ℝ → ℂ}
-    (hpan : AnalyticOnNhd ℝ p [[a, b]])
-    (hnonconst : ∀ x ∈ [[a, b]], ¬Filter.EventuallyConst p (𝓝 x))
-    (hmaps : Set.MapsTo p [[a, b]] R) :
-    ∫ x in a..b, f (p x) = ∫ x in a..b, g (p x) := by
-  refine intervalIntegral.integral_congr_ae_restrict (μ := volume) ?_
-  refine ae_restrict_le_codiscreteWithin measurableSet_uIoc ?_
-  change {x : ℝ | f (p x) = g (p x)} ∈ Filter.codiscreteWithin (Set.uIoc a b)
-  refine Filter.codiscreteWithin_mono Set.uIoc_subset_uIcc
-    (hpan.preimage_mem_codiscreteWithin hnonconst (Filter.codiscreteWithin_mono ?_ heq))
-  rintro _ ⟨x, hx, rfl⟩
-  exact hmaps hx
-
-private theorem rectangleIntegral'_toMeromorphicNFOn_eq {f : ℂ → ℂ} {z w : ℂ}
-    (hf : MeromorphicOn f (Rectangle z w)) :
-    RectangleIntegral' f z w = RectangleIntegral' (toMeromorphicNFOn f (Rectangle z w)) z w := by
-  have heq := toMeromorphicNFOn_eqOn_codiscrete hf
-  have hsub := rectangleBorder_subset_rectangle z w
-  have hhor (c : ℝ)
-      (hm : MapsTo (fun x : ℝ => (x : ℂ) + c * I) [[z.re, w.re]] (RectangleBorder z w)) :
-      HIntegral f z.re w.re c = HIntegral (toMeromorphicNFOn f (Rectangle z w)) z.re w.re c :=
-    integral_congr_codiscreteWithin_path heq
-      (fun x _ => (Complex.ofRealCLM.analyticAt x).add analyticAt_const)
-      (fun x _ => by simpa [add_comm] using affinePath_not_eventuallyConst (c * I) one_ne_zero x)
-      (hm.mono_right hsub)
-  have hver (c : ℝ)
-      (hm : MapsTo (fun y : ℝ => (c : ℂ) + y * I) [[z.im, w.im]] (RectangleBorder z w)) :
-      VIntegral f c z.im w.im = VIntegral (toMeromorphicNFOn f (Rectangle z w)) c z.im w.im :=
-    congrArg (I • ·) <| integral_congr_codiscreteWithin_path heq
-      (fun y _ => analyticAt_const.add ((Complex.ofRealCLM.analyticAt y).mul analyticAt_const))
-      (fun y _ => affinePath_not_eventuallyConst c Complex.I_ne_zero y) (hm.mono_right hsub)
-  unfold RectangleIntegral' RectangleIntegral
-  rw [hhor z.im (mapsTo_rectangleBorder_left_im z w),
-    hhor w.im (mapsTo_rectangleBorder_right_im z w),
-    hver w.re (mapsTo_rectangleBorder_right_re z w), hver z.re (mapsTo_rectangleBorder_left_re z w)]
-
-private theorem meromorphicOrderAt_eq_neg_one_of_simplePole {f : ℂ → ℂ} {U : Set ℂ} {p : ℂ}
-    (hpU : p ∈ U) (hsimple : HasSimplePolesOn f U) (hneg : meromorphicOrderAt f p < 0) :
-    meromorphicOrderAt f p = (-1 : ℤ) := by
-  lift meromorphicOrderAt f p to ℤ using hneg.ne_top with n hn
-  have h1 : (-1 : ℤ) ≤ n := WithTop.coe_le_coe.mp (hn ▸ hsimple p hpU)
-  have h2 : n < 0 := by exact_mod_cast hneg
-  have : n = -1 := by omega
-  simp [this]
-
-private theorem residue_toMeromorphicNFOn_eq_residue {f : ℂ → ℂ} {U : Set ℂ} {p : ℂ}
-    (hpU : p ∈ U) (hf : MeromorphicOn f U) (hsimple : HasSimplePolesOn f U)
-    (hneg : meromorphicOrderAt f p < 0) :
-    residue (toMeromorphicNFOn f U) p = residue f p := by
-  have hmul : MeromorphicAt (fun z : ℂ => (z - p) * f z) p :=
-    (by fun_prop : MeromorphicAt (fun z : ℂ => z - p) p).mul (hf p hpU)
-  have hord : 0 ≤ meromorphicOrderAt ((fun z : ℂ => z - p) * f) p := by
-    rw [meromorphicOrderAt_mul (by fun_prop) (hf p hpU), meromorphicOrderAt_id_sub_const,
-      meromorphicOrderAt_eq_neg_one_of_simplePole hpU hsimple hneg]
-    norm_num
-  obtain ⟨c, hc⟩ := tendsto_nhds_of_meromorphicOrderAt_nonneg hmul hord
-  have ht : Filter.Tendsto (fun z : ℂ => (z - p) * f z) (𝓝[≠] p) (𝓝 (residue f p)) := by
-    simpa [residue] using tendsto_nhds_limUnder ⟨c, hc⟩
-  refine residue_eq_of_tendsto (ht.congr' ?_)
-  filter_upwards [hf.toMeromorphicNFOn_eq_self_on_nhdsNE hpU] with z hz
-  simp [hz]
-
-private theorem sub_principalPart_analyticAt {f : ℂ → ℂ} {polesFin : Finset ℂ} {x : ℂ}
-    (hnf : MeromorphicNFAt f x) (hxnp : x ∉ polesFin) (hxpos : 0 ≤ meromorphicOrderAt f x) :
-    AnalyticAt ℂ (f - fun s => ∑ p ∈ polesFin, residue f p / (s - p)) x := by
-  refine (hnf.meromorphicOrderAt_nonneg_iff_analyticAt.1 hxpos).sub
-    (Finset.analyticAt_fun_sum polesFin fun p hp => ?_)
-  have hxp : x - p ≠ 0 := sub_ne_zero.mpr fun h => hxnp (h ▸ hp)
-  have : AnalyticAt ℂ (fun z : ℂ => residue f p / (z - p)) x := by fun_prop (disch := exact hxp)
-  simpa using this
-
-private theorem meromorphicOn_principalPart (f : ℂ → ℂ) (polesFin : Finset ℂ) (U : Set ℂ) :
-    MeromorphicOn (fun s => ∑ p ∈ polesFin, residue f p / (s - p)) U := fun _ _ =>
-  MeromorphicAt.fun_sum fun _ _ =>
-    analyticAt_const.meromorphicAt.div (analyticAt_id.sub analyticAt_const).meromorphicAt
-
-private theorem meromorphicOrderAt_sub_principalPart_nonneg {f : ℂ → ℂ} {polesFin : Finset ℂ}
-    {p : ℂ} (hpFin : p ∈ polesFin) (hmero : MeromorphicAt f p)
-    (hord : meromorphicOrderAt f p = -1) :
-    0 ≤ meromorphicOrderAt (f - fun s => ∑ q ∈ polesFin, residue f q / (s - q)) p := by
-  have hrestCont : ContinuousAt (fun z => ∑ q ∈ polesFin.erase p, residue f q / (z - q)) p :=
-    tendsto_finsetSum _ fun q hq => continuousAt_const.div (continuousAt_id.sub continuousAt_const)
-      (sub_ne_zero.mpr (Finset.mem_erase.mp hq).1.symm)
-  have hbig : (f - fun s => ∑ q ∈ polesFin, residue f q / (s - q)) =O[𝓝[≠] p] (1 : ℂ → ℂ) := by
-    refine ((simplePole_sub_residue_isBigO_one hmero hord).sub
-      ((hrestCont.norm.isBoundedUnder_le.isBigO_one ℂ).mono inf_le_left)).congr'
-      (Eventually.of_forall fun z => ?_) .rfl
-    simp only [Pi.sub_apply]
-    rw [← Finset.add_sum_erase polesFin (fun q => residue f q / (z - q)) hpFin]
-    ring
-  by_contra hneg
-  exact Filter.not_isBoundedUnder_of_tendsto_atTop
-    (tendsto_norm_atTop_iff_cobounded.2 (tendsto_cobounded_of_meromorphicOrderAt_neg
-      (not_le.mp hneg))) hbig.isBoundedUnder_le
-
-private theorem holoPart_differentiableOn {f : ℂ → ℂ} {z w : ℂ}
-    (hf : MeromorphicOn f (Rectangle z w)) (hsimple : HasSimplePolesOn f (Rectangle z w))
-    (hfin : (Rectangle z w ∩ {u | meromorphicOrderAt f u < 0}).Finite) :
-    DifferentiableOn ℂ (toMeromorphicNFOn (toMeromorphicNFOn f (Rectangle z w) -
-      fun s => ∑ p ∈ hfin.toFinset, residue (toMeromorphicNFOn f (Rectangle z w)) p / (s - p))
-        (Rectangle z w)) (Rectangle z w) := by
-  classical
-  let R := Rectangle z w
-  let fNF := toMeromorphicNFOn f R
-  let P : ℂ → ℂ := fun s => ∑ p ∈ hfin.toFinset, residue fNF p / (s - p)
-  have hfNF : MeromorphicOn fNF R :=
-    (meromorphicNFOn_toMeromorphicNFOn (f := f) (U := R)).meromorphicOn
-  intro x hx
-  have hnonneg : 0 ≤ meromorphicOrderAt (fNF - P) x := by
-    have hordEq : meromorphicOrderAt fNF x = meromorphicOrderAt f x :=
-      meromorphicOrderAt_toMeromorphicNFOn hf hx
-    by_cases hxp : x ∈ R ∩ {u | meromorphicOrderAt f u < 0}
-    · exact meromorphicOrderAt_sub_principalPart_nonneg (hfin.mem_toFinset.mpr hxp) (hfNF x hx)
-        (hordEq.trans (meromorphicOrderAt_eq_neg_one_of_simplePole hx hsimple hxp.2))
-    · refine (sub_principalPart_analyticAt
-        (meromorphicNFOn_toMeromorphicNFOn (f := f) (U := R) hx)
-        (fun h => hxp (hfin.mem_toFinset.mp h)) ?_).meromorphicOrderAt_nonneg
-      exact hordEq ▸ le_of_not_gt fun hxneg => hxp ⟨hx, hxneg⟩
-  have hord := meromorphicOrderAt_toMeromorphicNFOn (f := fNF - P) (U := R)
-    (hfNF.sub (meromorphicOn_principalPart fNF hfin.toFinset R)) hx
-  exact ((meromorphicNFOn_toMeromorphicNFOn (f := fNF - P) (U := R)
-    hx).meromorphicOrderAt_nonneg_iff_analyticAt.1
-      (hord.symm ▸ hnonneg)).differentiableAt.differentiableWithinAt
-
-private theorem invSub_continuousOn {c p : ℂ} {S : Set ℂ} (hp : p ∉ S) :
-    ContinuousOn (fun s : ℂ => c / (s - p)) S := fun _ hs =>
-  (continuousAt_const.div (continuousAt_id.sub continuousAt_const)
-    (sub_ne_zero.mpr (ne_of_mem_of_not_mem hs hp))).continuousWithinAt
-
-/-- Cauchy's residue theorem on a positively oriented rectangle for a meromorphic function whose
-poles on the rectangle are finite, avoid the boundary, and are at most simple. -/
-theorem residueTheoremOnRectangleWithSimplePoles {f : ℂ → ℂ} {z w : ℂ}
-    (hzre : z.re ≤ w.re) (hzim : z.im ≤ w.im) (hf : MeromorphicOn f (Rectangle z w))
-    (hborder : Disjoint (RectangleBorder z w) {u | meromorphicOrderAt f u < 0})
-    (hfin : (Rectangle z w ∩ {u | meromorphicOrderAt f u < 0}).Finite)
-    (hsimple : HasSimplePolesOn f (Rectangle z w)) :
-    RectangleIntegral' f z w =
-      sumResiduesIn f (Rectangle z w ∩ {u | meromorphicOrderAt f u < 0}) := by
-  classical
-  let R := Rectangle z w
-  let fNF := toMeromorphicNFOn f R
-  let polesFin := hfin.toFinset
-  let P : ℂ → ℂ := fun s => ∑ p ∈ polesFin, residue fNF p / (s - p)
-  let holo := toMeromorphicNFOn (fNF - P) R
-  have hholo : DifferentiableOn ℂ holo R := holoPart_differentiableOn hf hsimple hfin
-  have hPdisj : Disjoint (RectangleBorder z w) (polesFin : Set ℂ) :=
-    Disjoint.mono_right (by rw [hfin.coe_toFinset]; exact Set.inter_subset_right) hborder
-  have hPborder : RectangleBorderIntegrable P z w := rectangleBorderIntegrable_of_continuousOn <|
-    continuousOn_finsetSum _ fun p hp => invSub_continuousOn (Set.disjoint_right.mp hPdisj hp)
-  have hholoBorder : RectangleBorderIntegrable holo z w :=
-    rectangleBorderIntegrable_of_continuousOn
-      (hholo.continuousOn.mono (rectangleBorder_subset_rectangle z w))
-  have hfNFeq : Set.EqOn fNF (holo + P) (RectangleBorder z w) := fun s hs => by
-    have hsR : s ∈ R := rectangleBorder_subset_rectangle z w hs
-    have hAn : AnalyticAt ℂ (fNF - P) s := sub_principalPart_analyticAt
-      (meromorphicNFOn_toMeromorphicNFOn (f := f) (U := R) hsR)
-      (fun h => Set.disjoint_right.mp hPdisj h hs)
-      (meromorphicOrderAt_toMeromorphicNFOn hf hsR ▸
-        le_of_not_gt fun hlt => Set.disjoint_right.mp hborder hlt hs)
-    have hsubEq : holo s = (fNF - P) s := by
-      dsimp [holo]
-      rw [toMeromorphicNFOn_eq_toMeromorphicNFAt
-        ((meromorphicNFOn_toMeromorphicNFOn (f := f) (U := R)).meromorphicOn.sub
-          (meromorphicOn_principalPart fNF polesFin R)) hsR]
-      exact congr_fun (toMeromorphicNFAt_eq_self.2 hAn.meromorphicNFAt) s
-    simp [hsubEq]
-  have hPint : RectangleIntegral' P z w = ∑ p ∈ polesFin, residue fNF p := by
-    rw [rectangleIntegral'_finset_sum polesFin (fun p s => residue fNF p / (s - p)) fun p hp =>
-      rectangleBorderIntegrable_of_continuousOn
-        (invSub_continuousOn (Set.disjoint_right.mp hPdisj hp))]
-    refine Finset.sum_congr rfl fun p hp => residueTheoremInRectangle hzre hzim ?_
-    exact rectangle_mem_nhds_of_interior hzre hzim (hfin.mem_toFinset.mp hp).1
-      fun h => Set.disjoint_right.mp hPdisj hp h
-  have hresEq : sumResiduesIn f (R ∩ {u | meromorphicOrderAt f u < 0}) =
-      ∑ p ∈ polesFin, residue fNF p := by
-    rw [sumResiduesIn, show (R ∩ {u | meromorphicOrderAt f u < 0} : Set ℂ) = polesFin from
-      hfin.coe_toFinset.symm, tsum_fintype, ← Finset.sum_coe_sort polesFin]
-    exact Finset.sum_congr rfl fun p _ =>
-      (residue_toMeromorphicNFOn_eq_residue (hfin.mem_toFinset.mp p.property).1 hf hsimple
-        (hfin.mem_toFinset.mp p.property).2).symm
-  calc
-    RectangleIntegral' f z w = RectangleIntegral' fNF z w :=
-      rectangleIntegral'_toMeromorphicNFOn_eq hf
-    _ = RectangleIntegral' holo z w + RectangleIntegral' P z w := by
-        rw [rectangleIntegral'_congr hfNFeq, RectangleIntegral',
-          rectangleBorderIntegrable_add hholoBorder hPborder, smul_add]
-    _ = sumResiduesIn f (R ∩ {u | meromorphicOrderAt f u < 0}) := by
-        rw [RectangleIntegral', rectangleIntegral_eq_zero_of_differentiableOn hholo subset_rfl,
-          smul_zero, zero_add, hPint, ← hresEq]
-
-end SimplePoles
 
 section VerticalShift
 
 /-- As `T → ∞`, the rectangle integral over `[σ, σ'] × [-T, T]` converges to the difference of
 vertical integrals `VerticalIntegral f σ' - VerticalIntegral f σ` when the horizontal integrals
 vanish at `±∞` and both vertical lines are integrable. -/
-theorem rectangleIntegral_tendsTo_verticalIntegral {σ σ' : ℝ} {f : ℂ → ℂ}
+theorem rectangleIntegral_tendsTo_verticalIntegral {E : Type*} [NormedAddCommGroup E]
+    [NormedSpace ℂ E] {σ σ' : ℝ} {f : ℂ → E}
     (hbot : Tendsto (fun y : ℝ => ∫ x : ℝ in σ..σ', f (x + y * I)) atBot (𝓝 0))
     (htop : Tendsto (fun y : ℝ => ∫ x : ℝ in σ..σ', f (x + y * I)) atTop (𝓝 0))
     (hleft : Integrable fun y : ℝ => f (σ + y * I))
     (hright : Integrable fun y : ℝ => f (σ' + y * I)) :
     Tendsto (fun T : ℝ => RectangleIntegral f (σ - I * T) (σ' + I * T)) atTop
       (𝓝 (VerticalIntegral f σ' - VerticalIntegral f σ)) := by
-  simp only [RectangleIntegral, sub_re, ofReal_re, mul_re, I_re, zero_mul, I_im, ofReal_im,
-    mul_zero, sub_self, sub_zero, add_re, add_zero, sub_im, mul_im, one_mul, zero_add, zero_sub,
-    add_im]
+  simp only [RectangleIntegral, sub_I_mul_re, add_I_mul_re, sub_I_mul_im, add_I_mul_im]
   refine Tendsto.sub ?_
     ((intervalIntegral_tendsto_integral hleft tendsto_neg_atTop_atBot tendsto_id).const_smul I)
   rw [← zero_add (VerticalIntegral f σ'), ← zero_sub_zero]
@@ -671,7 +386,8 @@ theorem rectangleIntegral_tendsTo_verticalIntegral {σ σ' : ℝ} {f : ℂ → �
 
 /-- Contour shift along a holomorphic vertical strip: two vertical integrals agree when `f` is
 holomorphic on `[[σ, σ']] ×ℂ univ` and horizontal segments vanish at `±∞`. -/
-theorem verticalIntegral_eq_verticalIntegral {σ σ' : ℝ} {f : ℂ → ℂ}
+theorem verticalIntegral_eq_verticalIntegral {E : Type*} [NormedAddCommGroup E]
+    [NormedSpace ℂ E] {σ σ' : ℝ} {f : ℂ → E}
     (hf : DifferentiableOn ℂ f ([[σ, σ']] ×ℂ univ))
     (hbot : Tendsto (fun y : ℝ => ∫ x : ℝ in σ..σ', f (x + y * I)) atBot (𝓝 0))
     (htop : Tendsto (fun y : ℝ => ∫ x : ℝ in σ..σ', f (x + y * I)) atTop (𝓝 0))
@@ -708,18 +424,16 @@ theorem tendsto_truncated_vertical_shift_with_simple_pole {σ σ' : ℝ} {f : �
     filter_upwards [eventually_gt_atTop (|p.im| + 1)] with T hT
     have hTabs : |p.im| < T := by linarith
     have hTlt : -T < T := by linarith [abs_nonneg p.im]
-    refine residueTheoremOnRectangleWithSimplePole (by simp [(hσ.1.trans hσ.2).le])
-      (by simp only [sub_im, ofReal_im, mul_im, I_re, zero_mul, I_im, ofReal_re, one_mul,
-        zero_add, zero_sub, add_im]; exact hTlt.le) ?_ ?_ hpole
+    refine residueTheoremOnRectangleWithSimplePole
+      (by simp only [sub_I_mul_re, add_I_mul_re]; exact (hσ.1.trans hσ.2).le)
+      (by simp only [sub_I_mul_im, add_I_mul_im]; exact hTlt.le) ?_ ?_ hpole
     · rw [rectangle_mem_nhds_iff]
-      simp only [mem_reProdIm, sub_re, ofReal_re, mul_re, I_re, zero_mul, I_im, ofReal_im,
-        mul_zero, sub_self, sub_zero, add_re, add_zero, sub_im, mul_im, one_mul, zero_add,
-        zero_sub, add_im, uIoo_of_lt (hσ.1.trans hσ.2), uIoo_of_lt hTlt]
+      simp only [mem_reProdIm, sub_I_mul_re, add_I_mul_re, sub_I_mul_im, add_I_mul_im,
+        uIoo_of_lt (hσ.1.trans hσ.2), uIoo_of_lt hTlt]
       exact ⟨hσ, abs_lt.mp hTabs⟩
     · refine hf.mono (sdiff_subset_sdiff (fun z hz => ?_) subset_rfl)
       rw [Rectangle] at hz
-      simp only [sub_re, ofReal_re, mul_re, I_re, zero_mul, I_im, ofReal_im, mul_zero,
-        sub_self, sub_zero, add_re, add_zero, uIcc_of_le (hσ.1.trans hσ.2).le, mem_reProdIm] at hz
+      simp only [sub_I_mul_re, add_I_mul_re, uIcc_of_le (hσ.1.trans hσ.2).le, mem_reProdIm] at hz
       exact ⟨hz.1, trivial⟩
   have hbotT : Tendsto (fun T : ℝ => (1 / (2 * Real.pi * I) : ℂ) • HIntegral f σ σ' (-T))
       atTop (𝓝 0) := by
@@ -728,51 +442,21 @@ theorem tendsto_truncated_vertical_shift_with_simple_pole {σ σ' : ℝ} {f : �
   have htopT : Tendsto (fun T : ℝ => (1 / (2 * Real.pi * I) : ℂ) • HIntegral f σ σ' T)
       atTop (𝓝 0) := by
     simpa [HIntegral] using htop.const_smul (1 / (2 * Real.pi * I) : ℂ)
-  have hrightT : Tendsto (fun T : ℝ => (1 / (2 * Real.pi * I) : ℂ) • VIntegral f σ' (-T) T)
-      atTop (𝓝 (VerticalIntegral' f σ')) :=
-    tendsto_vIntegral'_of_integrable hright
   have hlim : Tendsto (fun T : ℝ =>
       (1 / (2 * Real.pi * I) : ℂ) • HIntegral f σ σ' (-T) -
         (1 / (2 * Real.pi * I) : ℂ) • HIntegral f σ σ' T +
         (1 / (2 * Real.pi * I) : ℂ) • VIntegral f σ' (-T) T - A)
       atTop (𝓝 (VerticalIntegral' f σ' - A)) := by
-    simpa [sub_zero, zero_add] using ((hbotT.sub htopT).add hrightT).sub tendsto_const_nhds
+    simpa [sub_zero, zero_add] using
+      ((hbotT.sub htopT).add (tendsto_vIntegral'_of_integrable hright)).sub tendsto_const_nhds
   refine hlim.congr' ?_
   filter_upwards [hrect] with T hT
   have hT' : (1 / (2 * Real.pi * I) : ℂ) •
       RectangleIntegral f ((σ : ℂ) - I * (T : ℂ)) ((σ' : ℂ) + I * (T : ℂ)) = A := by
     simpa [RectangleIntegral'] using hT
-  calc
-    (1 / (2 * Real.pi * I) : ℂ) • HIntegral f σ σ' (-T) -
-        (1 / (2 * Real.pi * I) : ℂ) • HIntegral f σ σ' T +
-        (1 / (2 * Real.pi * I) : ℂ) • VIntegral f σ' (-T) T - A
-        = (1 / (2 * Real.pi * I) : ℂ) • HIntegral f σ σ' (-T) -
-            (1 / (2 * Real.pi * I) : ℂ) • HIntegral f σ σ' T +
-            (1 / (2 * Real.pi * I) : ℂ) • VIntegral f σ' (-T) T -
-            (1 / (2 * Real.pi * I) : ℂ) •
-              RectangleIntegral f ((σ : ℂ) - I * (T : ℂ)) ((σ' : ℂ) + I * (T : ℂ)) := by rw [hT']
-    _ = (1 / (2 * Real.pi * I) : ℂ) • VIntegral f σ (-T) T := by
-        simp only [RectangleIntegral, sub_re, ofReal_re, mul_re, I_re, zero_mul, I_im, ofReal_im,
-          mul_zero, sub_self, sub_zero, sub_im, mul_im, one_mul, zero_add, zero_sub, add_re,
-          add_zero, add_im]
-        module
-
-/-- Set-integral form of `tendsto_truncated_vertical_shift_with_simple_pole`, normalized as
-`(2π)⁻¹ ∫ t in Ioo (-T) T, f (σ + t * I)`. -/
-theorem tendsto_truncated_vertical_shift_with_simple_pole_Ioo {σ σ' : ℝ} {f : ℂ → ℂ} {p A : ℂ}
-    (hσ : σ < p.re ∧ p.re < σ') (hf : DifferentiableOn ℂ f (Icc σ σ' ×ℂ univ \ {p}))
-    (hpole : (f - fun s => A / (s - p)) =O[𝓝[≠] p] (1 : ℂ → ℂ))
-    (hbot : Tendsto (fun y : ℝ => ∫ x : ℝ in σ..σ', f (x + y * I)) atBot (𝓝 0))
-    (htop : Tendsto (fun y : ℝ => ∫ x : ℝ in σ..σ', f (x + y * I)) atTop (𝓝 0))
-    (hright : Integrable fun y : ℝ => f (σ' + y * I)) :
-    Tendsto (fun T : ℝ => (1 / (2 * Real.pi) : ℂ) * ∫ t in Set.Ioo (-T) T, f (σ + t * I))
-      atTop (𝓝 (VerticalIntegral' f σ' - A)) := by
-  refine (tendsto_truncated_vertical_shift_with_simple_pole hσ hf hpole hbot htop hright).congr' ?_
-  filter_upwards [eventually_ge_atTop (0 : ℝ)] with T hT
-  rw [VIntegral, intervalIntegral.integral_of_le (by linarith : -T ≤ T),
-    MeasureTheory.integral_Ioc_eq_integral_Ioo]
-  simp only [smul_eq_mul]
-  field_simp [Complex.I_ne_zero, Real.pi_ne_zero]
+  rw [← hT']
+  simp only [RectangleIntegral, sub_I_mul_re, add_I_mul_re, sub_I_mul_im, add_I_mul_im]
+  module
 
 /-- Full vertical contour shift through a single simple pole when both vertical lines are
 Bochner integrable: `VerticalIntegral' f σ' - VerticalIntegral' f σ = A`, or equivalently
