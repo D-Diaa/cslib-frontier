@@ -13,7 +13,6 @@ public import Mathlib.Analysis.Calculus.FDeriv.Defs
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 public import Mathlib.Analysis.Normed.Lp.MeasurableSpace
 public import Mathlib.MeasureTheory.Integral.Bochner.Basic
-public import Mathlib.MeasureTheory.Measure.Haar.InnerProductSpace
 public import Mathlib.MeasureTheory.Measure.Haar.OfBasis
 public import Mathlib.Topology.MetricSpace.Lipschitz
 
@@ -22,13 +21,16 @@ import Mathlib.Analysis.Calculus.ContDiff.Basic
 import Mathlib.Analysis.Calculus.FDeriv.Add
 import Mathlib.Analysis.Calculus.FDeriv.Comp
 import Mathlib.Analysis.Calculus.FDeriv.Mul
+import Mathlib.Analysis.InnerProductSpace.Projection.Reflection
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
 import Mathlib.Analysis.SpecialFunctions.Sqrt
+import Mathlib.Geometry.Euclidean.Projection
 import Mathlib.MeasureTheory.Integral.Bochner.Set
 import Mathlib.MeasureTheory.Integral.CompactlySupported
 import Mathlib.MeasureTheory.Integral.DominatedConvergence
 import Mathlib.MeasureTheory.Integral.Prod
+import Mathlib.MeasureTheory.Measure.Haar.InnerProductSpace
 import Mathlib.MeasureTheory.Measure.Lebesgue.EqHaar
 import Mathlib.Tactic.Abel
 import Mathlib.Tactic.FieldSimp
@@ -40,13 +42,12 @@ import Mathlib.Tactic.Ring
 /-!
 # Smooth nonnegative truncation, two-point polarization, and heat-kernel monotonicity
 
-Intermediate infrastructure toward Krahn's Faber–Krahn Dirichlet eigenvalue inequality via
-two-point polarization and Gaussian heat-kernel monotonicity (following the Brock–Solynin
-polarization approach):
+Intermediate infrastructure toward Krahn's Faber–Krahn Dirichlet eigenvalue inequality (proved in
+the stacked downstream PR #18752) via two-point polarization and Gaussian heat-kernel monotonicity
+(following the Brock–Solynin polarization approach):
 
-1. Smooth nonnegative truncation `nonnegTrunc f delta x = √(f x ^ 2 + delta ^ 2) - delta`,
-   preserving `C_c^∞`, not increasing gradient norms, and converging in `L²` as `delta → 0+`
-   (`exists_nonneg_rayleigh_lt`).
+1. Smooth nonnegative approximation `√(f x ^ 2 + delta ^ 2) - delta`, preserving `C_c^∞`, not
+   increasing gradient norms, and converging in `L²` as `delta → 0+` (`exists_nonneg_rayleigh_lt`).
 2. Closed affine half-spaces `halfSpace u c = {z | c ≤ ⟪z, u⟫}`, hyperplane reflections
    `halfSpaceReflect u c`, and two-point polarization `polarize u c g`, preserving `[a, b]` range,
    `Metric.ball 0 R₀` support (`c ≤ 0`), `LipschitzWith L`, superlevel-set volume, and `L²` norm.
@@ -56,7 +57,6 @@ polarization approach):
 
 ## Main definitions
 
-* `Cslib.ForMathlib.Analysis.nonnegTrunc`: smooth nonnegative truncation `√(f² + δ²) - δ`.
 * `Cslib.ForMathlib.Analysis.halfSpace`: closed affine half-space `{z | c ≤ ⟪z, u⟫}`.
 * `Cslib.ForMathlib.Analysis.halfSpaceReflect`: reflection across the boundary hyperplane.
 * `Cslib.ForMathlib.Analysis.polarize`: two-point polarization across `halfSpace u c`.
@@ -89,19 +89,12 @@ namespace Cslib.ForMathlib.Analysis
 section NonnegTrunc
 
 /-- Smooth nonnegative approximation `f_delta(x) = √(f x ^ 2 + delta ^ 2) - delta`. -/
-noncomputable def nonnegTrunc {n : ℕ} (f : EuclideanSpace ℝ (Fin n) → ℝ) (delta : ℝ)
+private noncomputable def nonnegTrunc {n : ℕ} (f : EuclideanSpace ℝ (Fin n) → ℝ) (delta : ℝ)
     (x : EuclideanSpace ℝ (Fin n)) : ℝ :=
   Real.sqrt ((f x) ^ 2 + delta ^ 2) - delta
 
-/-- Unfolding `nonnegTrunc`. -/
-theorem nonnegTrunc_apply {n : ℕ} (f : EuclideanSpace ℝ (Fin n) → ℝ) (delta : ℝ)
-    (x : EuclideanSpace ℝ (Fin n)) :
-    nonnegTrunc f delta x = Real.sqrt ((f x) ^ 2 + delta ^ 2) - delta := by
-  unfold nonnegTrunc
-  rfl
-
 /-- `nonnegTrunc f delta` is everywhere nonnegative. -/
-theorem nonnegTrunc_nonneg {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ} (delta : ℝ)
+private theorem nonnegTrunc_nonneg {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ} (delta : ℝ)
     (x : EuclideanSpace ℝ (Fin n)) : 0 ≤ nonnegTrunc f delta x := by
   refine sub_nonneg.mpr ?_
   calc
@@ -111,7 +104,7 @@ theorem nonnegTrunc_nonneg {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ} (d
       Real.sqrt_le_sqrt (le_add_of_nonneg_left (sq_nonneg _))
 
 /-- Pointwise bound `nonnegTrunc f delta x ≤ |f x|` when `0 ≤ delta`. -/
-theorem nonnegTrunc_le_abs {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ} {delta : ℝ}
+private theorem nonnegTrunc_le_abs {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ} {delta : ℝ}
     (hdelta : 0 ≤ delta) (x : EuclideanSpace ℝ (Fin n)) :
     nonnegTrunc f delta x ≤ |f x| := by
   refine sub_le_iff_le_add.mpr (Real.sqrt_le_iff.mpr ⟨by positivity, ?_⟩)
@@ -143,13 +136,13 @@ private theorem tsupport_nonnegTrunc {n : ℕ} {f : EuclideanSpace ℝ (Fin n) �
   simp [tsupport, hsupp]
 
 /-- For `0 < delta`, `nonnegTrunc f delta` inherits compact support from `f`. -/
-theorem nonnegTrunc_hasCompactSupport {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ} {delta : ℝ}
-    (hdelta : 0 < delta) (hf : HasCompactSupport f) :
+private theorem nonnegTrunc_hasCompactSupport {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ}
+    {delta : ℝ} (hdelta : 0 < delta) (hf : HasCompactSupport f) :
     HasCompactSupport (nonnegTrunc f delta) := by
   simpa [HasCompactSupport, tsupport_nonnegTrunc hdelta] using hf
 
 /-- For `0 < delta`, `nonnegTrunc f delta` preserves `C^∞` regularity. -/
-theorem nonnegTrunc_contDiff {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ} {delta : ℝ}
+private theorem nonnegTrunc_contDiff {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ} {delta : ℝ}
     (hdelta : 0 < delta) (hf : ContDiff ℝ (⊤ : ℕ∞) f) :
     ContDiff ℝ (⊤ : ℕ∞) (nonnegTrunc f delta) := by
   have hsq : ContDiff ℝ (⊤ : ℕ∞) (fun x : EuclideanSpace ℝ (Fin n) => (f x) ^ 2 + delta ^ 2) :=
@@ -185,7 +178,7 @@ private theorem nonnegTrunc_fderiv_norm_le {n : ℕ} {f : EuclideanSpace ℝ (Fi
   exact (mul_le_mul_of_nonneg_right hcoeff (norm_nonneg _)).trans_eq (one_mul _)
 
 /-- Smooth nonnegative truncation does not increase the Dirichlet gradient `L²` integral. -/
-theorem nonnegTrunc_grad_l2_le {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ} {delta : ℝ}
+private theorem nonnegTrunc_grad_l2_le {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ} {delta : ℝ}
     (hdelta : 0 < delta) (hf_cd : ContDiff ℝ (⊤ : ℕ∞) f) (hf_cs : HasCompactSupport f) :
     ∫ x : EuclideanSpace ℝ (Fin n), ‖fderiv ℝ (nonnegTrunc f delta) x‖ ^ 2 ≤
       ∫ x : EuclideanSpace ℝ (Fin n), ‖fderiv ℝ f x‖ ^ 2 := by
@@ -205,7 +198,7 @@ theorem nonnegTrunc_grad_l2_le {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ
   nlinarith [norm_nonneg (fderiv ℝ (nonnegTrunc f delta) x), norm_nonneg (fderiv ℝ f x)]
 
 /-- As `delta → 0+`, `nonnegTrunc f delta` converges to `f` in `L²` norm. -/
-theorem nonnegTrunc_tendsto_l2 {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ}
+private theorem nonnegTrunc_tendsto_l2 {n : ℕ} {f : EuclideanSpace ℝ (Fin n) → ℝ}
     (hf_cont : Continuous f) (hf_cs : HasCompactSupport f) :
     Filter.Tendsto (fun delta : ℝ => ∫ x : EuclideanSpace ℝ (Fin n), (nonnegTrunc f delta x) ^ 2)
       (nhdsWithin 0 (Set.Ioi 0)) (nhds (∫ x : EuclideanSpace ℝ (Fin n), (f x) ^ 2)) := by
@@ -296,77 +289,71 @@ theorem halfSpaceReflect_involutive {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (
   rw [hr, neg_smul, sub_neg_eq_add, sub_add_cancel]
 
 /-- A point is fixed by `halfSpaceReflect u c` iff it lies on the boundary hyperplane. -/
-theorem halfSpaceReflect_eq_self_iff {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1)
+theorem halfSpaceReflect_eq_self_iff {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : u ≠ 0)
     {c : ℝ} {z : EuclideanSpace ℝ (Fin n)} : halfSpaceReflect u c z = z ↔ ⟪z, u⟫ = c := by
-  have hu0 : u ≠ 0 := by intro h; simp [h] at hu
   simp only [halfSpaceReflect, sub_eq_self, smul_eq_zero, mul_eq_zero, OfNat.ofNat_ne_zero,
-    false_or, sub_eq_zero, hu0, or_false]
+    false_or, sub_eq_zero, hu, or_false]
 
-private noncomputable def linReflect {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1) :
-    EuclideanSpace ℝ (Fin n) ≃ₗᵢ[ℝ] EuclideanSpace ℝ (Fin n) where
-  toFun := fun z => z - (2 * ⟪z, u⟫) • u
-  map_add' := fun x y => by simp only [inner_add_left, mul_add, add_smul]; abel
-  map_smul' := fun r x => by
-    simp only [real_inner_smul_left, RingHom.id_apply, smul_sub, smul_smul]
-    congr 2
-    ring
-  invFun := fun z => z - (2 * ⟪z, u⟫) • u
-  left_inv := fun z => by simpa [halfSpaceReflect] using halfSpaceReflect_involutive hu 0 z
-  right_inv := fun z => by simpa [halfSpaceReflect] using halfSpaceReflect_involutive hu 0 z
-  norm_map' := fun z => by
-    have huu : ⟪u, u⟫ = 1 := by rw [real_inner_self_eq_norm_sq, hu, one_pow]
-    change ‖z - (2 * ⟪z, u⟫) • u‖ = ‖z‖
-    refine (sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _)).mp ?_
-    simp only [← real_inner_self_eq_norm_sq, inner_sub_left, inner_sub_right,
-      real_inner_smul_left, real_inner_smul_right, real_inner_comm u, huu, mul_one]
-    ring
+private theorem reflection_affine_eq {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1)
+    (c : ℝ) (z : EuclideanSpace ℝ (Fin n)) :
+    EuclideanGeometry.reflection (AffineSubspace.mk' (c • u) (ℝ ∙ u)ᗮ) z =
+      halfSpaceReflect u c z := by
+  rw [EuclideanGeometry.reflection_apply_of_mem _ _ (AffineSubspace.self_mem_mk' _ _)]
+  simp only [AffineSubspace.direction_mk', vsub_eq_sub, vadd_eq_add,
+    Submodule.reflection_orthogonal_apply, Submodule.reflection_singleton_apply]
+  simp only [halfSpaceReflect, inner_sub_right, real_inner_smul_right,
+    real_inner_self_eq_norm_sq, hu, real_inner_comm u, RCLike.ofReal_real_eq_id, id_eq,
+    one_pow, div_one, mul_one]
+  module
 
-private theorem halfSpaceReflect_eq_add_linReflect {n : ℕ} {u : EuclideanSpace ℝ (Fin n)}
-    (hu : ‖u‖ = 1) (c : ℝ) (z : EuclideanSpace ℝ (Fin n)) :
-    halfSpaceReflect u c z = linReflect hu z + (2 * c) • u := by
-  change z - (2 * (⟪z, u⟫ - c)) • u = (z - (2 * ⟪z, u⟫) • u) + (2 * c) • u
-  simp only [mul_sub, sub_smul]
-  abel
+private theorem dist_halfSpaceReflect_comm {n : ℕ} {u : EuclideanSpace ℝ (Fin n)}
+    (hu : ‖u‖ = 1) (c : ℝ) (x y : EuclideanSpace ℝ (Fin n)) :
+    dist (halfSpaceReflect u c x) y = dist x (halfSpaceReflect u c y) := by
+  simp only [← reflection_affine_eq hu c]
+  exact (EuclideanGeometry.dist_reflection _ x y).symm
 
 /-- `halfSpaceReflect u c` is an isometry when `‖u‖ = 1`. -/
 theorem halfSpaceReflect_isometry {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1)
     (c : ℝ) : Isometry (halfSpaceReflect u c) := by
   refine Isometry.of_dist_eq fun x y => ?_
-  simp only [dist_eq_norm, halfSpaceReflect_eq_add_linReflect hu]
-  rw [add_sub_add_right_eq_sub, ← (linReflect hu).map_sub, (linReflect hu).norm_map]
+  simp only [← reflection_affine_eq hu c]
+  exact (EuclideanGeometry.reflection (AffineSubspace.mk' (c • u) (ℝ ∙ u)ᗮ)).dist_map x y
 
-/-- `halfSpaceReflect u c` is continuous when `‖u‖ = 1`. -/
-theorem halfSpaceReflect_continuous {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1)
-    (c : ℝ) : Continuous (halfSpaceReflect u c) :=
-  (halfSpaceReflect_isometry hu c).continuous
+/-- `halfSpaceReflect u c` is continuous. -/
+theorem halfSpaceReflect_continuous {n : ℕ} (u : EuclideanSpace ℝ (Fin n)) (c : ℝ) :
+    Continuous (halfSpaceReflect u c) := by
+  unfold halfSpaceReflect
+  fun_prop
 
 /-- Reflection `halfSpaceReflect u c` packaged as a measurable equivalence. -/
-noncomputable def halfSpaceReflectEquiv {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1)
-    (c : ℝ) : EuclideanSpace ℝ (Fin n) ≃ᵐ EuclideanSpace ℝ (Fin n) where
+private noncomputable def halfSpaceReflectEquiv {n : ℕ} {u : EuclideanSpace ℝ (Fin n)}
+    (hu : ‖u‖ = 1) (c : ℝ) : EuclideanSpace ℝ (Fin n) ≃ᵐ EuclideanSpace ℝ (Fin n) where
   toFun := halfSpaceReflect u c
   invFun := halfSpaceReflect u c
   left_inv := halfSpaceReflect_involutive hu c
   right_inv := halfSpaceReflect_involutive hu c
-  measurable_toFun := (halfSpaceReflect_continuous hu c).measurable
-  measurable_invFun := (halfSpaceReflect_continuous hu c).measurable
+  measurable_toFun := (halfSpaceReflect_continuous u c).measurable
+  measurable_invFun := (halfSpaceReflect_continuous u c).measurable
 
 @[simp]
-theorem coe_halfSpaceReflectEquiv {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1)
-    (c : ℝ) : ⇑(halfSpaceReflectEquiv hu c) = halfSpaceReflect u c := by
+private theorem coe_halfSpaceReflectEquiv {n : ℕ} {u : EuclideanSpace ℝ (Fin n)}
+    (hu : ‖u‖ = 1) (c : ℝ) : ⇑(halfSpaceReflectEquiv hu c) = halfSpaceReflect u c := by
   unfold halfSpaceReflectEquiv
   rfl
 
 /-- `halfSpaceReflect u c` preserves Lebesgue volume when `‖u‖ = 1`. -/
 theorem halfSpaceReflect_measurePreserving {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1)
     (c : ℝ) : MeasurePreserving (halfSpaceReflect u c) volume volume := by
-  have htr : MeasurePreserving (fun w : EuclideanSpace ℝ (Fin n) => w + (2 * c) • u)
-      volume volume :=
-    measurePreserving_add_right volume ((2 * c) • u)
-  have hcomp := htr.comp (linReflect hu).measurePreserving
-  have heq : (fun w : EuclideanSpace ℝ (Fin n) => w + (2 * c) • u) ∘ ⇑(linReflect hu) =
-      halfSpaceReflect u c :=
-    funext fun z => (halfSpaceReflect_eq_add_linReflect hu c z).symm
-  rwa [heq] at hcomp
+  have heq : halfSpaceReflect u c =
+      fun x => (ℝ ∙ u)ᗮ.reflection (x + -(c • u)) + c • u := by
+    ext x
+    rw [← sub_eq_add_neg, ← reflection_affine_eq hu c,
+      EuclideanGeometry.reflection_apply_of_mem _ _ (AffineSubspace.self_mem_mk' _ _)]
+    simp only [AffineSubspace.direction_mk', vsub_eq_sub, vadd_eq_add]
+  rw [heq]
+  exact (measurePreserving_add_right volume (c • u)).comp
+    (((ℝ ∙ u)ᗮ.reflection.measurePreserving).comp
+      (measurePreserving_add_right volume (-(c • u))))
 
 private theorem norm_sq_halfSpaceReflect_sub_norm_sq {n : ℕ} {u : EuclideanSpace ℝ (Fin n)}
     (hu : ‖u‖ = 1) (c : ℝ) (x : EuclideanSpace ℝ (Fin n)) :
@@ -428,32 +415,23 @@ private theorem norm_le_norm_sub_halfSpaceReflect {n : ℕ} {u : EuclideanSpace 
 private theorem ae_mem_openHalfSpaces {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1)
     (c : ℝ) :
     ∀ᵐ z : EuclideanSpace ℝ (Fin n) ∂volume, z ∈ {w | c < ⟪w, u⟫} ∪ {w | ⟪w, u⟫ < c} := by
-  let L0 : Submodule ℝ (EuclideanSpace ℝ (Fin n)) := LinearMap.ker (innerₛₗ ℝ u)
-  have hL0 : L0 ≠ ⊤ := by
-    intro htop
-    have hu_mem : u ∈ L0 := htop ▸ Submodule.mem_top
-    have huu : ⟪u, u⟫ = 0 := by simpa [L0, real_inner_comm] using hu_mem
-    have hnorm : ‖u‖ ^ 2 = 0 := by rwa [← real_inner_self_eq_norm_sq]
-    rw [hu, one_pow] at hnorm
-    exact one_ne_zero hnorm
-  have hvol0 : volume {z : EuclideanSpace ℝ (Fin n) | ⟪z, u⟫ = c} = 0 := by
-    have hpre : {z : EuclideanSpace ℝ (Fin n) | ⟪z, u⟫ = c} =
-        (fun z : EuclideanSpace ℝ (Fin n) => z + (-(c • u))) ⁻¹' (L0 : Set _) := by
-      ext z
-      have huu : ⟪u, u⟫ = 1 := by rw [real_inner_self_eq_norm_sq, hu, one_pow]
-      simp only [Set.mem_ofPred_eq, Set.mem_preimage, SetLike.mem_coe, L0, LinearMap.mem_ker,
-        innerₛₗ_apply_apply, inner_add_right, inner_neg_right, real_inner_smul_right, huu, mul_one,
-        real_inner_comm u z]
-      constructor <;> intro h <;> linarith
-    rw [hpre, measure_preimage_add_right]
-    exact Measure.addHaar_submodule volume L0 hL0
-  rw [ae_iff]
   have hcompl : {x : EuclideanSpace ℝ (Fin n) |
-      ¬ x ∈ {w | c < ⟪w, u⟫} ∪ {w | ⟪w, u⟫ < c}} = {z | ⟪z, u⟫ = c} := by
+      ¬ x ∈ {w | c < ⟪w, u⟫} ∪ {w | ⟪w, u⟫ < c}} =
+      (AffineSubspace.mk' (c • u) (ℝ ∙ u)ᗮ : Set _) := by
     ext z
-    simp only [Set.mem_ofPred_eq, Set.mem_union, not_or, not_lt]
+    simp only [Set.mem_ofPred_eq, Set.mem_union, not_or, not_lt, SetLike.mem_coe,
+      AffineSubspace.mem_mk', vsub_eq_sub, Submodule.mem_orthogonal_singleton_iff_inner_left]
+    simp only [inner_sub_left, real_inner_smul_left, real_inner_self_eq_norm_sq, hu,
+      one_pow, mul_one, sub_eq_zero]
     exact le_antisymm_iff.symm
-  rwa [hcompl]
+  rw [ae_iff, hcompl]
+  refine Measure.addHaar_affineSubspace volume _ ?_
+  intro htop
+  have hdir := congrArg AffineSubspace.direction htop
+  rw [AffineSubspace.direction_mk', AffineSubspace.direction_top] at hdir
+  have hmem : u ∈ (ℝ ∙ u)ᗮ := hdir ▸ trivial
+  rw [Submodule.mem_orthogonal_singleton_iff_inner_left, real_inner_self_eq_norm_sq, hu] at hmem
+  norm_num at hmem
 
 private theorem integral_eq_setIntegral_openHalfSpace_add {n : ℕ}
     {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1) (c : ℝ) {F : EuclideanSpace ℝ (Fin n) → ℝ}
@@ -635,11 +613,8 @@ theorem polarize_lipschitzWith {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : 
     · rw [polarize_mem_halfSpace hx, polarize_not_mem_halfSpace hy]
       have hcross : dist x (σ y) ≤ dist x y := by
         simpa only [dist_eq_norm] using norm_sub_halfSpaceReflect_le hu hx hy
-      have hcross' : dist (σ x) y ≤ dist x y := by
-        have hsym : dist (σ x) y = dist x (σ y) := by
-          rw [← (halfSpaceReflect_isometry hu c).dist_eq (σ x) y,
-            halfSpaceReflect_involutive hu c x]
-        exact hsym ▸ hcross
+      have hcross' : dist (σ x) y ≤ dist x y :=
+        (dist_halfSpaceReflect_comm hu c x y) ▸ hcross
       have hxsy : |g x - g (σ y)| ≤ L * dist x y := by
         have h := hg x (σ y)
         rw [Real.dist_eq] at h
@@ -660,16 +635,29 @@ theorem polarize_lipschitzWith {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : 
       obtain ⟨hxy, hsxy⟩ := hpair x y
       exact (abs_min_sub_min_le_max _ _ _ _).trans (max_le hxy hsxy)
 
+private theorem polarize_eq_or_eq {n : ℕ} (u : EuclideanSpace ℝ (Fin n)) (c : ℝ)
+    (g : EuclideanSpace ℝ (Fin n) → ℝ) (x : EuclideanSpace ℝ (Fin n)) :
+    polarize u c g x = g x ∨ polarize u c g x = g (halfSpaceReflect u c x) := by
+  by_cases hx : x ∈ halfSpace u c
+  · rw [polarize_mem_halfSpace hx]
+    rcases le_total (g x) (g (halfSpaceReflect u c x)) with h | h
+    · exact Or.inr (max_eq_right h)
+    · exact Or.inl (max_eq_left h)
+  · rw [polarize_not_mem_halfSpace hx]
+    rcases le_total (g x) (g (halfSpaceReflect u c x)) with h | h
+    · exact Or.inl (min_eq_left h)
+    · exact Or.inr (min_eq_right h)
+
 /-- Polarization preserves continuity. -/
-theorem polarize_continuous {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1) (c : ℝ)
+theorem polarize_continuous {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (c : ℝ)
     {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg : Continuous g) : Continuous (polarize u c g) := by
   classical
   have h1 : Continuous (fun x : EuclideanSpace ℝ (Fin n) =>
       max (g x) (g (halfSpaceReflect u c x))) :=
-    hg.max (hg.comp (halfSpaceReflect_continuous hu c))
+    hg.max (hg.comp (halfSpaceReflect_continuous u c))
   have h2 : Continuous (fun x : EuclideanSpace ℝ (Fin n) =>
       min (g x) (g (halfSpaceReflect u c x))) :=
-    hg.min (hg.comp (halfSpaceReflect_continuous hu c))
+    hg.min (hg.comp (halfSpaceReflect_continuous u c))
   have heq : polarize u c g = fun x =>
       if c ≤ ⟪x, u⟫ then max (g x) (g (halfSpaceReflect u c x))
       else min (g x) (g (halfSpaceReflect u c x)) := by
@@ -679,13 +667,13 @@ theorem polarize_continuous {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖
   rw [heq]
   refine Continuous.if_le h1 h2 continuous_const (continuous_id.inner continuous_const) ?_
   intro x hx
-  simp [(halfSpaceReflect_eq_self_iff hu).mpr hx.symm]
+  simp [halfSpaceReflect, ← hx]
 
 /-- Polarization preserves measurability. -/
-theorem polarize_measurable {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1) (c : ℝ)
+theorem polarize_measurable {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (c : ℝ)
     {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg : Measurable g) : Measurable (polarize u c g) := by
   classical
-  have hmeas := (halfSpaceReflect_continuous hu c).measurable
+  have hmeas := (halfSpaceReflect_continuous u c).measurable
   have h1 := hg.max (hg.comp hmeas)
   have h2 := hg.min (hg.comp hmeas)
   have hset : MeasurableSet (halfSpace u c) :=
@@ -701,24 +689,30 @@ theorem polarize_measurable {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖
 
 /-- Polarization preserves integrability. -/
 theorem polarize_integrable {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1) (c : ℝ)
-    {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg_meas : Measurable g) (hg_int : Integrable g) :
+    {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg_int : Integrable g) :
     Integrable (polarize u c g) := by
   classical
+  have hmp := halfSpaceReflect_measurePreserving hu c
   have hg_refl : Integrable (fun x => g (halfSpaceReflect u c x)) :=
-    ((halfSpaceReflect_measurePreserving hu c).integrable_comp_emb
-      (halfSpaceReflectEquiv hu c).measurableEmbedding).mpr hg_int
-  refine (hg_int.norm.add hg_refl.norm).mono'
-    (polarize_measurable hu c hg_meas).aestronglyMeasurable
-    (Filter.Eventually.of_forall fun x => ?_)
-  by_cases hx : x ∈ halfSpace u c
-  · rw [polarize_mem_halfSpace hx]
-    rcases le_total (g x) (g (halfSpaceReflect u c x)) with h | h
-    · rw [max_eq_right h]; exact le_add_of_nonneg_left (norm_nonneg _)
-    · rw [max_eq_left h]; exact le_add_of_nonneg_right (norm_nonneg _)
-  · rw [polarize_not_mem_halfSpace hx]
-    rcases le_total (g x) (g (halfSpaceReflect u c x)) with h | h
-    · rw [min_eq_left h]; exact le_add_of_nonneg_right (norm_nonneg _)
-    · rw [min_eq_right h]; exact le_add_of_nonneg_left (norm_nonneg _)
+    (hmp.integrable_comp_emb (halfSpaceReflectEquiv hu c).measurableEmbedding).mpr hg_int
+  have hhs : NullMeasurableSet (halfSpace u c) volume :=
+    (isClosed_le continuous_const
+      (continuous_id.inner continuous_const)).measurableSet.nullMeasurableSet
+  have hpw : polarize u c g = (halfSpace u c).piecewise (g ⊔ (g ∘ halfSpaceReflect u c))
+      (g ⊓ (g ∘ halfSpaceReflect u c)) := by
+    ext x
+    by_cases hx : x ∈ halfSpace u c <;> simp [polarize, hx]
+  have hae : AEStronglyMeasurable (polarize u c g) volume := by
+    rw [hpw]
+    exact AEStronglyMeasurable.piecewise hhs
+      ((hg_int.aestronglyMeasurable.sup hg_refl.aestronglyMeasurable).mono_measure
+        Measure.restrict_le_self)
+      ((hg_int.aestronglyMeasurable.inf hg_refl.aestronglyMeasurable).mono_measure
+        Measure.restrict_le_self)
+  refine (hg_int.norm.add hg_refl.norm).mono' hae (Filter.Eventually.of_forall fun x => ?_)
+  rcases polarize_eq_or_eq u c g x with h | h <;> rw [h]
+  · exact le_add_of_nonneg_right (norm_nonneg _)
+  · exact le_add_of_nonneg_left (norm_nonneg _)
 
 /-- Polarization preserves Lebesgue superlevel-set volume `{x | s < g x}`. -/
 theorem volume_polarize_gt {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1) (c : ℝ)
@@ -746,7 +740,7 @@ theorem volume_polarize_gt {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u
   let A : Set (EuclideanSpace ℝ (Fin n)) := {x : EuclideanSpace ℝ (Fin n) | s < g x} ∩ U
   let B : Set (EuclideanSpace ℝ (Fin n)) := {x ∈ U | s < g (σ x)}
   have hB_meas : MeasurableSet B :=
-    hU_meas.inter ((hg.comp (halfSpaceReflect_continuous hu c).measurable) measurableSet_Ioi)
+    hU_meas.inter ((hg.comp (halfSpaceReflect_continuous u c).measurable) measurableSet_Ioi)
   have hPU : {x : EuclideanSpace ℝ (Fin n) | s < polarize u c g x} ∩ U = A ∪ B := by
     ext x
     simp only [Set.mem_inter_iff, Set.mem_ofPred_eq, Set.mem_union, A, B, U]
@@ -776,7 +770,7 @@ theorem volume_polarize_gt {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u
     simp only [Set.mem_preimage, Set.mem_inter_iff, Set.mem_ofPred_eq, coe_halfSpaceReflectEquiv,
       U, V, B, σ, hV_iff]
     exact and_comm
-  rw [hpartition _ (measurableSet_lt measurable_const (polarize_measurable hu c hg)),
+  rw [hpartition _ (measurableSet_lt measurable_const (polarize_measurable c hg)),
     hpartition _ (measurableSet_lt measurable_const hg),
     hPU, hPV, measure_union_add_inter A hB_meas, ← hBV]
 
@@ -789,22 +783,16 @@ theorem integral_polarize_sq {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : �
   classical
   let σ := halfSpaceReflect u c
   have hmp := halfSpaceReflect_measurePreserving hu c
-  have hpg_meas : Measurable (polarize u c g) := polarize_measurable hu c hg_meas
+  have hpg_meas : Measurable (polarize u c g) := polarize_measurable c hg_meas
   have hg_refl_int : Integrable (fun x : EuclideanSpace ℝ (Fin n) => (g (σ x)) ^ 2) :=
     (hmp.integrable_comp_emb (halfSpaceReflectEquiv hu c).measurableEmbedding).mpr hg_int
   have hpg_int : Integrable (fun x : EuclideanSpace ℝ (Fin n) => (polarize u c g x) ^ 2) := by
     refine (hg_int.add hg_refl_int).mono' (hpg_meas.pow_const 2).aestronglyMeasurable
       (Filter.Eventually.of_forall fun x => ?_)
     rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-    by_cases hx : x ∈ halfSpace u c
-    · rw [polarize_mem_halfSpace hx]
-      rcases le_total (g x) (g (σ x)) with h | h
-      · rw [max_eq_right h]; exact le_add_of_nonneg_left (sq_nonneg _)
-      · rw [max_eq_left h]; exact le_add_of_nonneg_right (sq_nonneg _)
-    · rw [polarize_not_mem_halfSpace hx]
-      rcases le_total (g x) (g (σ x)) with h | h
-      · rw [min_eq_left h]; exact le_add_of_nonneg_right (sq_nonneg _)
-      · rw [min_eq_right h]; exact le_add_of_nonneg_left (sq_nonneg _)
+    rcases polarize_eq_or_eq u c g x with h | h <;> rw [h]
+    · exact le_add_of_nonneg_right (sq_nonneg _)
+    · exact le_add_of_nonneg_left (sq_nonneg _)
   rw [integral_eq_setIntegral_openHalfSpace_add hu c hpg_int,
     integral_eq_setIntegral_openHalfSpace_add hu c hg_int]
   refine setIntegral_congr_fun
@@ -926,14 +914,14 @@ theorem heatEnergy_eq_integral_prod {n : ℕ} {t : ℝ} (ht : 0 < t)
   (integral_prod _ (heatEnergy_integrable_prod ht hg)).symm
 
 private theorem heatKernel_inner_integrable {n : ℕ} {t : ℝ} (ht : 0 < t)
-    {h : EuclideanSpace ℝ (Fin n) → ℝ} (hh_meas : Measurable h) (hh_int : Integrable h)
+    {h : EuclideanSpace ℝ (Fin n) → ℝ} (hh_int : Integrable h)
     (x : EuclideanSpace ℝ (Fin n)) :
     Integrable (fun y : EuclideanSpace ℝ (Fin n) => h x * heatKernel t (x - y) * h y) := by
   let C : ℝ := (4 * Real.pi * t) ^ (-(n : ℝ) / 2)
   refine (hh_int.norm.const_mul (‖h x‖ * C)).mono' ?_ (Filter.Eventually.of_forall fun y => ?_)
   · exact ((continuous_const.mul ((heatKernel_continuous t).comp
       (continuous_const.sub continuous_id))).aestronglyMeasurable).mul
-        hh_meas.aestronglyMeasurable
+        hh_int.aestronglyMeasurable
   · rw [norm_mul, norm_mul, Real.norm_of_nonneg (heatKernel_nonneg ht _)]
     have hle := heatKernel_le (n := n) ht (x - y)
     gcongr
@@ -954,7 +942,7 @@ private theorem orbit_rearrangement_le {a b c d K1 K2 : ℝ} (hK : K2 ≤ K1) :
 
 private theorem heatEnergy_eq_setIntegral_orbit {n : ℕ} {u : EuclideanSpace ℝ (Fin n)}
     (hu : ‖u‖ = 1) (c : ℝ) {t : ℝ} (ht : 0 < t) {h : EuclideanSpace ℝ (Fin n) → ℝ}
-    (hh_meas : Measurable h) (hh_int : Integrable h) :
+    (hh_int : Integrable h) :
     let σ := halfSpaceReflect u c
     let U : Set (EuclideanSpace ℝ (Fin n)) := {z | c < ⟪z, u⟫}
     let orbitSum := fun x y : EuclideanSpace ℝ (Fin n) =>
@@ -972,8 +960,8 @@ private theorem heatEnergy_eq_setIntegral_orbit {n : ℕ} {u : EuclideanSpace �
         (∫ y, h (σ x) * heatKernel t (σ x - y) * h y) =
           ∫ y in U, orbitSum x y ∧ IntegrableOn (fun y => orbitSum x y) U := by
     intro x
-    have h1 := heatKernel_inner_integrable ht hh_meas hh_int x
-    have h2 := heatKernel_inner_integrable ht hh_meas hh_int (σ x)
+    have h1 := heatKernel_inner_integrable ht hh_int x
+    have h2 := heatKernel_inner_integrable ht hh_int (σ x)
     have h1r := (hmp.integrable_comp_emb (halfSpaceReflectEquiv hu c).measurableEmbedding).mpr h1
     have h2r := (hmp.integrable_comp_emb (halfSpaceReflectEquiv hu c).measurableEmbedding).mpr h2
     have hsum_int : Integrable (fun y => orbitSum x y) := by
@@ -999,17 +987,15 @@ private theorem heatEnergy_eq_setIntegral_orbit {n : ℕ} {u : EuclideanSpace �
 
 /-- Two-point polarization does not decrease the Gaussian heat energy `heatEnergy t`. -/
 theorem heatEnergy_le_polarize {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : ‖u‖ = 1) (c : ℝ)
-    {t : ℝ} (ht : 0 < t) {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg_meas : Measurable g)
-    (hg_int : Integrable g) :
+    {t : ℝ} (ht : 0 < t) {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg_int : Integrable g) :
     heatEnergy t g ≤ heatEnergy t (polarize u c g) := by
   let σ := halfSpaceReflect u c
   let U : Set (EuclideanSpace ℝ (Fin n)) := {z | c < ⟪z, u⟫}
   have hU_meas : MeasurableSet U :=
     (isOpen_lt continuous_const (continuous_id.inner continuous_const)).measurableSet
-  have hpg_meas : Measurable (polarize u c g) := polarize_measurable hu c hg_meas
-  have hpg_int : Integrable (polarize u c g) := polarize_integrable hu c hg_meas hg_int
-  obtain ⟨hg_eq, hg_out, hg_in⟩ := heatEnergy_eq_setIntegral_orbit hu c ht hg_meas hg_int
-  obtain ⟨hpg_eq, hpg_out, hpg_in⟩ := heatEnergy_eq_setIntegral_orbit hu c ht hpg_meas hpg_int
+  have hpg_int : Integrable (polarize u c g) := polarize_integrable hu c hg_int
+  obtain ⟨hg_eq, hg_out, hg_in⟩ := heatEnergy_eq_setIntegral_orbit hu c ht hg_int
+  obtain ⟨hpg_eq, hpg_out, hpg_in⟩ := heatEnergy_eq_setIntegral_orbit hu c ht hpg_int
   rw [hg_eq, hpg_eq]
   refine setIntegral_mono_on hg_out hpg_out hU_meas fun x hx => ?_
   refine setIntegral_mono_on (hg_in x) (hpg_in x) hU_meas fun y hy => ?_
@@ -1019,8 +1005,7 @@ theorem heatEnergy_le_polarize {n : ℕ} {u : EuclideanSpace ℝ (Fin n)} (hu : 
     simp only [heatKernel, σ, ← dist_eq_norm, (halfSpaceReflect_isometry hu c).dist_eq]
   have hK_opp : heatKernel t (σ x - y) = heatKernel t (x - σ y) := by
     have hnorm : ‖σ x - y‖ = ‖x - σ y‖ := by
-      simpa only [dist_eq_norm, σ, halfSpaceReflect_involutive hu c x] using
-        ((halfSpaceReflect_isometry hu c).dist_eq (σ x) y).symm
+      simpa only [dist_eq_norm] using dist_halfSpaceReflect_comm hu c x y
     simp [heatKernel, hnorm]
   dsimp only
   rw [hK_same, hK_opp, polarize_mem_halfSpace hx'.le, polarize_reflect_of_inner_gt hu g hx',
@@ -1128,20 +1113,34 @@ private example :
 -- Non-vacuity witness for `polarize` and `heatEnergy_le_polarize` on an asymmetric bump function.
 private example :
     let u : EuclideanSpace ℝ (Fin 1) := EuclideanSpace.single 0 1
-    let b : ContDiffBump u := ⟨1 / 4, 1 / 2, by positivity, by norm_num⟩
-    ∫ x : EuclideanSpace ℝ (Fin 1), (polarize u (-1) b x) ^ 2 =
+    let b : ContDiffBump (-u) := ⟨1 / 4, 1 / 2, by positivity, by norm_num⟩
+    polarize u 0 b u ≠ b u ∧
+      ∫ x : EuclideanSpace ℝ (Fin 1), (polarize u 0 b x) ^ 2 =
         ∫ x : EuclideanSpace ℝ (Fin 1), (b x) ^ 2 ∧
-      heatEnergy 1 b ≤ heatEnergy 1 (polarize u (-1) b) := by
+      heatEnergy 1 b ≤ heatEnergy 1 (polarize u 0 b) := by
   let u : EuclideanSpace ℝ (Fin 1) := EuclideanSpace.single 0 1
-  let b : ContDiffBump u := ⟨1 / 4, 1 / 2, by positivity, by norm_num⟩
+  let b : ContDiffBump (-u) := ⟨1 / 4, 1 / 2, by positivity, by norm_num⟩
   have hu : ‖u‖ = 1 := by simp [u]
   have hb_int : Integrable (b : EuclideanSpace ℝ (Fin 1) → ℝ) :=
     b.continuous.integrable_of_hasCompactSupport b.hasCompactSupport
   have hb2_int : Integrable (fun x : EuclideanSpace ℝ (Fin 1) => (b x) ^ 2) :=
     (b.continuous.pow 2).integrable_of_hasCompactSupport
       (b.hasCompactSupport.comp_left (zero_pow two_ne_zero))
-  exact ⟨integral_polarize_sq hu (-1) b.continuous.measurable hb2_int,
-    heatEnergy_le_polarize hu (-1) one_pos b.continuous.measurable hb_int⟩
+  have hneq : polarize u 0 b u ≠ b u := by
+    have hmem : u ∈ halfSpace u 0 := by simp [halfSpace, hu]
+    have href : halfSpaceReflect u 0 u = -u := by simp [halfSpaceReflect, hu, two_smul]
+    have hbu : b u = 0 := by
+      by_contra hne
+      have hball : u ∈ Metric.ball (-u) b.rOut := by
+        rw [← b.support_eq]
+        exact hne
+      rw [Metric.mem_ball, dist_eq_norm, sub_neg_eq_add, ← two_smul ℝ, norm_smul, hu] at hball
+      norm_num [b] at hball
+    have hb_neg : b (-u) = 1 := b.one_of_mem_closedBall (by simp [b])
+    rw [polarize_mem_halfSpace hmem, href, hbu, hb_neg]
+    norm_num
+  exact ⟨hneq, integral_polarize_sq hu 0 b.continuous.measurable hb2_int,
+    heatEnergy_le_polarize hu 0 one_pos hb_int⟩
 
 end Examples
 
