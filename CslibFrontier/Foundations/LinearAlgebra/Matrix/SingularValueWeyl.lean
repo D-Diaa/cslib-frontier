@@ -79,6 +79,8 @@ matrix singular-value theorems below are standard finite-dimensional corollaries
 * `Cslib.ForMathlib.Matrix.norm_toEuclideanLin_le_iff_singularValues_le`,
   `Cslib.ForMathlib.Matrix.posSemidef_sub_mul_transpose_of_singularValues_le`: operator-norm
   characterization and positive semidefinite quadratic bound `ξ ^ 2 • 1 - A * Aᵀ`.
+* `Cslib.ForMathlib.Matrix.eigenvalues_conjTranspose_mul_self_pos`: strict positivity of all
+  eigenvalues of `Aᴴ * A` when `v ↦ A *ᵥ v` is injective.
 * `Matrix.sup_eigenvalues_mul_conjTranspose_eq`: largest eigenvalues of `M * Mᴴ` and `Mᴴ * M`
   coincide (top-index corollary of `singularValues_conjTranspose`).
 
@@ -438,6 +440,27 @@ theorem posSemidef_sub_mul_transpose_of_singularValues_le [DecidableEq m] (A : M
       dotProduct_smul, smul_eq_mul, hnormx, hns]
   rw [hquad, sub_nonneg]
   nlinarith [hAT xv, norm_nonneg (toEuclideanLin Aᵀ xv), mul_nonneg hξ (norm_nonneg xv)]
+
+/-- If `v ↦ A *ᵥ v` is injective on `n → 𝕜`, every eigenvalue of `Aᴴ * A` is strictly
+positive. -/
+theorem eigenvalues_conjTranspose_mul_self_pos (A : Matrix m n 𝕜)
+    (hinj : ∀ v : n → 𝕜, A *ᵥ v = 0 → v = 0) (k : n) :
+    0 < (isHermitian_conjTranspose_mul_self A).eigenvalues k := by
+  let hG := isHermitian_conjTranspose_mul_self A
+  let u := hG.eigenvectorBasis k
+  have hu_norm : ‖u‖ = 1 := hG.eigenvectorBasis.orthonormal.1 k
+  have hu_ne : u.ofLp ≠ 0 := fun h0 => by
+    have h0' : u = 0 := PiLp.ext (congrFun h0)
+    simp [h0'] at hu_norm
+  have hAu_ne : toEuclideanLin A u ≠ 0 := fun h0 => hu_ne (hinj u.ofLp (by
+    simpa [toEuclideanLin, Matrix.toLpLin_apply] using congrArg WithLp.ofLp h0))
+  have hmul : toEuclideanLin (Aᴴ * A) u = (hG.eigenvalues k : 𝕜) • u := by
+    ext i
+    simpa [toEuclideanLin, Matrix.toLpLin_apply] using congrFun (hG.mulVec_eigenvectorBasis k) i
+  have heig : hG.eigenvalues k = ‖toEuclideanLin A u‖ ^ 2 := by
+    rw [norm_sq_toEuclideanLin_eq, hmul, inner_smul_right, inner_self_eq_norm_sq_to_K, hu_norm]
+    simp
+  exact heig ▸ sq_pos_of_ne_zero (norm_ne_zero_iff.mpr hAu_ne)
 
 end Perturbation
 

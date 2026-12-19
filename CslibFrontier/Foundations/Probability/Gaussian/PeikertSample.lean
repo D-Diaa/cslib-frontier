@@ -15,10 +15,9 @@ public import CslibFrontier.Foundations.Probability.Gaussian.Wishart
 public import Mathlib.MeasureTheory.Measure.TotalVariation.Defs
 
 import CslibFrontier.Foundations.MeasureTheory.Integral.Pi
-import CslibFrontier.Foundations.Probability.Gaussian.Measure
-import CslibFrontier.Foundations.Probability.Gaussian.Periodization
 import CslibFrontier.Foundations.Probability.Gaussian.ShiftBounds
 import CslibFrontier.Foundations.Probability.Gaussian.Standard
+import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -27,23 +26,33 @@ import Mathlib.Tactic.Ring
 /-!
 # Peikert's continuous-then-discrete Gaussian convolution and ellipsoid covariance splitting
 
-This module provides foundational Gaussian convolution and covariance-splitting tools:
+This module provides foundational Gaussian convolution and covariance-splitting tools used by the
+stacked `CslibFrontier.Crypto.Computational.LWE.ExtendedLWE` reduction (`EllipsoidTiling`,
+`RealReduction`, and `UnifReduction`):
 
 1. **Two-step Peikert sample law (`peikertSampleMeasure`):** sampling `x ← ν_r` continuously and
    then `y ← D_{L, s, x}` gives a discrete probability measure on `↥L` that is measurable in the
-   center (`measurable_discreteGaussian_measure`), satisfies Peikert's pointwise lower bound
+   center (`measurable_discreteGaussian_measure`, `measurable_discreteGaussian_map`,
+   `bind_prod_discreteGaussian_map_eq`), satisfies Peikert's pointwise lower bound
    (`peikert_sample_lower_bound_center`), and lies within total variation distance `4 * ε` of
    `D_{L, √(r² + s²), 0}` whenever `η_ε(L) ≤ s` (`peikert_sample_tvDist_le`, matching the
    isotropic zero-centered specialization of BLPRS13 Lemma 2.10, p. 7).
 2. **Ellipsoid covariance decomposition (`gaussianVec_ellipsoid_add_eq_gaussianWeight`):** splitting
    an isotropic Gaussian `ν_{ξ α}` into `U' *ᵥ g' + f` where `g'` is i.i.d. `ν_α` and `f` has
-   covariance `(α ^ 2 / (2 * π)) • (ξ ^ 2 • 1 - U' * U'ᵀ)`.
+   covariance `(α ^ 2 / (2 * π)) • (ξ ^ 2 • 1 - U' * U'ᵀ)`, together with pushforward weight
+   integration and convolution (`gaussianWeight_mulVec_integral`, `gaussianWeight_mulVec_conv`).
 
 ## Attribution
 
 Adapted from `anthropics/formal-math` (`QL.Cited.BLPRS13.Extended`, commit
 `6bb031d7ecd6f25331359cd20e5d4333f389da9b`) to `cslib-frontier`'s `ZLattice.discreteGaussian`,
 `ProbabilityTheory.gaussianVec`, and Mathlib's full-`L¹` `MeasureTheory.tvDist`.
+
+## References
+
+* [Z. Brakerski, A. Langlois, C. Peikert, O. Regev, and D. Stehlé, *Classical Hardness of
+  Learning with Errors*][BrakerskiLangloisPeikertRegevStehle2013], Section 2 (Lemma 2.10, p. 7 of
+  ePrint 2013/069).
 -/
 
 public section
@@ -81,28 +90,91 @@ theorem measurable_discreteGaussian_measure {E : Type*} [NormedAddCommGroup E]
 from the continuous Gaussian of parameter `r > 0` on `E`, then sample `y ← D_{L, s, x}`. -/
 @[expose] noncomputable def peikertSampleMeasure {E : Type*} [NormedAddCommGroup E]
     [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
-    (L : Submodule ℤ E) [DiscreteTopology ↥L] (r s : ℝ) (_hr : 0 < r) (hs : 0 < s) :
+    (L : Submodule ℤ E) [DiscreteTopology ↥L] (r s : ℝ) (hs : 0 < s) :
     Measure ↥L :=
   (volume.withDensity fun x : E =>
       ENNReal.ofReal (gaussianWeight r x / r ^ Module.finrank ℝ E)).bind
     fun x => (ZLattice.discreteGaussian L s hs x).toMeasure
 
-instance isProbabilityMeasure_peikertSampleMeasure {E : Type*} [NormedAddCommGroup E]
+theorem isProbabilityMeasure_peikertSampleMeasure {E : Type*} [NormedAddCommGroup E]
     [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
     (L : Submodule ℤ E) [DiscreteTopology ↥L] {r s : ℝ} (hr : 0 < r) (hs : 0 < s) :
-    IsProbabilityMeasure (peikertSampleMeasure L r s hr hs) := by
+    IsProbabilityMeasure (peikertSampleMeasure L r s hs) := by
   have _ := ProbabilityTheory.isProbabilityMeasure_gaussianWeight (E := E) r hr
   refine ⟨?_⟩
   rw [peikertSampleMeasure, Measure.bind_apply MeasurableSet.univ
     (measurable_discreteGaussian_measure L s hs).aemeasurable]
   simp
 
+/-- Measurability of pushing a discrete Gaussian sample through a function of countable base
+data and the lattice point. -/
+theorem measurable_discreteGaussian_map {γ α β E : Type*} [MeasurableSpace γ]
+    [MeasurableSpace α] [Countable α] [MeasurableSingletonClass α] [MeasurableSpace β]
+    [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
+    [BorelSpace E] (L : Submodule ℤ E) [DiscreteTopology ↥L] (s : ℝ) (hs : 0 < s)
+    (a_of : γ → α) (ha : Measurable a_of) (c : γ → E) (hc : Measurable c)
+    (F : α × ↥L → β) :
+    Measurable fun g : γ =>
+      ((ZLattice.discreteGaussian L s hs (c g)).toMeasure).map (fun y => F (a_of g, y)) := by
+  classical
+  have _ : Countable ↥L := TopologicalSpace.separableSpace_iff_countable.mp inferInstance
+  refine Measure.measurable_of_measurable_coe _ fun S hS => ?_
+  have heq : (fun g : γ =>
+      ((ZLattice.discreteGaussian L s hs (c g)).toMeasure).map (fun y => F (a_of g, y)) S) =
+      fun g => ∑' y : ↥L, if F (a_of g, y) ∈ S then (ZLattice.discreteGaussian L s hs (c g)) y
+        else 0 := funext fun g => by
+    rw [Measure.map_apply (measurable_of_countable _) hS,
+      PMF.toMeasure_apply _ ((measurable_of_countable _) hS)]
+    exact tsum_congr fun y => by simp [Set.indicator_apply]
+  rw [heq]
+  refine Measurable.tsum fun y => Measurable.ite
+    (((measurable_of_countable fun a => F (a, y)).comp ha) hS) ?_ measurable_const
+  have hd := (Measure.measurable_coe (measurableSet_singleton y)).comp
+    ((measurable_discreteGaussian_measure L s hs).comp hc)
+  simpa only [Function.comp_def, PMF.toMeasure_apply_singleton _ y (measurableSet_singleton y)]
+    using hd
+
+/-- Product-form measurability of mapping a discrete Gaussian over `(a, x) : α × E`. -/
+theorem measurable_discreteGaussian_map_const {α β E : Type*} [MeasurableSpace α]
+    [Countable α] [MeasurableSingletonClass α] [MeasurableSpace β]
+    [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
+    [BorelSpace E] (L : Submodule ℤ E) [DiscreteTopology ↥L] (s : ℝ) (hs : 0 < s)
+    (F : α × ↥L → β) :
+    Measurable fun p : α × E =>
+      ((ZLattice.discreteGaussian L s hs p.snd).toMeasure).map (fun y => F (p.fst, y)) :=
+  measurable_discreteGaussian_map L s hs Prod.fst measurable_fst Prod.snd measurable_snd F
+
+/-- Commutes `Measure.map F` into a `bind` over a randomized discrete Gaussian center. -/
+theorem bind_prod_discreteGaussian_map_eq {α β E : Type*} [MeasurableSpace α]
+    [Countable α] [MeasurableSingletonClass α] [MeasurableSpace β]
+    [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
+    [BorelSpace E] (L : Submodule ℤ E) [DiscreteTopology ↥L] (s : ℝ) (hs : 0 < s)
+    (μ : Measure α) (ν : Measure E) [IsProbabilityMeasure ν] (F : α × ↥L → β) :
+    (μ.prod (ν.bind fun x => (ZLattice.discreteGaussian L s hs x).toMeasure)).map F =
+      (μ.prod ν).bind fun p =>
+        ((ZLattice.discreteGaussian L s hs p.snd).toMeasure).map fun y => F (p.fst, y) := by
+  have _ : Countable ↥L := TopologicalSpace.separableSpace_iff_countable.mp inferInstance
+  have hmG := measurable_discreteGaussian_measure L s hs
+  have hmK := measurable_discreteGaussian_map_const L s hs F
+  have _ : IsProbabilityMeasure
+      (ν.bind fun x => (ZLattice.discreteGaussian L s hs x).toMeasure) :=
+    isProbabilityMeasure_bind hmG.aemeasurable (.of_forall fun _ => inferInstance)
+  ext S hS
+  rw [Measure.map_apply (measurable_of_countable F) hS, Measure.bind_apply hS hmK.aemeasurable,
+    Measure.prod_apply ((measurable_of_countable F) hS),
+    lintegral_prod (fun p => ((ZLattice.discreteGaussian L s hs p.snd).toMeasure.map
+      fun y => F (p.fst, y)) S) ((Measure.measurable_coe hS).comp hmK).aemeasurable]
+  refine lintegral_congr fun a => ?_
+  rw [Measure.bind_apply (((measurable_of_countable F) hS).preimage measurable_prodMk_left)
+    hmG.aemeasurable]
+  exact lintegral_congr fun x => by rw [Measure.map_apply (measurable_of_countable _) hS]; rfl
+
 end Cslib.ForMathlib.ZLattice
 
 namespace Cslib.ForMathlib.ProbabilityTheory
 
 /-- Lebesgue convolution integral of two Gaussian weights with `t ^ 2 = r ^ 2 + s ^ 2`. -/
-theorem lintegral_gaussianWeight_mul_gaussianWeight {E : Type*} [NormedAddCommGroup E]
+private theorem lintegral_gaussianWeight_mul_gaussianWeight {E : Type*} [NormedAddCommGroup E]
     [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
     {r s t : ℝ} (hr : 0 < r) (hs : 0 < s) (ht : 0 < t) (ht2 : t ^ 2 = r ^ 2 + s ^ 2) (z : E) :
     ∫⁻ x : E, ENNReal.ofReal (gaussianWeight s (z - x) * gaussianWeight r x) ∂volume =
@@ -194,16 +266,17 @@ theorem peikert_sample_lower_bound_center {E : Type*} [NormedAddCommGroup E]
   rw [hlhs, ← hconv, ← lintegral_const_mul _ hm]
   exact lintegral_mono hpt
 
-/-- **Lemma 2.10** (BLPRS13, p. 7, citing Peikert 2010, Theorem 3.1; isotropic zero-centered
-`tvDist` form): total variation distance between `peikertSampleMeasure L r s hr hs` and
+/-- Isotropic zero-centered `tvDist` form of BLPRS13 Lemma 2.10 (p. 7, citing Peikert 2010,
+Theorem 3.1): total variation distance between `peikertSampleMeasure L r s hs` and
 `(ZLattice.discreteGaussian L t ht 0).toMeasure` is at most `4 * ε` (full-`L¹` convention). -/
 theorem peikert_sample_tvDist_le {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
     (L : Submodule ℤ E) [DiscreteTopology ↥L] [IsZLattice ℝ L]
     {r s t ε : ℝ} (hr : 0 < r) (hs : 0 < s) (ht : 0 < t) (ht2 : t ^ 2 = r ^ 2 + s ^ 2)
     (hε : 0 < ε) (hη : ZLattice.smoothingParameter L ε ≤ s) :
-    tvDist (peikertSampleMeasure L r s hr hs)
+    tvDist (peikertSampleMeasure L r s hs)
         (ZLattice.discreteGaussian L t ht 0).toMeasure ≤ 4 * ε := by
+  have _ := isProbabilityMeasure_peikertSampleMeasure L hr hs
   by_cases hεhalf : ε ≤ 1 / 2
   · have hcov_pos := ZLattice.covolume_pos L volume
     have hmass_t := (ZLattice.gaussianMass_mem_Icc_of_smoothingParameter_le L t ht ε hε
@@ -211,7 +284,7 @@ theorem peikert_sample_tvDist_le {E : Type*} [NormedAddCommGroup E] [InnerProduc
     have hmass_t_pos := ZLattice.gaussianMass_pos L t ht 0
     have hpt (z : ↥L) :
         ENNReal.ofReal (1 - 2 * ε) * (ZLattice.discreteGaussian L t ht 0) z ≤
-          peikertSampleMeasure L r s hr hs {z} := by
+          peikertSampleMeasure L r s hs {z} := by
       refine le_trans ?_ ((peikert_sample_lower_bound_center L hr hs ht ht2 hε hη 0 z).trans_eq ?_)
       · rw [ZLattice.discreteGaussian_apply, ← ENNReal.ofReal_div_of_pos hmass_t_pos,
           ← ENNReal.ofReal_mul (by linarith)]
@@ -224,9 +297,8 @@ theorem peikert_sample_tvDist_le {E : Type*} [NormedAddCommGroup E] [InnerProduc
           rw [mul_right_comm, div_mul_cancel₀ _ hcov_pos.ne'] at this
           have h1 : (1 - 2 * ε) * (1 + ε) ≤ 1 - ε := by nlinarith [sq_nonneg ε]
           nlinarith [mul_le_mul_of_nonneg_right h1 (pow_nonneg ht.le (Module.finrank ℝ E))]
-        have hmul := mul_le_mul_of_nonneg_right hle_coef
-          (ProbabilityTheory.gaussianWeight_pos t (z : E)).le
-        exact (le_of_eq (by ring)).trans (hmul.trans_eq (by ring))
+        refine (le_of_eq (by ring)).trans ((mul_le_mul_of_nonneg_right hle_coef
+          (ProbabilityTheory.gaussianWeight_pos t (z : E)).le).trans_eq (by ring))
       · have hm_d : Measurable fun x : E =>
             ENNReal.ofReal (gaussianWeight r x / r ^ Module.finrank ℝ E) :=
           ENNReal.measurable_ofReal.comp
@@ -239,7 +311,7 @@ theorem peikert_sample_tvDist_le {E : Type*} [NormedAddCommGroup E] [InnerProduc
           lintegral_withDensity_eq_lintegral_mul volume hm_d hm_w]
         simp_rw [PMF.toMeasure_apply_singleton _ z (measurableSet_singleton z), zero_add]
         exact lintegral_congr_ae (.of_forall fun _ => mul_comm _ _)
-    let μ := peikertSampleMeasure L r s hr hs
+    let μ := peikertSampleMeasure L r s hs
     let ν := (ZLattice.discreteGaussian L t ht 0).toMeasure
     have _ : Countable ↥L := TopologicalSpace.separableSpace_iff_countable.mp inferInstance
     have hsum (ρ : Measure ↥L) (S : Set ↥L) : ρ S = ∑' x : S, ρ {x.val} :=
@@ -254,12 +326,10 @@ theorem peikert_sample_tvDist_le {E : Type*} [NormedAddCommGroup E] [InnerProduc
     have hξν : ξ ≤ ν := Measure.le_iff'.mpr fun S =>
       mul_le_of_le_one_left zero_le (ENNReal.ofReal_le_one.mpr (by linarith))
     have _ : IsFiniteMeasure ξ := isFiniteMeasure_of_le ν hξν
-    have hξu : ξ.real Set.univ = 1 - 2 * ε := by
-      simp [ξ, Measure.real, ENNReal.toReal_ofReal (by linarith : 0 ≤ 1 - 2 * ε)]
     rw [tvDist_comm]
     exact (tvDist_triangle ν ξ μ).trans_eq (by
-      rw [tvDist_of_ge hξν, tvDist_of_le hle, probReal_univ (μ := ν),
-        probReal_univ (μ := μ), hξu]
+      rw [tvDist_of_ge hξν, tvDist_of_le hle, probReal_univ (μ := ν), probReal_univ (μ := μ)]
+      simp [ξ, Measure.real, ENNReal.toReal_ofReal (by linarith : 0 ≤ 1 - 2 * ε)]
       ring)
   · refine tvDist_le_add.trans ?_
     rw [probReal_univ, probReal_univ]
@@ -271,7 +341,7 @@ namespace Cslib.ForMathlib.ProbabilityTheory
 
 /-- `Measure.pi` of i.i.d. centered Gaussians of parameter `α` coincides with `gaussianVec` of
 covariance `(α ^ 2 / (2 * π)) • 1`. -/
-theorem pi_gaussianReal_eq_gaussianVec (k : ℕ) (α : ℝ) :
+private theorem pi_gaussianReal_eq_gaussianVec (k : ℕ) (α : ℝ) :
     (Measure.pi fun _ : Fin k => gaussianReal 0 (α ^ 2 / (2 * Real.pi)).toNNReal) =
       gaussianVec ((α ^ 2 / (2 * Real.pi)) • (1 : Matrix (Fin k) (Fin k) ℝ)) := by
   let σ : ℝ := α / √(2 * Real.pi)
@@ -302,42 +372,42 @@ theorem pi_gaussianReal_eq_gaussianVec (k : ℕ) (α : ℝ) :
   exact hpi.symm.trans hscale
 
 /-- Splitting isotropic continuous Gaussian noise of parameter `ξ * α` on
-`EuclideanSpace ℝ (Fin m)` into `U' *ᵥ g' + f` where `g'` is i.i.d. `ν_α` on `Fin (m - 1)` and `f`
+`EuclideanSpace ℝ (Fin m)` into `U' *ᵥ g' + f` where `g'` is i.i.d. `ν_α` on `Fin d` and `f`
 has covariance `(α ^ 2 / (2 * π)) • (ξ ^ 2 • 1 - U' * U'ᵀ)`. -/
-theorem gaussianVec_ellipsoid_add_eq_gaussianWeight {m : ℕ}
-    (U' : Matrix (Fin m) (Fin (m - 1)) ℝ) {ξ α : ℝ} (hξ : 0 < ξ) (hα : 0 < α)
-    (hsv : ∀ k : Fin (Fintype.card (Fin (m - 1))),
+theorem gaussianVec_ellipsoid_add_eq_gaussianWeight {m d : ℕ}
+    (U' : Matrix (Fin m) (Fin d) ℝ) {ξ α : ℝ} (hξ : 0 < ξ) (hα : 0 < α)
+    (hsv : ∀ k : Fin (Fintype.card (Fin d)),
       Cslib.ForMathlib.Matrix.singularValues U' k ≤ ξ) :
-    ((Measure.pi fun _ : Fin (m - 1) =>
+    ((Measure.pi fun _ : Fin d =>
           gaussianReal 0 (α ^ 2 / (2 * Real.pi)).toNNReal).prod
         (gaussianVec ((α ^ 2 / (2 * Real.pi)) •
           (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - U' * U'ᵀ)))).map
-        (fun p : (Fin (m - 1) → ℝ) × (Fin m → ℝ) => WithLp.toLp 2 (U' *ᵥ p.fst + p.snd)) =
+        (fun p : (Fin d → ℝ) × (Fin m → ℝ) => WithLp.toLp 2 (U' *ᵥ p.fst + p.snd)) =
       volume.withDensity fun x : EuclideanSpace ℝ (Fin m) =>
         ENNReal.ofReal (gaussianWeight (ξ * α) x /
           (ξ * α) ^ Module.finrank ℝ (EuclideanSpace ℝ (Fin m))) := by
   let c : ℝ := α ^ 2 / (2 * Real.pi)
   have hc : 0 ≤ c := by positivity
-  have hS1 : (c • (1 : Matrix (Fin (m - 1)) (Fin (m - 1)) ℝ)).PosSemidef :=
+  have hS1 : (c • (1 : Matrix (Fin d) (Fin d) ℝ)).PosSemidef :=
     Matrix.PosSemidef.one.smul hc
   have hS2 : (c • (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - U' * U'ᵀ)).PosSemidef :=
     (Cslib.ForMathlib.Matrix.posSemidef_sub_mul_transpose_of_singularValues_le U' hsv).smul hc
-  have hpsd_u : (U' * (c • (1 : Matrix (Fin (m - 1)) (Fin (m - 1)) ℝ)) * U'ᵀ).PosSemidef := by
+  have hpsd_u : (U' * (c • (1 : Matrix (Fin d) (Fin d) ℝ)) * U'ᵀ).PosSemidef := by
     rw [Matrix.mul_smul, Matrix.mul_one, Matrix.smul_mul]
     exact (Matrix.posSemidef_self_mul_conjTranspose U').smul hc
   have hstep1 :
-      ((Measure.pi fun _ : Fin (m - 1) =>
+      ((Measure.pi fun _ : Fin d =>
           gaussianReal 0 (α ^ 2 / (2 * Real.pi)).toNNReal).prod
         (gaussianVec (c • (ξ ^ 2 • (1 : Matrix (Fin m) (Fin m) ℝ) - U' * U'ᵀ)))).map
         (fun p => U' *ᵥ p.fst + p.snd) =
       gaussianVec (((ξ * α) ^ 2 / (2 * Real.pi)) • (1 : Matrix (Fin m) (Fin m) ℝ)) := by
-    rw [pi_gaussianReal_eq_gaussianVec (m - 1) α,
-      show (fun p : (Fin (m - 1) → ℝ) × (Fin m → ℝ) => U' *ᵥ p.fst + p.snd) =
+    rw [pi_gaussianReal_eq_gaussianVec d α,
+      show (fun p : (Fin d → ℝ) × (Fin m → ℝ) => U' *ᵥ p.fst + p.snd) =
         (fun q : (Fin m → ℝ) × (Fin m → ℝ) => q.fst + q.snd) ∘
-          Prod.map (fun x : Fin (m - 1) → ℝ => U' *ᵥ x) id from rfl,
+          Prod.map (fun x : Fin d → ℝ => U' *ᵥ x) id from rfl,
       ← Measure.map_map (by fun_prop) (by fun_prop),
       ← Measure.map_prod_map (μa := gaussianVec _) (μc := gaussianVec _)
-        (f := fun x : Fin (m - 1) → ℝ => U' *ᵥ x) (g := id) (hf := by fun_prop)
+        (f := fun x : Fin d → ℝ => U' *ᵥ x) (g := id) (hf := by fun_prop)
         (hg := measurable_id),
       ProbabilityTheory.gaussianVec_map hS1 U', Measure.map_id,
       ProbabilityTheory.gaussianVec_add hpsd_u hS2]
@@ -370,7 +440,7 @@ theorem gaussianVec_ellipsoid_add_eq_gaussianWeight {m : ℕ}
       Matrix.mul_one, Matrix.one_mul, smul_smul]
     congr 1
     simp only [σ', ← sq, div_pow, Real.sq_sqrt (by positivity : 0 ≤ 2 * Real.pi)]
-  rw [show (fun p : (Fin (m - 1) → ℝ) × (Fin m → ℝ) => WithLp.toLp 2 (U' *ᵥ p.fst + p.snd)) =
+  rw [show (fun p : (Fin d → ℝ) × (Fin m → ℝ) => WithLp.toLp 2 (U' *ᵥ p.fst + p.snd)) =
       (WithLp.toLp 2 : (Fin m → ℝ) → EuclideanSpace ℝ (Fin m)) ∘
         (fun p => U' *ᵥ p.fst + p.snd) from rfl,
     ← Measure.map_map (by fun_prop) (by fun_prop), hstep1, hstep2]
@@ -383,27 +453,6 @@ private lemma norm_sq_mulVec_eq_dotProduct_transpose {m d : ℕ} (A : Matrix (Fi
   rw [EuclideanSpace.norm_sq_eq, hdot]
   symm
   rw [← Matrix.mulVec_mulVec, Matrix.dotProduct_mulVec, Matrix.vecMul_transpose]
-
-/-- If `v ↦ A *ᵥ v` is injective on `Fin d → ℝ`, all eigenvalues of `Aᵀ * A` are strictly
-positive. -/
-theorem gaussianWeight_mulVec_eigenvalues_pos {m d : ℕ} (A : Matrix (Fin m) (Fin d) ℝ)
-    (hinj : ∀ v : Fin d → ℝ, A *ᵥ v = 0 → v = 0) (k : Fin d) :
-    0 < (Matrix.isHermitian_conjTranspose_mul_self A).eigenvalues k := by
-  let hG := Matrix.isHermitian_conjTranspose_mul_self A
-  let u := hG.eigenvectorBasis k
-  have hu_norm : ‖u‖ = 1 := hG.eigenvectorBasis.orthonormal.1 k
-  have hAu_ne : A *ᵥ u.ofLp ≠ 0 := fun h0 => by
-    have hu0 : u = 0 := PiLp.ext (congrFun (hinj u.ofLp h0))
-    simp [hu0] at hu_norm
-  have hpos : 0 < ‖WithLp.toLp 2 (A *ᵥ u.ofLp)‖ ^ 2 := by
-    have hnorm : ‖WithLp.toLp 2 (A *ᵥ u.ofLp)‖ ≠ 0 := fun h0 =>
-      hAu_ne (congrArg WithLp.ofLp (norm_eq_zero.mp h0))
-    exact sq_pos_iff.mpr hnorm
-  have heq : hG.eigenvalues k = ‖WithLp.toLp 2 (A *ᵥ u.ofLp)‖ ^ 2 := by
-    rw [norm_sq_mulVec_eq_dotProduct_transpose, hG.eigenvalues_eq k, RCLike.re_to_real,
-      star_trivial]
-    rfl
-  exact heq ▸ hpos
 
 private lemma eigenvectorUnitary_transpose_mul_self {m d : ℕ} (A : Matrix (Fin m) (Fin d) ℝ) :
     let Q : Matrix (Fin d) (Fin d) ℝ :=

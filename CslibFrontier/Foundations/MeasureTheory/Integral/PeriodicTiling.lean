@@ -11,8 +11,6 @@ public import CslibFrontier.Init
 public import Mathlib.MeasureTheory.Constructions.Pi
 public import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
 
-import Mathlib.MeasureTheory.Group.Measure
-import Mathlib.MeasureTheory.Integral.Lebesgue.Basic
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -21,6 +19,9 @@ import Mathlib.Tactic.Linarith
 This file proves the `ℤ^d` periodization identity over the unit half-open hypercube `(0, 1]^d`:
 
 `∫⁻ u in (0, 1]^d, ∑' k : Fin d → ℤ, G (fun j => k j + a j - u j) = ∫⁻ w : Fin d → ℝ, G w`.
+
+It is used in the Extended-LWE uniform-secret reduction
+(`CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.UnifReduction`).
 -/
 
 public section

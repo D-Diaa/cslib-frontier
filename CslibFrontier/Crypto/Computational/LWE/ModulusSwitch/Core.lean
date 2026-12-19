@@ -43,7 +43,9 @@ modulus switching with `q' ≤ q`), `switchLattice 1 q' = gridLattice n q'`, eve
 singleton, and the single smoothing condition `η_ε(gridLattice n q') ≤ r` suffices.
 
 No continuous noise convolution, rounding, finite-precision sampling algorithm, or Turing
-machine implementation is claimed in this foundation layer.
+machine implementation is claimed in this foundation layer. The `gridLattice`, `liftCircle`,
+and `UnitAddCircle` probability-measure exports are consumed by
+`CslibFrontier.Crypto.LWE.ExtendedLWE` (`FirstErrorless` and the stacked reduction layer).
 
 ## Main definitions
 
