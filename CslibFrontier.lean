@@ -10204,6 +10204,7 @@ public import CslibFrontier.Logics.Propositional.PseudoBoolean.Text.Proof
 public import CslibFrontier.Computability.MCSP.NTIME
 public import CslibFrontier.Foundations.Quantum.PauliGroup
 public import CslibFrontier.Crypto.Protocols.StructureAwarePSI.SuccinctBallDIF
+public import CslibFrontier.Foundations.Analysis.Complex.HadamardSummability
 public import CslibFrontier.Computability.PropertyTesting.Linearity
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.FormulaGateCoordinateEvaluation
 public import CslibFrontier.Probability.OptimalStopping.ProphetSecretary
@@ -13729,6 +13730,7 @@ public import CslibFrontier.Algorithms.Reachability.SavitchWalk
 public import CslibFrontier.Algorithms.Lean.EditDistance.LCS
 public import CslibFrontier.Foundations.Data.Polynomial.CoeffSumBounds
 public import CslibFrontier.Computability.Circuit.Frontier.Correlation.SeededBinomialTail
+public import CslibFrontier.Foundations.Analysis.Complex.HadamardQuotient
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinct.Dispatch.BucketOps.QueryInsert
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Tabulate
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAdaptiveOTPChannel.ErasingSim
