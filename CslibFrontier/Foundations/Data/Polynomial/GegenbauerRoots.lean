@@ -655,9 +655,10 @@ private theorem sum_christoffelWeight_mul_eval_of_lt {lam : ℝ} (hlam : 0 < lam
       simp only [gegenbauer_zero, eval_one, mul_one] at h1
       simp_rw [mul_left_comm (christoffelWeight lam t _) (c k), ← mul_sum, h1]
       by_cases hk0 : k = k0
-      · subst hk0; simp [k0]
-      · have hval : k.val ≠ 0 := fun h => hk0 (Fin.ext h)
-        simp [hk0, hval]
+      · subst hk0
+        simp [k0]
+      · have hk : k.val ≠ 0 := fun h => hk0 (Fin.ext h)
+        simp [hk0, hk]
     · simp
   rw [heval m hnm, heval n le_rfl]
 
@@ -675,43 +676,39 @@ theorem sum_christoffelWeight_mul_eval_eq {lam : ℝ} (hlam : 0 < lam) {n m : �
   let R := P %ₘ g
   have hRdeg : R.natDegree < n := hg_deg ▸ natDegree_modByMonic_lt P hg_monic
     (ne_of_apply_ne natDegree (by rw [hg_deg, natDegree_one]; omega))
-  have hQdeg : Q.natDegree < n := by
-    rw [natDegree_divByMonic P hg_monic, hg_deg]
-    omega
+  have hQdeg : Q.natDegree < n := by rw [natDegree_divByMonic P hg_monic, hg_deg]; omega
   have hsplit : P = R + g * Q := (modByMonic_add_div P g).symm
   have hmul0 : ∑ r ∈ (monicGegenbauer lam m).roots.toFinset,
       christoffelWeight lam m r * (g * Q).eval r = 0 := by
     rcases eq_or_lt_of_le hnm with rfl | hlt
-    · refine sum_eq_zero fun r hr => ?_
-      have hrm := (mem_roots hg_monic.ne_zero).mp (Multiset.mem_toFinset.mp hr)
-      rw [eval_mul, hrm.eq_zero, zero_mul, mul_zero]
+    · exact sum_eq_zero fun r hr => by
+        rw [eval_mul, ((mem_roots hg_monic.ne_zero).mp (Multiset.mem_toFinset.mp hr)).eq_zero,
+          zero_mul, mul_zero]
     · obtain ⟨c, hc⟩ := eq_sum_gegenbauer_of_natDegree_lt hlam hn hQdeg
-      rw [show (∑ r ∈ (monicGegenbauer lam m).roots.toFinset,
-            christoffelWeight lam m r * (g * Q).eval r) =
-          ((n.factorial : ℝ) / (2 ^ n * (ascPochhammer ℝ n).eval lam)) *
-            ∑ k : Fin n, c k * ∑ r ∈ (monicGegenbauer lam m).roots.toFinset,
-              christoffelWeight lam m r * (gegenbauer lam n).eval r *
-                (gegenbauer lam k.val).eval r by
-        simp_rw [eval_mul, show g = monicGegenbauer lam n from rfl, monicGegenbauer_def lam n, hc,
-          eval_mul, eval_C, eval_finsetSum, mul_sum]
-        rw [sum_comm]
-        refine sum_congr rfl fun k _ => sum_congr rfl fun r _ => ?_
-        rw [eval_mul, eval_C]
-        ring]
-      refine mul_eq_zero.mpr (Or.inr (sum_eq_zero fun k _ => ?_))
-      rw [sum_christoffelWeight_mul_gegenbauer hlam hlt (k.isLt.trans hlt),
-        ite_eq_right k.isLt.ne', mul_zero]
-  have hm_eq : ∑ r ∈ (monicGegenbauer lam m).roots.toFinset, christoffelWeight lam m r * P.eval r =
-      ∑ r ∈ (monicGegenbauer lam m).roots.toFinset, christoffelWeight lam m r * R.eval r := by
-    simp_rw [hsplit, eval_add, mul_add]
-    rw [sum_add_distrib, hmul0, add_zero]
-  have hn_eq : ∑ r ∈ (monicGegenbauer lam n).roots.toFinset, christoffelWeight lam n r * P.eval r =
-      ∑ r ∈ (monicGegenbauer lam n).roots.toFinset, christoffelWeight lam n r * R.eval r := by
-    refine sum_congr rfl fun r hr => ?_
-    have hrm := (mem_roots hg_monic.ne_zero).mp (Multiset.mem_toFinset.mp hr)
-    conv_lhs => rw [hsplit, eval_add, eval_mul, hrm.eq_zero, zero_mul, add_zero]
-  rw [hm_eq, hn_eq]
-  exact sum_christoffelWeight_mul_eval_of_lt hlam hn hnm hRdeg
+      calc ∑ r ∈ (monicGegenbauer lam m).roots.toFinset,
+              christoffelWeight lam m r * (g * Q).eval r
+          = ((n.factorial : ℝ) / (2 ^ n * (ascPochhammer ℝ n).eval lam)) *
+              ∑ k : Fin n, c k * ∑ r ∈ (monicGegenbauer lam m).roots.toFinset,
+                christoffelWeight lam m r * (gegenbauer lam n).eval r *
+                  (gegenbauer lam k.val).eval r := by
+            simp_rw [eval_mul, show g = monicGegenbauer lam n from rfl, monicGegenbauer_def lam n,
+              hc, eval_mul, eval_C, eval_finsetSum, mul_sum]
+            rw [sum_comm]
+            refine sum_congr rfl fun k _ => sum_congr rfl fun r _ => ?_
+            rw [eval_mul, eval_C]
+            ring
+        _ = 0 := mul_eq_zero.mpr (Or.inr (sum_eq_zero fun k _ => by
+              rw [sum_christoffelWeight_mul_gegenbauer hlam hlt (k.isLt.trans hlt),
+                ite_eq_right k.isLt.ne', mul_zero]))
+  calc ∑ r ∈ (monicGegenbauer lam m).roots.toFinset, christoffelWeight lam m r * P.eval r
+      = ∑ r ∈ (monicGegenbauer lam m).roots.toFinset, christoffelWeight lam m r * R.eval r := by
+          simp_rw [hsplit, eval_add, mul_add, sum_add_distrib, hmul0, add_zero]
+    _ = ∑ r ∈ (monicGegenbauer lam n).roots.toFinset, christoffelWeight lam n r * R.eval r :=
+          sum_christoffelWeight_mul_eval_of_lt hlam hn hnm hRdeg
+    _ = ∑ r ∈ (monicGegenbauer lam n).roots.toFinset, christoffelWeight lam n r * P.eval r :=
+          sum_congr rfl fun r hr => by
+            have hrm := (mem_roots hg_monic.ne_zero).mp (Multiset.mem_toFinset.mp hr)
+            rw [hsplit, eval_add, eval_mul, hrm.eq_zero, zero_mul, add_zero]
 
 end Quadrature
 
