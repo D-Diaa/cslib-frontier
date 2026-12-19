@@ -42,10 +42,12 @@ theorem), and removing the unnecessary nonnegativity hypothesis on `g : ℂ → 
   `g : ℂ → ℝ` over `DivisorZeroIndex₀ f U` and `.toNat`-weighted summability over
   `{z : ℂ // z ≠ 0}`.
 * `Cslib.ForMathlib.Complex.summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth`:
-  `Summable (fun p : DivisorZeroIndex₀ f Set.univ => ‖p.val‖⁻¹ ^ τ)` for `ρ < τ` under
-  `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` ([Hadamard1893], Part II, §§26–28, pp. 198–204).
-* `Cslib.ForMathlib.Complex.summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth`: natural
-  exponent form for any `n : ℕ` with `ρ < (n : ℝ)` ([Hadamard1893], Part II, §28, pp. 202–204).
+  `DivisorZeroIndex₀` re-indexing of `EntireZeroCounting.summable_norm_inv_rpow_of_exp_growth`
+  (registered under `entire-zero-counting` after [Hadamard1893], Part II, §§26–28, pp. 198–204),
+  extending to `ρ < 0`, constants, and `f ≡ 0`.
+* `Cslib.ForMathlib.Complex.summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth`: natural-exponent
+  `DivisorZeroIndex₀` re-indexing of `EntireZeroCounting.summable_norm_inv_pow_of_exp_growth`
+  (`entire-zero-counting`, after [Hadamard1893], Part II, §28, pp. 202–204) for `ρ < (n : ℝ)`.
 
 ## References
 
