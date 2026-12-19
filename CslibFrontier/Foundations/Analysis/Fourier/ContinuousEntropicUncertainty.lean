@@ -787,11 +787,8 @@ theorem fourier_toLp_ae_eq_fourierIntegral {V : Type*} [NormedAddCommGroup V]
     hf2.coeFn_toLp.trans hfp_mem.coeFn_toLp.symm
   have hB1 := becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_one V hp2.le hpq f1 fp h_ae1
   have hB2 := becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_two V hp2.le hpq f2 fp h_ae2
-  have h_coe : (Real.Lp.fourierTransform f1 : V → ℂ) =ᵐ[volume] 𝓕 f := by
-    have h1_ae : (f1 : V → ℂ) =ᵐ[volume] f := (memLp_one_iff_integrable.2 hf1).coeFn_toLp
-    exact Eventually.of_forall fun ξ =>
-      (Real.Lp.fourierTransform_apply f1 ξ).trans (Real.fourier_congr_ae h1_ae ξ)
-  exact (hB2.symm.trans hB1).trans h_coe
+  exact (hB2.symm.trans hB1).trans (.of_forall <|
+    congrFun (Real.fourierTransform_toLp (memLp_one_iff_integrable.2 hf1)))
 
 /-- Pointwise `L¹ ∩ L²` Białynicki-Birula–Mycielski inequality for the Fourier integral `𝓕 f`. -/
 theorem diffEntropy_add_fourierIntegral_ge {V : Type*} [NormedAddCommGroup V]
