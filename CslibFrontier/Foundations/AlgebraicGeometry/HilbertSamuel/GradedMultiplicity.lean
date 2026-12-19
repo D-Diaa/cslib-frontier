@@ -14,9 +14,11 @@ public import Mathlib.RingTheory.Polynomial.HilbertPoly
 public import Mathlib.RingTheory.Regular.IsSMulRegular
 public import Mathlib.RingTheory.Regular.RegularSequence
 
+import CslibFrontier.Foundations.Algebra.Polynomial.HilbertPoly
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.Polynomial.Div
 import Mathlib.Algebra.Ring.GeomSum
+import Mathlib.Order.Interval.Set.Infinite
 import Mathlib.RingTheory.Artinian.Module
 import Mathlib.RingTheory.GradedAlgebra.Homogeneous.Ideal
 import Mathlib.RingTheory.HopkinsLevitzki
@@ -26,12 +28,15 @@ import Mathlib.RingTheory.QuotSMulTop
 import Mathlib.Tactic.Ring
 
 /-!
-# Reduced Pole Order, Graded Hilbert Polynomial, Multiplicity, and Bézout Degree
+# Reduced Pole Order, Graded Hilbert Polynomial, Multiplicity, and Regular-Element Degree Scaling
 
-Pure-algebraic development (`assert_not_exists Real`, `assert_not_exists Complex`) of canonical
-reduced `(1 - X)^d` factorizations for Poincaré series, graded Hilbert polynomials and
-multiplicities, exact-sequence additivity, and homogeneous hypersurface and complete-intersection
-Bézout degree formulas.
+Unregistered foundational algebraic step infrastructure (`assert_not_exists Real`,
+`assert_not_exists Complex`) for canonical reduced `(1 - X)^d` factorizations of Poincaré series,
+graded Hilbert polynomials and multiplicities, exact-sequence additivity, and algebraic
+regular-element / regular-sequence multiplicity scaling (after `[AtiyahMacdonald1969]`,
+`[Matsumura1986]`, `[Eisenbud1995]`, and `[Hartshorne1977]`; bibliographic metadata only—primary
+books were not inspected locally, so no chapter, theorem, or page locators are attributed here and
+no `CslibFrontierResults/` entries are claimed).
 
 ## Main definitions
 
@@ -47,30 +52,34 @@ Bézout degree formulas.
 * `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.existsUnique_reduced_oneSub_factor`:
   existence and uniqueness of the reduced denominator order and numerator `(1 - X)^d * P = g`.
 * `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.gradedHilbertPoly_natDegree_and_leadingCoeff`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbertPoly_graded_existsUnique`: unique
-  Hilbert polynomial `H_M = gradedHilbertPoly (poincareSeries R ℳ) ∈ ℚ[X]` of degree `d - 1` and
-  leading coefficient `e(M) / (d - 1)!` when `1 ≤ d`.
+  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbertPoly_graded_existsUnique`: unregistered
+  foundational uniqueness, degree `d - 1`, and leading-coefficient `e(M) / (d - 1)!` steps for
+  `H_M = gradedHilbertPoly (poincareSeries R ℳ) ∈ ℚ[X]` when `1 ≤ d` (with `Module.length R`
+  generalizing `dim_k`).
 * `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.poincareSeries_eq_add_of_gradedExact`,
   `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.gradedHilbertPoly_add_of_exact`,
   `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbertMultiplicity_add_of_exact`:
-  additivity of Poincaré series, Hilbert polynomials, dimension, and multiplicity on homogeneous
+  additivity of Poincaré series, Hilbert polynomials, pole order, and multiplicity on homogeneous
   short exact sequences.
 * `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbert_hypersurface_section_bezout`,
   `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbert_complete_intersection_bezout`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.poincareSeries_mvPolynomial`:
-  Bézout-type multiplicity scaling `e(M / fM) = δ · e(M)` and complete-intersection degree
-  `∏ δ_j`.
+  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.poincareSeries_mvPolynomial`: algebraic
+  regular-element multiplicity scaling steps `e(M / fM) = δ · e(M)` and regular-sequence degree
+  product `∏ δ_j` (after `[Hartshorne1977]` and `[AtiyahMacdonald1969]`, not the geometric
+  intersection-multiplicity Bézout theorem).
 * `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.length_eq_hilbertMultiplicity_of_poleOrder_zero`
   and `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.bezout_mvPolynomial_complete_intersection`,
   `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.bezout_mvPolynomial_complete_intersection_dim`:
-  total length at pole order `0` and polynomial complete-intersection degree/dimension `∏ δ_j`.
+  total length at pole order `0` and algebraic regular-sequence quotient length/dimension `∏ δ_j`.
 
 ## References
 
-* M. F. Atiyah and I. G. Macdonald, *Introduction to Commutative Algebra* [AtiyahMacdonald1969].
-* H. Matsumura, *Commutative Ring Theory* [Matsumura1986].
-* D. Eisenbud, *Commutative Algebra with a View Toward Algebraic Geometry* [Eisenbud1995].
-* R. Hartshorne, *Algebraic Geometry* [Hartshorne1977].
+* M. F. Atiyah and I. G. Macdonald, *Introduction to Commutative Algebra* [AtiyahMacdonald1969]
+  (bibliographic metadata only).
+* H. Matsumura, *Commutative Ring Theory* [Matsumura1986] (bibliographic metadata only).
+* D. Eisenbud, *Commutative Algebra with a View Toward Algebraic Geometry* [Eisenbud1995]
+  (bibliographic metadata only).
+* R. Hartshorne, *Algebraic Geometry* [Hartshorne1977] (bibliographic metadata only).
 -/
 
 assert_not_exists Real
@@ -209,72 +218,6 @@ theorem eq_hilbertPoleOrder_and_numerator {P : PowerSeries ℤ} {d : ℕ} {g : P
   split_ifs
   exact ⟨congrArg Prod.fst huniq.symm, congrArg Prod.snd huniq.symm⟩
 
-/-- A nonzero polynomial in `ℚ[X]` that is eventually nonnegative on `ℕ` has positive
-leading coefficient. -/
-theorem poly_eval_nonneg_leadingCoeff_pos {H : Polynomial ℚ} (hH : H ≠ 0)
-    (hnonneg : ∃ N : ℕ, ∀ n ≥ N, 0 ≤ H.eval (n : ℚ)) :
-    0 < H.leadingCoeff := by
-  by_contra hle
-  obtain ⟨N, hN⟩ := hnonneg
-  set P : Polynomial ℚ := -H
-  have hP_lc : 0 < P.leadingCoeff := by
-    rw [Polynomial.leadingCoeff_neg]
-    exact neg_pos.mpr (lt_of_le_of_ne (not_lt.mp hle) (Polynomial.leadingCoeff_ne_zero.mpr hH))
-  set d : ℕ := P.natDegree
-  set S : ℚ := ∑ i ∈ Finset.range d, |P.coeff i|
-  obtain ⟨M, hM⟩ := exists_nat_gt (S / P.leadingCoeff)
-  set n : ℕ := max N (max 1 M)
-  have hnN : N ≤ n := le_max_left _ _
-  have hn1 : (1 : ℚ) ≤ (n : ℚ) := by exact_mod_cast (le_max_left 1 M).trans (le_max_right N _)
-  have hnM : S / P.leadingCoeff < (n : ℚ) :=
-    hM.trans_le (by exact_mod_cast (le_max_right 1 M).trans (le_max_right N _))
-  have hx0 : 0 < (n : ℚ) := lt_of_lt_of_le zero_lt_one hn1
-  have htail : -(S * (n : ℚ) ^ (d - 1)) ≤ ∑ i ∈ Finset.range d, P.coeff i * (n : ℚ) ^ i := by
-    calc -(S * (n : ℚ) ^ (d - 1))
-        = ∑ i ∈ Finset.range d, -(|P.coeff i| * (n : ℚ) ^ (d - 1)) := by
-          rw [Finset.sum_neg_distrib, ← Finset.sum_mul]
-      _ ≤ ∑ i ∈ Finset.range d, P.coeff i * (n : ℚ) ^ i := by
-          refine Finset.sum_le_sum fun i hi => ?_
-          have hid : i ≤ d - 1 := Nat.le_sub_one_of_lt (Finset.mem_range.mp hi)
-          have hpow : (n : ℚ) ^ i ≤ (n : ℚ) ^ (d - 1) := pow_le_pow_right₀ hn1 hid
-          have habs : |P.coeff i| * (n : ℚ) ^ i ≤ |P.coeff i| * (n : ℚ) ^ (d - 1) :=
-            mul_le_mul_of_nonneg_left hpow (abs_nonneg _)
-          have hneg : -(|P.coeff i| * (n : ℚ) ^ i) ≤ P.coeff i * (n : ℚ) ^ i := by
-            rw [← neg_mul]
-            exact mul_le_mul_of_nonneg_right (neg_abs_le _) (pow_nonneg hx0.le _)
-          exact (neg_le_neg habs).trans hneg
-  have hlead : S * (n : ℚ) ^ (d - 1) < P.leadingCoeff * (n : ℚ) ^ d := by
-    rcases Nat.eq_zero_or_pos d with hd0 | hdpos
-    · have hS0 : S = 0 := by simp [S, hd0]
-      simp [hd0, hS0, hP_lc]
-    · have hS_lt : S < P.leadingCoeff * (n : ℚ) := by
-        rw [mul_comm]
-        exact (div_lt_iff₀ hP_lc).mp hnM
-      have hmul : S * (n : ℚ) ^ (d - 1) < (P.leadingCoeff * (n : ℚ)) * (n : ℚ) ^ (d - 1) :=
-        mul_lt_mul_of_pos_right hS_lt (pow_pos hx0 _)
-      rwa [mul_assoc, ← pow_succ', Nat.sub_add_cancel hdpos] at hmul
-  have heval_pos : 0 < P.eval (n : ℚ) := by
-    rw [Polynomial.eval_eq_sum_range' (Nat.lt_succ_self d), Finset.sum_range_succ]
-    change 0 < (∑ i ∈ Finset.range d, P.coeff i * (n : ℚ) ^ i) + P.leadingCoeff * (n : ℚ) ^ d
-    linarith
-  have h0 : 0 ≤ H.eval (n : ℚ) := hN n hnN
-  have h1 : P.eval (n : ℚ) = -H.eval (n : ℚ) := Polynomial.eval_neg H (n : ℚ)
-  linarith
-
-/-- Two polynomials in `ℚ[X]` agreeing at all sufficiently large natural numbers are equal. -/
-theorem poly_eq_of_eventually_eval_eq {H₁ H₂ : Polynomial ℚ}
-    (h : ∃ N : ℕ, ∀ n ≥ N, H₁.eval (n : ℚ) = H₂.eval (n : ℚ)) : H₁ = H₂ := by
-  by_contra hne
-  obtain ⟨N, hN⟩ := h
-  have hpos₁ : 0 < (H₁ - H₂).leadingCoeff :=
-    poly_eval_nonneg_leadingCoeff_pos (sub_ne_zero.mpr hne)
-      ⟨N, fun n hn => by rw [Polynomial.eval_sub, hN n hn, sub_self]⟩
-  have hpos₂ : 0 < (H₂ - H₁).leadingCoeff :=
-    poly_eval_nonneg_leadingCoeff_pos (sub_ne_zero.mpr (Ne.symm hne))
-      ⟨N, fun n hn => by rw [Polynomial.eval_sub, hN n hn, sub_self]⟩
-  rw [← neg_sub H₁ H₂, Polynomial.leadingCoeff_neg] at hpos₂
-  linarith
-
 /-- A representation `(1 - X) ^ s * P = f` bounds the canonical pole order
 `hilbertPoleOrder P ≤ s`. -/
 theorem hilbertPoleOrder_le_of_mul_eq_poly {P : PowerSeries ℤ} {s : ℕ} {f : Polynomial ℤ}
@@ -307,19 +250,6 @@ theorem gradedHilbertPoly_eval_eq {P : PowerSeries ℤ}
   rw [← hmap, PowerSeries.coeff_map] at hcoeff
   dsimp only [gradedHilbertPoly]
   simpa only [eq_intCast] using hcoeff.symm
-
-/-- The degree-`k` coefficient of `Polynomial.hilbertPoly p (k + 1)` is `p(1) / k!`. -/
-theorem coeff_hilbertPoly_sub_one (p : Polynomial ℚ) (k : ℕ) :
-    (Polynomial.hilbertPoly p (k + 1)).coeff k = p.eval 1 * ((k.factorial : ℚ)⁻¹) := by
-  rw [Polynomial.hilbertPoly_succ, Polynomial.finsetSum_coeff]
-  calc ∑ i ∈ p.support, (p.coeff i • Polynomial.preHilbertPoly ℚ k i).coeff k
-      = ∑ i ∈ p.support, p.coeff i * ((k.factorial : ℚ)⁻¹) := by
-        refine Finset.sum_congr rfl fun i _ => ?_
-        rw [AddMonoidAlgebra.coeff_smul_apply, smul_eq_mul, Polynomial.coeff_preHilbertPoly_self]
-    _ = (∑ i ∈ p.support, p.coeff i) * ((k.factorial : ℚ)⁻¹) := (Finset.sum_mul _ _ _).symm
-    _ = p.eval 1 * ((k.factorial : ℚ)⁻¹) := by
-        rw [Polynomial.eval_eq_sum]
-        simp only [one_pow, mul_one, Polynomial.sum_def]
 
 private lemma eval_map_int_cast_one (g : Polynomial ℤ) :
     (g.map (Int.castRingHom ℚ)).eval (1 : ℚ) = ((g.eval (1 : ℤ) : ℤ) : ℚ) := by
@@ -372,7 +302,7 @@ theorem hilbertNumerator_eval_one_pos_of_poleOrder_pos {P : PowerSeries ℤ}
   have hH_coeff : H.coeff (d - 1) = q.eval 1 * (((d - 1).factorial : ℚ)⁻¹) := by
     dsimp only [H, gradedHilbertPoly]
     rw [show hilbertPoleOrder P = (d - 1) + 1 from (Nat.sub_add_cancel hd).symm]
-    exact coeff_hilbertPoly_sub_one q (d - 1)
+    exact Cslib.ForMathlib.Polynomial.coeff_hilbertPoly_sub_one q (d - 1)
   have hfac_ne : (((d - 1).factorial : ℕ) : ℚ) ≠ 0 :=
     Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero _)
   have hH_coeff_ne : H.coeff (d - 1) ≠ 0 := by
@@ -383,7 +313,8 @@ theorem hilbertNumerator_eval_one_pos_of_poleOrder_pos {P : PowerSeries ℤ}
     refine ⟨g.natDegree + 1, fun n hn => ?_⟩
     rw [gradedHilbertPoly_eval_eq hrat (Nat.lt_of_succ_le hn)]
     exact_mod_cast hnonneg n
-  have hH_lc : 0 < H.leadingCoeff := poly_eval_nonneg_leadingCoeff_pos hH_ne hH_nonneg
+  have hH_lc : 0 < H.leadingCoeff :=
+    Cslib.ForMathlib.Polynomial.poly_eval_nonneg_leadingCoeff_pos hH_ne hH_nonneg
   have hH_deg : H.natDegree = d - 1 := gradedHilbertPoly_natDegree_eq hd hne1
   rw [Polynomial.leadingCoeff, hH_deg, hH_coeff] at hH_lc
   have hfac_pos : (0 : ℚ) < (((d - 1).factorial : ℕ) : ℚ)⁻¹ :=
@@ -457,7 +388,8 @@ theorem gradedHilbertPoly_natDegree_and_leadingCoeff {P : PowerSeries ℤ}
       H.coeff (d - 1) = (hilbertMultiplicity P : ℚ) / (((d - 1).factorial : ℕ) : ℚ) := by
     dsimp only [H, gradedHilbertPoly]
     rw [show hilbertPoleOrder P = (d - 1) + 1 from (Nat.sub_add_cancel hd).symm,
-      coeff_hilbertPoly_sub_one q (d - 1), div_eq_mul_inv, eval_map_int_cast_one]
+      Cslib.ForMathlib.Polynomial.coeff_hilbertPoly_sub_one q (d - 1), div_eq_mul_inv,
+      eval_map_int_cast_one]
     congr 1
     rw [← hilbertMultiplicity_cast_eq hnonneg]
     rfl
@@ -474,12 +406,14 @@ theorem gradedHilbertPoly_natDegree_and_leadingCoeff {P : PowerSeries ℤ}
   refine ⟨hne, hdeg, ?_⟩
   rw [Polynomial.leadingCoeff, hdeg, hH_coeff]
 
-/-- **Hilbert polynomial theorem for standard-graded modules** (Atiyah–Macdonald 1969;
-Matsumura 1986): if `A` is generated over an Artinian ring `R` by `s`
-homogeneous degree-`1` elements and `M` is finitely generated, then `d(M) ≤ s` and
+/-- Unregistered foundational algebraic step (after `[AtiyahMacdonald1969]` and
+`[Matsumura1986]`; primary books not inspected locally, so this declaration is presented as a
+step rather than a source-verified cited endpoint): if `A` is generated over an Artinian ring `R`
+by `s` homogeneous degree-`1` elements and `M` is finitely generated, then `d(M) ≤ s` and
 `H_M = gradedHilbertPoly (poincareSeries R ℳ)` is the unique polynomial in `ℚ[X]` matching
-`ℓ_R(ℳ n)` for all sufficiently large `n`; whenever `1 ≤ d(M)`, `H_M ≠ 0` has degree `d(M) - 1`
-and leading coefficient `e(M) / (d(M) - 1)!`. -/
+`gradedLength R ℳ n = ℓ_R(ℳ n)` for all sufficiently large `n` (where `Module.length R`
+generalizes `dim_k` over a field); whenever `1 ≤ d(M)`, `H_M ≠ 0` has degree `d(M) - 1` and
+leading coefficient `e(M) / (d(M) - 1)!`. -/
 theorem hilbertPoly_graded_existsUnique {R A M : Type*} [CommRing R] [IsArtinianRing R]
     [CommRing A] [Algebra R A] (𝒜 : ℕ → Submodule R A) [GradedAlgebra 𝒜]
     [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
@@ -511,8 +445,11 @@ theorem hilbertPoly_graded_existsUnique {R A M : Type*} [CommRing R] [IsArtinian
     rw [gradedHilbertPoly_eval_eq hrat (Nat.lt_of_succ_le hn), poincareSeries_coeff]
     rfl
   · rintro H ⟨N, hN⟩
-    refine poly_eq_of_eventually_eval_eq
-      ⟨max N ((hilbertNumerator (poincareSeries R ℳ)).natDegree + 1), fun n hn => ?_⟩
+    apply Polynomial.eq_of_infinite_eval_eq
+    apply ((Set.Ici_infinite (max N ((hilbertNumerator (poincareSeries R ℳ)).natDegree + 1))).image
+      Nat.cast_injective.injOn).mono
+    rintro _ ⟨n, hn, rfl⟩
+    simp only [Set.mem_ofPred_eq]
     have hn1 : N ≤ n := (le_max_left _ _).trans hn
     have hn2 : (hilbertNumerator (poincareSeries R ℳ)).natDegree < n :=
       Nat.lt_of_succ_le ((le_max_right _ _).trans hn)
@@ -521,7 +458,7 @@ theorem hilbertPoly_graded_existsUnique {R A M : Type*} [CommRing R] [IsArtinian
 
 end ReducedPoleOrderAndHilbertPoly
 
-/-! ### 2. Exact-sequence additivity and Bézout degree for hypersurface sections -/
+/-! ### 2. Exact-sequence additivity and algebraic regular-element degree scaling -/
 
 section GradedSESAdditivity
 
@@ -536,16 +473,10 @@ private lemma gradedMap_preimage_piece {R M M' : Type*} [Ring R]
   have hsum : y = ∑ i ∈ (DirectSum.decompose ℳ m).support, f (DirectSum.decompose ℳ m i : M) := by
     rw [← hfy, ← map_sum, DirectSum.sum_support_decompose ℳ m]
   have hproj := congrArg (fun u => (DirectSum.decompose ℳ' u n : M')) hsum
-  rw [DirectSum.decompose_of_mem_same ℳ' hy, DirectSum.decompose_sum, DirectSum.sum_apply,
-    Submodule.coe_sum] at hproj
-  have hsingle : ∀ i ∈ (DirectSum.decompose ℳ m).support,
-      (DirectSum.decompose ℳ' (f (DirectSum.decompose ℳ m i : M)) n : M') =
-        if i = n then f (DirectSum.decompose ℳ m n : M) else 0 := fun i _ => by
-    have hmem := hf_hom i _ (DirectSum.decompose ℳ m i).property
-    split_ifs with hin
-    · subst hin; exact DirectSum.decompose_of_mem_same ℳ' hmem
-    · exact DirectSum.decompose_of_mem_ne ℳ' hmem hin
-  rw [Finset.sum_congr rfl hsingle, Finset.sum_ite_eq'] at hproj
+  rw [DirectSum.decompose_of_mem_same ℳ' hy,
+    decompose_sum_of_mem ℳ' _ (fun i => f (DirectSum.decompose ℳ m i : M)) (fun i => i)
+      (fun i _ => hf_hom i _ (DirectSum.decompose ℳ m i).property) n,
+    Finset.sum_ite_eq'] at hproj
   refine ⟨DirectSum.decompose ℳ m n, ?_⟩
   by_cases hn : n ∈ (DirectSum.decompose ℳ m).support
   · simp only [hn, ↓reduceIte] at hproj
@@ -653,9 +584,12 @@ theorem gradedHilbertPoly_add_of_exact {P P' P'' : PowerSeries ℤ}
           rw [hf₁, hf₂]
           simp only [Polynomial.coe_add, Polynomial.coe_mul, Polynomial.coe_pow,
             Polynomial.coe_sub, Polynomial.coe_one, Polynomial.coe_X]
-  refine poly_eq_of_eventually_eval_eq ⟨max ((hilbertNumerator P).natDegree + 1)
-    (max ((hilbertNumerator P').natDegree + 1) ((hilbertNumerator P'').natDegree + 1)),
-    fun n hn => ?_⟩
+  apply Polynomial.eq_of_infinite_eval_eq
+  apply ((Set.Ici_infinite (max ((hilbertNumerator P).natDegree + 1)
+    (max ((hilbertNumerator P').natDegree + 1) ((hilbertNumerator P'').natDegree + 1)))).image
+    Nat.cast_injective.injOn).mono
+  rintro _ ⟨n, hn, rfl⟩
+  simp only [Set.mem_ofPred_eq]
   have hn0 : (hilbertNumerator P).natDegree < n := Nat.lt_of_succ_le ((le_max_left _ _).trans hn)
   have hn1 : (hilbertNumerator P').natDegree < n :=
     Nat.lt_of_succ_le ((le_max_left _ _).trans ((le_max_right _ _).trans hn))
@@ -869,18 +803,24 @@ private lemma hilbertPoleOrder_and_mult_mul_one_sub_pow {P P' : PowerSeries ℤ}
   rw [Polynomial.eval_mul, hQ_eval, ← hilbertMultiplicity_cast_eq hnonneg] at hmult'
   exact ⟨hd_pos, hd'_eq, by exact_mod_cast hmult'⟩
 
-/-- Identification of `LinearMap.range (LinearMap.lsmul A M r)` with `r • (⊤ : Submodule A M)`. -/
-theorem range_lsmul_eq_smul_top {A M : Type*} [CommSemiring A] [AddCommMonoid M] [Module A M]
+private lemma range_lsmul_eq_smul_top {A M : Type*} [CommSemiring A] [AddCommMonoid M] [Module A M]
     (r : A) :
     LinearMap.range (LinearMap.lsmul A M r) = r • (⊤ : Submodule A M) := by
   ext m
   simp only [LinearMap.mem_range, LinearMap.lsmul_apply, Submodule.mem_smul_pointwise_iff_exists,
     Submodule.mem_top, true_and]
 
-/-- **Bézout hyperplane/hypersurface section theorem** (Atiyah–Macdonald 1969; Hartshorne 1977):
-if `f ∈ 𝒜 δ` (`δ ≥ 1`) is homogeneous and `M`-regular on a
-nontrivial finitely generated module `M` over a standard-graded `R`-algebra (`x_i ∈ 𝒜 1`), then
-`1 ≤ d(M)`, `d(M / fM) = d(M) - 1`, and `e(M / fM) = δ · e(M)`. -/
+/-- Algebraic regular-element step after `[Hartshorne1977]` and `[AtiyahMacdonald1969]` (primary
+books not inspected locally), not the geometric intersection-multiplicity Bézout theorem: if
+`f ∈ 𝒜 δ` (`δ ≥ 1`) is homogeneous and `M`-regular on a nontrivial finitely generated module `M`
+over a standard-graded Artinian-base `R`-algebra (`x_i ∈ 𝒜 1`), then `1 ≤ d(M)`,
+`d(M / fM) = d(M) - 1`, and `e(M / fM) = δ · e(M)`.
+
+Scope and relation to geometric Bézout: this proves the algebraic hyperplane-section /
+nonzerodivisor multiplicity scaling step (from `(1 - X^δ) * P(M, X) = P(M / fM, X)` and
+`1 - X^δ = (1 - X)(1 + X + ... + X^{δ-1})`, supporting projective degree calculations), rather than
+the geometric Bézout theorem summing intersection multiplicities over irreducible components of
+`Y ∩ H` (not formalized here). -/
 theorem hilbert_hypersurface_section_bezout {R A M : Type*} [CommRing R] [IsArtinianRing R]
     [CommRing A] [Algebra R A] (𝒜 : ℕ → Submodule R A) [GradedAlgebra 𝒜]
     [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
@@ -988,10 +928,13 @@ private lemma hilbert_complete_intersection_bezout_list {R A M : Type*} [CommRin
         List.prod_cons]
       exact ⟨by omega, by omega, by ring⟩
 
-/-- **Bézout complete-intersection theorem** (Atiyah–Macdonald 1969; Hartshorne 1977):
-if `f_0, ..., f_{r-1}` is a homogeneous regular sequence of degrees `δ_j ≥ 1` on a
-finitely generated module `M` over a standard-graded Artinian-base `R`-algebra (`x_i ∈ 𝒜 1`), then
-`r ≤ d(M)`, `d(M / (f)M) + r = d(M)`, and `e(M / (f)M) = (∏ j, δ_j) · e(M)`. -/
+/-- Algebraic regular-sequence step after `[Hartshorne1977]` and `[AtiyahMacdonald1969]` (primary
+books not inspected locally), not the geometric intersection-multiplicity Bézout theorem: iterating
+`hilbert_hypersurface_section_bezout` along a homogeneous `M`-regular sequence
+`f_0, ..., f_{r-1}` of degrees `δ_j ≥ 1` on a finitely generated module `M` over a standard-graded
+Artinian-base `R`-algebra (`x_i ∈ 𝒜 1`) gives `r ≤ d(M)`, `d(M / (f)M) + r = d(M)`, and
+`e(M / (f)M) = (∏ j, δ_j) · e(M)` (algebraic degree/multiplicity scaling for regular-sequence
+quotients, not geometric intersection multiplicities over irreducible components). -/
 theorem hilbert_complete_intersection_bezout {R A M : Type*} [CommRing R] [IsArtinianRing R]
     [CommRing A] [Algebra R A] (𝒜 : ℕ → Submodule R A) [GradedAlgebra 𝒜]
     [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
@@ -1157,9 +1100,10 @@ theorem length_eq_hilbertMultiplicity_of_poleOrder_zero {R M : Type*} [Ring R]
     exact_mod_cast hev
   rw [hlenM, hnat]
 
-/-- **Bézout's degree theorem for polynomial complete intersections**: over a field `K`, for any
-homogeneous regular sequence `f_0, ..., f_{r-1}` in `K[X_0, ..., X_{m-1}]` of degrees `δ_j ≥ 1`,
-`r ≤ m`, the quotient has pole order `m - r` and multiplicity `∏ j, δ_j` (see
+/-- Algebraic polynomial regular-sequence multiplicity scaling step after `[Hartshorne1977]` and
+`[AtiyahMacdonald1969]` (not the geometric intersection-multiplicity Bézout theorem): over a field
+`K`, for any homogeneous regular sequence `f_0, ..., f_{r-1}` in `K[X_0, ..., X_{m-1}]` of degrees
+`δ_j ≥ 1`, `r ≤ m`, the quotient has pole order `m - r` and multiplicity `∏ j, δ_j` (see
 `bezout_mvPolynomial_complete_intersection_dim` for the zero-dimensional `r = m` length and
 dimension identity). -/
 theorem bezout_mvPolynomial_complete_intersection (K : Type*) [Field K] {m r : ℕ}
@@ -1197,8 +1141,10 @@ theorem bezout_mvPolynomial_complete_intersection (K : Type*) [Field K] {m r : �
   rw [hd_base, hm_eq, mul_one] at hci
   exact ⟨hci.1, by omega, hci.2.2⟩
 
-/-- Zero-dimensional Bézout corollary (`r = m`): for a homogeneous regular sequence of length `m`
-in `K[X_0, ..., X_{m-1}]` of degrees `δ_j ≥ 1`, the quotient has `K`-length and `K`-vector-space
+/-- Zero-dimensional algebraic regular-sequence quotient corollary (`r = m`) of
+`bezout_mvPolynomial_complete_intersection` (algebraic degree-product step, not the geometric
+intersection-multiplicity Bézout theorem): for a homogeneous regular sequence of length `m` in
+`K[X_0, ..., X_{m-1}]` of degrees `δ_j ≥ 1`, the quotient has `K`-length and `K`-vector-space
 dimension `∏ j, δ_j`. -/
 theorem bezout_mvPolynomial_complete_intersection_dim (K : Type*) [Field K] {m : ℕ}
     (f : Fin m → MvPolynomial (Fin m) K) (δ : Fin m → ℕ) (hδ : ∀ j, 0 < δ j)

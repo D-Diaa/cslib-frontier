@@ -940,8 +940,8 @@ Cited in [EDCS.lean](../CslibFrontier/Algorithms/Lean/MaxFlow/EDCS.lean) alongsi
 Michael F. Atiyah and Ian G. Macdonald.
 *Introduction to Commutative Algebra*.
 Addison-Wesley, 1969 (bibliography key `AtiyahMacdonald1969`).
-Bibliographic metadata only (`references.bib`).
-Cited in [HilbertSerre.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/HilbertSerre.lean) and [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Poincaré series, the Hilbert–Serre theorem, graded Hilbert polynomials, and Bézout degree scaling.
+Bibliographic metadata only (`references.bib`); the print book was not inspected locally in this pass and no chapter, theorem, or page locators are attributed here.
+Cited as unregistered foundational algebraic step context (after `AtiyahMacdonald1969`) in [HilbertSerre.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/HilbertSerre.lean) and [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Poincaré series, Hilbert–Serre rationality steps over Artinian base rings (using `Module.length R` as the Artinian-base analogue of `dim_k`), graded Hilbert polynomial uniqueness and multiplicity steps, and algebraic regular-element multiplicity scaling steps (not the geometric intersection-multiplicity Bézout theorem).
 
 <a id="atseriasdalmau2008"></a>
 ## atseriasdalmau2008
@@ -4149,8 +4149,8 @@ Cited as the origin of the Eisenberg–Gale convex program formalized in [Eisenb
 David Eisenbud.
 *Commutative Algebra with a View Toward Algebraic Geometry*.
 Graduate Texts in Mathematics Vol. 150, Springer, 1995 (bibliography key `Eisenbud1995`).
-Bibliographic metadata only (`references.bib`).
-Cited in [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Hilbert polynomials and graded multiplicity additivity.
+Bibliographic metadata only (`references.bib`); the print book was not inspected locally in this pass and no chapter, theorem, or page locators are attributed here.
+Cited as unregistered foundational algebraic step context (after `Eisenbud1995`) in [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Hilbert polynomials and graded multiplicity additivity.
 
 <a id="eldangross2022"></a>
 ## eldangross2022
@@ -5745,8 +5745,8 @@ Sergiu Hart and Andreu Mas-Colell.
 Robin Hartshorne.
 *Algebraic Geometry*.
 Graduate Texts in Mathematics Vol. 52, Springer, 1977 (bibliography key `Hartshorne1977`).
-Bibliographic metadata only (`references.bib`).
-Cited in [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for projective Hilbert polynomials, degree, and Bézout-type hypersurface multiplicity.
+Bibliographic metadata only (`references.bib`); the print book was not inspected locally in this pass and no chapter, theorem, or page locators are attributed here.
+Cited as unregistered foundational algebraic step context (after `Hartshorne1977`) in [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Hilbert polynomials and algebraic regular-element / regular-sequence multiplicity scaling steps (`hilbert_hypersurface_section_bezout`, `hilbert_complete_intersection_bezout`, `bezout_mvPolynomial_complete_intersection`, proving `d(M / fM) = d(M) - 1` and `e(M / fM) = δ · e(M)` for homogeneous nonzerodivisors rather than the geometric intersection-multiplicity Bézout theorem over irreducible components).
 
 <a id="hastad1986"></a>
 ## hastad1986
@@ -8435,8 +8435,8 @@ Mathlib contributors.
 Hideyuki Matsumura.
 *Commutative Ring Theory*.
 Cambridge Studies in Advanced Mathematics Vol. 8, Cambridge University Press, 1986 (bibliography key `Matsumura1986`).
-Bibliographic metadata only (`references.bib`).
-Cited in [HilbertSerre.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/HilbertSerre.lean) and [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Poincaré series, the Hilbert–Serre theorem, graded Hilbert polynomials, and graded multiplicity.
+Bibliographic metadata only (`references.bib`); the print book was not inspected locally in this pass and no chapter, theorem, or page locators are attributed here.
+Cited as unregistered foundational algebraic step context (after `Matsumura1986`) in [HilbertSerre.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/HilbertSerre.lean) and [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Poincaré series, Hilbert–Serre rationality steps over Artinian base rings (using `Module.length R`), graded Hilbert polynomials, and graded multiplicity.
 
 <a id="mattern1987"></a>
 ## mattern1987

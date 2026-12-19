@@ -17911,6 +17911,7 @@ public import CslibFrontier.Computability.WordRAM.Realization.Simulates
 public import CslibFrontier.Foundations.RingTheory.LaurentSeries.CartierRow
 public import CslibFrontier.Computability.Automata.Tree.TopDown
 public import CslibFrontier.Computability.Kolmogorov.MKtP
+public import CslibFrontier.Foundations.Algebra.Polynomial.HilbertPoly
 public import CslibFrontier.DataStructure.DynamicGraph.WordRAM.HolmConnectivity.EulerTourAVL.Rebalance
 public import CslibFrontier.Logics.FirstOrder.FiniteVariable.CFI.LinearWidth
 public import CslibFrontier.Algorithms.Lean.OnlineMatching.AdWords
