@@ -11,14 +11,8 @@ public import CslibFrontier.Init
 public import Mathlib.Analysis.Fourier.FourierTransform
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Sinc
 public import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
-import Mathlib.Analysis.Complex.Trigonometric
 import Mathlib.Analysis.Fourier.RiemannLebesgueLemma
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
-import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
-import Mathlib.MeasureTheory.Integral.IntervalIntegral.IntegrationByParts
-import Mathlib.MeasureTheory.Integral.Prod
 
 /-!
 # Truncated Fourier Inversion and the Dirichlet Sinc Kernel
@@ -28,11 +22,11 @@ unregistered `L¹` and Dini-type principal-value Fourier inversion steps after `
 (which uses the symmetric vertical-line truncation convention in §5, eq. (35)). For an integrable
 function `f` satisfying a local quotient integrability (Dini-type) condition on `(-R, R)` around
 `x` (`0 < R`), the module establishes the exact finite-height Dirichlet sinc-kernel identity for
-all `T : ℝ`, the convergence of the Dirichlet sinc-kernel convolution (via an internal Abelian
-evaluation of the Dirichlet integral and sine-form Riemann–Lebesgue lemma), and the composed
-unconditional convergence `fourierInvTrunc (𝓕 f) x T → f x` as `T → ∞`, without requiring
-`𝓕 f ∈ L¹`. These declarations are library infrastructure and are not registered as formalizations
-of Perron's Dirichlet-series theorem.
+all `T : ℝ` and the unconditional convergence `fourierInvTrunc (𝓕 f) x T → f x` as `T → ∞` (via
+private internal lemmas for the Dirichlet sinc-kernel convolution, Abelian evaluation of the
+Dirichlet integral, and sine-form Riemann–Lebesgue lemma), without requiring `𝓕 f ∈ L¹`. These
+declarations are library infrastructure and are not registered as formalizations of Perron's
+Dirichlet-series theorem.
 
 Adapted from `LaplaceInversion.lean` in `AlexKontorovich/PrimeNumberTheoremAnd`
 (commit `471f10c8164d59ed782680c5cd5d884e632e43c9`).
@@ -47,12 +41,6 @@ Adapted from `LaplaceInversion.lean` in `AlexKontorovich/PrimeNumberTheoremAnd`
 * `Cslib.ForMathlib.Analysis.fourierInvTrunc_fourier_eq_sinc_kernel`: exact finite-height identity
   between `fourierInvTrunc (𝓕 f) x T` (`f ∈ L¹`, any `T : ℝ`) and the Dirichlet sinc-kernel
   convolution.
-* `Cslib.ForMathlib.Analysis.fourierInvTrunc_tendsto_of_sinc_kernel`: conditional reduction step
-  reducing convergence of `fourierInvTrunc (𝓕 f) x T` to convergence of the Dirichlet sinc-kernel
-  convolution.
-* `Cslib.ForMathlib.Analysis.sinc_kernel_tendsto_of_integrable_local_quotient`: pointwise
-  convergence of the Dirichlet sinc-kernel convolution to `f x` under `f ∈ L¹` and local
-  integrability of `u ↦ u⁻¹ • (f (x - u) - f x)` on `(-R, R)` (`0 < R`).
 * `Cslib.ForMathlib.Analysis.fourierInvTrunc_tendsto_of_integrable_local_quotient`: unconditional
   principal-value Fourier inversion `fourierInvTrunc (𝓕 f) x T → f x` under `f ∈ L¹` and local
   integrability of `u ↦ u⁻¹ • (f (x - u) - f x)` on `(-R, R)` (`0 < R`).
@@ -149,7 +137,7 @@ to convergence `hdir` of the Dirichlet sinc-kernel convolution (via
 `fourierInvTrunc_fourier_eq_sinc_kernel`). This step assumes `hdir` and does not by itself prove a
 cited inversion endpoint; see `fourierInvTrunc_tendsto_of_integrable_local_quotient` for an
 unconditional `L¹` and Dini-type inversion step. -/
-theorem fourierInvTrunc_tendsto_of_sinc_kernel
+private theorem fourierInvTrunc_tendsto_of_sinc_kernel
     [CompleteSpace E] {f : ℝ → E} (hf : Integrable f) {x : ℝ}
     (hdir : Tendsto
       (fun T : ℝ =>
@@ -197,15 +185,12 @@ private theorem integrable_exp_neg_mul_sin_prod_Ioi (a : ℝ) (ha : 0 < a) :
   · refine (integrableOn_exp_mul_Ioi (neg_lt_zero.mpr ha) 0).mono'
       hsm.norm.integral_prod_right' ?_
     filter_upwards [ae_restrict_mem measurableSet_Ioi] with x hx
-    rw [Real.norm_of_nonneg (integral_nonneg fun _ => norm_nonneg _)]
-    calc ∫ y : ℝ, ‖Real.exp (-y * x) * Real.sin x‖ ∂ν
-        ≤ ∫ y : ℝ, Real.exp (-y * x) * x ∂ν :=
-          integral_mono ((h_exp x hx).mul_const _).norm ((h_exp x hx).mul_const x) fun y => by
-            rw [norm_mul, Real.norm_of_nonneg (Real.exp_pos _).le, Real.norm_eq_abs]
-            exact mul_le_mul_of_nonneg_left
-              (by simpa [abs_of_pos hx] using Real.abs_sin_le_abs (x := x)) (Real.exp_pos _).le
-      _ = Real.exp (-a * x) := by
-          rw [integral_mul_const, integral_Ioi_exp_neg_mul_const a x hx, div_mul_cancel₀ _ hx.ne']
+    dsimp [Function.uncurry]
+    rw [abs_of_nonneg (integral_nonneg fun _ => abs_nonneg _)]
+    simp_rw [abs_mul, abs_of_pos (Real.exp_pos _)]
+    rw [integral_mul_const, integral_Ioi_exp_neg_mul_const a x hx, div_mul_comm]
+    exact mul_le_of_le_one_left (Real.exp_pos _).le
+      ((div_le_one hx).mpr (by simpa [abs_of_pos hx] using Real.abs_sin_le_abs (x := x)))
 
 private theorem integral_Ioi_exp_neg_mul_sinc_eq_arctan_inv (a : ℝ) (ha : 0 < a) :
     ∫ x : ℝ in Set.Ioi 0, Real.exp (-a * x) * Real.sinc x = Real.arctan a⁻¹ := by
@@ -422,19 +407,18 @@ private theorem tendsto_integral_sin_div_kernel_sub_intervalIntegral
           ∫ u in (-R)..R, (Real.sin (T * u) / (π * u)) • f (x - u))
       atTop (𝓝 0) := by
   have hfx : Integrable (fun u : ℝ => f (x - u)) := hf.comp_sub_left x
-  have hw : ∀ u ∈ (Set.Ioc (-R) R)ᶜ, ‖(π * u)⁻¹‖ ≤ (π * R)⁻¹ := fun u hu => by
-    have hRu : R ≤ |u| := by
-      simp only [Set.mem_compl_iff, Set.mem_Ioc, not_and_or, not_lt, not_le] at hu
-      rcases hu with h | h
-      · exact (by linarith : R ≤ -u).trans (neg_le_abs u)
-      · exact h.le.trans (le_abs_self u)
-    rw [norm_inv, norm_mul, Real.norm_of_nonneg Real.pi_pos.le, Real.norm_eq_abs]
-    exact inv_anti₀ (by positivity) (mul_le_mul_of_nonneg_left hRu Real.pi_pos.le)
+  have hRu : ∀ u ∈ (Set.Ioc (-R) R)ᶜ, R ≤ |u| := fun u hu => by
+    simp only [Set.mem_compl_iff, Set.mem_Ioc, not_and_or, not_lt, not_le] at hu
+    exact hu.elim (fun h => (by linarith : R ≤ -u).trans (neg_le_abs u))
+      fun h => h.le.trans (le_abs_self u)
   have hqTail : Integrable ((Set.Ioc (-R) R)ᶜ.indicator fun u : ℝ => (π * u)⁻¹ • f (x - u)) :=
     IntegrableOn.integrable_indicator
       (hfx.integrableOn.bdd_smul (𝕜 := ℝ) (π * R)⁻¹
         (by fun_prop : Measurable fun u : ℝ => (π * u)⁻¹).aestronglyMeasurable
-        (ae_restrict_of_forall_mem measurableSet_Ioc.compl hw))
+        (ae_restrict_of_forall_mem measurableSet_Ioc.compl fun u hu => by
+          rw [norm_inv, norm_mul, Real.norm_of_nonneg Real.pi_pos.le, Real.norm_eq_abs]
+          exact inv_anti₀ (by positivity)
+            (mul_le_mul_of_nonneg_left (hRu u hu) Real.pi_pos.le)))
       measurableSet_Ioc.compl
   refine (tendsto_integral_sin_mul_smul_atTop hqTail).congr fun T => ?_
   have hk : Integrable fun u : ℝ => (Real.sin (T * u) / (π * u)) • f (x - u) :=
@@ -454,7 +438,7 @@ private theorem tendsto_integral_sin_div_kernel_sub_intervalIntegral
 /-- Dirichlet sinc-kernel inversion step (unregistered `L¹` and Dini-type criterion): for `f ∈ L¹`
 and local integrability of the difference quotient `u ↦ u⁻¹ • (f (x - u) - f x)` on `(-R, R)`
 (`0 < R`), the Dirichlet sinc-kernel convolution tends to `f x` as `T → ∞`. -/
-theorem sinc_kernel_tendsto_of_integrable_local_quotient
+private theorem sinc_kernel_tendsto_of_integrable_local_quotient
     [CompleteSpace E] {f : ℝ → E} (hf : Integrable f) {x R : ℝ} (hR : 0 < R)
     (hq : IntervalIntegrable (fun u : ℝ => u⁻¹ • (f (x - u) - f x)) volume (-R) R) :
     Tendsto
@@ -470,13 +454,11 @@ theorem sinc_kernel_tendsto_of_integrable_local_quotient
       _).congr_ae (ae_restrict_of_ae (ae_ne_zero_real.mono fun u hu =>
         (sin_div_kernel_eq T hu).symm))
   have herrT : IntervalIntegrable
-      (fun u : ℝ => (Real.sin (T * u) / (π * u)) • (f (x - u) - f x)) volume (-R) R := by
-    refine (hq.continuousOn_smul
+      (fun u : ℝ => (Real.sin (T * u) / (π * u)) • (f (x - u) - f x)) volume (-R) R :=
+    (hq.continuousOn_smul
       (by fun_prop : Continuous fun u : ℝ => Real.sin (T * u) / π).continuousOn).congr
-      fun u _ => ?_
-    rw [← smul_assoc, smul_eq_mul]
-    congr 1
-    ring
+      fun u _ => by
+        rw [← smul_assoc, smul_eq_mul, div_eq_mul_inv, div_eq_mul_inv, mul_inv, mul_assoc]
   rw [normalized_sinc_kernel_eq_sin_div_ae, ← intervalIntegral.integral_smul_const,
     ← intervalIntegral.integral_add ⟨hK.1.smul_const (f x), hK.2.smul_const (f x)⟩ herrT]
   simp only [← smul_add, add_sub_cancel]
