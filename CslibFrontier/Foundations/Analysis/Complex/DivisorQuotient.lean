@@ -20,11 +20,17 @@ For a divisor-indexed canonical product `divisorCanonicalProduct m f U` (defined
 finite fiber over any point `z₀ : ℂ`, splits the product into its finite fiber factor and a
 complementary canonical product, proves locally uniform quotient convergence away from `z₀`,
 establishes a global entire factorization `Φ z = (z - z₀) ^ k * (complement z * u z)` (yielding the
-removable-singularity holomorphic extension across `z₀` with nonzero limit), and proves that the
-analytic order of `divisorCanonicalProduct m f U` at every `z₀ ∈ U \ {0}` matches the analytic
-order of `f` (corresponding to the canonical-product setup `Φ(x) = ∏ (1 - x / x_p) e^{Q_E(x / x_p)}`
-in [Hadamard1893] Part II §28 eq. (35), pp. 203–204, supporting the zero-free quotient step `F / Φ`
-in Part II §28 p. 204 and §32 pp. 208–209).
+removable-singularity holomorphic extension across `z₀` with nonzero limit), and characterizes the
+analytic order of `divisorCanonicalProduct m f U` at `z₀ : ℂ` as `(divisorFiber f U z₀).card`.
+Because `DivisorZeroIndex₀` uses `.toNat` (dropping negative divisor orders at meromorphic poles),
+matching `analyticOrderAt` with `f` requires `AnalyticOnNhd ℂ f U`, `z₀ ∈ U \ {0}`, and
+`analyticOrderAt f z₀ ≠ ⊤`; when `f ≡ 0` near `z₀`, the canonical product is `1` and only the
+`.toNat`-valued `analyticOrderNatAt` agrees (both giving `0`). These local quotient and
+multiplicity results, together with sphere zero-avoidance (which takes a positive radius missing
+all indexed norms rather than asserting existence of such circles), do not construct the global
+quotient `F / Φ` or its growth bound (corresponding to the local setup
+`Φ(x) = ∏ (1 - x / x_p) e^{Q_E(x / x_p)}` in [Hadamard1893] Part II §28 eq. (35), pp. 203–204,
+supporting the zero-free quotient step `F / Φ` in Part II §28 p. 204 and §32 pp. 208–209).
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source modules
@@ -60,9 +66,14 @@ proofs via the global fiber–complement factorization and the explicit elementa
   `Cslib.ForMathlib.Complex.limUnder_divisorCanonicalProduct_div_pow_ne_zero`).
 * `Cslib.ForMathlib.Complex.analyticOrderAt_divisorCanonicalProduct` and
   `Cslib.ForMathlib.Complex.analyticOrderAt_divisorCanonicalProduct_eq`: exact zero-multiplicity
-  matching with `divisorFiber` and with `f` on `U \ {0}`.
+  matching with `divisorFiber` unconditionally, and with `f` under `AnalyticOnNhd ℂ f U`,
+  `z₀ ∈ U \ {0}`, and `analyticOrderAt f z₀ ≠ ⊤` (while
+  `Cslib.ForMathlib.Complex.analyticOrderNatAt_divisorCanonicalProduct_eq_analyticOrderNatAt` drops
+  the finite-order guard via `.toNat`, so for `f ≡ 0` the product is `1` and only
+  `analyticOrderNatAt` agrees).
 * `Cslib.ForMathlib.Complex.no_zero_on_sphere_of_forall_val_norm_ne`: a nontrivial entire function
-  has no zeros on a positive-radius sphere avoiding all norms of `DivisorZeroIndex₀ f Set.univ`.
+  has no zeros on a given positive-radius sphere avoiding all norms of
+  `DivisorZeroIndex₀ f Set.univ` (without asserting existence of such circles).
 
 ## References
 
