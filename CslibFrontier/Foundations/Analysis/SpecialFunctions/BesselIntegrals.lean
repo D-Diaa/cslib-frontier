@@ -248,18 +248,15 @@ theorem hasDerivAt_besselJReal_int (n : ℤ) (x : ℝ) :
   exact hre ▸ hderiv.real_of_complex
 
 /-- `besselJReal ν` is differentiable at every `x > 0`. -/
-@[fun_prop]
 lemma differentiableAt_besselJReal {ν x : ℝ} (hx : 0 < x) :
     DifferentiableAt ℝ (besselJReal ν) x :=
   (hasDerivAt_besselJReal hx).differentiableAt
 
 /-- For integer `n : ℤ`, `besselJReal n` is differentiable everywhere on `ℝ`. -/
-@[fun_prop]
 lemma differentiable_besselJReal_int (n : ℤ) : Differentiable ℝ (besselJReal n) :=
   fun x => (hasDerivAt_besselJReal_int n x).differentiableAt
 
 /-- For integer `n : ℤ`, `besselJReal n` is continuous everywhere on `ℝ`. -/
-@[fun_prop]
 lemma continuous_besselJReal_int (n : ℤ) : Continuous (besselJReal n) :=
   (differentiable_besselJReal_int n).continuous
 
