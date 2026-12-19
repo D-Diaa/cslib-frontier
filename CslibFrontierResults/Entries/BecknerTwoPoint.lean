@@ -22,16 +22,18 @@ register_result "beckner-product-kernel-tensorization" where
   ]
   theorems := [
     Cslib.ForMathlib.MeasureTheory.lintegral_rpow_lintegral_le_lintegral_lintegral_rpow,
-    Cslib.ForMathlib.MeasureTheory.lintegral_eLpNorm_rpow_le_eLpNorm_lintegral,
+    Cslib.ForMathlib.MeasureTheory.lintegral_eLpNorm_rpow_le_lintegral_eLpNorm_rpow,
     Cslib.ForMathlib.MeasureTheory.eLpNorm_kernelOp_prod_le
   ]
   review := .recorded
   scope := "Proves Minkowski's integral inequality for ℝ≥0∞-valued functions (1 ≤ r) and the \
-    iterated eLpNorm commutation bound (0 < p ≤ q) on σ-finite spaces, and derives Beckner's \
-    Lemma 2 product kernel estimate (eLpNorm_kernelOp_prod_le) for a single AEStronglyMeasurable \
-    input f under joint kernel measurability (hK₁, hK₂), single-factor L^p → L^q bounds on \
-    Integrable inputs (hT₁, hT₂), and explicit Fubini and iterated integrability assumptions \
-    (hFubini, hInt₁, hInt₂), rather than a full L^p(μ₁.prod μ₂) operator extension."
+    iterated eLpNorm commutation bound (0 < p ≤ q) on s-finite spaces (with footnote † in \
+    Beckner 1975 citing E. M. Stein 1970, p. 271 for Minkowski's integral inequality), and derives \
+    Beckner's Lemma 2 product kernel estimate (eLpNorm_kernelOp_prod_le) over an RCLike scalar \
+    field 𝕜 for a single AEStronglyMeasurable input f under joint kernel measurability (hK₁, hK₂), \
+    single-factor L^p → L^q bounds on Integrable inputs (hT₁, hT₂), and explicit Fubini and \
+    iterated integrability assumptions (hFubini, hInt₁, hInt₂), rather than a full \
+    L^p(μ₁.prod μ₂) operator extension."
 
 register_result "beckner-two-point" where
   title := "Beckner's complex two-point inequality"
@@ -46,8 +48,8 @@ register_result "beckner-two-point" where
     Cslib.ForMathlib.Analysis.Fourier.eLpNorm_twoPointOp_le
   ]
   review := .recorded
-  scope := "Covers Beckner's complex two-point inequality on balanced Bernoulli space \
-    (bernoulliMeasure = (2 : ℝ≥0∞)⁻¹ • Measure.count on Bool) for all 1 < p ≤ 2 with Hölder \
+  scope := "Covers Beckner's complex two-point inequality on uniform Bool space \
+    (ProbabilityTheory.uniformOn (Set.univ : Set Bool)) for all 1 < p ≤ 2 with Hölder \
     conjugate q and ω = i √(p - 1), in both scalar form (norm_add_mul_I_sqrt_twoPoint_le) and \
-    operator form (eLpNorm_twoPointOp_le). Restricted to complex-valued functions and balanced \
-    binary weights."
+    operator form (eLpNorm_twoPointOp_le), matching Beckner (1975) Lemma 1's complex-valued \
+    and balanced binary domain."
