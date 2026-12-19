@@ -25,8 +25,8 @@ import Mathlib.MeasureTheory.Integral.DominatedConvergence
 # Real Bessel Functions, Differential Equation, and Poisson Integral
 
 This module develops the real-valued Bessel function of the first kind `besselJReal ν x`,
-bridging Mathlib's `Complex.besselJ` to `ℝ`, proving its differential recurrences, Bessel's
-second-order differential equation, and Poisson's integral representation.
+bridging Mathlib's `Complex.besselJ` to `ℝ`, proving its differential and three-term recurrences,
+Bessel's second-order differential equation, and Poisson's integral representation.
 
 ## Main definitions
 
@@ -54,15 +54,16 @@ second-order differential equation, and Poisson's integral representation.
 * `Cslib.ForMathlib.Bessel.integral_rpow_one_sub_sq_mul_cos_eq_re_regularizedHGFun`,
   `Cslib.ForMathlib.Bessel.besselJReal_poisson_integral`: Poisson's integral representation for
   `ν > -1 / 2` (hypergeometric form for all `a : ℝ`, and in terms of `besselJReal` for `a > 0`).
-* `Cslib.ForMathlib.Bessel.integral_sqrt_one_sub_sq_mul_cos`: the `ν = 1` semicircle cosine
-  integral for `a ≠ 0`.
 
 ## References
 
 * [N. Sonin, *Recherches sur les fonctions cylindriques et le développement des fonctions
-  continues en séries*][Sonin1880], §I No. 1 eqs. (2)–(3) (p. 2), §II No. 9 eq. (40) (p. 11) and
-  No. 26 (pp. 26–27, Poisson integral representation), and §V eq. (85) (p. 66, Bessel's
-  differential equation).
+  continues en séries*][Sonin1880]: §I No. 1 eqs. (2)–(3) (p. 2) and §II No. 9 eq. (40) (p. 11)
+  are Sonin's defining recurrence relations postulated for an arbitrary sequence `S_n` of cylinder
+  functions (stated for `J^n` at §I No. 3 eqs. (15), (17) (p. 4), at §II No. 9 for integer `n`
+  (p. 11), and at §II No. 27 for arbitrary `n` (p. 27)), proved here for Mathlib's `J_ν`
+  (`besselJReal`); §II No. 26 (pp. 26–27) for Poisson's integral representation; and §V eq. (85)
+  (p. 66) for Bessel's differential equation.
 -/
 
 public section
@@ -169,15 +170,6 @@ theorem besselJReal_eq_re_regularizedHGFun {ν x : ℝ} (hx : 0 ≤ x) :
     rw [show (x : ℂ) / 2 = (((x / 2 : ℝ) : ℂ)) by push_cast; rfl,
       ← Complex.ofReal_cpow (by positivity)]
   rw [h1, Complex.re_ofReal_mul]
-
-private lemma besselJReal_int_eq_re_regularizedHGFun (n : ℤ) (x : ℝ) :
-    besselJReal n x =
-      (x / 2) ^ n * (Complex.regularizedHGFun 0 {(n : ℂ) + 1} (-((x : ℂ) / 2) ^ 2)).re := by
-  rw [besselJReal, Complex.besselJ]
-  have h1 : ((x : ℂ) / 2) ^ ((n : ℤ) : ℂ) = (((x / 2) ^ n : ℝ) : ℂ) := by
-    rw [Complex.cpow_intCast, show (x : ℂ) / 2 = (((x / 2 : ℝ) : ℂ)) by push_cast; rfl,
-      ← Complex.ofReal_zpow]
-  rw [show (((n : ℤ) : ℝ) : ℂ) = ((n : ℤ) : ℂ) by rfl, h1, Complex.re_ofReal_mul]
 
 /-- Power-series representation of `besselJReal ν x` for `0 ≤ x`. -/
 theorem besselJReal_eq_tsum {ν x : ℝ} (hx : 0 ≤ x) :
@@ -323,62 +315,20 @@ theorem mul_deriv_besselJReal_eq_sub_one_int (n : ℤ) (x : ℝ) :
 /-- Derivative of `x ↦ x ^ ν * J_ν(x)` for `0 < x` is `x ^ ν * J_{ν - 1}(x)`. -/
 theorem hasDerivAt_rpow_mul_besselJReal (ν : ℝ) {x : ℝ} (hx : 0 < x) :
     HasDerivAt (fun t => t ^ ν * besselJReal ν t) (x ^ ν * besselJReal (ν - 1) x) x := by
-  have hpow : HasDerivAt (fun t : ℝ => t ^ ν) (ν * x ^ (ν - 1)) x :=
-    Real.hasDerivAt_rpow_const (Or.inl hx.ne')
-  have hj := hasDerivAt_besselJReal (ν := ν) hx
-  have hmul := hpow.mul hj
-  have hsub : ν * x ^ (ν - 1) = ν * x ^ ν / x := by
-    rw [Real.rpow_sub hx, Real.rpow_one]
-    ring
-  have hd : x * ((besselJReal (ν - 1) x - besselJReal (ν + 1) x) / 2) =
-      x * besselJReal (ν - 1) x - ν * besselJReal ν x := by
-    have := mul_deriv_besselJReal_eq_sub_one ν hx
-    rwa [(hasDerivAt_besselJReal hx).deriv] at this
-  have hval : ν * x ^ (ν - 1) * besselJReal ν x +
-      x ^ ν * ((besselJReal (ν - 1) x - besselJReal (ν + 1) x) / 2) =
-      x ^ ν * besselJReal (ν - 1) x := by
-    rw [hsub]
-    apply mul_left_cancel₀ hx.ne'
-    calc
-      x * (ν * x ^ ν / x * besselJReal ν x +
-          x ^ ν * ((besselJReal (ν - 1) x - besselJReal (ν + 1) x) / 2))
-        = ν * x ^ ν * besselJReal ν x +
-            x ^ ν * (x * ((besselJReal (ν - 1) x - besselJReal (ν + 1) x) / 2)) := by
-          field_simp [hx.ne']
-      _ = ν * x ^ ν * besselJReal ν x +
-            x ^ ν * (x * besselJReal (ν - 1) x - ν * besselJReal ν x) := by rw [hd]
-      _ = x * (x ^ ν * besselJReal (ν - 1) x) := by ring
-  exact hval ▸ hmul
+  refine ((Real.hasDerivAt_rpow_const (Or.inl hx.ne')).mul
+    (hasDerivAt_besselJReal hx)).congr_deriv ?_
+  rw [Real.rpow_sub_one hx.ne']
+  field_simp [hx.ne']
+  linear_combination two_mul_self_mul_besselJReal ν x
 
 /-- Derivative of `x ↦ x ^ (-ν) * J_ν(x)` for `0 < x` is `-x ^ (-ν) * J_{ν + 1}(x)`. -/
 theorem hasDerivAt_rpow_neg_mul_besselJReal (ν : ℝ) {x : ℝ} (hx : 0 < x) :
     HasDerivAt (fun t => t ^ (-ν) * besselJReal ν t) (-x ^ (-ν) * besselJReal (ν + 1) x) x := by
-  have hpow : HasDerivAt (fun t : ℝ => t ^ (-ν)) ((-ν) * x ^ (-ν - 1)) x :=
-    Real.hasDerivAt_rpow_const (Or.inl hx.ne')
-  have hj := hasDerivAt_besselJReal (ν := ν) hx
-  have hmul := hpow.mul hj
-  have hsub : (-ν) * x ^ (-ν - 1) = -ν * x ^ (-ν) / x := by
-    rw [Real.rpow_sub hx, Real.rpow_one]
-    ring
-  have hd : x * ((besselJReal (ν - 1) x - besselJReal (ν + 1) x) / 2) =
-      ν * besselJReal ν x - x * besselJReal (ν + 1) x := by
-    have := mul_deriv_besselJReal_eq_add_one ν hx
-    rwa [(hasDerivAt_besselJReal hx).deriv] at this
-  have hval : (-ν) * x ^ (-ν - 1) * besselJReal ν x +
-      x ^ (-ν) * ((besselJReal (ν - 1) x - besselJReal (ν + 1) x) / 2) =
-      -x ^ (-ν) * besselJReal (ν + 1) x := by
-    rw [hsub]
-    apply mul_left_cancel₀ hx.ne'
-    calc
-      x * ((-ν) * x ^ (-ν) / x * besselJReal ν x +
-          x ^ (-ν) * ((besselJReal (ν - 1) x - besselJReal (ν + 1) x) / 2))
-        = -ν * x ^ (-ν) * besselJReal ν x +
-            x ^ (-ν) * (x * ((besselJReal (ν - 1) x - besselJReal (ν + 1) x) / 2)) := by
-          field_simp [hx.ne']
-      _ = -ν * x ^ (-ν) * besselJReal ν x +
-            x ^ (-ν) * (ν * besselJReal ν x - x * besselJReal (ν + 1) x) := by rw [hd]
-      _ = x * (-x ^ (-ν) * besselJReal (ν + 1) x) := by ring
-  exact hval ▸ hmul
+  refine ((Real.hasDerivAt_rpow_const (Or.inl hx.ne')).mul
+    (hasDerivAt_besselJReal hx)).congr_deriv ?_
+  rw [Real.rpow_sub_one hx.ne']
+  field_simp [hx.ne']
+  linear_combination -two_mul_self_mul_besselJReal ν x
 
 /-- Second derivative of `besselJReal ν` at `x > 0`. -/
 theorem hasDerivAt_deriv_besselJReal {ν x : ℝ} (hx : 0 < x) :
@@ -405,55 +355,53 @@ lemma continuousOn_deriv_besselJReal_Ioi (ν : ℝ) :
     ContinuousOn (deriv (besselJReal ν)) (Ioi 0) :=
   fun _ hx => (hasDerivAt_deriv_besselJReal hx).continuousAt.continuousWithinAt
 
-/-- **Bessel's differential equation** for `besselJReal ν` on `(0, ∞)`:
-`x^2 J_ν''(x) + x J_ν'(x) + (x^2 - ν^2) J_ν(x) = 0`. -/
-theorem besselODE (ν : ℝ) {x : ℝ} (hx : 0 < x) :
+private lemma besselODE_of_hasDerivAt (ν x : ℝ)
+    (h1 : HasDerivAt (besselJReal ν) (deriv (besselJReal ν) x) x)
+    (h2 : HasDerivAt (besselJReal (ν + 1)) (deriv (besselJReal (ν + 1)) x) x)
+    (hd2 : HasDerivAt (deriv (besselJReal ν)) (deriv (deriv (besselJReal ν)) x) x)
+    (heq_ev : ∀ᶠ t in 𝓝 x,
+      t * deriv (besselJReal ν) t = ν * besselJReal ν t - t * besselJReal (ν + 1) t)
+    (hrec2 : x * deriv (besselJReal (ν + 1)) x =
+      x * besselJReal ν x - (ν + 1) * besselJReal (ν + 1) x) :
     x ^ 2 * deriv (deriv (besselJReal ν)) x + x * deriv (besselJReal ν) x +
       (x ^ 2 - ν ^ 2) * besselJReal ν x = 0 := by
-  have hd2 := (hasDerivAt_deriv_besselJReal (ν := ν) hx).differentiableAt.hasDerivAt
   have hlhs : HasDerivAt (fun t => t * deriv (besselJReal ν) t)
       (1 * deriv (besselJReal ν) x + x * deriv (deriv (besselJReal ν)) x) x :=
     (hasDerivAt_id x).mul hd2
   have hrhs : HasDerivAt (fun t => ν * besselJReal ν t - t * besselJReal (ν + 1) t)
       (ν * deriv (besselJReal ν) x -
-        (1 * besselJReal (ν + 1) x + x * deriv (besselJReal (ν + 1)) x)) x := by
-    have h1 := ((hasDerivAt_besselJReal (ν := ν) hx).const_mul ν)
-    have h2 := ((hasDerivAt_id x).mul (hasDerivAt_besselJReal (ν := ν + 1) hx))
-    rw [← (hasDerivAt_besselJReal (ν := ν) hx).deriv] at h1
-    rw [← (hasDerivAt_besselJReal (ν := ν + 1) hx).deriv] at h2
-    exact h1.sub h2
-  have heq_ev : ∀ᶠ t in 𝓝 x,
-      t * deriv (besselJReal ν) t = ν * besselJReal ν t - t * besselJReal (ν + 1) t := by
-    filter_upwards [eventually_gt_nhds hx] with t ht
-    exact mul_deriv_besselJReal_eq_add_one ν ht
+        (1 * besselJReal (ν + 1) x + x * deriv (besselJReal (ν + 1)) x)) x :=
+    (h1.const_mul ν).sub ((hasDerivAt_id x).mul h2)
   have heq := (hrhs.congr_of_eventuallyEq heq_ev).unique hlhs
-  have hrec1 := mul_deriv_besselJReal_eq_add_one ν hx
+  have hrec1 := heq_ev.self_of_nhds
+  linear_combination -x * heq + ν * hrec1 - x * hrec2
+
+/-- **Bessel's differential equation** for `besselJReal ν` on `(0, ∞)`:
+`x^2 J_ν''(x) + x J_ν'(x) + (x^2 - ν^2) J_ν(x) = 0`. -/
+theorem besselODE (ν : ℝ) {x : ℝ} (hx : 0 < x) :
+    x ^ 2 * deriv (deriv (besselJReal ν)) x + x * deriv (besselJReal ν) x +
+      (x ^ 2 - ν ^ 2) * besselJReal ν x = 0 := by
   have hrec2 := mul_deriv_besselJReal_eq_sub_one (ν + 1) hx
   rw [add_sub_cancel_right] at hrec2
-  linear_combination -x * heq + ν * hrec1 - x * hrec2
+  exact besselODE_of_hasDerivAt ν x
+    (hasDerivAt_besselJReal hx).differentiableAt.hasDerivAt
+    (hasDerivAt_besselJReal hx).differentiableAt.hasDerivAt
+    (hasDerivAt_deriv_besselJReal hx).differentiableAt.hasDerivAt
+    ((eventually_gt_nhds hx).mono fun _ ht => mul_deriv_besselJReal_eq_add_one ν ht) hrec2
 
 /-- **Bessel's differential equation** for integer order `n : ℤ` on all of `ℝ`. -/
 theorem besselODE_int (n : ℤ) (x : ℝ) :
     x ^ 2 * deriv (deriv (besselJReal n)) x + x * deriv (besselJReal n) x +
       (x ^ 2 - (n : ℝ) ^ 2) * besselJReal n x = 0 := by
-  have hd2 := (hasDerivAt_deriv_besselJReal_int n x).differentiableAt.hasDerivAt
-  have hlhs : HasDerivAt (fun t => t * deriv (besselJReal n) t)
-      (1 * deriv (besselJReal n) x + x * deriv (deriv (besselJReal n)) x) x :=
-    (hasDerivAt_id x).mul hd2
-  have hrhs : HasDerivAt (fun t => (n : ℝ) * besselJReal n t - t * besselJReal (n + 1) t)
-      ((n : ℝ) * deriv (besselJReal n) x -
-        (1 * besselJReal (n + 1) x + x * deriv (besselJReal (n + 1)) x)) x := by
-    have h1 := (hasDerivAt_besselJReal_int n x).differentiableAt.hasDerivAt.const_mul (n : ℝ)
-    have h2' := hasDerivAt_besselJReal_int (n + 1) x
-    push_cast at h2'
-    exact h1.sub ((hasDerivAt_id x).mul h2'.differentiableAt.hasDerivAt)
-  have heq := (hrhs.congr_of_eventuallyEq
-    (Eventually.of_forall fun t => mul_deriv_besselJReal_eq_add_one_int n t)).unique hlhs
-  have hrec1 := mul_deriv_besselJReal_eq_add_one_int n x
+  have h2' := hasDerivAt_besselJReal_int (n + 1) x
   have hrec2 := mul_deriv_besselJReal_eq_sub_one_int (n + 1) x
-  push_cast at hrec2
+  push_cast at h2' hrec2
   rw [add_sub_cancel_right] at hrec2
-  linear_combination -x * heq + (n : ℝ) * hrec1 - x * hrec2
+  exact besselODE_of_hasDerivAt (n : ℝ) x
+    (hasDerivAt_besselJReal_int n x).differentiableAt.hasDerivAt
+    h2'.differentiableAt.hasDerivAt
+    (hasDerivAt_deriv_besselJReal_int n x).differentiableAt.hasDerivAt
+    (Eventually.of_forall fun t => mul_deriv_besselJReal_eq_add_one_int n t) hrec2
 
 /-- `J_0'(x) = -J_1(x)` for all `x : ℝ`. -/
 theorem deriv_besselJReal_zero (x : ℝ) : deriv (besselJReal 0) x = -besselJReal 1 x := by
@@ -464,7 +412,7 @@ theorem deriv_besselJReal_zero (x : ℝ) : deriv (besselJReal 0) x = -besselJRea
   rw [h, hneg]
   ring
 
-/-! ### Poisson integral representation and semicircle cosine integral -/
+/-! ### Poisson integral representation -/
 
 private lemma real_betaIntegral_Ioo {u v : ℝ} (hu : 0 < u) (hv : 0 < v) :
     IntegrableOn (fun x : ℝ => x ^ (u - 1) * (1 - x) ^ (v - 1)) (Ioo 0 1) ∧
@@ -616,35 +564,5 @@ theorem besselJReal_poisson_integral {ν a : ℝ} (hν : -1 / 2 < ν) (ha : 0 < 
         rw [hinv, mul_one]
     _ = Real.sqrt Real.pi * Real.Gamma (ν + 1 / 2) * (2 / a) ^ ν * ((a / 2) ^ ν *
           (Complex.regularizedHGFun 0 {(ν : ℂ) + 1} (-((a : ℂ) / 2) ^ 2)).re) := by ring
-
-/-- Semicircle cosine integral (`ν = 1` specialization of
-`integral_rpow_one_sub_sq_mul_cos_eq_re_regularizedHGFun`, extending
-`besselJReal_poisson_integral` to all `a ≠ 0`):
-`∫ t in (-1)..1, √(1 - t^2) * cos (a * t) = π * J_1(a) / a` for `a ≠ 0`. -/
-theorem integral_sqrt_one_sub_sq_mul_cos {a : ℝ} (ha : a ≠ 0) :
-    ∫ t in (-1 : ℝ)..1, Real.sqrt (1 - t ^ 2) * Real.cos (a * t) =
-      Real.pi * besselJReal 1 a / a := by
-  have hcongr : ∫ t in (-1 : ℝ)..1, Real.sqrt (1 - t ^ 2) * Real.cos (a * t) =
-      ∫ t in (-1 : ℝ)..1, (1 - t ^ 2) ^ ((1 : ℝ) - 1 / 2) * Real.cos (a * t) := by
-    refine intervalIntegral.integral_congr fun t _ => ?_
-    rw [Real.sqrt_eq_rpow]
-    norm_num
-  have hb := besselJReal_int_eq_re_regularizedHGFun 1 a
-  norm_num at hb
-  rw [hcongr, integral_rpow_one_sub_sq_mul_cos_eq_re_regularizedHGFun (by norm_num) a, hb]
-  have hgamma : Real.Gamma ((1 : ℝ) + 1 / 2) = Real.sqrt Real.pi / 2 := by
-    have hg1 := gamma_add_half_eq_factorial 1
-    norm_num [Nat.factorial] at hg1
-    linarith
-  rw [hgamma, show (((1 : ℝ) : ℂ) + 1) = 2 by norm_num]
-  have hpi : Real.sqrt Real.pi * (Real.sqrt Real.pi / 2) = Real.pi / 2 := by
-    rw [mul_div_assoc', Real.mul_self_sqrt Real.pi_pos.le]
-  calc
-    Real.sqrt Real.pi * (Real.sqrt Real.pi / 2) *
-        (Complex.regularizedHGFun 0 {2} (-((a : ℂ) / 2) ^ 2)).re
-      = Real.pi * (a / 2 *
-          (Complex.regularizedHGFun 0 {2} (-((a : ℂ) / 2) ^ 2)).re) / a := by
-        rw [hpi]
-        field_simp [ha]
 
 end Cslib.ForMathlib.Bessel
