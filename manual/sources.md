@@ -6060,7 +6060,7 @@ Robin Hartshorne.
 *Algebraic Geometry*.
 Graduate Texts in Mathematics Vol. 52, Springer, 1977 (bibliography key `Hartshorne1977`).
 Bibliographic metadata only (`references.bib`); the print book was not inspected locally in this pass and no chapter, theorem, or page locators are attributed here.
-Cited as unregistered foundational algebraic step context (after `Hartshorne1977`) in [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Hilbert polynomials and algebraic regular-element / regular-sequence multiplicity scaling steps (`hilbert_hypersurface_section_bezout`, `hilbert_complete_intersection_bezout`, `bezout_mvPolynomial_complete_intersection`, proving `d(M / fM) = d(M) - 1` and `e(M / fM) = δ · e(M)` for homogeneous nonzerodivisors rather than the geometric intersection-multiplicity Bézout theorem over irreducible components).
+Cited as unregistered foundational algebraic step context (after `Hartshorne1977`) in [GradedMultiplicity.lean](../CslibFrontier/Foundations/AlgebraicGeometry/HilbertSamuel/GradedMultiplicity.lean) for graded Hilbert polynomials and algebraic regular-element / regular-sequence multiplicity scaling steps (`hilbertPoleOrder_and_multiplicity_quot_smul_of_isSMulRegular`, `hilbertPoleOrder_and_multiplicity_quot_of_isRegular`, `hilbertPoleOrder_and_multiplicity_mvPolynomial_quot_of_isRegular`, and `length_and_finrank_mvPolynomial_quot_of_isRegular`, proving `d(M / fM) = d(M) - 1` and `e(M / fM) = δ · e(M)` for homogeneous nonzerodivisors rather than the geometric intersection-multiplicity Bézout theorem over irreducible components).
 
 <a id="hastad1986"></a>
 ## hastad1986
