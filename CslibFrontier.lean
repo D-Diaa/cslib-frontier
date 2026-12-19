@@ -4109,6 +4109,7 @@ public import CslibFrontier.Algorithms.WordRAM.AhoCorasick.Code
 public import CslibFrontier.Languages.SQL.Equiv
 public import CslibFrontier.Crypto.Computational.PseudorandomGenerator.Concrete
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.InductiveRecursiveAccess
+public import CslibFrontier.Foundations.Data.Polynomial.GegenbauerSpectral
 public import CslibFrontier.Computability.Complexity.Problems.NCL.HWord.RewriteTable
 public import CslibFrontier.Algorithms.WordRAM.MergeSort.Local.Merge
 public import CslibFrontier.Computability.Circuit.Boolean.Unbounded.Restriction
