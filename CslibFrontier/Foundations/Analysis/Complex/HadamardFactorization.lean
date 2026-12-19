@@ -18,7 +18,6 @@ public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import CslibFrontier.Foundations.Analysis.Complex.HadamardGrowth
 import CslibFrontier.Foundations.Analysis.Complex.HadamardSummability
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Log.ExpGrowth
-import Mathlib.Analysis.Analytic.Order
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring

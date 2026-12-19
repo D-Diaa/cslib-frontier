@@ -16,13 +16,11 @@ public import Mathlib.Analysis.SpecialFunctions.Exp
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 public import Mathlib.Order.Interval.Set.Defs
 
-import CslibFrontier.Foundations.Analysis.Complex.CartanBound
 import CslibFrontier.Foundations.Analysis.Complex.CartanInverseFactorBound
 import CslibFrontier.Foundations.Analysis.Complex.CartanProductBound
 import CslibFrontier.Foundations.Analysis.Complex.DivisorQuotient
 import CslibFrontier.Foundations.Analysis.Complex.ExpPolyGrowth
 import CslibFrontier.Foundations.Analysis.Complex.HadamardSummability
-import CslibFrontier.Foundations.Analysis.Complex.WeierstrassFactor
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Log.ExpGrowth
 import Mathlib.Analysis.Complex.AbsMax
 import Mathlib.Tactic.Linarith
@@ -323,10 +321,10 @@ theorem hadamard_factorization_of_growth {f : ℂ → ℂ} {ρ C : ℝ} (hρ : 0
     rw [hfloorτ] at this
     exact this.le
   have h_sum : Summable (fun p : DivisorZeroIndex₀ f Set.univ => ‖p.val‖⁻¹ ^ (m + 1)) :=
-    summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth hρ
+    summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth
       (by exact_mod_cast Nat.lt_floor_add_one ρ) hf hC
   have hsumτ : Summable (fun p : DivisorZeroIndex₀ f Set.univ => ‖p.val‖⁻¹ ^ τ) :=
-    summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth hρ hτ hf hC
+    summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth hτ hf hC
   obtain ⟨H, hH_entire, hH_ne, hfactor⟩ := exists_entire_nonzero_hadamardQuotient m hf hnot h_sum
   have hfτ : ∀ z : ℂ, ‖f z‖ ≤ Real.exp (max C 0 * (1 + ‖z‖) ^ τ) := fun z =>
     Real.norm_le_exp_mul_rpow_of_exponent_le (le_max_right C 0)
