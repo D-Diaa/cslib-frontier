@@ -14,7 +14,6 @@ public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 public import Mathlib.MeasureTheory.Group.AddCircle
 
 import CslibFrontier.Foundations.Probability.Gaussian.ShiftBounds
-import CslibFrontier.Foundations.Probability.Gaussian.SuccessiveMinimum
 import CslibFrontier.Tactic.ENNRealToReal
 
 /-!
@@ -62,8 +61,8 @@ and `UnitAddCircle` probability-measure exports are consumed by
 * `Cslib.Crypto.LWE.ModulusSwitch.gridLattice_eq_smul_intLattice`, `mem_gridLattice_iff`,
   `gridCoord_fracVecLin`, `fracVecLin_gridCoord_of_mem`, `gridMod_add_of_mem`,
   `covolume_gridLattice_eq`, `smoothingParameter_gridLattice`,
-  `smoothingParameter_gridLattice_le_of_le`, `smoothingParameter_gridLattice_le`: scaling,
-  coordinates, covolume, and monotonicity of `gridLattice` smoothing parameters.
+  `smoothingParameter_gridLattice_le_of_le`: scaling, coordinates, covolume, and monotonicity of
+  `gridLattice` smoothing parameters.
 * `Cslib.Crypto.LWE.ModulusSwitch.isProbabilityMeasure_volume_unitAddCircle`, `liftCircle`,
   `liftCircle_measurable`, `coe_liftCircle`, `liftCircle_map_volume`: canonical representative
   on `UnitAddCircle` in `(0, 1]` and Haar probability measure.
@@ -286,35 +285,6 @@ theorem smoothingParameter_gridLattice_le_of_le {q q' : ℕ} [NeZero q'] (hq : q
   exact mul_le_mul_of_nonneg_right
     (inv_anti₀ (Nat.cast_pos.mpr (NeZero.pos q')) (Nat.cast_le.mpr hq))
     (smoothingParameter_nonneg _ _)
-
-/-- **Lemma 2.5** (BLPRS13, p. 7) for the fine grid lattice `gridLattice m q`:
-`η_ε(gridLattice m q) ≤ √(ln(2 m (1 + 1 / ε)) / π) / q` for `m ≥ 1` and `q ≥ 1`. -/
-theorem smoothingParameter_gridLattice_le (m q : ℕ) [NeZero m] [NeZero q] {ε : ℝ}
-    (hε : 0 < ε) :
-    smoothingParameter (gridLattice m q) ε ≤
-      √(Real.log (2 * (m : ℝ) * (1 + 1 / ε)) / Real.pi) / (q : ℝ) := by
-  have hm_pos : 0 < m := NeZero.pos m
-  have _ : Nontrivial (EuclideanSpace ℝ (Fin m)) := by
-    refine ⟨⟨EuclideanSpace.single ⟨0, hm_pos⟩ 1, 0, fun h => ?_⟩⟩
-    simpa using congrArg (fun x : EuclideanSpace ℝ (Fin m) => x ⟨0, hm_pos⟩) h
-  have _ := isZLattice_intLattice (n := m) (B := 1) (by simp)
-  have _ := discreteTopology_intLattice (n := m) (1 : Matrix (Fin m) (Fin m) ℤ)
-  have hsm := smoothingParameter_le_sqrt_log_mul_successiveMinimum
-    (intLattice (1 : Matrix (Fin m) (Fin m) ℤ)) ε hε
-  rw [finrank_euclideanSpace_fin] at hsm
-  let e : Fin m → EuclideanSpace ℝ (Fin m) := ⇑(EuclideanSpace.basisFun (Fin m) ℝ)
-  have heL : ∀ i : Fin m, e i ∈ intLattice (1 : Matrix (Fin m) (Fin m) ℤ) := fun i =>
-    (mem_intLattice_one_iff (e i)).mpr ⟨fun j => if j = i then 1 else 0, by
-      ext j; simp only [e, EuclideanSpace.basisFun_apply, PiLp.single_apply]
-      split_ifs <;> simp⟩
-  have hL : smoothingParameter (intLattice (1 : Matrix (Fin m) (Fin m) ℤ)) ε ≤
-      √(Real.log (2 * (m : ℝ) * (1 + 1 / ε)) / Real.pi) :=
-    hsm.trans (mul_le_of_le_one_right (Real.sqrt_nonneg _)
-      (successiveMinimum_le_of_linearIndependent
-        (EuclideanSpace.basisFun (Fin m) ℝ).orthonormal.linearIndependent heL zero_le_one
-        fun i => le_of_eq ((EuclideanSpace.basisFun (Fin m) ℝ).orthonormal.norm_eq_one i)))
-  rw [smoothingParameter_gridLattice q hε, inv_mul_eq_div]
-  exact div_le_div_of_nonneg_right hL (Nat.cast_nonneg q)
 
 /-- Every switching lattice `switchLattice G q'` is contained in `gridLattice n q'`. -/
 theorem switchLattice_le_gridLattice (G : Matrix (Fin n') (Fin n) ℤ) (q' : ℕ) [NeZero q'] :
