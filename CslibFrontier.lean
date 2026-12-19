@@ -1867,6 +1867,7 @@ public import CslibFrontier.Logics.Propositional.CSP.Planar.NonSelfDual
 public import CslibFrontier.Probability.LoomisWhitney
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.Composition.Recompute
 public import CslibFrontier.Crypto.Computational.GGM.Hybrid
+public import CslibFrontier.Foundations.NumberTheory.DedekindZeta.GaussianConeMellin
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Plumbing.AppendOutput
 public import CslibFrontier.Computability.Distributed.SetAgreement.Schedule
 public import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.UpperBound
@@ -4738,6 +4739,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.Matrix.TimeLayer.Fin
 public import CslibFrontier.Foundations.NumberTheory.SylvesterSchurLucasKummerAndCyclotomicPrimes.KummerAndAnton
 public import CslibFrontier.Computability.Communication.BSM.PolynomialDegree
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Sampling.Protocol
+public import CslibFrontier.Foundations.NumberTheory.DedekindZeta.IdealClassConeSeries
 public import CslibFrontier.Computability.Complexity.Problems.QuantifiedSAT
 public import CslibFrontier.Foundations.Analysis.LaplaceTransform.Basic
 public import CslibFrontier.Foundations.Probability.Combinatorics.BinomialRandomGraph.SubgraphThreshold
@@ -11735,6 +11737,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.L
 public import CslibFrontier.Computability.Complexity.Problems.TSP.HeldKarp
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCAdaptiveOTPChannel.ErasingPPT
 public import CslibFrontier.Computability.Complexity.FineGrained.PPSZ.Basic
+public import CslibFrontier.Foundations.NumberTheory.DedekindZeta.MixedConeMellin
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBTreeProg.EnsureRoot
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.IntervalTensor
 public import CslibFrontier.GameTheory.Mechanism.CombinatorialAuction.Communication
