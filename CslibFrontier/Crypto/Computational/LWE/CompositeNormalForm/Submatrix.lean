@@ -1027,7 +1027,8 @@ private lemma phase2_fail_prob_ind {n q : ℕ} [NeZero q] :
             {A | (extractFoldAux n q start (m + 1) A st).k < n}) =
             {As | (extractFoldAux n q (start + 1) m As (extractStep st start v₀)).k < n} from by
           ext As
-          simp [e, extractFoldAux]
+          simp only [Set.mem_preimage, Set.mem_ofPred_eq, e, extractFoldAux,
+            Fin.consEquiv_apply, Fin.cons_zero, Fin.cons_succ]
           rfl]
         by_cases hgood : phase2Good st hkn v₀
         · have hs : (extractStep st start v₀).k = n := by
