@@ -706,7 +706,6 @@ public import CslibFrontier.Crypto.Primitives.PRG.WeightedRichardson
 public import CslibFrontier.Crypto.Protocols.MPC.ABY.GarbledConversions
 public import CslibFrontier.Computability.BranchingProgram.RandomRestrictionShrinkage
 public import CslibFrontier.Crypto.Computational.PointchevalSandersSig.Concrete
-public import CslibFrontier.Foundations.Topology.MetricSpace.Annulus
 public import CslibFrontier.Computability.WordRAM.Randomized.Defs
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpBufferTrieProg.EverPresent
 public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.RatPoly

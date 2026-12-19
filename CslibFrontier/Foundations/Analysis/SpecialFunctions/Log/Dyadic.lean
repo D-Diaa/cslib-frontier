@@ -16,11 +16,9 @@ import Mathlib.Tactic.Positivity
 /-!
 # Dyadic estimates from logarithms
 
-Elementary estimates for dyadic radii selected by `⌊Real.logb 2 x⌋₊`, used to decompose radial
-zero-counting bounds into summable geometric shells (`EntireZeroCounting` in
-`CslibFrontier.Foundations.Analysis.Complex.EntireZeroCounting`: `exists_dyadicShell` uses
-`dyadicShell_lower_bound` / `dyadicShell_upper_bound`, and `one_add_two_mul_dyadic_rpow_le`
-matches `one_add_two_mul_dyadicRadius_rpow_le`).
+Elementary estimates for dyadic scales and shells selected by `⌊Real.logb 2 x⌋₊`, bracketing
+positive reals between consecutive natural powers of `2` and bounding
+`(1 + 2 * (r0 * 2 ^ (k + 1))) ^ ρ` by a geometric factor in `k`.
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source module

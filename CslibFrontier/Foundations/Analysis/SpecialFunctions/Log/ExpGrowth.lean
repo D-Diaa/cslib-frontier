@@ -18,22 +18,8 @@ import Mathlib.Tactic.Positivity
 # Exponential bounds from logarithmic growth
 
 Pointwise comparisons between `Real.log (1 + ‖w‖)`, `‖w‖`, and `Real.exp (C * r ^ τ)` for
-`1 ≤ r`, together with a real-floor midpoint lemma used to preserve Weierstrass genus `⌊ρ⌋`.
-
-These estimates support the finite-order Hadamard factorization and Riemann xi growth steps:
-* `norm_le_exp_mul_rpow_of_log_growth` and `exp_mul_rpow_le_exp_mul_rpow_of_le_mul` convert radial
-  logarithmic growth and Cartan-circle radius scaling (`1 + r ≤ 3 * (1 + ‖z‖)`) into exponential
-  bounds on the Hadamard quotient (`HadamardFactorization.Growth`,
-  `hadamardQuotient_norm_le_exp_rpow_of_growth`);
-* `norm_le_exp_mul_rpow_of_exponent_le` and `log_growth_of_norm_le_exp_mul_rpow` connect
-  `EntireOfOrderAtMost` to logarithmic and exponential radial-power bounds
-  (`HadamardFactorization.Order`, `EntireOfOrderAtMost.of_norm_le_exp` and
-  `EntireOfOrderAtMost.exists_log_growth`);
-* `exists_between_self_and_floor_add_one_same_floor` chooses a strictly larger exponent `τ > ρ`
-  with the same Weierstrass genus `⌊τ⌋₊ = ⌊ρ⌋₊` (`HadamardFactorization.Growth`,
-  `HadamardFactorization.Order`);
-* `sq_le_exp_const_mul_rpow` absorbs quadratic polynomial prefactors into order-`1 + ε` exponential
-  bounds for Riemann's `xi` function (`RiemannZetaHadamard`, `riemannXi_entireOfOrderAtMost_one`).
+`1 ≤ r`, quadratic-factor absorption into positive-exponent exponentials, multiplicative radius
+scaling for exponential `rpow` bounds, and a real-floor midpoint lemma preserving `⌊ρ⌋₊`.
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source module
@@ -42,10 +28,10 @@ Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 pointwise rather than over universal function domains (and `norm_le_exp_mul_rpow_of_log_growth`
 derives `0 ≤ C` from `1 ≤ r` and `log (1 + ‖w‖) ≤ C * r ^ ρ`),
 `log_growth_of_norm_le_exp_mul_rpow` drops `0 < C`, `sq_le_exp_const_mul_rpow` tightens the
-constant to `2 / b` for all `0 ≤ r` via `Real.log_le_rpow_div`,
-`exp_mul_rpow_le_exp_mul_rpow_of_le_mul` drops the derivable `0 ≤ y`, and
+constant to `2 / b` for all `0 ≤ r` via `Real.log_le_rpow_div`, and
 `exists_between_self_and_floor_add_one_same_floor` drops the redundant `0 ≤ τ` and `τ < ⌊ρ⌋₊ + 1`
-conjuncts.
+conjuncts. In `exp_mul_rpow_le_exp_mul_rpow_of_le_mul`, `0 ≤ y` is kept alongside `0 ≤ B` as the
+explicit non-junk domain guard for `y ^ τ` (covering `B = 0`).
 
 ## Main results
 
@@ -122,18 +108,12 @@ theorem sq_le_exp_const_mul_rpow {b r : ℝ} (hb : 0 < b) (hr : 0 ≤ r) :
 
 /-- A multiplicative radius comparison gives the corresponding exponential `rpow` comparison. -/
 theorem exp_mul_rpow_le_exp_mul_rpow_of_le_mul
-    {A B x y τ : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B) (hx : 0 ≤ x) (hτ : 0 ≤ τ) (hxy : x ≤ B * y) :
+    {A B x y τ : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B) (hx : 0 ≤ x) (hy : 0 ≤ y) (hτ : 0 ≤ τ)
+    (hxy : x ≤ B * y) :
     exp (A * x ^ τ) ≤ exp ((A * B ^ τ) * y ^ τ) := by
   refine exp_le_exp.2 ?_
-  rcases hB.eq_or_lt with rfl | hBpos
-  · have hx0 : x = 0 := le_antisymm (by simpa using hxy) hx
-    subst hx0
-    rcases hτ.eq_or_lt with rfl | hτpos
-    · simp
-    · simp [zero_rpow hτpos.ne']
-  · have hy : 0 ≤ y := nonneg_of_mul_nonneg_right (hx.trans hxy) hBpos
-    rw [mul_assoc, ← mul_rpow hB hy]
-    exact mul_le_mul_of_nonneg_left (rpow_le_rpow hx hxy hτ) hA
+  rw [mul_assoc, ← mul_rpow hB hy]
+  exact mul_le_mul_of_nonneg_left (rpow_le_rpow hx hxy hτ) hA
 
 /-- The midpoint between `ρ` and `⌊ρ⌋₊ + 1` lies strictly above `ρ` and has the same natural
 floor as `ρ`. -/
@@ -158,5 +138,11 @@ private example : ‖(0 : ℝ)‖ ≤ exp ((0 : ℝ) * (1 : ℝ) ^ (2 : ℝ)) :=
 private example : ∃ C' > 0, ∀ x : ℝ, log (1 + ‖(0 : ℝ)‖) ≤ C' * (1 + |x|) ^ (1 : ℝ) :=
   log_growth_of_norm_le_exp_mul_rpow zero_le_one (fun x => by linarith [abs_nonneg x])
     (fun _ => by simp [(exp_pos _).le]) (C := -1)
+
+private example :
+    exp ((1 : ℝ) * (0 : ℝ) ^ (1 / 2 : ℝ)) ≤
+      exp (((1 : ℝ) * (0 : ℝ) ^ (1 / 2 : ℝ)) * (0 : ℝ) ^ (1 / 2 : ℝ)) :=
+  exp_mul_rpow_le_exp_mul_rpow_of_le_mul
+    zero_le_one le_rfl le_rfl le_rfl (by norm_num) (by norm_num)
 
 end Cslib.ForMathlib.Real
