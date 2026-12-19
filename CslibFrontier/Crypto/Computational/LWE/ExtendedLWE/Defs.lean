@@ -68,6 +68,7 @@ noncomputable def extLWEUnifSample (n m q : ℕ) [NeZero q] {t : ℝ} (ht : 0 < 
     ((ZLattice.discreteGaussian (gridLattice m q) t ht 0).toMeasure)).map
     fun p => (p.fst, extHint q z p.snd.val)
 
+-- game-spelling: exempt[bespoke-advantage-def] (noncomputable Measure distributional step; #16720)
 /-- Distinguishing advantage of `A` on `extLWE` with secret distribution `s_dist` and fixed hint
 vector `z`. -/
 noncomputable def extLWEAdvantage {n : ℕ} (m q : ℕ) [NeZero q]
@@ -75,6 +76,7 @@ noncomputable def extLWEAdvantage {n : ℕ} (m q : ℕ) [NeZero q]
     (A : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ) : ℝ :=
   |∫ y, A y ∂extLWERealAvg m q s_dist ht z - ∫ y, A y ∂extLWEUnifSample n m q ht z|
 
+-- game-spelling: exempt[bespoke-advantage-def] (noncomputable Measure distributional step; #16720)
 /-- Two-stage adaptive distinguishing advantage on `extLWE`: `stage1` outputs `(z, st)`, and
 `stage2 st` runs on the `extLWE` challenge for `z`. -/
 noncomputable def extLWEAdaptiveAdvantage {n m q : ℕ} [NeZero q] {Γ : Type*}
@@ -106,6 +108,7 @@ noncomputable def multiExtLWEUnifSample (t n m q : ℕ) [NeZero q] {r : ℝ} (hr
         (ZLattice.discreteGaussian (gridLattice m q) r hr 0).toMeasure)).map
     fun p => (p.fst, fun j => ((p.snd j).fst, extHint q z (p.snd j).snd.val))
 
+-- game-spelling: exempt[bespoke-advantage-def] (noncomputable Measure distributional step; #16720)
 /-- Multi-secret distinguishing advantage of `D` for `t` secrets drawn from `s_dist`. -/
 noncomputable def multiExtLWEAdvantage (t n m q : ℕ) [NeZero q]
     (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r) (z : Fin m → ℤ)
@@ -113,6 +116,7 @@ noncomputable def multiExtLWEAdvantage (t n m q : ℕ) [NeZero q]
   |∫ y, D y ∂multiExtLWERealSample t n m q s_dist hr z -
     ∫ y, D y ∂multiExtLWEUnifSample t n m q hr z|
 
+-- game-spelling: exempt[bespoke-advantage-def] (noncomputable Measure distributional step; #16720)
 /-- Two-stage adaptive multi-secret distinguishing advantage on `extLWE`. -/
 noncomputable def multiExtLWEAdaptiveAdvantage (t n m q : ℕ) [NeZero q] {Γ : Type*}
     [MeasurableSpace Γ] (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r)

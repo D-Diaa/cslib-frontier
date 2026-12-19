@@ -93,6 +93,7 @@ private lemma ellipsoid_sub_riemann_sum_le {m q : ℕ} [NeZero q]
   rw [inv_pow, div_inv_eq_mul]
   field_simp [hα.ne']
 
+-- game-spelling: exempt[ennreal-in-signature] (internal Gaussian lintegral bound for UnifReduction)
 /-- Ellipsoidal Riemann-sum upper bound for `gaussianWeight t` along a unimodular slice `m_0`
 ([BrakerskiLangloisPeikertRegevStehle2013], Lemma 4.7 proof, pp. 15-16). -/
 lemma ellipsoid_riemann_sum_le {m q : ℕ} [NeZero m] [NeZero q]

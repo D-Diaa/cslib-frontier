@@ -490,6 +490,7 @@ lemma bind_prod_discreteGaussian_map_eq {α β E : Type*} [MeasurableSpace α]
     hmG.aemeasurable]
   exact lintegral_congr fun x => by rw [Measure.map_apply (measurable_of_countable _) hS]; rfl
 
+-- game-spelling: exempt[ennreal-in-signature] (internal lintegral helper for UnifReduction)
 /-- Collapses a finite group sum over `u0 : G` matching `u0 + f y0 = v0` with a product
 `lintegral` against `volume.withDensity w`. -/
 lemma sum_lintegral_prod_withDensity_collapse {G U' E K I : Type*}
