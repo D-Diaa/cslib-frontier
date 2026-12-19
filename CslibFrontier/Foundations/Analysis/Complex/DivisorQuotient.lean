@@ -24,8 +24,9 @@ removable-singularity holomorphic extension across `z₀` with nonzero limit), a
 analytic order of `divisorCanonicalProduct m f U` at `z₀ : ℂ` as `(divisorFiber f U z₀).card`.
 Because `DivisorZeroIndex₀` uses `.toNat` (dropping negative divisor orders at meromorphic poles),
 matching `analyticOrderAt` with `f` requires `AnalyticOnNhd ℂ f U`, `z₀ ∈ U \ {0}`, and
-`analyticOrderAt f z₀ ≠ ⊤`; when `f ≡ 0` near `z₀`, the canonical product is `1` and only the
-`.toNat`-valued `analyticOrderNatAt` agrees (both giving `0`). These local quotient and
+`analyticOrderAt f z₀ ≠ ⊤`; when `f` vanishes identically near `z₀`, only the `.toNat`-valued
+`analyticOrderNatAt` agrees (both giving `0`), while global vanishing `f ≡ 0` on `U` makes the
+canonical product `1`. These local quotient and
 multiplicity results, together with sphere zero-avoidance (which takes a positive radius missing
 all indexed norms rather than asserting existence of such circles), do not construct the global
 quotient `F / Φ` or its growth bound (corresponding to the local setup
@@ -65,12 +66,13 @@ proofs via the global fiber–complement factorization and the explicit elementa
   an entire function (nonzero at `z₀` by
   `Cslib.ForMathlib.Complex.limUnder_divisorCanonicalProduct_div_pow_ne_zero`).
 * `Cslib.ForMathlib.Complex.analyticOrderAt_divisorCanonicalProduct` and
-  `Cslib.ForMathlib.Complex.analyticOrderAt_divisorCanonicalProduct_eq`: exact zero-multiplicity
-  matching with `divisorFiber` unconditionally, and with `f` under `AnalyticOnNhd ℂ f U`,
-  `z₀ ∈ U \ {0}`, and `analyticOrderAt f z₀ ≠ ⊤` (while
-  `Cslib.ForMathlib.Complex.analyticOrderNatAt_divisorCanonicalProduct_eq_analyticOrderNatAt` drops
-  the finite-order guard via `.toNat`, so for `f ≡ 0` the product is `1` and only
-  `analyticOrderNatAt` agrees).
+  `Cslib.ForMathlib.Complex.analyticOrderAt_divisorCanonicalProduct_eq`: under summability `h_sum`,
+  exact zero-multiplicity matching with `divisorFiber` (for arbitrary `f`, `U`, `z₀`) and with `f`
+  (assuming `AnalyticOnNhd ℂ f U`, `z₀ ∈ U \ {0}`, and `analyticOrderAt f z₀ ≠ ⊤`), while
+  `Cslib.ForMathlib.Complex.analyticOrderNatAt_divisorCanonicalProduct_eq_analyticOrderNatAt` (also
+  assuming `h_sum`) drops the finite-order guard via `.toNat`, so when `f` vanishes identically
+  near `z₀` only `analyticOrderNatAt` agrees (and global vanishing `f ≡ 0` on `U` gives canonical
+  product `1`).
 * `Cslib.ForMathlib.Complex.no_zero_on_sphere_of_forall_val_norm_ne`: a nontrivial entire function
   has no zeros on a given positive-radius sphere avoiding all norms of
   `DivisorZeroIndex₀ f Set.univ` (without asserting existence of such circles).
