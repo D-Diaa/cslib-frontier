@@ -37,17 +37,41 @@ register_result "entire-zero-counting" where
     Cslib.ForMathlib.Complex.summable_norm_inv_rpow_support_of_exp_growth,
     Cslib.ForMathlib.Complex.summable_norm_inv_pow_of_exp_growth
   ]
-  review := .recorded
+  review := .agentReviewed
   reviewNote := "Primary source Hadamard1893 (NUMDAM PDF Hadamard1893.pdf, 46 pp., \
     2,163,207 bytes, SHA-256 572bc10ad6861735733f3ab13c50e9321d584660088d49d0017b0a1d42c64312) \
-    inspected directly via rendered pages 29–35 (printed pp. 198–204) for locator recording: \
-    Part II §26 (pp. 198–199, eqs. (2), (31), (32), reciprocal-series determinants E_{m,p} and \
+    inspected directly via rendered pages 29–35 (printed pp. 198–204): Part II §26 \
+    (pp. 198–199, eqs. (2), (31), (32), reciprocal-series determinants E_{m,p} and \
     l_p = 1/(ρ_1 ⋯ ρ_{p+1})), §27 (pp. 199–202, eqs. (33)–(34) and Théorème on p. 202, \
     dividing out origin zeros on p. 201 to get ρ_p > (1 - ε) φ(p)), and §28 (pp. 202–204, \
     eq. (35), χ(m) = (m!)^α with λ = 1/α, convergence of ∑ ρ_p^{-(E+1)} for the integer \
     E + 1 > λ, Poincaré's divergent integer-λ counterexample on p. 203, and canonical product \
-    Φ(x) over nonzero roots x_1, x_2, ... repeated with multiplicity). Awaits independent \
-    non-author whole review and source check."
+    Φ(x) over nonzero roots x_1, x_2, ... repeated with multiplicity). \
+    Independent non-author agent source check (not human review) passed at commit \
+    a348a1b7b5e7dde4fc6e338197b1a88817919531 by frontier-source-18148 (@SamuelSchlesinger) on \
+    2026-12-19 \
+    (https://github.com/cslib-community/cslib-frontier/pull/18148#issuecomment-7861031556): \
+    checked the 1893 NUMDAM scan (https://www.numdam.org/item/JMPA_1893_4_9__171_0.pdf#page=29, \
+    SHA-256 matching this entry), Part II §§26–28, pp. 198–204, against the Lean statements, \
+    definitions (divisor f Set.univ, massClosedBall₀), and entry; verified the nonzero \
+    entire-function domain and multiplicity weighting (no machine/sampling/resource bound \
+    applies; §22 p. 195 pole multiplicity, §26 reciprocal, §27 p. 201 origin-zero factoring, \
+    massClosedBall₀ restricting to |R| and excluding 0), the mathematical translation from \
+    §28 eventual coefficient decay with exponent 1/λ (λ > 0) to the Lean radial bound at \
+    ρ = λ (absorbing finitely many exceptions into |aₘ| ≤ K/(m!)^(1/λ) to bound each term at \
+    radius r by K·2^(-m)·exp((2r)^λ/λ), outside the Lean proof), the strict integer-exponent \
+    match on pp. 202–203 in summable_norm_inv_pow_of_exp_growth (no endpoint claim), and that \
+    the real τ > ρ (τ > λ), ρ = 0, unweighted support, and Jensen/counting and dyadic \
+    estimates are extensions or supporting work as identified in scope (with the determinant \
+    argument and factorization outside this result). \
+    Separate independent whole-PR review (APPROVED, not human review) at commit \
+    a348a1b7b5e7dde4fc6e338197b1a88817919531 by schoppmp-rev-18148-r2 (@schoppmp) on \
+    2026-12-18 \
+    (https://github.com/cslib-community/cslib-frontier/pull/18148#pullrequestreview-6419106747). \
+    Existing hold HOLD owner=schoppmp-rev-18148-r2 \
+    (https://github.com/cslib-community/cslib-frontier/pull/18148#issuecomment-7860517137) \
+    remains with its owner; EntireZeroCounting.lean remains byte-identical to commit \
+    a348a1b7b5e7dde4fc6e338197b1a88817919531."
   scope := "For an entire function f : ℂ → ℂ with f ≠ 0 satisfying \
     ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ) (0 ≤ ρ, C : ℝ), maps Hadamard1893 Part II \
     §§26–28 (pp. 198–204 / PDF pp. 29–35) as follows. Hadamard's sequence of nonzero roots \
