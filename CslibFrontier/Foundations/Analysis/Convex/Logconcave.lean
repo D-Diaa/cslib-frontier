@@ -78,8 +78,6 @@ structure (while the 1D exponential-decay and halfline tail bounds specialize to
   log-concave density.
 * `Cslib.ForMathlib.Analysis.IsLogconcave.exists_exp_decay`: global exponential decay of integrable
   1D log-concave functions.
-* `Cslib.ForMathlib.Analysis.IsLogconcave.exists_le_mul_exp`: supporting exponential upper bound
-  for 1D log-concave functions at an interior point of the support.
 * `Cslib.ForMathlib.Analysis.IsLogconcave.exp_neg_one_le_setIntegral_Iic_mean` and
   `Cslib.ForMathlib.Analysis.IsLogconcave.exp_neg_one_le_setIntegral_Ici_mean`: 1D upper- and
   reflected lower-tail bounds `Real.exp (-1)` at the mean (unregistered foundational steps after
@@ -224,7 +222,7 @@ theorem IsLogconcave.indicator {f : E → ℝ} (hf : IsLogconcave f) {s : Set E}
   by_cases hx : x ∈ s <;> simp [hx]
 
 /-- The pointwise minimum of two log-concave functions is log-concave
-([LovaszVempala2007], §5.1, p. 14). -/
+(after [LovaszVempala2007], §5.1, p. 14). -/
 theorem IsLogconcave.min {f g : E → ℝ} (hf : IsLogconcave f) (hg : IsLogconcave g) :
     IsLogconcave (fun x => min (f x) (g x)) := by
   refine ⟨fun x => le_min (hf.nonneg x) (hg.nonneg x), fun x y t ht => ?_⟩
@@ -792,7 +790,7 @@ private theorem lintegral_cdf_balance {f : ℝ → ℝ} (hnn : ∀ x, 0 ≤ f x)
 
 /-- A 1D log-concave function `f : ℝ → ℝ` with `x₀` in the interior of its support admits a
 supporting exponential upper bound `f x ≤ f x₀ * Real.exp (c * (x - x₀))` for all `x : ℝ`. -/
-theorem IsLogconcave.exists_le_mul_exp {f : ℝ → ℝ} (hf : IsLogconcave f) {x₀ : ℝ}
+private theorem IsLogconcave.exists_le_mul_exp {f : ℝ → ℝ} (hf : IsLogconcave f) {x₀ : ℝ}
     (hx₀ : x₀ ∈ interior (Function.support f)) :
     ∃ c : ℝ, ∀ x : ℝ, f x ≤ f x₀ * exp (c * (x - x₀)) := by
   have hx₀_pos : 0 < f x₀ := lt_of_le_of_ne (hf.nonneg x₀) (Ne.symm (interior_subset hx₀))
@@ -801,9 +799,7 @@ theorem IsLogconcave.exists_le_mul_exp {f : ℝ → ℝ} (hf : IsLogconcave f) {
     (isLogconcave_iff_convex_support_concaveOn_log.1 hf).2.2.neg
   let c := -derivWithin φ (Ioi x₀) x₀
   have hlin : ConvexOn ℝ (Function.support f) (fun x => c * x) :=
-    ⟨hconv.1, fun x _ y _ a b _ _ hab => by
-      simp only [smul_eq_mul]
-      linarith [show a * (c * x) + b * (c * y) = c * (a * x + b * y) by ring]⟩
+    (LinearMap.mul ℝ ℝ c).convexOn hconv.1
   have hmin : IsMinOn (fun x => φ x + c * x) (Function.support f) x₀ := by
     refine (hconv.add hlin).isMinOn_of_rightDeriv_eq_zero hx₀
       (HasDerivWithinAt.derivWithin ?_ (uniqueDiffWithinAt_Ioi x₀))
