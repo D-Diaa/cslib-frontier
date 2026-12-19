@@ -17,35 +17,35 @@ import Mathlib.Analysis.Real.Pi.Bounds
 /-!
 # Right-half-plane bounds and finite order for the Riemann zeta function
 
-This module proves explicit right-half-plane bounds for `riemannZeta` from the first-order
-Euler–Maclaurin continuation, nonvanishing of `completedRiemannZeta` for `1 < s.re`, and order-one
-exponential growth bounds for `completedRiemannZeta₀` (`Λ₀`) and the entire pole-cleared extension
+This module proves an explicit right-half-plane bound for `riemannZeta` from the first-order
+Euler–Maclaurin continuation and order-one (`≤ 1`) exponential growth bounds for
+`completedRiemannZeta₀` (`Λ₀`) and the entire pole-cleared extension
 `DirichletCharacter.LFunctionTrivChar₁ 1` (`(s - 1) ζ(s)`).
 
 ## Main results
 
 * `Cslib.ForMathlib.NumberTheory.norm_riemannZeta_le_of_re_pos`:
-  `‖riemannZeta s‖ ≤ 1 + ‖s - 1‖⁻¹ + ‖s‖ / s.re` for `0 < s.re` and `s ≠ 1`.
+  `‖riemannZeta s‖ ≤ 1 + ‖s - 1‖⁻¹ + ‖s‖ / s.re` for `0 < s.re` and `s ≠ 1` (supporting
+  Euler–Maclaurin bound, unregistered under `Hadamard1893`).
 * `Cslib.ForMathlib.NumberTheory.completedRiemannZeta₀_order_one`:
   `∀ ε > 0, ∃ C > 0, ∀ z : ℂ, ‖completedRiemannZeta₀ z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ (1 + ε))`.
-* `Cslib.ForMathlib.NumberTheory.completedRiemannZeta_ne_zero_of_one_lt_re`:
-  nonvanishing of `completedRiemannZeta s` on `1 < s.re`.
 * `Cslib.ForMathlib.NumberTheory.zeta_minus_pole_entire_growth`:
   `∀ ε > 0, ∃ C > 0, ∀ z : ℂ, ‖DirichletCharacter.LFunctionTrivChar₁ 1 z‖ ≤`
   `Real.exp (C * (1 + ‖z‖) ^ (1 + ε))`.
 
 ## References
 
-* [Hadamard1893], Part III, §§54–58 (pp. 210–215; citing Part II, §53 on p. 209), proving genus
+* [Hadamard1893], Part III, §§34–38 (pp. 210–215; citing Part II, §33 on p. 209), proving genus
   zero for Riemann's entire function `ξ(x)` (`s = 1 / 2 + i x`, matching
   `(1 + s * (s - 1) * completedRiemannZeta₀ s) / 2` everywhere on `ℂ`, and
   `π ^ (-s / 2) * Complex.Gamma (s / 2 + 1) * DirichletCharacter.LFunctionTrivChar₁ 1 s` away
   from negative even integers) considered as a function of `x²` (order `≤ 1` in `s`) via
-  theta-integral Taylor coefficients; here `completedRiemannZeta₀_order_one` and
-  `zeta_minus_pole_entire_growth` prove order `≤ 1` directly via functional equations,
-  first-order Euler–Maclaurin continuation, and right-half-plane Stirling bounds (without
-  constructing the genus-0 product factorization), while `norm_riemannZeta_le_of_re_pos` and
-  `completedRiemannZeta_ne_zero_of_one_lt_re` are derived results not in Hadamard §§53–58.
+  theta-integral Taylor coefficients (eqs. (45)–(53)); here `completedRiemannZeta₀_order_one`
+  and `zeta_minus_pole_entire_growth` prove only the order `≤ 1` growth-bound intermediate step
+  directly via functional equations, first-order Euler–Maclaurin continuation, and
+  right-half-plane Stirling bounds (without constructing the genus-0 product factorization of
+  §38), while `norm_riemannZeta_le_of_re_pos` is a derived supporting bound not in Hadamard
+  §§33–38.
 * [Titchmarsh1986] for classical completed-zeta background.
 * Ported and adapted from
   [`ZetaFiniteOrder.lean`](https://github.com/AlexKontorovich/PrimeNumberTheoremAnd/blob/471f10c8164d59ed782680c5cd5d884e632e43c9/PrimeNumberTheoremAnd/Mathlib/NumberTheory/LSeries/ZetaFiniteOrder.lean)
@@ -64,7 +64,7 @@ namespace Cslib.ForMathlib.NumberTheory
 open Complex Set MeasureTheory
 open scoped Real
 
-/-! ### Right-half-plane Euler–Maclaurin bound and nonvanishing -/
+/-! ### Right-half-plane Euler–Maclaurin bound -/
 
 private lemma norm_integral_fract_Ioi_one_le {s : ℂ} (hs : 0 < s.re) :
     ‖∫ u in Ioi (1 : ℝ), ((Int.fract u : ℝ) : ℂ) * (u : ℂ) ^ (-s - 1)‖ ≤ 1 / s.re := by
@@ -120,13 +120,6 @@ private lemma completedRiemannZeta_eq_mul_gammaℝ {s : ℂ} (hs : 0 < s.re) :
   have hΓ0 : Gammaℝ s ≠ 0 := Complex.Gammaℝ_ne_zero_of_re_pos hs
   rw [riemannZeta_def_of_ne_zero hs0, div_mul_cancel₀ _ hΓ0]
 
-/-- In the half-plane `1 < s.re`, the completed zeta function `Λ(s)` does not vanish. -/
-theorem completedRiemannZeta_ne_zero_of_one_lt_re {s : ℂ} (hs : 1 < s.re) :
-    completedRiemannZeta s ≠ 0 := by
-  have hpos : 0 < s.re := zero_lt_one.trans hs
-  rw [completedRiemannZeta_eq_mul_gammaℝ hpos]
-  exact mul_ne_zero (riemannZeta_ne_zero_of_one_lt_re hs) (Gammaℝ_ne_zero_of_re_pos hpos)
-
 /-! ### Shared finite-order growth helpers -/
 
 private lemma order_one_of_continuous_of_large {f : ℂ → ℂ} (hf : Continuous f)
@@ -159,28 +152,6 @@ private lemma order_one_of_continuous_of_large {f : ℂ → ℂ} (hf : Continuou
     refine hle.trans (Real.exp_le_exp.mpr ?_)
     exact mul_le_mul_of_nonneg_right (le_max_right _ _) (by positivity)
 
-private lemma four_mul_sq_le_exp_rpow {ε r : ℝ} (hε : 0 < ε) (hr : 1 ≤ r) :
-    4 * r ^ (2 : ℕ) ≤ Real.exp ((4 + 2 / ε) * r ^ (1 + ε)) := by
-  have hr_pos : 0 < r := zero_lt_one.trans_le hr
-  have hpow1 : (1 : ℝ) ≤ r ^ (1 + ε) := Real.one_le_rpow hr (by linarith)
-  have h4 : (4 : ℝ) ≤ Real.exp (4 * r ^ (1 + ε)) := by
-    have hle : (4 : ℝ) ≤ 4 * r ^ (1 + ε) := by nlinarith
-    exact le_trans (by linarith [Real.add_one_le_exp (4 : ℝ)]) (Real.exp_le_exp.mpr hle)
-  have hsq : r ^ (2 : ℕ) ≤ Real.exp ((2 / ε) * r ^ (1 + ε)) := by
-    have hlog : Real.log r ≤ r ^ ε / ε := Real.log_le_rpow_div hr_pos.le hε
-    have hr_pow : r ^ ε ≤ r ^ (1 + ε) := Real.rpow_le_rpow_of_exponent_le hr (by linarith)
-    have h2 : 2 * Real.log r ≤ (2 / ε) * r ^ (1 + ε) := by
-      have hdiv : 2 * (r ^ ε / ε) = (2 / ε) * r ^ ε := by ring
-      nlinarith [mul_le_mul_of_nonneg_left hr_pow (by positivity : (0 : ℝ) ≤ 2 / ε)]
-    calc
-      r ^ (2 : ℕ) = Real.exp (2 * Real.log r) := by
-        rw [← Real.rpow_natCast, Real.rpow_def_of_pos hr_pos, Nat.cast_ofNat, mul_comm]
-      _ ≤ Real.exp ((2 / ε) * r ^ (1 + ε)) := Real.exp_le_exp.mpr h2
-  calc
-    4 * r ^ (2 : ℕ) ≤ Real.exp (4 * r ^ (1 + ε)) * Real.exp ((2 / ε) * r ^ (1 + ε)) :=
-      mul_le_mul h4 hsq (by positivity) (by positivity)
-    _ = Real.exp ((4 + 2 / ε) * r ^ (1 + ε)) := by rw [← Real.exp_add]; ring_nf
-
 private lemma four_mul_sq_mul_exp_le_exp_rpow {ε d : ℝ} (hε : 0 < ε)
     (hd : 0 ≤ d) (w z : ℂ) (hw : ‖w‖ ≤ 1 + ‖z‖) :
     4 * (1 + ‖w‖) ^ (2 : ℕ) * Real.exp (‖w‖ * Real.log (1 + ‖w‖) + d * ‖w‖) ≤
@@ -188,31 +159,25 @@ private lemma four_mul_sq_mul_exp_le_exp_rpow {ε d : ℝ} (hε : 0 < ε)
   let R : ℝ := 1 + ‖w‖
   have hR1 : 1 ≤ R := by dsimp [R]; linarith [norm_nonneg w]
   have hRpos : 0 < R := zero_lt_one.trans_le hR1
+  have hpow1 : (1 : ℝ) ≤ R ^ (1 + ε) := Real.one_le_rpow hR1 (by linarith)
   have hpow_le : R ≤ R ^ (1 + ε) := by
     simpa only [Real.rpow_one] using Real.rpow_le_rpow_of_exponent_le hR1 (by linarith : 1 ≤ 1 + ε)
-  have hlog : ‖w‖ * Real.log R ≤ (1 / ε) * R ^ (1 + ε) := by
-    have hl := Real.log_le_rpow_div hRpos.le hε
-    have hmul : ‖w‖ * Real.log R ≤ R * (R ^ ε / ε) :=
-      mul_le_mul (by dsimp [R]; linarith [norm_nonneg w]) hl
-        (Real.log_nonneg hR1) hRpos.le
+  have hlog_part : (2 + ‖w‖) * Real.log R ≤ (3 / ε) * R ^ (1 + ε) := by
+    have hl : Real.log R ≤ R ^ ε / ε := Real.log_le_rpow_div hRpos.le hε
+    have hw_le : 2 + ‖w‖ ≤ 3 * R := by dsimp [R]; linarith [norm_nonneg w]
     calc
-      ‖w‖ * Real.log R ≤ R * (R ^ ε / ε) := hmul
-      _ = (1 / ε) * (R * R ^ ε) := by ring
-      _ = (1 / ε) * R ^ (1 + ε) := by
-          rw [Real.rpow_add hRpos (1 : ℝ) ε, Real.rpow_one]
-  have hexp_in : ‖w‖ * Real.log R + d * ‖w‖ ≤ (d + 1 / ε) * R ^ (1 + ε) := by
-    have hwR : ‖w‖ ≤ R ^ (1 + ε) := (by dsimp [R]; linarith [norm_nonneg w] : ‖w‖ ≤ R).trans hpow_le
-    have h2 : d * ‖w‖ ≤ d * R ^ (1 + ε) := mul_le_mul_of_nonneg_left hwR hd
+      (2 + ‖w‖) * Real.log R ≤ (3 * R) * (R ^ ε / ε) :=
+        mul_le_mul hw_le hl (Real.log_nonneg hR1) (by positivity)
+      _ = (3 / ε) * (R * R ^ ε) := by ring
+      _ = (3 / ε) * R ^ (1 + ε) := by rw [Real.rpow_add hRpos (1 : ℝ) ε, Real.rpow_one]
+  have hexp_arg : Real.log 4 + 2 * Real.log R + (‖w‖ * Real.log R + d * ‖w‖) ≤
+      (4 + d + 3 / ε) * R ^ (1 + ε) := by
+    have hlog4 : Real.log 4 ≤ 4 * R ^ (1 + ε) := by
+      linarith [Real.log_le_sub_one_of_pos (by norm_num : (0 : ℝ) < 4)]
+    have hwR : ‖w‖ ≤ R ^ (1 + ε) :=
+      (by dsimp [R]; linarith [norm_nonneg w] : ‖w‖ ≤ R).trans hpow_le
+    have hd_le : d * ‖w‖ ≤ d * R ^ (1 + ε) := mul_le_mul_of_nonneg_left hwR hd
     linarith
-  have hcomb : 4 * R ^ (2 : ℕ) * Real.exp (‖w‖ * Real.log R + d * ‖w‖) ≤
-      Real.exp ((4 + d + 3 / ε) * R ^ (1 + ε)) := by
-    calc
-      4 * R ^ (2 : ℕ) * Real.exp (‖w‖ * Real.log R + d * ‖w‖)
-          ≤ Real.exp ((4 + 2 / ε) * R ^ (1 + ε)) * Real.exp ((d + 1 / ε) * R ^ (1 + ε)) :=
-            mul_le_mul (four_mul_sq_le_exp_rpow hε hR1) (Real.exp_le_exp.mpr hexp_in)
-              (by positivity) (by positivity)
-      _ = Real.exp ((4 + d + 3 / ε) * R ^ (1 + ε)) := by
-          rw [← Real.exp_add]; ring_nf
   have htransfer : R ^ (1 + ε) ≤ 2 ^ (1 + ε) * (1 + ‖z‖) ^ (1 + ε) := by
     have hR_le : R ≤ 2 * (1 + ‖z‖) := by dsimp [R]; linarith [norm_nonneg z]
     calc
@@ -220,9 +185,18 @@ private lemma four_mul_sq_mul_exp_le_exp_rpow {ε d : ℝ} (hε : 0 < ε)
         Real.rpow_le_rpow hRpos.le hR_le (by linarith)
       _ = 2 ^ (1 + ε) * (1 + ‖z‖) ^ (1 + ε) :=
         Real.mul_rpow (by norm_num) (by linarith [norm_nonneg z])
-  refine hcomb.trans (Real.exp_le_exp.mpr ?_)
-  have hcoef_nn : 0 ≤ 4 + d + 3 / ε := by positivity
-  nlinarith [mul_le_mul_of_nonneg_left htransfer hcoef_nn]
+  have hmul4 : 4 * R ^ (2 : ℕ) = Real.exp (Real.log 4 + 2 * Real.log R) := by
+    rw [Real.exp_add, Real.exp_log (by norm_num), ← Real.rpow_natCast,
+      Real.rpow_def_of_pos hRpos, Nat.cast_ofNat, mul_comm (Real.log R) 2]
+  calc
+    4 * R ^ (2 : ℕ) * Real.exp (‖w‖ * Real.log R + d * ‖w‖)
+        = Real.exp (Real.log 4 + 2 * Real.log R + (‖w‖ * Real.log R + d * ‖w‖)) := by
+          rw [hmul4, ← Real.exp_add]
+    _ ≤ Real.exp ((4 + d + 3 / ε) * R ^ (1 + ε)) := Real.exp_le_exp.mpr hexp_arg
+    _ ≤ Real.exp (2 ^ (1 + ε) * (4 + d + 3 / ε) * (1 + ‖z‖) ^ (1 + ε)) := by
+        refine Real.exp_le_exp.mpr ?_
+        have hcoef_nn : 0 ≤ 4 + d + 3 / ε := by positivity
+        nlinarith [mul_le_mul_of_nonneg_left htransfer hcoef_nn]
 
 /-! ### Finite order of `completedRiemannZeta₀` and `(s - 1) ζ(s)` -/
 
