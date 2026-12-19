@@ -30,7 +30,7 @@ This module is an intermediate building block supporting Hadamard factorization 
 Part II, §§27–28, pp. 201–204 and §32, pp. 208–209): it factors out the origin zero order (§27,
 p. 201) and forms the entire zero-free quotient `F / (z ^ k * Φ)` via meromorphic normal form (§28,
 p. 204), without proving the growth bound on `H` (§32, pp. 208–209) or assembling full finite-order
-Hadamard factorization (deferred to a follow-up module).
+Hadamard factorization (tracked in #18689).
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source module

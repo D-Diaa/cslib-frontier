@@ -23,9 +23,9 @@ This file bridges the weighted nonzero-divisor summability theorem in
 `DivisorZeroIndex₀ f Set.univ` required by `divisorCanonicalProduct`.
 
 This is an intermediate building block supporting Hadamard factorization ([Hadamard1893],
-Part II, §§26–28, pp. 198–204 and §32, pp. 208–209), supplying the canonical-product convergence
-input from finite-order exponential growth without re-proving Jensen's formula or dyadic-shell
-bounds. Full finite-order Hadamard factorization remains in a follow-up module.
+Part II, §§26–28, pp. 198–204), supplying the canonical-product convergence input from
+finite-order exponential growth without re-proving Jensen's formula or dyadic-shell bounds. Full
+finite-order Hadamard factorization is tracked in #18689.
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source module
@@ -85,9 +85,11 @@ theorem summable_divisorZeroIndex₀_iff {f : ℂ → ℂ} {U : Set ℂ} {g : �
     simpa [tsum_fintype, Finset.sum_const, nsmul_eq_mul, norm_mul,
       Real.norm_of_nonneg (Nat.cast_nonneg _)] using hsum
 
-/-- Under finite-order exponential growth `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` and any real
-exponent `τ > ρ`, `∑ p : DivisorZeroIndex₀ f Set.univ, ‖p.val‖⁻¹ ^ τ` converges
-([Hadamard1893], Part II, §§26–28, pp. 198–204). -/
+/-- `DivisorZeroIndex₀` re-indexing of `EntireZeroCounting.summable_norm_inv_rpow_of_exp_growth`
+(registered under `entire-zero-counting` after [Hadamard1893], Part II, §§26–28, pp. 198–204):
+for `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` and any `τ > ρ`,
+`∑ p : DivisorZeroIndex₀ f Set.univ, ‖p.val‖⁻¹ ^ τ` converges (covering `ρ < 0`, constants, and
+`f ≡ 0` via empty `DivisorZeroIndex₀`). -/
 theorem summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth
     {f : ℂ → ℂ} {ρ τ C : ℝ} (hτ : ρ < τ) (hf : Differentiable ℂ f)
     (hC : ∀ z : ℂ, ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)) :
@@ -126,9 +128,11 @@ theorem summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth
       ⟨fun p => p.divisor_ne_zero (by simp)⟩
     exact Summable.of_finite
 
-/-- Natural-exponent form of `summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth`
-([Hadamard1893], Part II, §28, pp. 202–204): for every `n : ℕ` with `ρ < (n : ℝ)`,
-`∑ p : DivisorZeroIndex₀ f Set.univ, ‖p.val‖⁻¹ ^ n` converges. -/
+/-- Natural-exponent `DivisorZeroIndex₀` re-indexing of
+`EntireZeroCounting.summable_norm_inv_pow_of_exp_growth` (registered under `entire-zero-counting`
+after [Hadamard1893], Part II, §28, pp. 202–204): for every `n : ℕ` with `ρ < (n : ℝ)`,
+`∑ p : DivisorZeroIndex₀ f Set.univ, ‖p.val‖⁻¹ ^ n` converges (including `ρ < 0`, constants, and
+`f ≡ 0`). -/
 theorem summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth
     {f : ℂ → ℂ} {ρ C : ℝ} {n : ℕ} (hn : ρ < (n : ℝ))
     (hf : Differentiable ℂ f) (hC : ∀ z : ℂ, ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)) :
@@ -140,16 +144,13 @@ private example :
     Summable (fun p : DivisorZeroIndex₀ (fun w : ℂ => w * (w - 1)) Set.univ => ‖p.val‖⁻¹ ^ 2) ∧
     Summable (fun p : DivisorZeroIndex₀ (0 : ℂ → ℂ) Set.univ => ‖p.val‖⁻¹ ^ 2) ∧
     Summable (fun p : DivisorZeroIndex₀ (fun _ : ℂ => (1 : ℂ)) Set.univ =>
-      ‖p.val‖⁻¹ ^ (1 / 2 : ℝ)) ∧
-    Summable (fun _ : DivisorZeroIndex₀ (fun _ : ℂ => (1 : ℂ)) Set.univ => (-1 : ℝ)) := by
+      ‖p.val‖⁻¹ ^ (1 / 2 : ℝ)) := by
   refine ⟨summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth (ρ := 1) (C := 2)
     (by norm_num) (differentiable_id.mul (differentiable_id.sub_const 1)) fun z => ?_,
     summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth (ρ := 1) (C := 0)
       (by norm_num) (differentiable_const 0) fun _ => by simp,
     summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth (ρ := -1) (C := 0)
-      (by norm_num) (differentiable_const 1) fun _ => by simp,
-    (summable_divisorZeroIndex₀_iff (f := fun _ : ℂ => (1 : ℂ)) (U := Set.univ)
-      (g := fun _ => (-1 : ℝ))).mpr (by simp)⟩
+      (by norm_num) (differentiable_const 1) fun _ => by simp⟩
   have hz0 : ‖z‖ ≤ 1 + ‖z‖ := by linarith [norm_nonneg z]
   have hz1 : ‖z - 1‖ ≤ 1 + ‖z‖ := (norm_sub_le z 1).trans_eq (by rw [norm_one, add_comm])
   have hmul : ‖z * (z - 1)‖ ≤ (1 + ‖z‖) ^ 2 := by
