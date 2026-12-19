@@ -60,10 +60,10 @@ Bessel's second-order differential equation, and Poisson's integral representati
 * [N. Sonin, *Recherches sur les fonctions cylindriques et le développement des fonctions
   continues en séries*][Sonin1880]: §I No. 1 eqs. (2)–(3) (p. 2) and §II No. 9 eq. (40) (p. 11)
   are Sonin's defining recurrence relations postulated for an arbitrary sequence `S_n` of cylinder
-  functions (stated for `J^n` at §I No. 3 eqs. (15), (17) (p. 4), at §II No. 9 for integer `n`
-  (p. 11), and at §II No. 27 for arbitrary `n` (p. 27)), proved here for Mathlib's `J_ν`
-  (`besselJReal`); §II No. 26 (pp. 26–27) for Poisson's integral representation; and §V eq. (85)
-  (p. 66) for Bessel's differential equation.
+  functions (transferred to `J^n` via §I eq. (15), and No. 3 eq. (17) (p. 4), at §II No. 9 for
+  integer `n` (p. 11), and at §II No. 27 for arbitrary `n` (p. 27)), proved here for Mathlib's
+  `J_ν` (`besselJReal`); §II No. 26 (pp. 26–27) for Poisson's integral representation; and §V
+  eq. (85) (p. 66) for Bessel's differential equation.
 -/
 
 public section
