@@ -35,6 +35,7 @@ rank-4 exterior-square slope semistability proof:
   `Cslib.ForMathlib.ZLattice.wedgeCross_decomp`: orthogonal projection of `U` away from
   `s 0 ∧ s 1` identifies `quotientLattice U₁ U` isometrically with a sublattice of
   `restrictToSpan S ⊗ restrictToSpan (quotientLattice S N)`.
+  (Generic sublattice/quotient helpers live in `NormalizedDet` and `SublatticeDet`.)
 
 ## References
 
@@ -881,73 +882,6 @@ theorem tensorWedgeIsometry_tmul {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E)
     tensorWedgeIsometry e hQS (x ⊗ₜ[ℝ] y) = wedgeVec e x.val y.val := by
   simp [tensorWedgeIsometry]
 
-/-- Orthogonal projection of the two complementary basis vectors `(s 2, s 3)` onto
-`(span ℝ S)ᗮ` gives an `ℝ`-linearly independent `ℤ`-basis of `quotientLattice S N`. -/
-theorem quotient_two_of_saturated [FiniteDimensional ℝ E] {N S : Submodule ℤ E}
-    {s : Fin 4 → E} (hs_li : LinearIndependent ℝ s)
-    (hs_sp : Submodule.span ℤ (Set.range s) = N)
-    (hS_sp : Submodule.span ℤ (Set.range ![s 0, s 1]) = S) :
-    let S_sub := Submodule.span ℝ (S : Set E)
-    let q₂ := S_subᗮ.starProjection (s 2)
-    let q₃ := S_subᗮ.starProjection (s 3)
-    LinearIndependent ℝ ![q₂, q₃] ∧
-      Submodule.span ℤ (Set.range ![q₂, q₃]) = quotientLattice S N := by
-  intro S_sub q₂ q₃
-  have hs0 : s 0 ∈ S_sub := Submodule.subset_span (hS_sp ▸ Submodule.subset_span ⟨0, rfl⟩)
-  have hs1 : s 1 ∈ S_sub := Submodule.subset_span (hS_sp ▸ Submodule.subset_span ⟨1, rfl⟩)
-  have hp0 : S_subᗮ.starProjection (s 0) = 0 :=
-    (Submodule.starProjection_apply_eq_zero_iff S_subᗮ).mpr (S_sub.le_orthogonal_orthogonal hs0)
-  have hp1 : S_subᗮ.starProjection (s 1) = 0 :=
-    (Submodule.starProjection_apply_eq_zero_iff S_subᗮ).mpr (S_sub.le_orthogonal_orthogonal hs1)
-  have hQ_sp : Submodule.span ℤ (Set.range ![q₂, q₃]) = quotientLattice S N := by
-    have hmap : quotientLattice S N = N.map (S_subᗮ.starProjection.toLinearMap.restrictScalars ℤ) :=
-      rfl
-    rw [hmap, ← hs_sp, Submodule.map_span, ← Set.range_comp]
-    refine le_antisymm (Submodule.span_le.mpr ?_) (Submodule.span_le.mpr ?_)
-    · rintro _ ⟨i, rfl⟩
-      fin_cases i
-      · exact Submodule.subset_span ⟨2, rfl⟩
-      · exact Submodule.subset_span ⟨3, rfl⟩
-    · rintro _ ⟨i, rfl⟩
-      fin_cases i
-      · simp [hp0]
-      · simp [hp1]
-      · exact Submodule.subset_span ⟨0, rfl⟩
-      · exact Submodule.subset_span ⟨1, rfl⟩
-  refine ⟨?_, hQ_sp⟩
-  rw [Fintype.linearIndependent_iff]
-  intro c hc
-  have hmem : c 0 • s 2 + c 1 • s 3 ∈ S_sub := by
-    have hz : c 0 • q₂ + c 1 • q₃ = 0 := by
-      simpa [Fin.sum_univ_two] using hc
-    have hproj : S_subᗮ.starProjection (c 0 • s 2 + c 1 • s 3) = 0 := by
-      simpa [q₂, q₃, map_add, map_smul] using hz
-    have hmem_orth := (Submodule.starProjection_apply_eq_zero_iff S_subᗮ).mp hproj
-    rwa [Submodule.orthogonal_orthogonal] at hmem_orth
-  have hS_sub : S_sub = Submodule.span ℝ (Set.range ![s 0, s 1]) := by
-    dsimp only [S_sub]
-    rw [← hS_sp, Submodule.span_span_of_tower ℤ ℝ]
-  rw [hS_sub, Submodule.mem_span_range_iff_exists_fun ℝ] at hmem
-  obtain ⟨d, hd⟩ := hmem
-  have hcomb : d 0 • s 0 + d 1 • s 1 + (-c 0) • s 2 + (-c 1) • s 3 = 0 := by
-    simp only [Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one] at hd
-    rw [hd, neg_smul, neg_smul]
-    abel
-  let f : Fin 4 → ℝ := ![d 0, d 1, -c 0, -c 1]
-  have hf0 : ∑ i : Fin 4, f i • s i = 0 := by
-    simpa [Fin.sum_univ_four, f, add_assoc] using hcomb
-  have hzero := (Fintype.linearIndependent_iff.mp hs_li) f hf0
-  have h0 : c 0 = 0 := by
-    have h2 := hzero 2
-    simpa [f] using h2
-  have h1 : c 1 = 0 := by
-    have h3 := hzero 3
-    simpa [f] using h3
-  intro i
-  fin_cases i
-  · exact h0
-  · exact h1
-
 private theorem orthProj_wedge_pair [FiniteDimensional ℝ E] (e : OrthonormalBasis (Fin 4) ℝ E)
     {s₀ s₁ : E} (S_sub : Submodule ℝ E) (hS_sub : S_sub = Submodule.span ℝ (Set.range ![s₀, s₁]))
     {x : E} (hx : x ∈ S_sub) (y : E) :
@@ -1052,23 +986,6 @@ private theorem coeff_p423_eq_zero [FiniteDimensional ℝ E] (e : OrthonormalBas
   exact Int.cast_eq_zero.mp ((mul_eq_zero.mp hkb.symm).resolve_left
     (hbN ▸ lattice_toMatrix_det_ne_zero e bN))
 
-/-- Spanning property for `U ∩ ℝ ∙ v` when a nonzero integer multiple of `v` lies in `U`. -/
-theorem span_u1_eq_w1 {E' : Type*} [AddCommGroup E'] [Module ℝ E']
-    {U : Submodule ℤ E'} {v : E'} (hv0 : ∃ m : ℤ, m ≠ 0 ∧ m • v ∈ U) :
-    Submodule.span ℝ ((U ⊓ (Submodule.span ℝ ({v} : Set E')).restrictScalars ℤ :
-      Submodule ℤ E') : Set E') = Submodule.span ℝ ({v} : Set E') := by
-  refine le_antisymm (Submodule.span_le.mpr fun _ hx => hx.2) ?_
-  obtain ⟨m, hm0, hmU⟩ := hv0
-  have hm1 : (m : ℝ) • v ∈ (U ⊓ (Submodule.span ℝ ({v} : Set E')).restrictScalars ℤ :
-      Submodule ℤ E') := by
-    rw [Int.cast_smul_eq_zsmul]
-    exact ⟨hmU, Submodule.smul_mem _ m (Submodule.subset_span (Set.mem_singleton _))⟩
-  refine Submodule.span_le.mpr (Set.singleton_subset_iff.mpr ?_)
-  have hv_eq : v = (m : ℝ)⁻¹ • ((m : ℝ) • v) := by
-    rw [smul_smul, inv_mul_cancel₀ (Int.cast_ne_zero.mpr hm0), one_smul]
-  have hmem := Submodule.smul_mem _ ((m : ℝ)⁻¹) (Submodule.subset_span (R := ℝ) hm1)
-  rwa [← hv_eq] at hmem
-
 private theorem quotientLattice_sub_tensorWedge [FiniteDimensional ℝ E]
     (e : OrthonormalBasis (Fin 4) ℝ E) {N S : Submodule ℤ E} [DiscreteTopology N]
     {s : Fin 4 → E} (hs_li : LinearIndependent ℝ s) (hs_sp : Submodule.span ℤ (Set.range s) = N)
@@ -1112,7 +1029,7 @@ private theorem quotientLattice_sub_tensorWedge [FiniteDimensional ℝ E]
       (Submodule.smul_mem _ _ (tmul_mem_tensorLattice hs1 hs2)))
       (Submodule.smul_mem _ _ (tmul_mem_tensorLattice hs1 hs3)), ?_⟩
   change φ X = (Submodule.span ℝ (U₁ : Set (Wedge2Space 4)))ᗮ.starProjection u
-  rw [span_u1_eq_w1 hv0, ← hc, sum_upperPairs_four, hc423, zero_smul, add_zero]
+  rw [span_inf_span_singleton_eq hv0, ← hc, sum_upperPairs_four, hc423, zero_smul, add_zero]
   simp only [map_add, ← Int.cast_smul_eq_zsmul ℝ, map_smul]
   have hp01 : W₁ᗮ.starProjection (wedgeBasis e s p401) = 0 :=
     Submodule.starProjection_orthogonal_apply_eq_zero (Submodule.subset_span (Set.mem_singleton _))
@@ -1131,7 +1048,7 @@ theorem wedgeCross_decomp [FiniteDimensional ℝ E] (e : OrthonormalBasis (Fin 4
     {s : Fin 4 → E} (hs_li : LinearIndependent ℝ s)
     (hs_sp : Submodule.span ℤ (Set.range s) = N)
     (hS_sp : Submodule.span ℤ (Set.range ![s 0, s 1]) = S)
-    {U : Submodule ℤ (Wedge2Space 4)} [DiscreteTopology U] (hU : U ≤ wedge2Lattice e N)
+    {U : Submodule ℤ (Wedge2Space 4)} (hU : U ≤ wedge2Lattice e N)
     (hU_v : ∀ u ∈ U, kleinB (wedgeVec e (s 0) (s 1)) u = 0)
     (hv0 : ∃ m : ℤ, m ≠ 0 ∧ m • wedgeVec e (s 0) (s 1) ∈ U) :
     let S_sub := Submodule.span ℝ (S : Set E)
@@ -1151,6 +1068,7 @@ theorem wedgeCross_decomp [FiniteDimensional ℝ E] (e : OrthonormalBasis (Fin 4
       finrank ℤ Q_U + 1 = finrank ℤ U ∧
       latticeDet S * latticeDet Q_U ≤ latticeDet U := by
   intro S_sub Q Q_sub W₁ U₁ hQS φ Q_U
+  have : DiscreteTopology U := DiscreteTopology.of_subset (discreteTopology_wedge2Lattice e N) hU
   have hSN_le := span_pair_le_span_four hs_sp hS_sp
   obtain ⟨hU₁_sat, hU₁_rk, hU₁_det⟩ :=
     rank_one_sublattice_wedge e hs_li hs_sp hS_sp hU hv0
@@ -1171,12 +1089,8 @@ theorem wedgeCross_decomp [FiniteDimensional ℝ E] (e : OrthonormalBasis (Fin 4
     let ⟨_, hy, hyx⟩ := hquot_sub hx; (hφ_inj hyx) ▸ hy
   have : DiscreteTopology Q_U := DiscreteTopology.of_subset inferInstance hQU_le
   have hQU_rk : finrank ℤ Q_U + 1 = finrank ℤ U := by
-    have : DiscreteTopology U₁ := DiscreteTopology.of_subset inferInstance inf_le_left
-    have : DiscreteTopology (quotientLattice U₁ U) := discreteTopology_quotientLattice hU₁_sat.left
     have hadd := finrank_add_quotientLattice hU₁_sat.left
-    have hfr :=
-      (Submodule.equivMapOfInjective (φ.toLinearMap.restrictScalars ℤ) hφ_inj Q_U).finrank_eq
-    rw [hU₁_rk, ← hQU_map, ← hfr] at hadd
+    rw [hU₁_rk, ← hQU_map, finrank_map_isometry φ Q_U] at hadd
     omega
   have hU_det : latticeDet S * latticeDet Q_U ≤ latticeDet U :=
     (latticeDet_eq_mul_of_isSaturated hU₁_sat).symm ▸

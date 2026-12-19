@@ -247,8 +247,7 @@ theorem wedgeVec_zero_right {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E) (u : 
     wedgeVec e u 0 = 0 :=
   (wedgeVecLinearRight e u).map_zero
 
-@[simp]
-theorem wedgeVec_neg_right {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E) (x y : E) :
+private theorem wedgeVec_neg_right {a : ℕ} (e : OrthonormalBasis (Fin a) ℝ E) (x y : E) :
     wedgeVec e x (-y) = -wedgeVec e x y :=
   (wedgeVecLinearRight e x).map_neg y
 
@@ -799,25 +798,6 @@ theorem dualSubmodule_wedge2Lattice {a : ℕ} [FiniteDimensional ℝ E]
     simp only [Set.mem_range, dualBasis_wedgeBasis_eq e hpair BW (fun p => by simp [BW]),
       hbD, wedgeBasis]
   rw [hdualW, wedge2Lattice_eq_span_wedgeBasis e bD, hrStar]
-
-/-- Magnitude of the determinant of the coordinate matrix of a lattice `ℤ`-basis in an
-orthonormal basis equals `latticeDet N`. -/
-theorem lattice_toMatrix_det_eq_latticeDet {a : ℕ}
-    (e : OrthonormalBasis (Fin a) ℝ E) {N : Submodule ℤ E}
-    (b : Basis (Fin a) ℤ N) :
-    |(e.toBasis.toMatrix (fun i => (b i : E))).det| = latticeDet N := by
-  let M := e.toBasis.toMatrix (fun i => (b i : E))
-  have hId : Matrix.gram ℝ (fun i => (e i : E)) = 1 := by
-    ext i j
-    exact (Matrix.gram_apply ..).trans <|
-      (orthonormal_iff_ite.mp e.orthonormal i j).trans (Matrix.one_apply ..).symm
-  have hv (j : Fin a) : (b j : E) = ∑ i, M i j • e i :=
-    (e.toBasis.sum_toMatrix_smul_self (fun i => (b i : E)) j).symm
-  have hg : Matrix.gram ℝ (fun i => (b i : E)) = Mᵀ * M := by
-    simpa only [funext hv, hId, Matrix.mul_one, Matrix.conjTranspose_eq_transpose_of_trivial] using
-      Cslib.ForMathlib.Matrix.gram_linearCombination (fun i => (e i : E)) M
-  rw [latticeDet_eq_sqrt_det_gram b, hg, Matrix.det_mul, Matrix.det_transpose, ← sq,
-    Real.sqrt_sq_eq_abs]
 
 /-- Unconditional lower bound for rank `a = 2`: `nd_min(L)^2 ≤ nd_min(∧² L) = nd(L)^2`. -/
 theorem minNormalizedDet_sq_le_wedge2Lattice_two [FiniteDimensional ℝ E]

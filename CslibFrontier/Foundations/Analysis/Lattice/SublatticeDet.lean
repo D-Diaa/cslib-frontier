@@ -47,9 +47,12 @@ normalized determinant bounds for arbitrary-rank discrete `ℤ`-sublattices:
   `Cslib.ForMathlib.ZLattice.le_minNormalizedDet_of_isSaturated_quotient`: saturated filtration
   determinant and `minNormalizedDet` transfer inequalities.
 * `Cslib.ForMathlib.ZLattice.latticeDet_inf_orthogonal_mul_quotient_le_one`,
-  `Cslib.ForMathlib.ZLattice.exists_lift_of_le_quotient`, and
+  `Cslib.ForMathlib.ZLattice.exists_lift_of_le_quotient`,
+  `Cslib.ForMathlib.ZLattice.exists_basis_extend_of_isSaturated`,
+  `Cslib.ForMathlib.ZLattice.span_starProjection_eq_quotientLattice`, and
   `Cslib.ForMathlib.ZLattice.inf_span_singleton_eq_of_minimum`: dual orthogonal-section quotient
-  bound, quotient lifting, and saturated line intersection at `λ₁`.
+  bound, quotient lifting, saturated basis extension, quotient span, and saturated line
+  intersection at `λ₁`.
 * `Cslib.ForMathlib.ZLattice.exists_reduced_basis_of_finrank_eq_two` and
   `Cslib.ForMathlib.ZLattice.gauss_two_dim_minimum_sq_le`: supporting rank-2 reduced-basis
   existence and quadratic determinant bound (foundational steps for `#16720`, not standalone
@@ -369,6 +372,27 @@ theorem exists_basis_extend_of_isSaturated
     rw [← finrank_span_eq_of_basis hbS_li hbS_sp, finrank_span_add_quotientLattice hSN.left,
       finrank_eq_finrank_span N]
   exact ⟨_, c, hrk, ha_li, ha_span, hc_mem, by simpa only [hc_proj'] using hq_sp⟩
+
+/-- If `N = span ℤ (range s)` and every generator `s i` lies either in `S` or in `range c`
+(with `c j ∈ N`), then the orthogonal projections of `c` along `span ℝ S` span
+`quotientLattice S N`. -/
+theorem span_starProjection_eq_quotientLattice {ι κ : Type*} {S N : Submodule ℤ E}
+    {s : ι → E} {c : κ → E} (hs_sp : Submodule.span ℤ (Set.range s) = N)
+    (hc_mem : ∀ j, c j ∈ N) (hs_mem : ∀ i, s i ∈ S ∨ ∃ j, s i = c j) :
+    Submodule.span ℤ (Set.range fun j =>
+      (Submodule.span ℝ (S : Set E))ᗮ.starProjection (c j)) = quotientLattice S N := by
+  let S_sub := Submodule.span ℝ (S : Set E)
+  refine le_antisymm
+    (Submodule.span_le.mpr (Set.range_subset_iff.mpr fun j => ⟨c j, hc_mem j, rfl⟩)) ?_
+  change N.map (S_subᗮ.starProjection.toLinearMap.restrictScalars ℤ) ≤ _
+  rw [← hs_sp, Submodule.map_span, Submodule.span_le]
+  rintro _ ⟨_, ⟨i, rfl⟩, rfl⟩
+  rcases hs_mem i with hiS | ⟨j, hij⟩
+  · have hp : S_subᗮ.starProjection (s i) = 0 :=
+      Submodule.starProjection_orthogonal_apply_eq_zero (Submodule.subset_span hiS)
+    exact hp ▸ Submodule.zero_mem _
+  · rw [hij]
+    exact Submodule.subset_span ⟨j, rfl⟩
 
 end FiltrationAndQuotient
 
