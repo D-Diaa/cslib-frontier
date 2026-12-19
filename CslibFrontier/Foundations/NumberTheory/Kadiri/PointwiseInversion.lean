@@ -9,7 +9,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import Mathlib.Analysis.Calculus.ContDiff.Defs
+public import Mathlib.Analysis.Calculus.FDeriv.Defs
 public import Mathlib.Analysis.SpecialFunctions.Exp
 public import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 
@@ -25,23 +25,26 @@ This module provides the concrete downstream consumer of
 from `CslibFrontier/Foundations/Analysis/LaplaceTransform/BilateralInversion.lean`: the
 single-point truncated vertical-line inverse Laplace identity
 `Cslib.NumberTheory.Kadiri.kadiri_thm_3_1_q1_pointwise_inversion` at `y = Real.log n` (`1 ≤ n`)
-along the negative contour line `σ = -(1 + a)` (`0 < a < b`), for `C¹` test functions `φ : ℝ → ℂ`
-whose strip shift `x ↦ φ x * Complex.exp (x / 2)` decays as
+along the negative contour line `σ = -(1 + a)` (`0 < 1 + a + b`, `a < b`), for differentiable
+test functions `φ : ℝ → ℂ` whose strip shift `x ↦ φ x * Complex.exp (x / 2)` decays as
 `O(Real.exp (-(1 / 2 + b) * |x|))` at `cocompact ℝ`.
 
 Adapted from `KadiriEq11Reduction.lean`, `KadiriSupport.lean`, and `KadiriEq12Foundations.lean`
 in the `IEANTN` directory of `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0) as unregistered intermediate
-infrastructure (`-- upstream: candidate`): the redundant `0 < b` hypothesis is omitted since
-`0 < a < b` implies `0 < b`, and the quantitative finite-window Eq. 11 estimate and full contour
-reduction remain separate follow-up work.
+infrastructure (`-- upstream: candidate`): the over-strong `ContDiff ℝ 1 φ` and `0 < a`
+hypotheses from the outer contour setup are weakened to `Differentiable ℝ φ` and
+`0 < 1 + a + b` (`-(1 + b) < a < b`), and the quantitative finite-window Eq. (11) estimate,
+full contour reduction, broader Mellin-inversion consumers, and source-checked result
+registration are tracked in `#18552`.
 
 ## Main results
 
 * `Cslib.NumberTheory.Kadiri.kadiri_thm_3_1_q1_pointwise_inversion`: pointwise `T → ∞`
   convergence of the symmetric truncated Mellin-line integral
   `(2π)⁻¹ ∫_{-T}^T Φ(-(1 + a) + t * I) * n ^ (-(1 + a) + t * I) dt` to `φ (Real.log n)` for
-  every integer `1 ≤ n` when `φ` is `C¹` with exponential strip decay.
+  every integer `1 ≤ n` when `φ` is differentiable with exponential strip decay (`0 < 1 + a + b`,
+  `a < b`).
 -/
 
 public section
@@ -66,17 +69,17 @@ private lemma integrable_exp_neg_mul_abs {c : ℝ} (hc : 0 < c) :
   exact hloc.integrable_of_isBigO_atTop_of_norm_isNegInvariant hsymm ho
     ⟨Set.Ioi 0, Filter.Ioi_mem_atTop 0, exp_neg_integrableOn_Ioi 0 hc⟩
 
-private lemma kadiri_laplace_source_integrable_of_decay {φ : ℝ → ℂ} (hφ : ContDiff ℝ 1 φ)
+private lemma kadiri_laplace_source_integrable_of_decay {φ : ℝ → ℂ} (hφ : Differentiable ℝ φ)
     {b : ℝ}
     (hφ_decay : (fun x : ℝ => φ x * Complex.exp ((x : ℂ) / 2))
       =O[Filter.cocompact ℝ] fun x : ℝ => Real.exp (-(1 / 2 + b) * |x|))
-    {a : ℝ} (ha : 0 < a) (hab : a < b) :
+    {a : ℝ} (hab' : 0 < 1 + a + b) (hab : a < b) :
     Integrable (fun y : ℝ => Complex.exp (-((-(1 + a) : ℝ) : ℂ) * (y : ℂ)) * φ y) := by
   let g : ℝ → ℂ := fun y => Complex.exp (-((-(1 + a) : ℝ) : ℂ) * (y : ℂ)) * φ y
   have hg_loc : LocallyIntegrable g volume :=
     ((Complex.continuous_exp.comp (by fun_prop)).mul hφ.continuous).locallyIntegrable
   let c : ℝ := min (b - a) (1 + a + b)
-  have hc : 0 < c := lt_min (sub_pos.mpr hab) (by linarith)
+  have hc : 0 < c := lt_min (sub_pos.mpr hab) hab'
   obtain ⟨C, hC⟩ := hφ_decay.bound
   have hbig : g =O[Filter.cocompact ℝ] fun y : ℝ => Real.exp (-c * |y|) :=
     Asymptotics.IsBigO.of_bound (max C 0) (hC.mono fun y hy => by
@@ -105,20 +108,20 @@ private lemma kadiri_laplace_source_integrable_of_decay {φ : ℝ → ℂ} (hφ 
   exact hg_loc.integrable_of_isBigO_cocompact hbig
     ((integrable_exp_neg_mul_abs hc).integrableAtFilter _)
 
-private lemma kadiri_weighted_source_differentiable {φ : ℝ → ℂ} (hφ : ContDiff ℝ 1 φ)
+private lemma kadiri_weighted_source_differentiable {φ : ℝ → ℂ} (hφ : Differentiable ℝ φ)
     {a : ℝ} :
     Differentiable ℝ (fun y : ℝ => Complex.exp (-((-(1 + a) : ℝ) : ℂ) * (y : ℂ)) * φ y) :=
-  ((Complex.ofRealCLM.differentiable.const_mul (-((-(1 + a) : ℝ) : ℂ))).cexp).mul
-    (hφ.differentiable one_ne_zero)
+  ((Complex.ofRealCLM.differentiable.const_mul (-((-(1 + a) : ℝ) : ℂ))).cexp).mul hφ
 
 /-- Single-point truncated vertical-line inverse Laplace identity at `y = Real.log n` for
-`1 ≤ n` along `σ = -(1 + a)` (`0 < a < b`), for `C¹` functions `φ` with exponential strip decay.
-Discharges the pointwise inversion input for Kadiri's eq. (11) contour reduction. -/
-theorem kadiri_thm_3_1_q1_pointwise_inversion {φ : ℝ → ℂ} (hφ : ContDiff ℝ 1 φ)
+`1 ≤ n` along `σ = -(1 + a)` (`0 < 1 + a + b`, `a < b`), for differentiable functions `φ` with
+exponential strip decay. Discharges the pointwise inversion input for Kadiri's eq. (11) contour
+reduction (tracked in `#18552`). -/
+theorem kadiri_thm_3_1_q1_pointwise_inversion {φ : ℝ → ℂ} (hφ : Differentiable ℝ φ)
     {b : ℝ}
     (hφ_decay : (fun x : ℝ => φ x * Complex.exp ((x : ℂ) / 2))
       =O[Filter.cocompact ℝ] fun x : ℝ => Real.exp (-(1 / 2 + b) * |x|))
-    {a : ℝ} (ha : 0 < a) (hab : a < b) :
+    {a : ℝ} (hab' : 0 < 1 + a + b) (hab : a < b) :
     ∀ n : ℕ, 1 ≤ n →
       let Φ : ℂ → ℂ := fun s => ∫ y, φ y * Complex.exp (-s * (y : ℂ)) ∂volume
       Tendsto
@@ -131,12 +134,12 @@ theorem kadiri_thm_3_1_q1_pointwise_inversion {φ : ℝ → ℂ} (hφ : ContDiff
   intro n hn Φ
   have hx : (0 : ℝ) < (n : ℝ) := by exact_mod_cast hn
   let g : ℝ → ℂ := fun y => Complex.exp (-((-(1 + a) : ℝ) : ℂ) * (y : ℂ)) * φ y
-  have hg_int : Integrable g := kadiri_laplace_source_integrable_of_decay hφ hφ_decay ha hab
+  have hg_int : Integrable g := kadiri_laplace_source_integrable_of_decay hφ hφ_decay hab' hab
   have hgdiff : Differentiable ℝ g := kadiri_weighted_source_differentiable hφ
   have hq : IntervalIntegrable
       (fun u : ℝ => u⁻¹ • (g (Real.log (n : ℝ) - u) - g (Real.log (n : ℝ))))
       volume (-1 : ℝ) 1 :=
-    intervalIntegrable_local_quotient_of_differentiableAt (E := ℂ) zero_lt_one
+    intervalIntegrable_local_quotient_of_differentiableAt (E := ℂ) zero_le_one
       hgdiff.continuous.continuousOn hgdiff.differentiableAt
   have hmaster := laplaceInvCpowTrunc_tendsto_of_integrable_local_quotient (E := ℂ)
     (-(1 + a)) φ hx zero_lt_one
@@ -166,8 +169,7 @@ private example :
               ((2 : ℕ) : ℂ) ^ ((-(1 + (1 / 2 : ℝ) : ℝ) : ℂ) + (t : ℂ) * I))
       atTop (𝓝 (φ (Real.log (2 : ℕ)))) := by
   intro φ Φ
-  have hφ : ContDiff ℝ 1 φ :=
-    (Complex.ofRealCLM.contDiff.pow 2).neg.cexp
+  have hφ : Differentiable ℝ φ := by fun_prop
   have hφ_decay : (fun x : ℝ => φ x * Complex.exp ((x : ℂ) / 2))
       =O[Filter.cocompact ℝ] fun x : ℝ => Real.exp (-(1 / 2 + 1) * |x|) := by
     refine Asymptotics.IsBigO.of_bound 1 ?_

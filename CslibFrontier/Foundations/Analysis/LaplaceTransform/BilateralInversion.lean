@@ -49,7 +49,7 @@ Adapted from `LaplaceInversion.lean` in `AlexKontorovich/PrimeNumberTheoremAnd`
 ## Main results
 
 * `Cslib.ForMathlib.LaplaceTransform.intervalIntegrable_local_quotient_of_differentiableAt`:
-  local interval integrability of `u ↦ u⁻¹ • (f (x₀ - u) - f x₀)` on `(-R, R)` (`0 < R`) when `f`
+  local interval integrability of `u ↦ u⁻¹ • (f (x₀ - u) - f x₀)` on `(-R, R)` (`0 ≤ R`) when `f`
   is continuous on `[x₀ - R, x₀ + R]` and differentiable at `x₀`.
 * `Cslib.ForMathlib.LaplaceTransform.laplaceInvCpowTrunc_tendsto_of_integrable_local_quotient`:
   unconditional `L¹` and Dini-type Mellin-variable inversion step
@@ -70,20 +70,22 @@ public section
 
 namespace Cslib.ForMathlib.LaplaceTransform
 
-open Real Complex MeasureTheory Filter FourierTransform
+open Real Complex MeasureTheory Filter
 open Cslib.ForMathlib.Analysis
 open scoped FourierTransform Topology
 
 noncomputable section
 
-/-- Local interval integrability of `u ↦ u⁻¹ • (f (x₀ - u) - f x₀)` on `(-R, R)` (`0 < R`) when
+/-- Local interval integrability of `u ↦ u⁻¹ • (f (x₀ - u) - f x₀)` on `(-R, R)` (`0 ≤ R`) when
 `f` is continuous on `[x₀ - R, x₀ + R]` and differentiable at `x₀`. -/
 theorem intervalIntegrable_local_quotient_of_differentiableAt
     {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
-    {f : ℝ → E} {x₀ R : ℝ} (hR : 0 < R)
+    {f : ℝ → E} {x₀ R : ℝ} (hR : 0 ≤ R)
     (hf_cont : ContinuousOn f (Set.Icc (x₀ - R) (x₀ + R)))
     (hf_diff : DifferentiableAt ℝ f x₀) :
     IntervalIntegrable (fun u : ℝ => u⁻¹ • (f (x₀ - u) - f x₀)) volume (-R) R := by
+  rcases hR.eq_or_lt with rfl | hR
+  · simp
   let g : ℝ → E := fun y => f (x₀ - y)
   have hg_cont : ContinuousOn g (Set.Icc (-R) R) :=
     hf_cont.comp (continuousOn_const.sub continuousOn_id) fun y hy =>
@@ -146,18 +148,6 @@ private theorem laplaceTransformBilateral_eq_fourier (f : ℝ → E) (s : ℂ) :
           rw [Real.inner_apply]
           push_cast
           field_simp [h2pi]
-
-/-- Continuity of `laplaceTransformBilateral f` along the vertical line `t ↦ sigma + t * I`,
-under integrability of the exponentially weighted function `y ↦ exp (-sigma * y) • f y`. -/
-private theorem continuous_laplaceTransformBilateral_verticalLine
-    {f : ℝ → E} {sigma : ℝ}
-    (hf : Integrable (fun y : ℝ => Complex.exp (-(sigma : ℂ) * (y : ℂ)) • f y)) :
-    Continuous (fun t : ℝ => laplaceTransformBilateral f ((sigma : ℂ) + (t : ℂ) * I)) := by
-  have hcont : Continuous (𝓕 (fun y : ℝ => Complex.exp (-(sigma : ℂ) * (y : ℂ)) • f y)) :=
-    VectorFourier.fourierIntegral_continuous Real.continuous_fourierChar
-      (innerSL ℝ).continuous₂ hf
-  refine (hcont.comp (continuous_id.div_const (2 * π))).congr fun t => ?_
-  simp [laplaceTransformBilateral_eq_fourier]
 
 /-- Exact finite-height bridge: the truncated vertical-line inversion integral of
 `laplaceTransformBilateral f` equals `exp (sigma * x) • fourierInvTrunc (𝓕 g) x T` for
@@ -243,10 +233,9 @@ end
 -- Non-vacuity check at `sigma = 1`, `x = Real.exp 1`, `f y = exp y * 1_{[0, 2]}(y)`.
 private example :
     let f : ℝ → ℂ := fun y => Complex.exp (y : ℂ) * (Set.Icc (0 : ℝ) 2).indicator (fun _ => 1) y
-    Continuous (fun t : ℝ => laplaceTransformBilateral f ((1 : ℝ) + (t : ℂ) * I)) ∧
-      Tendsto
-        (fun T : ℝ => laplaceInvCpowTrunc 1 (laplaceTransformBilateral f) (Real.exp 1) T)
-        atTop (𝓝 (f (Real.log (Real.exp 1)))) := by
+    Tendsto
+      (fun T : ℝ => laplaceInvCpowTrunc 1 (laplaceTransformBilateral f) (Real.exp 1) T)
+      atTop (𝓝 (f (Real.log (Real.exp 1)))) := by
   intro f
   have hwt : ∀ y : ℝ, Complex.exp (-(1 : ℂ) * (y : ℂ)) • f y =
       (Set.Icc (0 : ℝ) 2).indicator (fun _ => (1 : ℂ)) y := fun y => by
@@ -270,9 +259,8 @@ private example :
     rw [Complex.ofReal_one, hwt, hwt, Real.log_exp,
       Set.indicator_of_mem (⟨by linarith, by linarith⟩ : 1 - u ∈ Set.Icc (0 : ℝ) 2),
       Set.indicator_of_mem (by norm_num : (1 : ℝ) ∈ Set.Icc (0 : ℝ) 2), sub_self, smul_zero]
-  exact ⟨continuous_laplaceTransformBilateral_verticalLine hg,
-    laplaceInvCpowTrunc_tendsto_of_integrable_local_quotient
-      1 f (Real.exp_pos 1) (by norm_num) hg hq⟩
+  exact laplaceInvCpowTrunc_tendsto_of_integrable_local_quotient
+    1 f (Real.exp_pos 1) (by norm_num) hg hq
 
 end
 
