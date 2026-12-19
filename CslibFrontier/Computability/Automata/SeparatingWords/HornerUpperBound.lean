@@ -598,7 +598,7 @@ private theorem exists_pos_div_log_le_prod_primesLE_one_sub_inv :
   exact Real.exp_le_exp.mpr (by linarith)
 
 open Cslib.ForMathlib.NumberTheory
-  (totient_real_eq_mul_prod_factors card_primeFactors_gt_le one_sub_inv_le_prod_primeFactors_gt
+  (totient_real_eq_mul_prod_factors one_sub_inv_le_prod_primeFactors_gt
     log_log_pos_of_three_le)
 
 private theorem totient_ge_large :

@@ -87,10 +87,11 @@ the kernel, so the full computational reduction remains open in `#16720`.
   `D_{ℤⁿ, q √(α² + s²)} mod q` (or `D_{ℤⁿ, √2 q α} mod q` when `s = α`), sharper by a factor
   of `4` than [BrakerskiLangloisPeikertRegevStehle2013]'s `16 * ε` bound (same `ε < 1 / 2`
   nontriviality threshold).
-* `Cslib.Crypto.LWE.CompositeNormalForm.distinguishing_advantage_compositeNormalForm` and
-  `Cslib.Crypto.LWE.CompositeNormalForm.distinguishing_advantage_compositeNormalForm_self`:
-  advantage reduction `(|advNormal| - 2 * ε) / 4 ≤ |advReduced|` (sharper than BLPRS13's
-  `(|advNormal| - 8 * ε) / 4`).
+* `Cslib.Crypto.LWE.CompositeNormalForm.distinguishing_advantage_compositeNormalFormKernel` and
+  `Cslib.Crypto.LWE.CompositeNormalForm.distinguishing_advantage_compositeNormalFormKernel_self`:
+  idealized (`noncomputable`) information-theoretic advantage steps toward `#16720`
+  `(|advNormal| - 2 * ε) / 4 ≤ |advReduced|` (sharper than BLPRS13's
+  `(|advNormal| - 8 * ε) / 4`, without a concrete sampler or `IsPPT`/runtime witnesses).
 
 ## References
 
@@ -497,10 +498,11 @@ section CompositeNormalFormKernelAndTheorem
   (Cslib.Probability.PMF.uniformOfFintype (Fin m₀ → Fin n → ZMod q)).toOuterMeasure
     {A | extractInvertibleSubmatrix m₀ n q A = none}
 
-/-- The BLPRS13 composite-modulus LWE normal-form transformation kernel
-([BrakerskiLangloisPeikertRegevStehle2013], Lemma 2.12, pp. 7–8). Aborts with `Sum.inl ()` if
-`extractInvertibleSubmatrix` fails, and otherwise samples `w ← D_{q⁻¹ ℤⁿ, s, rep(bbar)}`
-to transform the `m'` remaining samples into `Sum.inr`. -/
+/-- Idealized (`noncomputable`) composite-modulus LWE normal-form transformation kernel toward
+`#16720` (after [BrakerskiLangloisPeikertRegevStehle2013], Lemma 2.12, pp. 7–8; idealized measure
+using `ZLattice.discreteGaussian` and `Abar⁻¹` without a concrete sampler or `IsPPT`/runtime
+witness). Aborts with `Sum.inl ()` if `extractInvertibleSubmatrix` fails, and otherwise samples
+`w ← D_{q⁻¹ ℤⁿ, s, rep(bbar)}` to transform the `m'` remaining samples into `Sum.inr`. -/
 @[expose] noncomputable def compositeNormalFormKernel {m₀ m' n q : ℕ} (s : ℝ) (hs : 0 < s)
     (samples : Fin (m₀ + m') → (Fin n → ZMod q) × UnitAddCircle) :
     Measure (Unit ⊕ (Fin m' → (Fin n → ZMod q) × UnitAddCircle)) :=
@@ -756,9 +758,11 @@ private lemma unif_good_branch_eq {m₀ m' n q : ℕ} [NeZero q] (s : ℝ) (hs :
   rw [Measure.bind_apply MeasurableSet.univ hκ.aemeasurable]
   simp
 
-/-- Exact uniform preservation for the composite normal-form kernel
-([BrakerskiLangloisPeikertRegevStehle2013], Lemma 2.12, pp. 7–8): conditioned on non-abort,
-the output distribution on uniform inputs is exactly `Measure.pi (fun _ ↦ unifTorusMeasure n q)`. -/
+/-- Idealized (`noncomputable`) distributional uniform-preservation step toward `#16720`
+(after [BrakerskiLangloisPeikertRegevStehle2013], Lemma 2.12, pp. 7–8; uniform case without a
+concrete Gaussian sampler or `IsPPT`/runtime certificate): conditioned on non-abort, pushing
+uniform samples through `compositeNormalFormKernel` yields
+`Measure.pi (fun _ ↦ unifTorusMeasure n q)`. -/
 theorem bind_compositeNormalFormKernel_unif {m₀ m' n q : ℕ} [NeZero q] (s : ℝ) (hs : 0 < s) :
     (Measure.pi fun _ : Fin (m₀ + m') ↦ unifTorusMeasure n q).bind
         (compositeNormalFormKernel (m₀ := m₀) (m' := m') s hs) =
@@ -950,13 +954,15 @@ private lemma discreteGaussian_width_eq {n : ℕ} (L : Submodule ℤ (EuclideanS
   subst h
   rfl
 
-/-- BLPRS13 Composite-Modulus LWE Normal Form ([BrakerskiLangloisPeikertRegevStehle2013],
-Lemma 2.12, pp. 7–8): running `compositeNormalFormKernel` on `m₀ + m'` torus-LWE samples with
-arbitrary fixed secret `secret` and any noise width `α : ℝ` produces an output within Mathlib
-full-L¹ total variation distance `(1 - abortProb) * (4 * ε)` of the mixture that aborts with
-probability `abortProb` and otherwise outputs `m'` LWE samples with secret distributed as
-`D_{ℤⁿ, q √(α² + s²)} mod q` (sharper by a factor of `4` than BLPRS13's `16 * ε` bound,
-matching its `ε < 1 / 2` nontriviality threshold). -/
+/-- Idealized (`noncomputable`) distributional normal-form step toward `#16720` (after
+[BrakerskiLangloisPeikertRegevStehle2013], Lemma 2.12, pp. 7–8; fixed-secret LWE case without a
+concrete sampler, `IsPPT`/runtime certificate, or asymptotic `DecisionLWE` game): running
+`compositeNormalFormKernel` on `m₀ + m'` torus-LWE samples with arbitrary fixed secret `secret`
+and any noise width `α : ℝ` produces an output within Mathlib full-L¹ total variation distance
+`(1 - abortProb) * (4 * ε)` of the mixture that aborts with probability `abortProb` and
+otherwise outputs `m'` LWE samples with secret distributed as `D_{ℤⁿ, q √(α² + s²)} mod q`
+(sharper by a factor of `4` than BLPRS13's `16 * ε` bound, matching its `ε < 1 / 2`
+nontriviality threshold). -/
 theorem tvDist_bind_compositeNormalFormKernel_lwe_le {m₀ m' n q : ℕ} [NeZero q]
     (secret : Fin n → ZMod q) (α s ε : ℝ)
     (hs : 0 < s) (hε : 0 < ε)
@@ -1030,9 +1036,10 @@ theorem tvDist_bind_compositeNormalFormKernel_lwe_le {m₀ m' n q : ℕ} [NeZero
     ((tvDist_bind_left_le _ _ κ (measurable_of_countable _)).trans hμL_tv)
     (hc_real ▸ c.coe_nonneg)
 
-/-- Self-parameter specialization (`s = α`, requiring `0 < α`) of
-`tvDist_bind_compositeNormalFormKernel_lwe_le`, yielding secret law `D_{ℤⁿ, √2 q α} mod q`
-([BrakerskiLangloisPeikertRegevStehle2013], Lemma 2.12, p. 8). -/
+/-- Idealized (`noncomputable`) distributional step toward `#16720` (after
+[BrakerskiLangloisPeikertRegevStehle2013], Lemma 2.12, p. 8; self-parameter specialization
+`s = α` with `0 < α` of `tvDist_bind_compositeNormalFormKernel_lwe_le`, without a concrete
+sampler or `IsPPT`/runtime certificate), yielding secret law `D_{ℤⁿ, √2 q α} mod q`. -/
 theorem tvDist_bind_compositeNormalFormKernel_lwe_self_le {m₀ m' n q : ℕ} [NeZero q]
     (secret : Fin n → ZMod q) (α ε : ℝ)
     (hα : 0 < α) (hε : 0 < ε)
@@ -1084,13 +1091,14 @@ private lemma integral_abort_good_mixture {m₀ m' n q : ℕ} [NeZero q]
   simp only [D_opt, Sum.elim_inl, Sum.elim_inr, smul_eq_mul, mul_zero, zero_add]
   ennreal_to_real
 
-/-- Distinguishing-advantage reduction for composite-modulus LWE normal form
-([BrakerskiLangloisPeikertRegevStehle2013], Lemma 2.12, pp. 7–8): for any measurable
-`[0, 1]`-valued distinguisher `D` against `lweSecretMixture` (`D_{ℤⁿ, q √(α² + s²)} mod q`)
-vs uniform and any noise width `α : ℝ`, running `D` on non-abort outputs (`0` on abort)
-preserves advantage up to `(|advNormal| - 2 * ε) / 4` (sharper than BLPRS13's
-`(|advNormal| - 8 * ε) / 4`). -/
-theorem distinguishing_advantage_compositeNormalForm {m₀ m' n q : ℕ} [NeZero q]
+/-- Idealized (`noncomputable`) information-theoretic distinguishing-advantage step toward
+`#16720` (after [BrakerskiLangloisPeikertRegevStehle2013], Lemma 2.12, pp. 7–8; over an
+arbitrary measurable distinguisher and `compositeNormalFormKernel` without a concrete sampler,
+`IsPPT`/runtime certificate, or asymptotic reduction): for any measurable `[0, 1]`-valued
+distinguisher `D` against `lweSecretMixture` (`D_{ℤⁿ, q √(α² + s²)} mod q`) vs uniform and any
+noise width `α : ℝ`, running `D` on non-abort outputs (`0` on abort) preserves advantage up to
+`(|advNormal| - 2 * ε) / 4` (sharper than BLPRS13's `(|advNormal| - 8 * ε) / 4`). -/
+theorem distinguishing_advantage_compositeNormalFormKernel {m₀ m' n q : ℕ} [NeZero q]
     (hq : 25 ≤ q) (hm₀ : blprsPrefixLen n q ≤ m₀)
     (secret : Fin n → ZMod q) (α s ε : ℝ)
     (hs : 0 < s) (hε : 0 < ε)
@@ -1144,9 +1152,11 @@ theorem distinguishing_advantage_compositeNormalForm {m₀ m' n q : ℕ} [NeZero
   · exact (by linarith : (|∫ y, D y ∂μTarget - ∫ y, D y ∂μUnif'| - 2 * ε) / 4 ≤ 0).trans
       (abs_nonneg _)
 
-/-- Self-parameter specialization (`s = α`, requiring `0 < α`) of
-`distinguishing_advantage_compositeNormalForm`. -/
-theorem distinguishing_advantage_compositeNormalForm_self {m₀ m' n q : ℕ} [NeZero q]
+/-- Idealized (`noncomputable`) information-theoretic distinguishing-advantage step toward
+`#16720` (after [BrakerskiLangloisPeikertRegevStehle2013], Lemma 2.12, p. 8; self-parameter
+specialization `s = α` with `0 < α` of `distinguishing_advantage_compositeNormalFormKernel`,
+without a concrete sampler or `IsPPT`/runtime certificate). -/
+theorem distinguishing_advantage_compositeNormalFormKernel_self {m₀ m' n q : ℕ} [NeZero q]
     (hq : 25 ≤ q) (hm₀ : blprsPrefixLen n q ≤ m₀)
     (secret : Fin n → ZMod q) (α ε : ℝ)
     (hα : 0 < α) (hε : 0 < ε)
@@ -1167,7 +1177,7 @@ theorem distinguishing_advantage_compositeNormalForm_self {m₀ m' n q : ℕ} [N
         ∫ o, D_opt o ∂((Measure.pi fun _ : Fin (m₀ + m') ↦ unifTorusMeasure n q).bind
           (compositeNormalFormKernel (m₀ := m₀) (m' := m') α hα))| := by
   simpa only [normalFormSecretPMF_self_eq hα] using
-    distinguishing_advantage_compositeNormalForm (m₀ := m₀) (m' := m') hq hm₀
+    distinguishing_advantage_compositeNormalFormKernel (m₀ := m₀) (m' := m') hq hm₀
       secret α α ε hα hε hη D hD_meas hD01
 
 section Examples
@@ -1204,7 +1214,7 @@ private example (m' : ℕ) (secret : Fin 2 → ZMod 30) (α s : ℝ) (hs : 0 < s
   have hsm := (smoothingParameter_gridLattice_le 2 30 (ε := 1 / 64) (by norm_num)).trans
     (by convert hη using 3; norm_num)
   simpa only [show (2 : ℝ) * (1 / 64) = 1 / 32 by norm_num, Nat.cast_ofNat] using
-    distinguishing_advantage_compositeNormalForm (m₀ := 40) (m' := m') (n := 2) (q := 30)
+    distinguishing_advantage_compositeNormalFormKernel (m₀ := 40) (m' := m') (n := 2) (q := 30)
       (by norm_num) blprsPrefixLen_2_30_le secret α s (1 / 64) hs
       (by norm_num) hsm D hD_meas hD01
 

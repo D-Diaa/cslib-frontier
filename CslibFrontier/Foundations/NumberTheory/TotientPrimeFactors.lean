@@ -33,7 +33,6 @@ prime-factor reciprocal products:
   `ζ(2) = π² / 6`.
 * `Cslib.ForMathlib.NumberTheory.totient_real_eq_mul_prod_factors`: real-valued Euler product
   `(Nat.totient q : ℝ) = q * ∏ p ∈ q.primeFactors, (1 - (p : ℝ)⁻¹)`.
-* `Cslib.ForMathlib.NumberTheory.card_primeFactors_gt_le`: bound `#{p ∣ q : p > y} ≤ ln q / ln y`.
 * `Cslib.ForMathlib.NumberTheory.one_sub_inv_le_prod_primeFactors_gt`: large-prime product bound
   `1 - c⁻¹ ≤ ∏ p ∈ q.primeFactors.filter (¬ (p ≤ ln q)), (1 - p⁻¹)` for `c ≤ ln ln q`.
 * `Cslib.ForMathlib.NumberTheory.inv_four_log_log_le_totient_div`: for every `q ≥ 25`,
@@ -114,7 +113,7 @@ theorem log_log_pos_of_three_le {q : ℕ} (hq : 3 ≤ q) :
     by linarith [Real.exp_one_lt_d9, (show (3 : ℝ) ≤ q by exact_mod_cast hq)]
 
 /-- For `q > 0` and `y > 1`, at most `ln q / ln y` prime factors of `q` exceed `y`. -/
-theorem card_primeFactors_gt_le {q : ℕ} (hq : 0 < q) {y : ℝ} (hy : 1 < y) :
+private theorem card_primeFactors_gt_le {q : ℕ} (hq : 0 < q) {y : ℝ} (hy : 1 < y) :
     ((q.primeFactors.filter fun p : ℕ ↦ ¬ ((p : ℝ) ≤ y)).card : ℝ) ≤ Real.log q / Real.log y := by
   classical
   set S₂ := q.primeFactors.filter fun p : ℕ ↦ ¬ ((p : ℝ) ≤ y)
