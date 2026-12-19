@@ -581,14 +581,14 @@ private lemma fourier_conj_memLp_and_bound {V : Type*} [NormedAddCommGroup V]
   have : Fact (1 ≤ ENNReal.ofReal q) := ⟨by simpa using ENNReal.ofReal_le_ofReal hq1.le⟩
   let fp : Lp ℂ (ENNReal.ofReal p) (volume : Measure V) := hfp.toLp (f : V → ℂ)
   have h_ae_in : (fp : V → ℂ) =ᵐ[volume] (f : V → ℂ) := hfp.coeFn_toLp
-  have h_ae_out : (becknerFourierNDCLM V hp2.le hpq fp : V → ℂ) =ᵐ[volume]
+  have h_ae_out : (becknerFourierNDCLM V p q fp : V → ℂ) =ᵐ[volume]
       ((𝓕 f : Lp ℂ 2 volume) : V → ℂ) :=
     becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_two V hp2.le hpq f fp h_ae_in.symm
-  refine ⟨(Lp.memLp (becknerFourierNDCLM V hp2.le hpq fp)).ae_eq h_ae_out, ?_⟩
+  refine ⟨(Lp.memLp (becknerFourierNDCLM V p q fp)).ae_eq h_ae_out, ?_⟩
   have h_ineq := eLpNorm_becknerFourierNDCLM_le V hp2.le hpq fp
   rw [eLpNorm_congr_ae h_ae_out, eLpNorm_congr_ae h_ae_in] at h_ineq
   have _ : eLpNorm (f : V → ℂ) (ENNReal.ofReal p) volume ≠ ⊤ := hfp.eLpNorm_lt_top.ne
-  have _ : 0 ≤ becknerConst p ^ Module.finrank ℝ V := pow_nonneg (becknerConst_nonneg p) _
+  have _ : 0 ≤ becknerConst p ^ Module.finrank ℝ V := pow_nonneg (becknerConst_pos hp1).le _
   ennreal_to_real using h_ineq
 
 /-- **Continuous Białynicki-Birula–Mycielski entropic uncertainty inequality** on any

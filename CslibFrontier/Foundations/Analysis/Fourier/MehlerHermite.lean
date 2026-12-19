@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Fourier.MehlerPoly
 public import Mathlib.MeasureTheory.Function.LpSpace.Basic
+public import Mathlib.Probability.Distributions.Gaussian.Real
 
 import CslibFrontier.Foundations.Probability.Gaussian.PolynomialDense
 import CslibFrontier.Tactic.ENNRealToReal
@@ -24,20 +25,20 @@ import Mathlib.Tactic.Ring
 This module completes Beckner's Theorem 2 ([Beckner1975], eqs. `[7]`–`[8]`, p. 638) by extending
 the polynomial Mehler contraction `eLpNorm_mehlerOp_poly_le` from `MehlerPoly` via dense
 polynomial approximation to the full `L^p` operator
-`mehlerCLM : L^p(stdGaussian) →L[ℂ] L^q(stdGaussian)` (`1 < p ≤ 2`), and separately proves a
-restricted pointwise integral version (`mehlerCLM_eq_mehlerOp_of_memLp_two` and
-`eLpNorm_mehlerOp_le`) for `g ∈ L^2(stdGaussian)` and `1 < p < 2`.
+`mehlerCLM : L^p(gaussianReal 0 1) →L[ℂ] L^q(gaussianReal 0 1)` (`1 < p ≤ 2`), and separately
+proves a restricted pointwise integral version (`mehlerCLM_eq_mehlerOp_of_memLp_two` and
+`eLpNorm_mehlerOp_le`) for `g ∈ L^2(gaussianReal 0 1)` and `1 < p < 2`.
 
 ## Main results
 
 * `Cslib.ForMathlib.Analysis.Fourier.dense_polyToLpLM`: polynomials are dense in
-  `L^p(stdGaussian)` for `1 ≤ p ≤ 2`.
+  `L^p(gaussianReal 0 1)` for `1 ≤ p ≤ 2`.
 * `Cslib.ForMathlib.Analysis.Fourier.mehlerCLM`, `norm_mehlerCLM_le`, `mehlerCLM_poly`, and
   `eLpNorm_mehlerCLM_le`: the full `L^p` operator version of Beckner's Theorem 2, giving the
-  contraction `L^p(stdGaussian) →L[ℂ] L^q(stdGaussian)` (`1 < p ≤ 2`) extending
+  contraction `L^p(gaussianReal 0 1) →L[ℂ] L^q(gaussianReal 0 1)` (`1 < p ≤ 2`) extending
   `mehlerOp (I * √(p - 1))` from polynomials.
 * `Cslib.ForMathlib.Analysis.Fourier.mehlerCLM_eq_mehlerOp_of_memLp_two` and
-  `eLpNorm_mehlerOp_le`: restricted pointwise integral version (`g ∈ L^2(stdGaussian)`,
+  `eLpNorm_mehlerOp_le`: restricted pointwise integral version (`g ∈ L^2(gaussianReal 0 1)`,
   `1 < p < 2`, strictly stronger than `L^p` for `p < 2`), where the extension agrees a.e. with
   the pointwise Mehler integral `mehlerOp`.
 
@@ -49,10 +50,10 @@ restricted pointwise integral version (`mehlerCLM_eq_mehlerOp_of_memLp_two` and
 
 public section
 
-namespace Cslib.ForMathlib.Analysis.Fourier
-
 open MeasureTheory Complex Real ProbabilityTheory Filter
 open scoped ENNReal Finset NNReal Polynomial Topology
+
+namespace Cslib.ForMathlib.Analysis.Fourier
 
 section MehlerExtension
 
@@ -76,44 +77,44 @@ private lemma eval_ofRealPoly (q : ℝ[X]) (y : ℝ) :
     (ofRealPoly q).eval (y : ℂ) = ((q.eval y : ℝ) : ℂ) := by
   simp [ofRealPoly, Polynomial.eval_eq_sum_range]
 
-/-- Linear embedding of complex polynomials into `L^p(stdGaussian)` for `1 ≤ p`. -/
+/-- Linear map from complex polynomials into `L^p(gaussianReal 0 1)` for `1 ≤ p`. -/
 noncomputable def polyToLpLM (p : ℝ) (hp1 : 1 ≤ p) :
-    ℂ[X] →ₗ[ℂ] Lp ℂ (ENNReal.ofReal p) stdGaussian where
-  toFun P := (memLp_poly_stdGaussian P (by positivity)).toLp (fun y : ℝ => P.eval (y : ℂ))
+    ℂ[X] →ₗ[ℂ] Lp ℂ (ENNReal.ofReal p) (gaussianReal 0 1) where
+  toFun P := (memLp_poly_gaussianReal P (by positivity)).toLp (fun y : ℝ => P.eval (y : ℂ))
   map_add' P Q := by
     apply Lp.ext
-    filter_upwards [(memLp_poly_stdGaussian (P + Q) (by positivity)).coeFn_toLp,
-      Lp.coeFn_add ((memLp_poly_stdGaussian P (by positivity)).toLp (fun y : ℝ => P.eval (y : ℂ)))
-        ((memLp_poly_stdGaussian Q (by positivity)).toLp (fun y : ℝ => Q.eval (y : ℂ))),
-      (memLp_poly_stdGaussian P (by positivity)).coeFn_toLp,
-      (memLp_poly_stdGaussian Q (by positivity)).coeFn_toLp] with x h1 h2 h3 h4
+    filter_upwards [(memLp_poly_gaussianReal (P + Q) (by positivity)).coeFn_toLp,
+      Lp.coeFn_add ((memLp_poly_gaussianReal P (by positivity)).toLp (fun y : ℝ => P.eval (y : ℂ)))
+        ((memLp_poly_gaussianReal Q (by positivity)).toLp (fun y : ℝ => Q.eval (y : ℂ))),
+      (memLp_poly_gaussianReal P (by positivity)).coeFn_toLp,
+      (memLp_poly_gaussianReal Q (by positivity)).coeFn_toLp] with x h1 h2 h3 h4
     rw [h2, Pi.add_apply, h1, h3, h4]
     simp
   map_smul' c P := by
     apply Lp.ext
-    filter_upwards [(memLp_poly_stdGaussian (c • P) (by positivity)).coeFn_toLp,
-      Lp.coeFn_smul c ((memLp_poly_stdGaussian P (by positivity)).toLp
+    filter_upwards [(memLp_poly_gaussianReal (c • P) (by positivity)).coeFn_toLp,
+      Lp.coeFn_smul c ((memLp_poly_gaussianReal P (by positivity)).toLp
         (fun y : ℝ => P.eval (y : ℂ))),
-      (memLp_poly_stdGaussian P (by positivity)).coeFn_toLp] with x h1 h2 h3
+      (memLp_poly_gaussianReal P (by positivity)).coeFn_toLp] with x h1 h2 h3
     dsimp only [RingHom.id_apply]
     rw [h2, Pi.smul_apply, smul_eq_mul, h1, h3]
     simp
 
-/-- The `L^p(stdGaussian)` class `polyToLpLM p hp1 P` agrees a.e. with polynomial evaluation. -/
+/-- The `L^p(gaussianReal 0 1)` class `polyToLpLM p hp1 P` agrees a.e. with polynomial
+evaluation. -/
 theorem coeFn_polyToLpLM {p : ℝ} (hp1 : 1 ≤ p) (P : ℂ[X]) :
-    (polyToLpLM p hp1 P : ℝ → ℂ) =ᵐ[stdGaussian] fun y : ℝ => P.eval (y : ℂ) :=
-  (memLp_poly_stdGaussian P (by positivity)).coeFn_toLp
+    (polyToLpLM p hp1 P : ℝ → ℂ) =ᵐ[gaussianReal 0 1] fun y : ℝ => P.eval (y : ℂ) :=
+  (memLp_poly_gaussianReal P (by positivity)).coeFn_toLp
 
-private lemma dense_real_poly_two (f : ℝ → ℝ) (hf : MemLp f 2 stdGaussian) {ε : ℝ}
+private lemma dense_real_poly_two (f : ℝ → ℝ) (hf : MemLp f 2 (gaussianReal 0 1)) {ε : ℝ}
     (hε : 0 < ε) :
-    ∃ P : ℝ[X], eLpNorm (f - fun x : ℝ => P.eval x) 2 stdGaussian < ENNReal.ofReal ε := by
+    ∃ P : ℝ[X], eLpNorm (f - fun x : ℝ => P.eval x) 2 (gaussianReal 0 1) < ENNReal.ofReal ε := by
   let e₁ : (Fin 1 → ℝ) ≃ᵐ ℝ := MeasurableEquiv.piUnique (fun _ : Fin 1 => ℝ)
   have hmp : MeasurePreserving e₁
-      (Measure.pi fun _ : Fin 1 => ProbabilityTheory.gaussianReal 0 1)
-      (ProbabilityTheory.gaussianReal 0 1) :=
-    measurePreserving_piUnique (fun _ : Fin 1 => ProbabilityTheory.gaussianReal 0 1)
+      (Measure.pi fun _ : Fin 1 => gaussianReal 0 1) (gaussianReal 0 1) :=
+    measurePreserving_piUnique (fun _ : Fin 1 => gaussianReal 0 1)
   have hf_pi : MemLp (f ∘ e₁) 2 (Measure.pi fun _ : Fin 1 => gaussianReal 0 1) :=
-    hf.comp_measurePreserving (by simpa [stdGaussian_eq] using hmp)
+    hf.comp_measurePreserving hmp
   obtain ⟨q, hq⟩ := ProbabilityTheory.exists_eLpNorm_sub_eval_lt_pi_gaussianReal hf_pi
     (ENNReal.ofReal_pos.2 hε)
   refine ⟨toPoly1 q, ?_⟩
@@ -126,26 +127,26 @@ private lemma dense_real_poly_two (f : ℝ → ℝ) (hf : MemLp f 2 stdGaussian)
       have hi : i = default := Fin.eq_zero i
       simp [e₁, hi]
     rw [eval_toPoly1, hz]
-  have hae : AEStronglyMeasurable (f - fun x : ℝ => (toPoly1 q).eval x) stdGaussian :=
+  have hae : AEStronglyMeasurable (f - fun x : ℝ => (toPoly1 q).eval x) (gaussianReal 0 1) :=
     hf.aestronglyMeasurable.sub (toPoly1 q).continuous.aestronglyMeasurable
-  rw [stdGaussian_eq, ← eLpNorm_comp_measurePreserving (by simpa [stdGaussian_eq] using hae) hmp,
-    hcomp]
+  rw [← eLpNorm_comp_measurePreserving hae hmp, hcomp]
   exact hq
 
 private lemma coeFn_sub_polyToLpLM {p : ℝ} (hp1 : 1 ≤ p)
-    (g : Lp ℂ (ENNReal.ofReal p) stdGaussian) (P : ℂ[X]) :
-    ⇑(g - polyToLpLM p hp1 P) =ᵐ[stdGaussian] fun z : ℝ => g z - P.eval (z : ℂ) := by
+    (g : Lp ℂ (ENNReal.ofReal p) (gaussianReal 0 1)) (P : ℂ[X]) :
+    ⇑(g - polyToLpLM p hp1 P) =ᵐ[gaussianReal 0 1] fun z : ℝ => g z - P.eval (z : ℂ) := by
   filter_upwards [Lp.coeFn_sub g (polyToLpLM p hp1 P), coeFn_polyToLpLM hp1 P] with z h1 h2
   rw [h1, Pi.sub_apply, h2]
 
 private lemma eLpNorm_poly_sub_simpleFunc_lt {p : ℝ}
-    (s : Lp.simpleFunc ℂ (ENNReal.ofReal p) stdGaussian) {ε : ℝ} (hε : 0 < ε) :
+    (s : Lp.simpleFunc ℂ (ENNReal.ofReal p) (gaussianReal 0 1)) {ε : ℝ} (hε : 0 < ε) :
     ∃ P : ℂ[X],
-      eLpNorm ((s : ℝ → ℂ) - fun z : ℝ => P.eval (z : ℂ)) 2 stdGaussian < ENNReal.ofReal ε := by
+      eLpNorm ((s : ℝ → ℂ) - fun z : ℝ => P.eval (z : ℂ)) 2 (gaussianReal 0 1) <
+        ENNReal.ofReal ε := by
   let s' := Lp.simpleFunc.toSimpleFunc s
   let C : ℝ := (s'.range.sup (fun z : ℂ => ‖z‖₊) : ℝ≥0)
   have hmem_part (f : ℂ → ℝ) (hf_m : Measurable f) (hf_le : ∀ z, |f z| ≤ ‖z‖) :
-      MemLp (fun x => f (s' x)) 2 stdGaussian :=
+      MemLp (fun x => f (s' x)) 2 (gaussianReal 0 1) :=
     MemLp.of_bound (hf_m.comp s'.measurable).aestronglyMeasurable C <| .of_forall fun x =>
       (hf_le _).trans <| NNReal.coe_le_coe.2 <|
         Finset.le_sup (f := fun z : ℂ => ‖z‖₊) (SimpleFunc.mem_range_self s' x)
@@ -155,7 +156,7 @@ private lemma eLpNorm_poly_sub_simpleFunc_lt {p : ℝ}
     (hmem_part Complex.im Complex.continuous_im.measurable Complex.abs_im_le_norm) (half_pos hε)
   let P : ℂ[X] := ofRealPoly q_re + Polynomial.C I * ofRealPoly q_im
   refine ⟨P, ?_⟩
-  have hsplit : ((s : ℝ → ℂ) - fun z : ℝ => P.eval (z : ℂ)) =ᵐ[stdGaussian]
+  have hsplit : ((s : ℝ → ℂ) - fun z : ℝ => P.eval (z : ℂ)) =ᵐ[gaussianReal 0 1]
       (fun z : ℝ => (((s' z).re - q_re.eval z : ℝ) : ℂ)) +
         (fun z : ℝ => I * (((s' z).im - q_im.eval z : ℝ) : ℂ)) :=
     (Lp.simpleFunc.toSimpleFunc_eq_toFun s).symm.mono fun z hz => by
@@ -163,9 +164,9 @@ private lemma eLpNorm_poly_sub_simpleFunc_lt {p : ℝ}
   rw [eLpNorm_congr_ae hsplit]
   refine (eLpNorm_add_le (by norm_num : (1 : ℝ≥0∞) ≤ 2)).trans_lt ?_
   have hbd (c : ℂ) (hc : ‖c‖ = 1) (g : ℂ → ℝ) (hg : Measurable g) (q : ℝ[X])
-      (hq : eLpNorm ((fun z => g (s' z)) - fun z => q.eval z) 2 stdGaussian <
+      (hq : eLpNorm ((fun z => g (s' z)) - fun z => q.eval z) 2 (gaussianReal 0 1) <
         ENNReal.ofReal (ε / 2)) :
-      eLpNorm (fun z : ℝ => c * ((g (s' z) - q.eval z : ℝ) : ℂ)) 2 stdGaussian <
+      eLpNorm (fun z : ℝ => c * ((g (s' z) - q.eval z : ℝ) : ℂ)) 2 (gaussianReal 0 1) <
         ENNReal.ofReal (ε / 2) :=
     (eLpNorm_mono (measurable_const.mul (Complex.continuous_ofReal.measurable.comp
       ((hg.comp s'.measurable).sub q.continuous.measurable))).aestronglyMeasurable
@@ -178,39 +179,40 @@ private lemma eLpNorm_poly_sub_simpleFunc_lt {p : ℝ}
           (hbd I Complex.norm_I _ Complex.continuous_im.measurable _ hq_im)
     _ = ENNReal.ofReal ε := by rw [← ENNReal.ofReal_add (by positivity) (by positivity), add_halves]
 
-/-- Metric form of `dense_polyToLpLM`: every `f ∈ L^p(γ)` with `1 ≤ p ≤ 2` is `ε`-close to the
-image of a polynomial. -/
-theorem exists_polyToLpLM_dist_lt {p : ℝ} (hp1 : 1 ≤ p) (hp2 : p ≤ 2)
-    [Fact (1 ≤ ENNReal.ofReal p)] (f : Lp ℂ (ENNReal.ofReal p) stdGaussian)
+/-- Metric form of `dense_polyToLpLM`: every `f ∈ L^p(gaussianReal 0 1)` with `1 ≤ p ≤ 2` is
+`ε`-close to the image of a polynomial. -/
+private lemma exists_polyToLpLM_dist_lt {p : ℝ} (hp2 : p ≤ 2)
+    [Fact (1 ≤ ENNReal.ofReal p)] (f : Lp ℂ (ENNReal.ofReal p) (gaussianReal 0 1))
     (ε : ℝ) (hε : 0 < ε) :
-    ∃ P : ℂ[X], ‖f - polyToLpLM p hp1 P‖ < ε := by
+    ∃ P : ℂ[X], ‖f - polyToLpLM p (by simpa using (Fact.out : 1 ≤ ENNReal.ofReal p)) P‖ < ε := by
+  have hp1 : 1 ≤ p := by simpa using (Fact.out : 1 ≤ ENNReal.ofReal p)
   obtain ⟨s, hs⟩ := Metric.denseRange_iff.1
-    (Lp.simpleFunc.denseRange (E := ℂ) (p := ENNReal.ofReal p) (μ := stdGaussian)
+    (Lp.simpleFunc.denseRange (E := ℂ) (p := ENNReal.ofReal p) (μ := gaussianReal 0 1)
       ENNReal.ofReal_ne_top) f (ε / 2) (half_pos hε)
   obtain ⟨P, hP⟩ := eLpNorm_poly_sub_simpleFunc_lt s (half_pos hε)
   refine ⟨P, ?_⟩
-  have hle : eLpNorm ⇑((s : Lp ℂ (ENNReal.ofReal p) stdGaussian) - polyToLpLM p hp1 P)
-      (ENNReal.ofReal p) stdGaussian < ENNReal.ofReal (ε / 2) :=
+  have hle : eLpNorm ⇑((s : Lp ℂ (ENNReal.ofReal p) (gaussianReal 0 1)) - polyToLpLM p hp1 P)
+      (ENNReal.ofReal p) (gaussianReal 0 1) < ENNReal.ofReal (ε / 2) :=
     ((eLpNorm_congr_ae (coeFn_sub_polyToLpLM hp1 s P)).le.trans
       (eLpNorm_le_eLpNorm_of_exponent_le (by simpa using ENNReal.ofReal_le_ofReal hp2))).trans_lt hP
-  have hsp : ‖(s : Lp ℂ (ENNReal.ofReal p) stdGaussian) - polyToLpLM p hp1 P‖ < ε / 2 := by
+  have hsp : ‖(s : Lp ℂ (ENNReal.ofReal p) (gaussianReal 0 1)) - polyToLpLM p hp1 P‖ < ε / 2 := by
     rw [Lp.norm_def]
     ennreal_to_real using hle
   rw [← dist_eq_norm] at hsp ⊢
-  linarith [dist_triangle f (s : Lp ℂ (ENNReal.ofReal p) stdGaussian) (polyToLpLM p hp1 P)]
+  linarith [dist_triangle f (s : Lp ℂ (ENNReal.ofReal p) (gaussianReal 0 1)) (polyToLpLM p hp1 P)]
 
-/-- Complex polynomials are dense in `L^p(stdGaussian)` for `1 ≤ p ≤ 2`. -/
-theorem dense_polyToLpLM {p : ℝ} (hp1 : 1 ≤ p) (hp2 : p ≤ 2)
+/-- Complex polynomials are dense in `L^p(gaussianReal 0 1)` for `1 ≤ p ≤ 2`. -/
+theorem dense_polyToLpLM {p : ℝ} (hp2 : p ≤ 2)
     [Fact (1 ≤ ENNReal.ofReal p)] :
-    DenseRange (polyToLpLM p hp1) :=
+    DenseRange (polyToLpLM p (by simpa using (Fact.out : 1 ≤ ENNReal.ofReal p))) :=
   Metric.denseRange_iff.2 fun f ε hε => by
-    simpa [dist_eq_norm] using exists_polyToLpLM_dist_lt hp1 hp2 f ε hε
+    simpa [dist_eq_norm] using exists_polyToLpLM_dist_lt hp2 f ε hε
 
-/-- The complex Mehler operator at `ω = i √(p - 1)` maps every polynomial into `L^q(γ)` for
-all `0 < q`, since it maps polynomials to polynomials. -/
-theorem memLp_mehlerOp_poly (p : ℝ) {q : ℝ} (hq : 0 < q) (P : ℂ[X]) :
+/-- The complex Mehler operator at `ω = i √(p - 1)` maps every polynomial into
+`L^q(gaussianReal 0 1)` for all `0 < q`, since it maps polynomials to polynomials. -/
+private lemma memLp_mehlerOp_poly (p : ℝ) {q : ℝ} (hq : 0 < q) (P : ℂ[X]) :
     MemLp (mehlerOp (I * ↑(√(p - 1))) (fun y : ℝ => P.eval (y : ℂ)))
-      (ENNReal.ofReal q) stdGaussian := by
+      (ENNReal.ofReal q) (gaussianReal 0 1) := by
   obtain ⟨c, hc⟩ := exists_hermite_coeff P
   set d := P.natDegree
   set ω := I * (√(p - 1) : ℂ)
@@ -223,16 +225,16 @@ theorem memLp_mehlerOp_poly (p : ℝ) {q : ℝ} (hq : 0 < q) (P : ℂ[X]) :
   have hQ : mehlerOp ω (fun y : ℝ => P.eval (y : ℂ)) = fun x : ℝ => Q_herm.eval (x : ℂ) := by
     ext x; rw [hP]; exact mehlerOp_hermite_sum (√(p - 1)) x d c
   rw [hQ]
-  exact memLp_poly_stdGaussian Q_herm hq
+  exact memLp_poly_gaussianReal Q_herm hq
 
 private noncomputable def mehlerPolyLp {p q : ℝ}
     (hpq : Real.HolderConjugate p q) (P : ℂ[X]) :
-    Lp ℂ (ENNReal.ofReal q) stdGaussian :=
+    Lp ℂ (ENNReal.ofReal q) (gaussianReal 0 1) :=
   (memLp_mehlerOp_poly p hpq.symm.pos P).toLp _
 
 private noncomputable def mehlerPolyToLpLM {p q : ℝ}
     (hpq : Real.HolderConjugate p q) :
-    ℂ[X] →ₗ[ℂ] Lp ℂ (ENNReal.ofReal q) stdGaussian where
+    ℂ[X] →ₗ[ℂ] Lp ℂ (ENNReal.ofReal q) (gaussianReal 0 1) where
   toFun := mehlerPolyLp hpq
   map_add' P Q := by
     apply Lp.ext
@@ -256,11 +258,11 @@ private noncomputable def mehlerPolyToLpLM {p q : ℝ}
     exact mehlerOp_smul_poly (√(p - 1)) x c P
 
 /-- Continuous extension of the Mehler operator `mehlerOp (I * √(p - 1))` from polynomials to
-`L^p(stdGaussian) →L[ℂ] L^q(stdGaussian)` for `1 < p ≤ 2` and Hölder conjugate `q`. -/
-noncomputable def mehlerCLM {p q : ℝ} (_hp2 : p ≤ 2)
-    (hpq : Real.HolderConjugate p q)
+`L^p(gaussianReal 0 1) →L[ℂ] L^q(gaussianReal 0 1)` for `1 < p ≤ 2` and Hölder conjugate `q`. -/
+noncomputable def mehlerCLM {p q : ℝ} (hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)] :
-    Lp ℂ (ENNReal.ofReal p) stdGaussian →L[ℂ] Lp ℂ (ENNReal.ofReal q) stdGaussian :=
+    Lp ℂ (ENNReal.ofReal p) (gaussianReal 0 1) →L[ℂ]
+      Lp ℂ (ENNReal.ofReal q) (gaussianReal 0 1) :=
   (mehlerPolyToLpLM hpq).extendOfNorm (polyToLpLM p hpq.lt.le)
 
 private lemma mehlerPolyToLpLM_norm_le {p q : ℝ} (hp2 : p ≤ 2)
@@ -268,57 +270,57 @@ private lemma mehlerPolyToLpLM_norm_le {p q : ℝ} (hp2 : p ≤ 2)
     ‖mehlerPolyToLpLM hpq P‖ ≤ 1 * ‖polyToLpLM p hpq.lt.le P‖ := by
   rw [one_mul, Lp.norm_def, Lp.norm_def]
   have hL :
-      eLpNorm ((mehlerPolyToLpLM hpq P : Lp ℂ (ENNReal.ofReal q) stdGaussian) : ℝ → ℂ)
-          (ENNReal.ofReal q) stdGaussian =
+      eLpNorm ((mehlerPolyToLpLM hpq P : Lp ℂ (ENNReal.ofReal q) (gaussianReal 0 1)) : ℝ → ℂ)
+          (ENNReal.ofReal q) (gaussianReal 0 1) =
         eLpNorm (mehlerOp (I * ↑(√(p - 1))) (fun y : ℝ => P.eval (y : ℂ)))
-          (ENNReal.ofReal q) stdGaussian :=
+          (ENNReal.ofReal q) (gaussianReal 0 1) :=
     eLpNorm_congr_ae (memLp_mehlerOp_poly p hpq.symm.pos P).coeFn_toLp
   have hR :
-      eLpNorm ((polyToLpLM p hpq.lt.le P : Lp ℂ (ENNReal.ofReal p) stdGaussian) : ℝ → ℂ)
-          (ENNReal.ofReal p) stdGaussian =
-        eLpNorm (fun y : ℝ => P.eval (y : ℂ)) (ENNReal.ofReal p) stdGaussian :=
+      eLpNorm ((polyToLpLM p hpq.lt.le P : Lp ℂ (ENNReal.ofReal p) (gaussianReal 0 1)) : ℝ → ℂ)
+          (ENNReal.ofReal p) (gaussianReal 0 1) =
+        eLpNorm (fun y : ℝ => P.eval (y : ℂ)) (ENNReal.ofReal p) (gaussianReal 0 1) :=
     eLpNorm_congr_ae (coeFn_polyToLpLM hpq.lt.le P)
   rw [hL, hR]
-  have hlt : eLpNorm (fun y : ℝ => P.eval (y : ℂ)) (ENNReal.ofReal p) stdGaussian ≠ ∞ :=
-    (memLp_poly_stdGaussian P hpq.pos).eLpNorm_lt_top.ne
+  have hlt : eLpNorm (fun y : ℝ => P.eval (y : ℂ)) (ENNReal.ofReal p) (gaussianReal 0 1) ≠ ∞ :=
+    (memLp_poly_gaussianReal P hpq.pos).eLpNorm_lt_top.ne
   exact ENNReal.toReal_mono hlt (eLpNorm_mehlerOp_poly_le hp2 hpq P)
 
 /-- **Beckner's Theorem 2 (operator norm bound)** ([Beckner1975], eqs. `[7]`–`[8]`):
-`‖mehlerCLM‖ ≤ 1` from `L^p(stdGaussian)` to `L^q(stdGaussian)` for `1 < p ≤ 2`. -/
+`‖mehlerCLM‖ ≤ 1` from `L^p(gaussianReal 0 1)` to `L^q(gaussianReal 0 1)` for `1 < p ≤ 2`. -/
 theorem norm_mehlerCLM_le {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)] :
-    ‖mehlerCLM hp2 hpq‖ ≤ 1 :=
-  (mehlerPolyToLpLM hpq).opNorm_extendOfNorm_le (dense_polyToLpLM hpq.lt.le hp2) zero_le_one
+    ‖mehlerCLM hpq‖ ≤ 1 :=
+  (mehlerPolyToLpLM hpq).opNorm_extendOfNorm_le (dense_polyToLpLM hp2) zero_le_one
     (mehlerPolyToLpLM_norm_le hp2 hpq)
 
 /-- `mehlerCLM` agrees a.e. with `mehlerOp (I * √(p - 1))` on complex polynomials. -/
 theorem mehlerCLM_poly {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)] (P : ℂ[X]) :
-    (mehlerCLM hp2 hpq (polyToLpLM p hpq.lt.le P) : ℝ → ℂ) =ᵐ[stdGaussian]
+    (mehlerCLM hpq (polyToLpLM p hpq.lt.le P) : ℝ → ℂ) =ᵐ[gaussianReal 0 1]
       mehlerOp (I * ↑(√(p - 1))) (fun y : ℝ => P.eval (y : ℂ)) := by
-  have heq : mehlerCLM hp2 hpq (polyToLpLM p hpq.lt.le P) = mehlerPolyToLpLM hpq P :=
-    (mehlerPolyToLpLM hpq).extendOfNorm_eq (dense_polyToLpLM hpq.lt.le hp2)
+  have heq : mehlerCLM hpq (polyToLpLM p hpq.lt.le P) = mehlerPolyToLpLM hpq P :=
+    (mehlerPolyToLpLM hpq).extendOfNorm_eq (dense_polyToLpLM hp2)
       ⟨1, mehlerPolyToLpLM_norm_le hp2 hpq⟩ P
   rw [heq]
   exact (memLp_mehlerOp_poly p hpq.symm.pos P).coeFn_toLp
 
-/-- `eLpNorm` form of `norm_mehlerCLM_le` on `Lp ℂ (ENNReal.ofReal p) stdGaussian`. -/
+/-- `eLpNorm` form of `norm_mehlerCLM_le` on `Lp ℂ (ENNReal.ofReal p) (gaussianReal 0 1)`. -/
 theorem eLpNorm_mehlerCLM_le {p q : ℝ} (hp2 : p ≤ 2)
     (hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)]
-    (f : Lp ℂ (ENNReal.ofReal p) stdGaussian) :
-    eLpNorm (mehlerCLM hp2 hpq f : ℝ → ℂ) (ENNReal.ofReal q) stdGaussian ≤
-      eLpNorm (f : ℝ → ℂ) (ENNReal.ofReal p) stdGaussian := by
-  have hnorm : ‖mehlerCLM hp2 hpq f‖ ≤ ‖f‖ :=
-    (mehlerCLM hp2 hpq).le_opNorm f |>.trans (mul_le_of_le_one_left (norm_nonneg f)
+    (f : Lp ℂ (ENNReal.ofReal p) (gaussianReal 0 1)) :
+    eLpNorm (mehlerCLM hpq f : ℝ → ℂ) (ENNReal.ofReal q) (gaussianReal 0 1) ≤
+      eLpNorm (f : ℝ → ℂ) (ENNReal.ofReal p) (gaussianReal 0 1) := by
+  have hnorm : ‖mehlerCLM hpq f‖ ≤ ‖f‖ :=
+    (mehlerCLM hpq).le_opNorm f |>.trans (mul_le_of_le_one_left (norm_nonneg f)
       (norm_mehlerCLM_le hp2 hpq))
   rw [Lp.norm_def, Lp.norm_def] at hnorm
   exact (ENNReal.toReal_le_toReal (Lp.eLpNorm_lt_top _).ne (Lp.eLpNorm_lt_top _).ne).1 hnorm
 
 private lemma memLp_mehlerKernel_two {p : ℝ} (hp1 : 1 < p) (hp2 : p < 2) (x : ℝ) :
-    MemLp (mehlerKernel (I * ↑(√(p - 1))) x) 2 stdGaussian := by
+    MemLp (mehlerKernel (I * ↑(√(p - 1))) x) 2 (gaussianReal 0 1) := by
   have hp0 : 0 < p := by linarith
   have h1r : 1 + √(p - 1) ^ 2 = p := by rw [Real.sq_sqrt (by linarith)]; ring
   have hmeas : Measurable (mehlerKernel (I * ↑(√(p - 1))) x) := by
@@ -326,7 +328,7 @@ private lemma memLp_mehlerKernel_two {p : ℝ} (hp1 : 1 < p) (hp2 : p < 2) (x : 
     rw [this]; fun_prop
   have hgm : Measurable fun y : ℝ => ENNReal.ofReal (gaussianPDFReal 0 1 y) := by
     simp only [gaussianPDFReal_def]; fun_prop
-  rw [memLp_two_iff_integrable_sq_norm hmeas.aestronglyMeasurable, stdGaussian_eq,
+  rw [memLp_two_iff_integrable_sq_norm hmeas.aestronglyMeasurable,
     gaussianReal_of_var_ne_zero 0 one_ne_zero, gaussianPDF_def,
     integrable_withDensity_iff_integrable_smul' hgm (.of_forall fun _ => ENNReal.ofReal_lt_top)]
   refine ((integrable_exp_neg_mul_sq (div_pos (by linarith) (by positivity) :
@@ -353,25 +355,27 @@ private lemma memLp_mehlerKernel_two {p : ℝ} (hp1 : 1 < p) (hp2 : p < 2) (x : 
   rw [hsq]
 
 private lemma tendsto_mehlerOp_poly_of_memLp_two {p : ℝ} (hp1 : 1 < p) (hp2 : p < 2)
-    {f : ℝ → ℂ} (hf : MemLp f 2 stdGaussian) (P : ℕ → ℂ[X])
-    (hP : Tendsto (fun n => (eLpNorm ((fun y : ℝ => (P n).eval (y : ℂ)) - f) 2 stdGaussian).toReal)
+    {f : ℝ → ℂ} (hf : MemLp f 2 (gaussianReal 0 1)) (P : ℕ → ℂ[X])
+    (hP : Tendsto
+      (fun n => (eLpNorm ((fun y : ℝ => (P n).eval (y : ℂ)) - f) 2 (gaussianReal 0 1)).toReal)
       atTop (𝓝 0)) (x : ℝ) :
     Tendsto (fun n => mehlerOp (I * ↑(√(p - 1))) (fun y : ℝ => (P n).eval (y : ℂ)) x)
       atTop (𝓝 (mehlerOp (I * ↑(√(p - 1))) f x)) := by
   have hk := memLp_mehlerKernel_two hp1 hp2 x
-  have heLp {g : ℝ → ℂ} (hg : MemLp g 2 stdGaussian) :
-      (∫ y, ‖g y‖ ^ (2 : ℝ) ∂stdGaussian) ^ (1 / 2 : ℝ) = (eLpNorm g 2 stdGaussian).toReal := by
+  have heLp {g : ℝ → ℂ} (hg : MemLp g 2 (gaussianReal 0 1)) :
+      (∫ y, ‖g y‖ ^ (2 : ℝ) ∂gaussianReal 0 1) ^ (1 / 2 : ℝ) =
+        (eLpNorm g 2 (gaussianReal 0 1)).toReal := by
     rw [hg.eLpNorm_eq_integral_rpow_norm two_ne_zero ENNReal.ofNat_ne_top, one_div]
     ennreal_to_real
   rw [tendsto_iff_norm_sub_tendsto_zero]
-  refine squeeze_zero (fun _ => norm_nonneg _) (fun n => ?_)
-    (by simpa using hP.const_mul (eLpNorm (mehlerKernel (I * ↑(√(p - 1))) x) 2 stdGaussian).toReal)
-  have hPn2 : MemLp (fun y : ℝ => (P n).eval (y : ℂ)) 2 stdGaussian := by
-    simpa using memLp_poly_stdGaussian (P n) (r := 2) (by norm_num)
+  let C : ℝ := (eLpNorm (mehlerKernel (I * ↑(√(p - 1))) x) 2 (gaussianReal 0 1)).toReal
+  refine squeeze_zero (fun _ => norm_nonneg _) (fun n => ?_) (by simpa using hP.const_mul C)
+  have hPn2 : MemLp (fun y : ℝ => (P n).eval (y : ℂ)) 2 (gaussianReal 0 1) := by
+    simpa using memLp_poly_gaussianReal (P n) (r := 2) (by norm_num)
   rw [mehlerOp_apply, mehlerOp_apply, ← integral_sub
-    (show Integrable (fun y => mehlerKernel (I * ↑(√(p - 1))) x y * (P n).eval (y : ℂ)) stdGaussian
-      from hk.integrable_mul hPn2)
-    (show Integrable (fun y => mehlerKernel (I * ↑(√(p - 1))) x y * f y) stdGaussian
+    (show Integrable (fun y => mehlerKernel (I * ↑(√(p - 1))) x y * (P n).eval (y : ℂ))
+      (gaussianReal 0 1) from hk.integrable_mul hPn2)
+    (show Integrable (fun y => mehlerKernel (I * ↑(√(p - 1))) x y * f y) (gaussianReal 0 1)
       from hk.integrable_mul hf)]
   refine (norm_integral_le_integral_norm _).trans ?_
   have hcs := MeasureTheory.integral_mul_le_Lp_mul_Lq_of_nonneg Real.HolderConjugate.two_two
@@ -384,29 +388,30 @@ private lemma tendsto_mehlerOp_poly_of_memLp_two {p : ℝ} (hp1 : 1 < p) (hp2 : 
     rw [heLp hk, heLp (g := fun y : ℝ => (P n).eval (y : ℂ) - f y) (hPn2.sub hf)]
     rfl)
 
-/-- **Beckner's Theorem 2 (restricted pointwise integral identification)**: for `f ∈ L^2(γ)`
-with `1 < p < 2` (a strictly stronger hypothesis than `L^p(γ)`), `mehlerCLM` agrees a.e. with
-the pointwise integral `mehlerOp (I * √(p - 1))`. Full `L^p` (`1 < p ≤ 2`) Theorem 2 attribution
-belongs to `norm_mehlerCLM_le` / `mehlerCLM_poly`. -/
+/-- **Beckner's Theorem 2 (restricted pointwise integral identification)**: for
+`f ∈ L^2(gaussianReal 0 1)` with `1 < p < 2` (a strictly stronger hypothesis than
+`L^p(gaussianReal 0 1)`), `mehlerCLM` agrees a.e. with the pointwise integral
+`mehlerOp (I * √(p - 1))`. Full `L^p` (`1 < p ≤ 2`) Theorem 2 attribution belongs to
+`norm_mehlerCLM_le` / `mehlerCLM_poly`. -/
 theorem mehlerCLM_eq_mehlerOp_of_memLp_two {p q : ℝ} (hp2 : p < 2)
     (hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)]
-    {f : ℝ → ℂ} (hf : MemLp f 2 stdGaussian) :
-    (mehlerCLM hp2.le hpq
+    {f : ℝ → ℂ} (hf : MemLp f 2 (gaussianReal 0 1)) :
+    (mehlerCLM hpq
         ((hf.mono_exponent (by simpa using ENNReal.ofReal_le_ofReal hp2.le)).toLp f) : ℝ → ℂ)
-      =ᵐ[stdGaussian] mehlerOp (I * ↑(√(p - 1))) f := by
+      =ᵐ[gaussianReal 0 1] mehlerOp (I * ↑(√(p - 1))) f := by
   have : Fact (1 ≤ ENNReal.ofReal 2) := ⟨by norm_num⟩
-  let hf2 : MemLp f (ENNReal.ofReal 2) stdGaussian := hf.mono_exponent (by norm_num)
-  let hfp : MemLp f (ENNReal.ofReal p) stdGaussian :=
+  let hf2 : MemLp f (ENNReal.ofReal 2) (gaussianReal 0 1) := hf.mono_exponent (by norm_num)
+  let hfp : MemLp f (ENNReal.ofReal p) (gaussianReal 0 1) :=
     hf.mono_exponent (by simpa using ENNReal.ofReal_le_ofReal hp2.le)
   obtain ⟨g, hg, hgt⟩ := mem_closure_iff_seq_limit.1
-    (dense_polyToLpLM (p := 2) (by norm_num) le_rfl (hf2.toLp f))
+    (dense_polyToLpLM (p := 2) le_rfl (hf2.toLp f))
   choose P hP using hg
   have ht2 : Tendsto (fun n => ‖polyToLpLM 2 (by norm_num) (P n) - hf2.toLp f‖) atTop (𝓝 0) :=
     tendsto_iff_norm_sub_tendsto_zero.1 (by simpa only [hP] using hgt)
   have hae_sub {r : ℝ} (hr1 : 1 ≤ r) [Fact (1 ≤ ENNReal.ofReal r)]
-      (hfr : MemLp f (ENNReal.ofReal r) stdGaussian) (n : ℕ) :
-      ⇑(polyToLpLM r hr1 (P n) - hfr.toLp f) =ᵐ[stdGaussian]
+      (hfr : MemLp f (ENNReal.ofReal r) (gaussianReal 0 1)) (n : ℕ) :
+      ⇑(polyToLpLM r hr1 (P n) - hfr.toLp f) =ᵐ[gaussianReal 0 1]
         (fun y : ℝ => (P n).eval (y : ℂ)) - f := by
     filter_upwards [Lp.coeFn_sub (polyToLpLM r hr1 (P n)) (hfr.toLp f),
       coeFn_polyToLpLM hr1 (P n), hfr.coeFn_toLp] with y h1 h2 h3
@@ -420,14 +425,15 @@ theorem mehlerCLM_eq_mehlerOp_of_memLp_two {p q : ℝ} (hp2 : p < 2)
   have ht_fp : Tendsto (fun n => polyToLpLM p hpq.lt.le (P n)) atTop (𝓝 (hfp.toLp f)) :=
     tendsto_iff_norm_sub_tendsto_zero.2 (squeeze_zero (fun _ => norm_nonneg _) hnorm_le ht2)
   have ht_T : Tendsto (fun n => eLpNorm
-      ((mehlerCLM hp2.le hpq (polyToLpLM p hpq.lt.le (P n)) : ℝ → ℂ) -
-        (mehlerCLM hp2.le hpq (hfp.toLp f) : ℝ → ℂ)) (ENNReal.ofReal q) stdGaussian) atTop (𝓝 0) :=
+      ((mehlerCLM hpq (polyToLpLM p hpq.lt.le (P n)) : ℝ → ℂ) -
+        (mehlerCLM hpq (hfp.toLp f) : ℝ → ℂ)) (ENNReal.ofReal q) (gaussianReal 0 1)) atTop
+      (𝓝 0) :=
     (Lp.tendsto_Lp_iff_tendsto_eLpNorm' _ _).1
-      (((mehlerCLM hp2.le hpq).continuous.tendsto _).comp ht_fp)
+      (((mehlerCLM hpq).continuous.tendsto _).comp ht_fp)
   obtain ⟨ns, hns, h_ae⟩ := (tendstoInMeasure_of_tendsto_eLpNorm
     (ENNReal.ofReal_pos.2 hpq.symm.pos).ne' ht_T).exists_seq_tendsto_ae
   filter_upwards [h_ae, ae_all_iff.2 fun n => mehlerCLM_poly hp2.le hpq (P n)] with x hx hp
-  rw [show (fun i => (mehlerCLM hp2.le hpq (polyToLpLM p hpq.lt.le (P (ns i))) : ℝ → ℂ) x) =
+  rw [show (fun i => (mehlerCLM hpq (polyToLpLM p hpq.lt.le (P (ns i))) : ℝ → ℂ) x) =
     fun i => mehlerOp (I * ↑(√(p - 1))) (fun y : ℝ => (P (ns i)).eval (y : ℂ)) x from
       funext fun i => hp (ns i)] at hx
   exact tendsto_nhds_unique hx
@@ -437,28 +443,28 @@ theorem mehlerCLM_eq_mehlerOp_of_memLp_two {p q : ℝ} (hp2 : p < 2)
       x).comp hns.tendsto_atTop)
 
 /-- **Beckner's Theorem 2 (restricted pointwise integral version)** ([Beckner1975],
-eqs. `[7]`–`[8]`): for `1 < p < 2` with Hölder conjugate `q` and `f ∈ L^2(stdGaussian)`
-(strictly stronger than `L^p(stdGaussian)`), the pointwise integral
+eqs. `[7]`–`[8]`): for `1 < p < 2` with Hölder conjugate `q` and `f ∈ L^2(gaussianReal 0 1)`
+(strictly stronger than `L^p(gaussianReal 0 1)`), the pointwise integral
 `mehlerOp (I * √(p - 1)) f` satisfies
 `‖mehlerOp (I * √(p - 1)) f‖_{L^q(γ)} ≤ ‖f‖_{L^p(γ)}`. For the full `L^p(γ)` (`1 < p ≤ 2`)
 operator version of Theorem 2, see `norm_mehlerCLM_le` and `mehlerCLM_poly`. -/
 theorem eLpNorm_mehlerOp_le {p q : ℝ} (hp2 : p < 2)
-    (hpq : Real.HolderConjugate p q) {f : ℝ → ℂ} (hf : MemLp f 2 stdGaussian) :
-    eLpNorm (mehlerOp (I * ↑(√(p - 1))) f) (ENNReal.ofReal q) stdGaussian ≤
-      eLpNorm f (ENNReal.ofReal p) stdGaussian := by
+    (hpq : Real.HolderConjugate p q) {f : ℝ → ℂ} (hf : MemLp f 2 (gaussianReal 0 1)) :
+    eLpNorm (mehlerOp (I * ↑(√(p - 1))) f) (ENNReal.ofReal q) (gaussianReal 0 1) ≤
+      eLpNorm f (ENNReal.ofReal p) (gaussianReal 0 1) := by
   have : Fact (1 ≤ ENNReal.ofReal p) := ⟨by simpa using ENNReal.ofReal_le_ofReal hpq.lt.le⟩
   have : Fact (1 ≤ ENNReal.ofReal q) := ⟨by simpa using ENNReal.ofReal_le_ofReal hpq.symm.lt.le⟩
-  have hp_mem : MemLp f (ENNReal.ofReal p) stdGaussian :=
+  have hp_mem : MemLp f (ENNReal.ofReal p) (gaussianReal 0 1) :=
     hf.mono_exponent (by simpa using ENNReal.ofReal_le_ofReal hp2.le)
   have h_eq := mehlerCLM_eq_mehlerOp_of_memLp_two hp2 hpq hf
   calc
-    eLpNorm (mehlerOp (I * ↑(√(p - 1))) f) (ENNReal.ofReal q) stdGaussian
-      = eLpNorm (mehlerCLM hp2.le hpq (hp_mem.toLp f) : ℝ → ℂ)
-          (ENNReal.ofReal q) stdGaussian :=
+    eLpNorm (mehlerOp (I * ↑(√(p - 1))) f) (ENNReal.ofReal q) (gaussianReal 0 1)
+      = eLpNorm (mehlerCLM hpq (hp_mem.toLp f) : ℝ → ℂ)
+          (ENNReal.ofReal q) (gaussianReal 0 1) :=
         eLpNorm_congr_ae h_eq.symm
-    _ ≤ eLpNorm (hp_mem.toLp f : ℝ → ℂ) (ENNReal.ofReal p) stdGaussian :=
+    _ ≤ eLpNorm (hp_mem.toLp f : ℝ → ℂ) (ENNReal.ofReal p) (gaussianReal 0 1) :=
         eLpNorm_mehlerCLM_le hp2.le hpq (hp_mem.toLp f)
-    _ = eLpNorm f (ENNReal.ofReal p) stdGaussian := eLpNorm_congr_ae hp_mem.coeFn_toLp
+    _ = eLpNorm f (ENNReal.ofReal p) (gaussianReal 0 1) := eLpNorm_congr_ae hp_mem.coeFn_toLp
 
 end MehlerExtension
 
