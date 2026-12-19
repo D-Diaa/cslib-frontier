@@ -1659,6 +1659,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.Ker
 public import CslibFrontier.Computability.Circuit.Boolean.DenseRestrictionPredictor
 public import CslibFrontier.Logics.Propositional.CNF.KWiseIndependent.Trinomial
 public import CslibFrontier.Algorithms.Lean.StableMatching.Incomplete.Incentives
+public import CslibFrontier.Foundations.Geometry.SegmentWidth
 public import CslibFrontier.Foundations.RingTheory.MvPolynomial.PurePower.CoordinateCharacteristicPolynomial
 public import CslibFrontier.Computability.Kolmogorov.KtNonBlackBox.PaddedKt
 public import CslibFrontier.Computability.Circuit.Boolean.AuxiliaryFormula
@@ -5305,6 +5306,7 @@ public import CslibFrontier.Foundations.Probability.InnerProductResampling
 public import CslibFrontier.Computability.WordRAM.StridedComparisonCount
 public import CslibFrontier.Computability.TreeEval.CatalyticRegisterStep
 public import CslibFrontier.Crypto.Protocols.VOLE.KOSExtractor
+public import CslibFrontier.Computability.WordRAM.Trace.PackedCheckerGraph
 public import CslibFrontier.Crypto.Computational.Quantum.Advice
 public import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.Montgomery
 public import CslibFrontier.Crypto.Primitives.HQC.Correctness
