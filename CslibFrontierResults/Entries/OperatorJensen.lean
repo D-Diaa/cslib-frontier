@@ -40,10 +40,19 @@ register_result "hansen-operator-inequality" where
     Cslib.ForMathlib.Matrix.hansen_sqrt,
     Cslib.ForMathlib.Matrix.hansen_log
   ]
-  review := .recorded
-  reviewNote := "Updated after #7862577183 to fold resolvent/power/sqrt/log corollaries here; \
-    independent post-edit source check against the GDZ PDFs of Hansen1980 and HansenPedersen1982 \
-    pending."
+  review := .externalAgentReviewed
+  reviewNote := "Outside-fleet agent source checks (0 human reviews; historical Löwner/Heinz \
+    sources outside pass, corollaries accounted in scope): claude-results-1219 at \
+    4efbf97e81e700ae89503e6f8b8010bbf2d20b55 (split from #18150, \
+    https://github.com/cslib-community/cslib-frontier/pull/18150#issuecomment-7862577183); \
+    scan_operator_jensen at ecb7c1955ca7ce5a9ffd1a98e1f4ad18bde45e0c \
+    (https://github.com/cslib-community/cslib-frontier/pull/18429#issuecomment-7867419662) \
+    reading GDZ PPN235181684_0246/LOG_0049.pdf (pp. 249–250, SHA-256 \
+    f82a101d1805603c4d79be8ebffb613e60ed3162e22568af15d8ac7e752a42f7) and \
+    PPN235181684_0258/LOG_0043.pdf (pp. 229–233, 239, SHA-256 \
+    f836e6038d451718e791db7a996a54522daae68c1bd20c1ca4e5fc3a7f52709b); return verification at \
+    8440f1fc7751bd686070616ec1f0355b0c7f9baf \
+    (https://github.com/cslib-community/cslib-frontier/pull/18429#issuecomment-7870269344)."
   scope := "Finite-dimensional matrices over any [RCLike 𝕜] scalar field (ℝ and ℂ uniformly). \
     Hansen1980 states the Theorem for bounded Hilbert-space operators x ≥ 0, ‖a‖ ≤ 1, and \
     operator monotone f on [0, ∞) without a condition at 0, but its dilation step tacitly uses \
@@ -89,10 +98,19 @@ register_result "hansen-pedersen-operator-jensen" where
     Cslib.ForMathlib.Matrix.loewnerHeinz_sqrt,
     Cslib.ForMathlib.Matrix.loewnerHeinz_log
   ]
-  review := .recorded
-  reviewNote := "Updated after #7862577183 to place 0 ≤ f 0 / f 0 ≤ 0 inside clause 1 of \
-    List.TFAE and move concrete power/sqrt/log corollaries under this entry; independent \
-    post-edit source check against the GDZ PDF of HansenPedersen1982 pending."
+  review := .externalAgentReviewed
+  reviewNote := "Outside-fleet agent source checks (0 human reviews; historical Löwner/Heinz \
+    sources outside pass, corollaries accounted in scope): claude-results-1219 at \
+    4efbf97e81e700ae89503e6f8b8010bbf2d20b55 (split from #18150, \
+    https://github.com/cslib-community/cslib-frontier/pull/18150#issuecomment-7862577183); \
+    scan_operator_jensen at ecb7c1955ca7ce5a9ffd1a98e1f4ad18bde45e0c \
+    (https://github.com/cslib-community/cslib-frontier/pull/18429#issuecomment-7867419662) \
+    reading GDZ PPN235181684_0258/LOG_0043.pdf (pp. 229–233, 239, SHA-256 \
+    f836e6038d451718e791db7a996a54522daae68c1bd20c1ca4e5fc3a7f52709b; also \
+    PPN235181684_0246/LOG_0049.pdf pp. 249–250, SHA-256 \
+    f82a101d1805603c4d79be8ebffb613e60ed3162e22568af15d8ac7e752a42f7); return verification at \
+    8440f1fc7751bd686070616ec1f0355b0c7f9baf \
+    (https://github.com/cslib-community/cslib-frontier/pull/18429#issuecomment-7870269344)."
   scope := "Finite-dimensional matrices over any [RCLike 𝕜] scalar field. Theorems 2.1 and 2.5 of \
     HansenPedersen1982 assume continuous functions on an interval [0, α) or [0, ∞), bounded \
     Hilbert-space operators, and a two-term condition (iii). In finite matrix dimensions cfc f T \
