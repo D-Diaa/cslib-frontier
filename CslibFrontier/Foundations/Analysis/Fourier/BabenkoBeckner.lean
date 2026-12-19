@@ -14,6 +14,7 @@ public import Mathlib.Analysis.Fourier.LpSpace
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 
 import CslibFrontier.Foundations.Analysis.Fourier.MehlerHermite
+import CslibFrontier.Foundations.MeasureTheory.Integral.MinkowskiIntegral
 import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
