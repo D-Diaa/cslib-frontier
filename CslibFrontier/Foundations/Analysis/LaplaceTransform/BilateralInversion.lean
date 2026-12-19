@@ -30,11 +30,12 @@ the exponentially weighted function `y ↦ exp (-σ * y) • f y` to the Dirichl
 Fourier inversion theorem `fourierInvTrunc_tendsto_of_integrable_local_quotient` in
 `CslibFrontier.Foundations.Analysis.LaplaceTransform.DirichletSincKernel`. The inversion theorem
 replaces `[Mellin1910]`'s strip and sector holomorphy and decay hypotheses (§7 eqs. (42)–(43);
-§8 Satz I'–II', eqs. (62)–(63)) with weighted `L¹` integrability and local interval-integrability
-of the weighted Dini difference quotient on `(-R, R)` (`0 < R`), using the symmetric principal-value
-vertical-line cutoff on `(-T)..T` as in `[Perron1908]`, §5, eq. (35). This theorem is intermediate
-infrastructure and is not registered as a formalization of Mellin's analytic-strip theorem or
-Perron's Dirichlet-series formula.
+§8 Satz I'–II', pp. 321–323 (PDF pp. 18–20), eqs. (62)–(63) on p. 323 (PDF p. 20)) with
+weighted `L¹` integrability and local interval-integrability of the weighted Dini difference
+quotient on `(-R, R)` (`0 < R`), using the symmetric principal-value vertical-line cutoff on
+`(-T)..T` as in `[Perron1908]`, §5, eq. (35). This theorem is intermediate infrastructure and is
+not registered as a formalization of Mellin's analytic-strip theorem or Perron's Dirichlet-series
+formula.
 
 Adapted from `LaplaceInversion.lean` in `AlexKontorovich/PrimeNumberTheoremAnd`
 (commit `471f10c8164d59ed782680c5cd5d884e632e43c9`).
@@ -59,9 +60,10 @@ Adapted from `LaplaceInversion.lean` in `AlexKontorovich/PrimeNumberTheoremAnd`
 
 ## References
 
-* [Mellin1910], §7 eqs. (42)–(43), p. 317 (GDZ PDF p. 14), and §8 Satz I'–II', eqs. (62)–(63),
-  pp. 321–323 (GDZ PDF pp. 18–20), for the Mellin transform and vertical-line inversion formula
-  under the exponential substitutions `u = e^{-y}` and `t = x⁻¹ = e^{-log x}`.
+* [Mellin1910], §7 eqs. (42)–(43), p. 317 (GDZ PDF p. 14), and §8 Satz I'–II', pp. 321–323
+  (GDZ PDF pp. 18–20), with eqs. (62)–(63) on p. 323 (GDZ PDF p. 20), for the Mellin transform
+  and vertical-line inversion formula under the exponential substitutions `u = e^{-y}` and
+  `t = x⁻¹ = e^{-log x}`.
 * [Perron1908], §5, eq. (35), p. 122 (GDZ PDF p. 29), for the symmetric principal-value
   vertical-line truncation convention `lim_{h → ∞} ∫_{a-ih}^{a+ih}`.
 -/
@@ -210,7 +212,8 @@ private theorem laplaceInvCpowTrunc_eq_laplaceInvLineTrunc
     mul_comm]
 
 /-- Intermediate `L¹` and Dini-type Mellin-variable vertical-line inversion step after
-`[Mellin1910]` (§7 eqs. (42)–(43); §8 Satz I'–II', eqs. (62)–(63)) and `[Perron1908]` (§5, eq. (35),
+`[Mellin1910]` (§7 eqs. (42)–(43), p. 317 (PDF p. 14); §8 Satz I'–II', pp. 321–323
+(PDF pp. 18–20), eqs. (62)–(63) on p. 323 (PDF p. 20)) and `[Perron1908]` (§5, eq. (35),
 symmetric truncation), not the cited analytic-strip or Dirichlet-series endpoints: for `0 < x`,
 `0 < R`, global integrability `hg` of the weighted function `y ↦ exp (-sigma * y) • f y`, and
 local interval-integrability `hq` of its weighted Dini quotient around `Real.log x` on `(-R, R)`,
