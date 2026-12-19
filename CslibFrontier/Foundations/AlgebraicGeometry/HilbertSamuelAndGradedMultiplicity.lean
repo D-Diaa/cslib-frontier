@@ -34,8 +34,10 @@ submodules:
   graded Hilbert polynomial `gradedHilbertPoly`, exact-sequence additivity
   (`hilbertMultiplicity_add_of_exact`), and algebraic regular-element / regular-sequence
   multiplicity scaling steps (not the geometric intersection-multiplicity Bézout theorem:
-  `hilbert_hypersurface_section_bezout`, `hilbert_complete_intersection_bezout`,
-  `bezout_mvPolynomial_complete_intersection`, `bezout_mvPolynomial_complete_intersection_dim`).
+  `hilbertPoleOrder_and_multiplicity_quot_smul_of_isSMulRegular`,
+  `hilbertPoleOrder_and_multiplicity_quot_of_isRegular`,
+  `hilbertPoleOrder_and_multiplicity_mvPolynomial_quot_of_isRegular`,
+  `length_and_finrank_mvPolynomial_quot_of_isRegular`).
 * `CslibFrontier.Foundations.AlgebraicGeometry.HilbertSamuel.AssociatedGraded`: associated graded
   modules (`AssocGraded`, `assocGradedPiece`), Hilbert–Samuel function and polynomial
   (`hilbertSamuelFunc`, `hilbertSamuelPoly`, `samuelDim`, `samuelMultiplicity`), Artin–Rees
