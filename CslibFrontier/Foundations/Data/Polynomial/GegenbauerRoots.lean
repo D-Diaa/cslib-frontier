@@ -107,49 +107,9 @@ theorem symmJacobiMatrix_apply (lam : ℝ) (n : ℕ) (i j : Fin n) :
   exact tridiagonal_apply _ _ _ _ _ _
 
 /-- Positivity of `jacobiBeta lam m` for `0 < lam`. -/
-theorem jacobiBeta_pos {lam : ℝ} (hlam : 0 < lam) (m : ℕ) : 0 < jacobiBeta lam m := by
+private theorem jacobiBeta_pos {lam : ℝ} (hlam : 0 < lam) (m : ℕ) : 0 < jacobiBeta lam m := by
   rw [jacobiBeta_def]
   positivity
-
-private theorem four_mul_jacobiBeta {lam : ℝ} (hlam : 0 < lam) (m : ℕ) :
-    4 * jacobiBeta lam m = 1 - lam * (lam - 1) / ((lam + m) * (lam + m + 1)) := by
-  rw [jacobiBeta_def]
-  have h1 : lam + (m : ℝ) ≠ 0 := by positivity
-  have h2 : lam + (m : ℝ) + 1 ≠ 0 := by positivity
-  field_simp
-  ring
-
-/-- For `1 ≤ lam`, `m ↦ jacobiBeta lam m` is monotone increasing. -/
-theorem jacobiBeta_mono {lam : ℝ} (hlam : 1 ≤ lam) : Monotone (jacobiBeta lam) := by
-  intro a b hab
-  have hpos : 0 < lam := lt_of_lt_of_le zero_lt_one hlam
-  have hnum : 0 ≤ lam * (lam - 1) := mul_nonneg hpos.le (sub_nonneg.mpr hlam)
-  have hda : 0 < (lam + (a : ℝ)) * (lam + (a : ℝ) + 1) := by positivity
-  have hdle : (lam + (a : ℝ)) * (lam + (a : ℝ) + 1) ≤
-      (lam + (b : ℝ)) * (lam + (b : ℝ) + 1) := by
-    have habR : (a : ℝ) ≤ (b : ℝ) := Nat.cast_le.mpr hab
-    exact mul_le_mul (by linarith) (by linarith) (by positivity) (by positivity)
-  have hdiv := div_le_div_of_nonneg_left hnum hda hdle
-  linarith [four_mul_jacobiBeta hpos a, four_mul_jacobiBeta hpos b]
-
-/-- For `0 < lam ≤ 1`, `m ↦ jacobiBeta lam m` is antitone. -/
-theorem jacobiBeta_anti {lam : ℝ} (hlam0 : 0 < lam) (hlam1 : lam ≤ 1) :
-    Antitone (jacobiBeta lam) := by
-  intro a b hab
-  have hnum : 0 ≤ lam * (1 - lam) := mul_nonneg hlam0.le (sub_nonneg.mpr hlam1)
-  have hda : 0 < (lam + (a : ℝ)) * (lam + (a : ℝ) + 1) := by positivity
-  have hdle : (lam + (a : ℝ)) * (lam + (a : ℝ) + 1) ≤
-      (lam + (b : ℝ)) * (lam + (b : ℝ) + 1) := by
-    have habR : (a : ℝ) ≤ (b : ℝ) := Nat.cast_le.mpr hab
-    exact mul_le_mul (by linarith) (by linarith) (by positivity) (by positivity)
-  have hdiv := div_le_div_of_nonneg_left hnum hda hdle
-  have ha := four_mul_jacobiBeta hlam0 a
-  have hb := four_mul_jacobiBeta hlam0 b
-  have hna : lam * (lam - 1) / ((lam + (a : ℝ)) * (lam + (a : ℝ) + 1)) =
-      -(lam * (1 - lam) / ((lam + (a : ℝ)) * (lam + (a : ℝ) + 1))) := by ring
-  have hnb : lam * (lam - 1) / ((lam + (b : ℝ)) * (lam + (b : ℝ) + 1)) =
-      -(lam * (1 - lam) / ((lam + (b : ℝ)) * (lam + (b : ℝ) + 1))) := by ring
-  linarith
 
 /-- `symmJacobiMatrix lam n` is real symmetric (Hermitian). -/
 theorem isHermitian_symmJacobiMatrix (lam : ℝ) (n : ℕ) :
@@ -662,16 +622,39 @@ theorem le_largestRoot {lam : ℝ} (hlam : 0 < lam) {n : ℕ} {r : ℝ}
   rw [largestRoot_def]
   exact (Cslib.InterlacingFamilies.minRoot_le_and_le_maxRoot hmem).2
 
-/-- For `0 < lam` and all `n : ℕ`, `0 ≤ largestRoot lam n`. -/
-theorem largestRoot_nonneg {lam : ℝ} (hlam : 0 < lam) (n : ℕ) : 0 ≤ largestRoot lam n := by
-  rcases Nat.eq_zero_or_pos n with rfl | hn
-  · simp
-  · have hmem : -largestRoot lam n ∈ (monicGegenbauer lam n).roots := by
-      rw [roots_monicGegenbauer hlam n, neg_mem_roots_gegenbauer_iff,
-        ← roots_monicGegenbauer hlam n]
-      exact largestRoot_mem_roots hlam hn
-    have hneg := le_largestRoot hlam
-      ((mem_roots (monic_monicGegenbauer (ascPochhammer_pos n lam hlam).ne').ne_zero).mp hmem)
+/-- For all `lam : ℝ` and `n : ℕ`, `0 ≤ largestRoot lam n`. -/
+theorem largestRoot_nonneg (lam : ℝ) (n : ℕ) : 0 ≤ largestRoot lam n := by
+  by_cases h0 : (monicGegenbauer lam n).roots = 0
+  · simp [largestRoot_def, Cslib.InterlacingFamilies.maxRoot,
+      Cslib.InterlacingFamilies.orderedRoots, h0]
+  · have hc : ((n.factorial : ℝ) / (2 ^ n * (ascPochhammer ℝ n).eval lam)) ≠ 0 := by
+      intro hc0
+      exact h0 (by rw [monicGegenbauer_def, hc0, map_zero, zero_mul, Polynomial.roots_zero])
+    have hroots : (monicGegenbauer lam n).roots = (gegenbauer lam n).roots := by
+      rw [monicGegenbauer_def, Polynomial.roots_C_mul _ hc]
+    have hne : Cslib.InterlacingFamilies.orderedRoots (monicGegenbauer lam n) ≠ [] := by
+      intro hnil
+      apply h0
+      have hcard : (monicGegenbauer lam n).roots.card = 0 := by
+        simpa [Cslib.InterlacingFamilies.orderedRoots, Multiset.length_sort] using
+          congrArg List.length hnil
+      exact Multiset.card_eq_zero.mp hcard
+    have hlast : ∀ (L : List ℝ), L ≠ [] → L.getLastD 0 ∈ L := by
+      intro L hL
+      induction L with
+      | nil => exact absurd rfl hL
+      | cons a l ih =>
+        cases l with
+        | nil => exact List.mem_cons_self
+        | cons b t => exact List.mem_cons_of_mem a (ih (List.cons_ne_nil b t))
+    have hmem : largestRoot lam n ∈ (monicGegenbauer lam n).roots := by
+      rw [largestRoot_def, Cslib.InterlacingFamilies.maxRoot]
+      exact (Multiset.mem_sort (r := (· ≤ ·))).mp (hlast _ hne)
+    have hneg : -largestRoot lam n ∈ (monicGegenbauer lam n).roots := by
+      rw [hroots, neg_mem_roots_gegenbauer_iff, ← hroots]
+      exact hmem
+    have hle := (Cslib.InterlacingFamilies.minRoot_le_and_le_maxRoot hneg).2
+    rw [← largestRoot_def] at hle
     linarith
 
 /-- For `0 < lam` and all `n : ℕ`, `largestRoot lam n < 1`. -/
@@ -703,7 +686,7 @@ private example : largestRoot 1 2 = 1 / 2 := by
   refine le_antisymm ?_ (le_largestRoot one_pos hev)
   have hr := eval_largestRoot_eq_zero one_pos (by decide : 1 ≤ 2)
   rw [h2] at hr
-  nlinarith [largestRoot_nonneg one_pos 2]
+  nlinarith [largestRoot_nonneg 1 2]
 
 private example : christoffelWeight 1 2 (1 / 2) = 1 / 2 := by
   simp only [christoffelWeight_def, Finset.sum_range_succ, Finset.range_zero, Finset.sum_empty,
