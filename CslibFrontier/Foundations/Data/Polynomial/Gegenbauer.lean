@@ -86,9 +86,10 @@ and source-checked result registration are tracked in #17961.
   polynomial of `jacobiMatrix` and tridiagonal realizations, eigenvector equation for
   `jacobiMatrix`, and diagonal intertwining with symmetric tridiagonal realizations (yielding
   similarity when the diagonal entries are units).
-* `Cslib.ForMathlib.Polynomial.Gegenbauer.jacobiBeta_mono`,
-  `Cslib.ForMathlib.Polynomial.Gegenbauer.jacobiBeta_anti`: monotonicity of `jacobiBeta lam` in
-  the index for `1 ≤ lam` and antitonicity for `0 < lam ≤ 1`.
+* `Cslib.ForMathlib.Polynomial.Gegenbauer.four_mul_jacobiBeta`,
+  `Cslib.ForMathlib.Polynomial.Gegenbauer.jacobiBeta_mono`,
+  `Cslib.ForMathlib.Polynomial.Gegenbauer.jacobiBeta_anti`: `4 * jacobiBeta lam m` formula and
+  monotonicity of `jacobiBeta lam` in the index for `1 ≤ lam` and antitonicity for `0 < lam ≤ 1`.
 
 ## References
 
@@ -1193,13 +1194,8 @@ theorem leadingCoeff_gegenbauer_of_pos {lam : R} (hlam : 0 < lam) (n : ℕ) :
     (gegenbauer lam n).leadingCoeff = 2 ^ n * (ascPochhammer R n).eval lam / (n.factorial : R) :=
   leadingCoeff_gegenbauer (ascPochhammer_pos n lam hlam).ne'
 
-end OrderedField
-
-section LinearOrderedField
-
-variable {R : Type*} [Field R] [LinearOrder R] [IsStrictOrderedRing R]
-
-private theorem four_mul_jacobiBeta {lam : R} (hlam : 0 < lam) (m : ℕ) :
+/-- For `0 < lam`, `4 * jacobiBeta lam m = 1 - lam * (lam - 1) / ((lam + m) * (lam + m + 1))`. -/
+theorem four_mul_jacobiBeta {lam : R} (hlam : 0 < lam) (m : ℕ) :
     4 * jacobiBeta lam m = 1 - lam * (lam - 1) / ((lam + m) * (lam + m + 1)) := by
   rw [jacobiBeta_def]
   have hm : (0 : R) ≤ m := Nat.cast_nonneg m
@@ -1207,6 +1203,12 @@ private theorem four_mul_jacobiBeta {lam : R} (hlam : 0 < lam) (m : ℕ) :
   have h2 : lam + (m : R) + 1 ≠ 0 := (add_pos (add_pos_of_pos_of_nonneg hlam hm) one_pos).ne'
   field_simp
   ring
+
+end OrderedField
+
+section LinearOrderedField
+
+variable {R : Type*} [Field R] [LinearOrder R] [IsStrictOrderedRing R]
 
 private theorem jacobiBeta_denom_pos {lam : R} (hlam : 0 < lam) (a : ℕ) :
     0 < (lam + (a : R)) * (lam + (a : R) + 1) :=
@@ -1238,18 +1240,16 @@ theorem jacobiBeta_mono {lam : R} (hlam : 1 ≤ lam) : Monotone (jacobiBeta lam)
 theorem jacobiBeta_anti {lam : R} (hlam0 : 0 < lam) (hlam1 : lam ≤ 1) :
     Antitone (jacobiBeta lam) := by
   intro a b hab
-  have hnum : 0 ≤ lam * (1 - lam) := mul_nonneg hlam0.le (sub_nonneg.mpr hlam1)
-  have hdiv : lam * (1 - lam) / ((lam + (b : R)) * (lam + (b : R) + 1)) ≤
-      lam * (1 - lam) / ((lam + (a : R)) * (lam + (a : R) + 1)) :=
-    div_le_div_of_nonneg_left hnum (jacobiBeta_denom_pos hlam0 a) (jacobiBeta_denom_mono hlam0 hab)
+  have hnum : lam * (lam - 1) ≤ 0 :=
+    mul_nonpos_of_nonneg_of_nonpos hlam0.le (sub_nonpos.mpr hlam1)
+  have hdiv : lam * (lam - 1) / ((lam + (a : R)) * (lam + (a : R) + 1)) ≤
+      lam * (lam - 1) / ((lam + (b : R)) * (lam + (b : R) + 1)) := by
+    simp_rw [div_eq_mul_inv]
+    exact mul_le_mul_of_nonpos_left
+      (inv_anti₀ (jacobiBeta_denom_pos hlam0 a) (jacobiBeta_denom_mono hlam0 hab)) hnum
   have h4 : 4 * jacobiBeta lam b ≤ 4 * jacobiBeta lam a := by
     rw [four_mul_jacobiBeta hlam0 b, four_mul_jacobiBeta hlam0 a]
-    have hna : lam * (lam - 1) / ((lam + (a : R)) * (lam + (a : R) + 1)) =
-        -(lam * (1 - lam) / ((lam + (a : R)) * (lam + (a : R) + 1))) := by ring
-    have hnb : lam * (lam - 1) / ((lam + (b : R)) * (lam + (b : R) + 1)) =
-        -(lam * (1 - lam) / ((lam + (b : R)) * (lam + (b : R) + 1))) := by ring
-    rw [hna, hnb, sub_neg_eq_add, sub_neg_eq_add]
-    exact add_le_add_right hdiv 1
+    exact sub_le_sub_left hdiv 1
   exact le_of_mul_le_mul_left h4 (by norm_num : (0 : R) < 4)
 
 end LinearOrderedField
