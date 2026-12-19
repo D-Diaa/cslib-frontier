@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Analysis.Complex.DivisorCanonicalProduct
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 import CslibFrontier.Foundations.Analysis.Complex.EntireZeroCounting
+import Mathlib.Analysis.Complex.Liouville
 
 /-!
 # Divisor-index summability from finite-order exponential growth
@@ -30,16 +31,18 @@ Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source module
 `PrimeNumberTheoremAnd.Mathlib.Analysis.Complex.HadamardFactorization.Summability`), delegating
 all Jensen and dyadic-shell estimates to `EntireZeroCounting`, adopting `EntireZeroCounting`'s
-exponential-growth hypothesis `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` (and dropping the
-unnecessary `∃ z, f z ≠ 0` guard since `DivisorZeroIndex₀ 0 Set.univ` is empty).
+exponential-growth hypothesis `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` (while dropping
+`∃ z, f z ≠ 0` and `0 ≤ ρ`, since negative-order entire functions are constant by Liouville's
+theorem), and removing the unnecessary nonnegativity hypothesis on `g : ℂ → ℝ` in
+`summable_divisorZeroIndex₀_iff`.
 
 ## Main results
 
 * `Cslib.ForMathlib.Complex.summable_divisorZeroIndex₀_iff`: equivalence between summability of
-  a nonnegative function over `DivisorZeroIndex₀ f U` and `.toNat`-weighted summability over
+  `g : ℂ → ℝ` over `DivisorZeroIndex₀ f U` and `.toNat`-weighted summability over
   `{z : ℂ // z ≠ 0}`.
 * `Cslib.ForMathlib.Complex.summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth`:
-  `Summable (fun p : DivisorZeroIndex₀ f Set.univ => ‖p.val‖⁻¹ ^ τ)` for `0 ≤ ρ < τ` under
+  `Summable (fun p : DivisorZeroIndex₀ f Set.univ => ‖p.val‖⁻¹ ^ τ)` for `ρ < τ` under
   `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` ([Hadamard1893], Part II, §§26–28, pp. 198–204).
 * `Cslib.ForMathlib.Complex.summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth`: natural
   exponent form for any `n : ℕ` with `ρ < (n : ℝ)` ([Hadamard1893], Part II, §28, pp. 202–204).
@@ -58,10 +61,9 @@ open Complex Filter Set
 
 namespace Cslib.ForMathlib.Complex
 
-/-- Summability of a nonnegative function `g` over `DivisorZeroIndex₀ f U` is equivalent to
-`.toNat`-weighted summability of `g` over `{z : ℂ // z ≠ 0}`. -/
-theorem summable_divisorZeroIndex₀_iff {f : ℂ → ℂ} {U : Set ℂ} {g : ℂ → ℝ}
-    (hg : ∀ z, 0 ≤ g z) :
+/-- Summability of `g : ℂ → ℝ` over `DivisorZeroIndex₀ f U` is equivalent to `.toNat`-weighted
+summability of `g` over `{z : ℂ // z ≠ 0}`. -/
+theorem summable_divisorZeroIndex₀_iff {f : ℂ → ℂ} {U : Set ℂ} {g : ℂ → ℝ} :
     Summable (fun p : DivisorZeroIndex₀ f U => g p.val) ↔
       Summable (fun a : {z : ℂ // z ≠ 0} =>
         ((MeromorphicOn.divisor f U a.val).toNat : ℝ) * g a.val) := by
@@ -71,54 +73,83 @@ theorem summable_divisorZeroIndex₀_iff {f : ℂ → ℂ} {U : Set ℂ} {g : �
       invFun := fun q => ⟨q.1.val, q.1.property, q.2.val, q.2.isLt⟩
       left_inv := fun _ => rfl
       right_inv := fun _ => rfl }
+  rw [← summable_norm_iff (f := fun p : DivisorZeroIndex₀ f U => g p.val),
+    ← summable_norm_iff (f := fun a : {z : ℂ // z ≠ 0} =>
+      ((MeromorphicOn.divisor f U a.val).toNat : ℝ) * g a.val)]
   have hsig := summable_sigma_of_nonneg
     (f := fun q : Σ a : {z : ℂ // z ≠ 0}, Fin (MeromorphicOn.divisor f U a.val).toNat =>
-      g q.1.val)
-    fun q => hg q.1.val
+      ‖g q.1.val‖)
+    fun q => norm_nonneg (g q.1.val)
   refine e.symm.summable_iff.symm.trans (hsig.trans ?_)
   refine ⟨fun ⟨_, hsum⟩ => ?_, fun hsum => ⟨fun _ => Summable.of_finite, ?_⟩⟩ <;>
-    simpa [tsum_fintype, Finset.sum_const, nsmul_eq_mul] using hsum
+    simpa [tsum_fintype, Finset.sum_const, nsmul_eq_mul, norm_mul,
+      Real.norm_of_nonneg (Nat.cast_nonneg _)] using hsum
 
-/-- Under finite-order exponential growth `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` (`0 ≤ ρ`) and
-any real exponent `τ > ρ`, `∑ p : DivisorZeroIndex₀ f Set.univ, ‖p.val‖⁻¹ ^ τ` converges
+/-- Under finite-order exponential growth `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` and any real
+exponent `τ > ρ`, `∑ p : DivisorZeroIndex₀ f Set.univ, ‖p.val‖⁻¹ ^ τ` converges
 ([Hadamard1893], Part II, §§26–28, pp. 198–204). -/
 theorem summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth
-    {f : ℂ → ℂ} {ρ τ C : ℝ} (hρ : 0 ≤ ρ) (hτ : ρ < τ) (hf : Differentiable ℂ f)
+    {f : ℂ → ℂ} {ρ τ C : ℝ} (hτ : ρ < τ) (hf : Differentiable ℂ f)
     (hC : ∀ z : ℂ, ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)) :
     Summable (fun p : DivisorZeroIndex₀ f Set.univ => ‖p.val‖⁻¹ ^ τ) := by
-  by_cases hf0 : f = 0
-  · subst hf0
-    have : IsEmpty (DivisorZeroIndex₀ (0 : ℂ → ℂ) Set.univ) :=
+  by_cases hρ : 0 ≤ ρ
+  · by_cases hf0 : f = 0
+    · subst hf0
+      have : IsEmpty (DivisorZeroIndex₀ (0 : ℂ → ℂ) Set.univ) :=
+        ⟨fun p => p.divisor_ne_zero (by simp)⟩
+      exact Summable.of_finite
+    · have hD : 0 ≤ MeromorphicOn.divisor f Set.univ :=
+        MeromorphicOn.AnalyticOnNhd.divisor_nonneg (hf.differentiableOn.analyticOnNhd isOpen_univ)
+      rw [summable_divisorZeroIndex₀_iff (g := fun z : ℂ => ‖z‖⁻¹ ^ τ)]
+      refine (summable_norm_inv_rpow_of_exp_growth hρ hτ hf hf0 hC).congr fun a => ?_
+      have htoNat : ((MeromorphicOn.divisor f Set.univ a.val).toNat : ℝ) =
+          ((MeromorphicOn.divisor f Set.univ a.val : ℤ) : ℝ) := by
+        exact_mod_cast Int.toNat_of_nonneg (hD a.val)
+      rw [htoNat, Real.rpow_neg_eq_inv_rpow]
+  · have hρle : ρ ≤ 0 := (not_le.mp hρ).le
+    have hbdd : Bornology.IsBounded (Set.range f) := by
+      refine isBounded_iff_forall_norm_le.mpr ⟨Real.exp (max C 0), fun y hy => ?_⟩
+      rcases hy with ⟨z, rfl⟩
+      have hpow_le : (1 + ‖z‖) ^ ρ ≤ 1 :=
+        Real.rpow_le_one_of_one_le_of_nonpos (by linarith [norm_nonneg z]) hρle
+      have hpow_nn : 0 ≤ (1 + ‖z‖) ^ ρ := Real.rpow_nonneg (by positivity) ρ
+      have hexp : C * (1 + ‖z‖) ^ ρ ≤ max C 0 :=
+        calc C * (1 + ‖z‖) ^ ρ ≤ max C 0 * (1 + ‖z‖) ^ ρ :=
+              mul_le_mul_of_nonneg_right (le_max_left C 0) hpow_nn
+          _ ≤ max C 0 * 1 := mul_le_mul_of_nonneg_left hpow_le (le_max_right C 0)
+          _ = max C 0 := mul_one _
+      exact (hC z).trans (Real.exp_le_exp.mpr hexp)
+    obtain ⟨c, hc⟩ := hf.exists_const_forall_eq_of_bounded hbdd
+    have hc' : f = fun _ : ℂ => c := funext hc
+    subst hc'
+    have : IsEmpty (DivisorZeroIndex₀ (fun _ : ℂ => c) Set.univ) :=
       ⟨fun p => p.divisor_ne_zero (by simp)⟩
     exact Summable.of_finite
-  · have hD : 0 ≤ MeromorphicOn.divisor f Set.univ :=
-      MeromorphicOn.AnalyticOnNhd.divisor_nonneg (hf.differentiableOn.analyticOnNhd isOpen_univ)
-    rw [summable_divisorZeroIndex₀_iff fun z => Real.rpow_nonneg (inv_nonneg.2 (norm_nonneg z)) τ]
-    have hsum := summable_norm_inv_rpow_of_exp_growth hρ hτ hf hf0 hC
-    refine hsum.congr fun a => ?_
-    have htoNat : ((MeromorphicOn.divisor f Set.univ a.val).toNat : ℝ) =
-        ((MeromorphicOn.divisor f Set.univ a.val : ℤ) : ℝ) := by
-      exact_mod_cast Int.toNat_of_nonneg (hD a.val)
-    rw [htoNat, Real.rpow_neg_eq_inv_rpow]
 
 /-- Natural-exponent form of `summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth`
 ([Hadamard1893], Part II, §28, pp. 202–204): for every `n : ℕ` with `ρ < (n : ℝ)`,
 `∑ p : DivisorZeroIndex₀ f Set.univ, ‖p.val‖⁻¹ ^ n` converges. -/
 theorem summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth
-    {f : ℂ → ℂ} {ρ C : ℝ} {n : ℕ} (hρ : 0 ≤ ρ) (hn : ρ < (n : ℝ))
+    {f : ℂ → ℂ} {ρ C : ℝ} {n : ℕ} (hn : ρ < (n : ℝ))
     (hf : Differentiable ℂ f) (hC : ∀ z : ℂ, ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)) :
     Summable (fun p : DivisorZeroIndex₀ f Set.univ => ‖p.val‖⁻¹ ^ n) :=
-  (summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth hρ hn hf hC).congr fun p =>
+  (summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth hn hf hC).congr fun p =>
     Real.rpow_natCast ‖p.val‖⁻¹ n
 
 private example :
     Summable (fun p : DivisorZeroIndex₀ (fun w : ℂ => w * (w - 1)) Set.univ => ‖p.val‖⁻¹ ^ 2) ∧
-    Summable (fun p : DivisorZeroIndex₀ (0 : ℂ → ℂ) Set.univ => ‖p.val‖⁻¹ ^ 2) := by
+    Summable (fun p : DivisorZeroIndex₀ (0 : ℂ → ℂ) Set.univ => ‖p.val‖⁻¹ ^ 2) ∧
+    Summable (fun p : DivisorZeroIndex₀ (fun _ : ℂ => (1 : ℂ)) Set.univ =>
+      ‖p.val‖⁻¹ ^ (1 / 2 : ℝ)) ∧
+    Summable (fun _ : DivisorZeroIndex₀ (fun _ : ℂ => (1 : ℂ)) Set.univ => (-1 : ℝ)) := by
   refine ⟨summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth (ρ := 1) (C := 2)
-    (by norm_num) (by norm_num) (differentiable_id.mul (differentiable_id.sub_const 1))
-    fun z => ?_,
+    (by norm_num) (differentiable_id.mul (differentiable_id.sub_const 1)) fun z => ?_,
     summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth (ρ := 1) (C := 0)
-      (by norm_num) (by norm_num) (differentiable_const 0) fun _ => by simp⟩
+      (by norm_num) (differentiable_const 0) fun _ => by simp,
+    summable_norm_inv_rpow_divisorZeroIndex₀_of_exp_growth (ρ := -1) (C := 0)
+      (by norm_num) (differentiable_const 1) fun _ => by simp,
+    (summable_divisorZeroIndex₀_iff (f := fun _ : ℂ => (1 : ℂ)) (U := Set.univ)
+      (g := fun _ => (-1 : ℝ))).mpr (by simp)⟩
   have hz0 : ‖z‖ ≤ 1 + ‖z‖ := by linarith [norm_nonneg z]
   have hz1 : ‖z - 1‖ ≤ 1 + ‖z‖ := (norm_sub_le z 1).trans_eq (by rw [norm_one, add_comm])
   have hmul : ‖z * (z - 1)‖ ≤ (1 + ‖z‖) ^ 2 := by
