@@ -96,12 +96,6 @@ theorem divisor_support_countable {𝕜 : Type*} [NontriviallyNormedField 𝕜]
   (HereditarilyLindelofSpace.isLindelof _).countable_of_isDiscrete
     (MeromorphicOn.divisor f U).discreteSupport
 
-/-- The divisor of an entire function is nonnegative. -/
-theorem divisor_nonneg_of_differentiable {E : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E]
-    [CompleteSpace E] {f : ℂ → E} (hf : Differentiable ℂ f) :
-    0 ≤ MeromorphicOn.divisor f Set.univ :=
-  MeromorphicOn.AnalyticOnNhd.divisor_nonneg (hf.differentiableOn.analyticOnNhd isOpen_univ)
-
 /-- On an analytic domain, `MeromorphicOn.divisor f U z` agrees with `(analyticOrderNatAt f z : ℤ)`
 (note that both evaluate to `0` where `f` is locally identically zero). -/
 theorem divisor_eq_analyticOrderNatAt {𝕜 : Type*} [NontriviallyNormedField 𝕜]

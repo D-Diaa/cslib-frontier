@@ -236,24 +236,6 @@ theorem divisorComplementCanonicalProduct_eq_zero_iff {m : ℕ} {f : ℂ → ℂ
   filter_upwards [(divisorFiber f U z₀).finite_toSet.eventually_cofinite_notMem] with p hp
   simp [mt (mem_divisorFiber f U z₀ p).mpr hp]
 
-/-- Any partial product containing `divisorFiber f U z₀` splits into the fiber partial product times
-the complement partial product. -/
-theorem divisorPartialProduct_eq_fiber_mul_complement_of_subset (m : ℕ) (f : ℂ → ℂ) (U : Set ℂ)
-    (z₀ z : ℂ) {s : Finset (DivisorZeroIndex₀ f U)} (hs : divisorFiber f U z₀ ⊆ s)
-    [DecidablePred fun p : DivisorZeroIndex₀ f U => p.val = z₀] :
-    divisorPartialProduct m f U s z =
-      divisorPartialProduct m f U (divisorFiber f U z₀) z *
-        ∏ p ∈ s, if p.val = z₀ then 1 else weierstrassFactor m (z / p.val) := by
-  simp only [divisorPartialProduct_def]
-  rw [← Finset.prod_filter_mul_prod_filter_not s (fun p => p.val = z₀)]
-  congr 1
-  · refine Finset.prod_congr ?_ fun _ _ => rfl
-    ext p
-    exact ⟨fun hp => (mem_divisorFiber f U z₀ p).mpr (Finset.mem_filter.mp hp).2,
-      fun hp => Finset.mem_filter.mpr ⟨hs hp, (mem_divisorFiber f U z₀ p).mp hp⟩⟩
-  · rw [Finset.prod_filter]
-    refine Finset.prod_congr rfl fun p _ => by split_ifs <;> rfl
-
 /-- Global fiber–complement splitting of `divisorCanonicalProduct`. -/
 theorem divisorCanonicalProduct_eq_fiber_mul_complement {m : ℕ} {f : ℂ → ℂ} {U : Set ℂ}
     (h_sum : Summable (fun p : DivisorZeroIndex₀ f U => ‖p.val‖⁻¹ ^ (m + 1))) (z₀ z : ℂ) :
@@ -367,14 +349,6 @@ theorem tendstoLocallyUniformlyOn_divisorPartialProduct_div_pow_sub {m : ℕ} {f
   (tendstoLocallyUniformlyOn_iff_forall_isCompact isClosed_singleton.isOpen_compl).2
     fun _ hKsub hK =>
     tendstoUniformlyOn_divisorPartialProduct_div_pow_sub h_sum z₀ k hK fun hz => hKsub hz rfl
-
-/-- The quotient `divisorCanonicalProduct m f U z / (z - z₀) ^ k` is holomorphic on `{z₀}ᶜ`. -/
-theorem differentiableOn_divisorCanonicalProduct_div_pow_sub {m : ℕ} {f : ℂ → ℂ} {U : Set ℂ}
-    (h_sum : Summable (fun p : DivisorZeroIndex₀ f U => ‖p.val‖⁻¹ ^ (m + 1)))
-    (z₀ : ℂ) (k : ℕ) :
-    DifferentiableOn ℂ (fun z => divisorCanonicalProduct m f U z / (z - z₀) ^ k) ({z₀}ᶜ) :=
-  (differentiable_divisorCanonicalProduct h_sum).differentiableOn.div (by fun_prop) fun _ hz =>
-    pow_ne_zero k (sub_ne_zero.mpr hz)
 
 private lemma exists_update_limUnder_eq_entire {m : ℕ} {f : ℂ → ℂ} {U : Set ℂ}
     (h_sum : Summable (fun p : DivisorZeroIndex₀ f U => ‖p.val‖⁻¹ ^ (m + 1))) (z₀ : ℂ) :

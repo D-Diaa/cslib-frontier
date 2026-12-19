@@ -101,6 +101,8 @@ register_result "divisor-canonical-product-quotient" where
     product, establishes the global entire factorization (z - z₀) ^ k * (complement * u) with \
     u z₀ ≠ 0, proves locally uniform partial-product quotient convergence on {z₀}ᶜ, shows \
     Function.update of the quotient at z₀ by its punctured limit is entire and nonzero at z₀, \
-    matches analyticOrderAt with f at every \
-    z₀ ∈ U \\ {0} where analyticOrderAt f z₀ ≠ ⊤ (with analyticOrderNatAt equality noted to map \
-    ⊤ to 0), and gives sphere zero-avoidance for nontrivial entire functions."
+    gives analyticOrderAt (divisorCanonicalProduct m f U) z₀ = (divisorFiber f U z₀).card \
+    (note DivisorZeroIndex₀ uses .toNat, dropping negative divisor orders at meromorphic poles), \
+    matches analyticOrderAt with f under AnalyticOnNhd ℂ f U at every z₀ ∈ U \\ {0} where \
+    analyticOrderAt f z₀ ≠ ⊤ (with analyticOrderNatAt equality noted to map ⊤ to 0), and \
+    gives sphere zero-avoidance for nontrivial entire functions."
