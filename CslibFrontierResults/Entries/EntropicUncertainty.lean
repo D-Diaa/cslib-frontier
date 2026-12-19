@@ -20,9 +20,10 @@ register_result "bbm-entropic-uncertainty" where
       locator := "Commun. math. Phys. 44 (1975), Eq. (1), p. 129; Eqs. (2)–(4) and \
         unnumbered inequality (with N = ‖Ψ‖₂), p. 130; Gaussian equality remark, p. 131" },
     { paper := BialynickiBirulaRudnicki2010,
-      theorem := "§1.5 Eq. (24) and §2.1 Eqs. (46)–(51)",
-      locator := "arXiv:1001.4668v2 (2011), §1.5 Eq. (24), pp. 9–11; §2.1 Eqs. (46)–(51), \
-        pp. 14–16" }
+      theorem := "§3.3 Eq. (89) (1D normalized continuous Shannon inequality) and §3.3.1",
+      locator := "arXiv:1001.4668v2 (2011), §3.3 Eqs. (86)–(91), pp. 23–24 (specifically \
+        Eq. (89) under Eq. (90) normalization and Eq. (87) via α, β → 1); §3.3.1 Gaussian \
+        wave functions, Eq. (95), p. 24" }
   ]
   theorems := [
     Cslib.ForMathlib.Analysis.Fourier.diffEntropy_add_fourier_ge_of_memLp,
@@ -40,8 +41,7 @@ register_result "bbm-entropic-uncertainty" where
     L²-normalized wave function f ∈ L²(V) whose Shannon entropy densities \
     Real.negMulLog (‖f x‖ ^ 2) and Real.negMulLog (‖(𝓕 f) ξ‖ ^ 2) are integrable and which \
     lies (either in position or in frequency) in L^{p₀}(V) for some 1 < p₀ < 2 (discharged \
-    automatically for L¹ ∩ L², Schwartz functions 𝓢(V, ℂ), compactly supported functions, or \
-    functions with finite radial power moment ∫ ‖x‖^p ‖f x‖^2 < ∞ for p > 0), the sum of \
+    automatically for L¹ ∩ L² and Schwartz functions 𝓢(V, ℂ)), the sum of \
     position and momentum differential entropies is bounded below by \
     n * Real.log (Real.exp 1 / 2) = n * (1 - Real.log 2). Under Mathlib's unitary Fourier \
     transform 𝓕 f ξ = ∫ x, 𝐞 (-inner ℝ x ξ) • f x (versus BBM1975's (2π)^{-n/2} \

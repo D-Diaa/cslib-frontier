@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Fourier.BabenkoBeckner
-public import Mathlib.Analysis.Calculus.Deriv.Basic
 public import Mathlib.Analysis.SpecialFunctions.Log.NegMulLog
 
 import CslibFrontier.Tactic.ENNRealToReal
@@ -23,9 +22,10 @@ import Mathlib.Tactic.Ring
 
 This module formalizes the 1D and `n`-dimensional continuous entropic uncertainty inequalities of
 Białynicki-Birula and Mycielski ([BBM1975], eq. `(1)` and p. 130; see also
-[BialynickiBirulaRudnicki2010], §§1.5, 2.1), derived by differentiating the sharp Babenko–Beckner
-Hausdorff–Young inequality (`eLpNorm_fourier_le_beckner` / `eLpNorm_becknerFourierNDCLM_le`) at
-`p = 2⁻` via dominated convergence.
+[BialynickiBirulaRudnicki2010], §3.3 Eqs. (86)–(91), specifically 1D Eq. (89) via Rényi Eq. (87)
+as `α, β → 1`, and §3.3.1), derived by differentiating the sharp Babenko–Beckner Hausdorff–Young
+inequality (`eLpNorm_fourier_le_beckner` / `eLpNorm_becknerFourierNDCLM_le`) at `p = 2⁻` via
+dominated convergence.
 
 Under Mathlib's unitary Fourier normalization `𝓕 f ξ = ∫ x, 𝐞 (-⟪x, ξ⟫) • f x` (versus the
 `(2π)^{-n/2} ∫ exp (-i k·r) Ψ(r)` convention in [BBM1975]), the sharp uncertainty lower bound is
@@ -38,12 +38,11 @@ Under Mathlib's unitary Fourier normalization `𝓕 f ξ = ∫ x, 𝐞 (-⟪x, �
 
 ## Main results
 
-* `Cslib.ForMathlib.Analysis.Fourier.hasDerivAt_becknerConst_two` and
-  `hasDerivAt_becknerConst_pow_two`: derivative of the sharp Babenko–Beckner constant at `p = 2`.
-* `Cslib.ForMathlib.Analysis.Fourier.hasDerivWithinAt_integral_norm_rpow_two_left`,
-  `hasDerivWithinAt_integral_norm_rpow_two_right`, `hasDerivWithinAt_eLpNorm_toReal_two_left`, and
-  `hasDerivWithinAt_eLpNorm_conj_toReal_two_left`: rigorous one-sided derivatives of `∫ ‖f‖^p` and
-  `‖f‖_p` at `p = 2` under `L² ∩ L^{p₀}` / `L² ∩ L^{q₀}` and entropy integrability hypotheses.
+* `Cslib.ForMathlib.Analysis.Fourier.hasDerivAt_becknerConst_two`: derivative of the sharp
+  Babenko–Beckner constant at `p = 2`.
+* `Cslib.ForMathlib.Analysis.Fourier.hasDerivWithinAt_integral_norm_rpow_two_left`: rigorous
+  one-sided left derivative of `∫ ‖f‖^p` at `p = 2` under `L² ∩ L^{p₀}` and entropy
+  integrability hypotheses.
 * `Cslib.ForMathlib.Analysis.Fourier.diffEntropy_add_fourier_ge_of_memLp` and
   `diffEntropy_add_fourier_ge_of_memLp_fourier`: `n`-D Białynicki-Birula–Mycielski inequality on
   any finite-dimensional real inner product space `V` for `L²` functions belonging (either in
@@ -54,9 +53,6 @@ Under Mathlib's unitary Fourier normalization `𝓕 f ξ = ∫ x, 𝐞 (-⟪x, �
 * `Cslib.ForMathlib.Analysis.Fourier.diffEntropy_add_fourierIntegral_ge` and
   `diffEntropy_add_fourier_schwartz_ge`: specializations for `L¹ ∩ L²` Fourier integrals and
   Schwartz functions.
-* `Cslib.ForMathlib.Analysis.Fourier.memLp_of_hasCompactSupport` and
-  `exists_memLp_of_integrable_norm_rpow_mul_norm_sq`: `L^{p₀}` (`1 < p₀ < 2`) helpers from
-  compact support or radial power moments.
 
 ## References
 
@@ -166,7 +162,7 @@ theorem hasDerivAt_becknerConst_two :
 
 /-- Derivative of `p ↦ (becknerConst p) ^ n` at `p = 2`:
 `(d/dp)|_{p=2} (becknerConst p)^n = n * Real.log (Real.exp 1 / 2) / 4`. -/
-theorem hasDerivAt_becknerConst_pow_two (n : ℕ) :
+private theorem hasDerivAt_becknerConst_pow_two (n : ℕ) :
     HasDerivAt (fun p : ℝ => becknerConst p ^ n)
       ((n : ℝ) * Real.log (Real.exp 1 / 2) / 4) 2 := by
   convert hasDerivAt_becknerConst_two.pow n using 1
@@ -315,16 +311,6 @@ theorem hasDerivWithinAt_integral_norm_rpow_two_left {V F : Type*} [MeasurableSp
   simpa only [ite_eq_left hp₀2] using
     hasDerivWithinAt_integral_norm_rpow_two_aux hp₀ hp₀2.ne hf₂ hfp₀ hf_ent
 
-/-- Right derivative at `q = 2` of `q ↦ ∫ x, ‖g x‖ ^ q ∂μ` along `Set.Ioi 2`. -/
-theorem hasDerivWithinAt_integral_norm_rpow_two_right {V F : Type*} [MeasurableSpace V]
-    {μ : Measure V} [NormedAddCommGroup F] {g : V → F} {q₀ : ℝ} (hq₀ : 2 < q₀)
-    (hg₂ : MemLp g 2 μ) (hgq₀ : MemLp g (ENNReal.ofReal q₀) μ)
-    (hg_ent : Integrable (fun ξ => Real.negMulLog (‖g ξ‖ ^ 2)) μ) :
-    HasDerivWithinAt (fun q : ℝ => ∫ ξ, ‖g ξ‖ ^ q ∂μ)
-      (-(1 / 2) * diffEntropy μ (fun ξ => ‖g ξ‖ ^ 2)) (Set.Ioi 2) 2 := by
-  simpa only [ite_eq_right (not_lt.2 hq₀.le)] using
-    hasDerivWithinAt_integral_norm_rpow_two_aux (by linarith) hq₀.ne' hg₂ hgq₀ hg_ent
-
 private lemma hasDerivWithinAt_eLpNorm_toReal_two_aux {V F : Type*} [MeasurableSpace V]
     {μ : Measure V} [NormedAddCommGroup F] {f : V → F} {c : ℝ} (hc : 0 < c) (hc2 : c ≠ 2)
     (hf_norm : eLpNorm f 2 μ = 1) (hfc : MemLp f (ENNReal.ofReal c) μ)
@@ -366,7 +352,7 @@ private lemma hasDerivWithinAt_eLpNorm_toReal_two_aux {V F : Type*} [MeasurableS
 
 /-- Left derivative at `p = 2` of `p ↦ (eLpNorm f (ENNReal.ofReal p) μ).toReal` along `Set.Iio 2`
 for an `L²`-normalized function `f` in `L^{p₀}` (`0 < p₀ < 2`). -/
-theorem hasDerivWithinAt_eLpNorm_toReal_two_left {V F : Type*} [MeasurableSpace V]
+private theorem hasDerivWithinAt_eLpNorm_toReal_two_left {V F : Type*} [MeasurableSpace V]
     {μ : Measure V} [NormedAddCommGroup F] {f : V → F} {p₀ : ℝ} (hp₀ : 0 < p₀) (hp₀2 : p₀ < 2)
     (hf_norm : eLpNorm f 2 μ = 1) (hfp₀ : MemLp f (ENNReal.ofReal p₀) μ)
     (hf_ent : Integrable (fun x => Real.negMulLog (‖f x‖ ^ 2)) μ) :
@@ -377,7 +363,7 @@ theorem hasDerivWithinAt_eLpNorm_toReal_two_left {V F : Type*} [MeasurableSpace 
 
 /-- Left derivative at `p = 2` of the conjugate `L^q` norm `p ↦ ‖g‖_{p / (p - 1)}` along
 `Set.Iio 2` for an `L²`-normalized function `g` in `L^{q₀}` (`2 < q₀`). -/
-theorem hasDerivWithinAt_eLpNorm_conj_toReal_two_left {V F : Type*} [MeasurableSpace V]
+private theorem hasDerivWithinAt_eLpNorm_conj_toReal_two_left {V F : Type*} [MeasurableSpace V]
     {μ : Measure V} [NormedAddCommGroup F] {g : V → F} {q₀ : ℝ} (hq₀ : 2 < q₀)
     (hg_norm : eLpNorm g 2 μ = 1) (hgq₀ : MemLp g (ENNReal.ofReal q₀) μ)
     (hg_ent : Integrable (fun ξ => Real.negMulLog (‖g ξ‖ ^ 2)) μ) :
@@ -453,75 +439,6 @@ private lemma integrable_negMulLog_norm_sq_of_memLp_one_four {V : Type*} [Measur
       (hf1.aestronglyMeasurable.norm.pow 2))
     (Eventually.of_forall fun x => ?_)
   exact abs_negMulLog_sq_le (norm_nonneg _)
-
-/-- A compactly supported function in `L^q` belongs to `L^p` for all `p ≤ q`. -/
-theorem memLp_of_hasCompactSupport {V F : Type*} [TopologicalSpace V] [MeasurableSpace V]
-    {μ : Measure V} [IsLocallyFiniteMeasure μ] [NormedAddCommGroup F] {f : V → F}
-    {p q : ℝ≥0∞} (hf_supp : HasCompactSupport f) (hfq : MemLp f q μ) (hpq : p ≤ q) :
-    MemLp f p μ :=
-  hfq.mono_exponent_of_measure_support_ne_top (fun _ hx => image_eq_zero_of_notMem_tsupport hx)
-    hf_supp.isCompact.measure_lt_top.ne hpq
-
-private lemma integrable_one_add_norm_rpow_mul_sq {V F : Type*} [MeasurableSpace V]
-    [NormedAddCommGroup V] [BorelSpace V] [NormedAddCommGroup F] {μ : Measure V} {g : V → F}
-    {p : ℝ} (hp : 0 < p) (hg₂ : MemLp g 2 μ)
-    (hmom : Integrable (fun x : V => ‖x‖ ^ p * ‖g x‖ ^ 2) μ) :
-    Integrable (fun x : V => (1 + ‖x‖) ^ p * ‖g x‖ ^ 2) μ := by
-  have hg2 : Integrable (fun x => ‖g x‖ ^ 2) μ := by
-    simpa only [Real.rpow_two] using integrable_norm_rpow_of_memLp (a := 2) (by norm_num)
-      (by simpa only [ENNReal.ofReal_ofNat] using hg₂)
-  refine ((hg2.add hmom).const_mul ((2 : ℝ) ^ p)).mono'
-    (((Real.continuous_rpow_const hp.le).comp
-      (continuous_const.add continuous_norm)).aestronglyMeasurable.mul
-      (hg₂.aestronglyMeasurable.norm.pow 2)) (Eventually.of_forall fun x => ?_)
-  dsimp only [Pi.add_apply]
-  rw [Real.norm_of_nonneg (by positivity),
-    show ‖g x‖ ^ 2 + ‖x‖ ^ p * ‖g x‖ ^ 2 = (1 + ‖x‖ ^ p) * ‖g x‖ ^ 2 by ring, ← mul_assoc]
-  refine mul_le_mul_of_nonneg_right ?_ (sq_nonneg _)
-  rcases le_or_gt ‖x‖ 1 with hx | hx
-  · exact (Real.rpow_le_rpow (by positivity) (by linarith) hp.le).trans
-      (le_mul_of_one_le_right (by positivity) (by linarith [Real.rpow_nonneg (norm_nonneg x) p]))
-  · exact ((Real.rpow_le_rpow (by positivity) (by linarith) hp.le).trans_eq
-      (Real.mul_rpow (by positivity) (norm_nonneg _))).trans
-      (mul_le_mul_of_nonneg_left (by linarith) (by positivity))
-
-/-- If `g ∈ L²(V)` has a finite radial power moment `∫ ‖x‖^p ‖g x‖^2 < ∞` for some `p > 0`,
-then `g ∈ L^{p₀}(V)` for some `1 < p₀ < 2`. -/
-theorem exists_memLp_of_integrable_norm_rpow_mul_norm_sq {V F : Type*}
-    [NormedAddCommGroup V] [InnerProductSpace ℝ V] [FiniteDimensional ℝ V]
-    [MeasurableSpace V] [BorelSpace V] [NormedAddCommGroup F]
-    {g : V → F} {p : ℝ} (hp : 0 < p) (hg₂ : MemLp g 2 volume)
-    (hmom : Integrable (fun x : V => ‖x‖ ^ p * ‖g x‖ ^ 2) volume) :
-    ∃ p₀ : ℝ, 1 < p₀ ∧ p₀ < 2 ∧ MemLp g (ENNReal.ofReal p₀) volume := by
-  set n : ℕ := Module.finrank ℝ V
-  set p₀ : ℝ := 1 + (n + 1 : ℝ) / ((n + 1 : ℝ) + p)
-  set r : ℝ := 2 * (n + 1 : ℝ) + p
-  set θ : ℝ := p₀ / 2
-  have hp₀1 : 1 < p₀ := lt_add_of_pos_right 1 (by positivity)
-  have hp₀2 : p₀ < 2 := by
-    have hdiv : (n + 1 : ℝ) / ((n + 1 : ℝ) + p) < 1 := (div_lt_one (by positivity)).2 (by linarith)
-    linarith
-  have hp₀0 : 0 < p₀ := by linarith
-  refine ⟨p₀, hp₀1, hp₀2, (integrable_norm_rpow_iff hg₂.aestronglyMeasurable
-    (ENNReal.ofReal_pos.2 hp₀0).ne' ENNReal.ofReal_ne_top).1 ?_⟩
-  rw [ENNReal.toReal_ofReal hp₀0.le]
-  have h_wt := integrable_one_add_norm_rpow_mul_sq hp hg₂ hmom
-  have h_jap : Integrable (fun x : V => (1 + ‖x‖) ^ (-r)) volume :=
-    integrable_one_add_norm (by dsimp only [r]; linarith)
-  refine ((h_wt.const_mul θ).add (h_jap.const_mul (1 - θ))).mono'
-    ((Real.continuous_rpow_const hp₀0.le).comp_aestronglyMeasurable hg₂.aestronglyMeasurable.norm)
-    (Eventually.of_forall fun x => ?_)
-  have hw : 0 < 1 + ‖x‖ := by positivity
-  rw [Real.norm_of_nonneg (by positivity)]
-  refine (le_of_eq ?_).trans (Real.geom_mean_le_arith_mean2_weighted (by positivity)
-    (by dsimp only [θ]; linarith) (by positivity) (by positivity) (add_sub_cancel θ 1))
-  rw [Real.mul_rpow (by positivity) (sq_nonneg _), mul_right_comm, ← Real.rpow_mul hw.le,
-    ← Real.rpow_mul hw.le, ← Real.rpow_add hw, ← Real.rpow_two, ← Real.rpow_mul (norm_nonneg _)]
-  have hexp : p * θ + -r * (1 - θ) = 0 := by
-    dsimp only [r, θ, p₀]
-    field_simp [(by positivity : (n + 1 : ℝ) + p ≠ 0)]
-    ring
-  rw [hexp, Real.rpow_zero, one_mul, show (2 : ℝ) * θ = p₀ by dsimp only [θ]; ring]
 
 private lemma fourier_compMeasurePreserving_neg {V : Type*} [NormedAddCommGroup V]
     [InnerProductSpace ℝ V] [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V]
@@ -765,28 +682,20 @@ theorem fourier_toLp_ae_eq_fourierIntegral {V : Type*} [NormedAddCommGroup V]
     [InnerProductSpace ℝ V] [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V]
     {f : V → ℂ} (hf1 : Integrable f volume) (hf2 : MemLp f 2 volume) :
     ((𝓕 (hf2.toLp f) : Lp ℂ 2 volume) : V → ℂ) =ᵐ[volume] 𝓕 f := by
-  have h1_mem : MemLp f (ENNReal.ofReal 1) volume := by
-    rw [ENNReal.ofReal_one]
-    exact memLp_one_iff_integrable.2 hf1
-  have hp1 : (1 : ℝ) < 3 / 2 := by norm_num
-  have hp2 : (3 / 2 : ℝ) < 2 := by norm_num
-  have hpq : Real.HolderConjugate (3 / 2 : ℝ) 3 := by
-    rw [Real.holderConjugate_iff_eq_conjExponent hp1]; norm_num
-  have : Fact (1 ≤ ENNReal.ofReal (3 / 2 : ℝ)) :=
-    ⟨by simpa using ENNReal.ofReal_le_ofReal hp1.le⟩
-  have : Fact (1 ≤ ENNReal.ofReal (3 : ℝ)) := ⟨by norm_num⟩
-  have hfp_mem : MemLp f (ENNReal.ofReal (3 / 2 : ℝ)) volume :=
-    memLp_of_memLp_le_of_le (a := 1) (b := 2) (by norm_num) (by norm_num) (by norm_num) h1_mem
-      (by simpa only [ENNReal.ofReal_ofNat] using hf2)
+  have : Fact (1 ≤ ENNReal.ofReal (2 : ℝ)) := ⟨by norm_num⟩
   let f1 : Lp ℂ 1 (volume : Measure V) := (memLp_one_iff_integrable.2 hf1).toLp f
   let f2 : Lp ℂ 2 (volume : Measure V) := hf2.toLp f
-  let fp : Lp ℂ (ENNReal.ofReal (3 / 2 : ℝ)) (volume : Measure V) := hfp_mem.toLp f
-  have h_ae1 : (f1 : V → ℂ) =ᵐ[volume] (fp : V → ℂ) :=
-    (memLp_one_iff_integrable.2 hf1).coeFn_toLp.trans hfp_mem.coeFn_toLp.symm
-  have h_ae2 : (f2 : V → ℂ) =ᵐ[volume] (fp : V → ℂ) :=
-    hf2.coeFn_toLp.trans hfp_mem.coeFn_toLp.symm
-  have hB1 := becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_one V hp2.le hpq f1 fp h_ae1
-  have hB2 := becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_two V hp2.le hpq f2 fp h_ae2
+  have h2_mem : MemLp f (ENNReal.ofReal 2) volume := by
+    simpa only [ENNReal.ofReal_ofNat] using hf2
+  let f2' : Lp ℂ (ENNReal.ofReal 2) (volume : Measure V) := h2_mem.toLp f
+  have h_ae1 : (f1 : V → ℂ) =ᵐ[volume] (f2' : V → ℂ) :=
+    (memLp_one_iff_integrable.2 hf1).coeFn_toLp.trans h2_mem.coeFn_toLp.symm
+  have h_ae2 : (f2 : V → ℂ) =ᵐ[volume] (f2' : V → ℂ) :=
+    hf2.coeFn_toLp.trans h2_mem.coeFn_toLp.symm
+  have hB1 := becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_one V le_rfl
+    Real.HolderConjugate.two_two f1 f2' h_ae1
+  have hB2 := becknerFourierNDCLM_ae_eq_fourierTransform_of_memLp_two V le_rfl
+    Real.HolderConjugate.two_two f2 f2' h_ae2
   exact (hB2.symm.trans hB1).trans (.of_forall <|
     congrFun (Real.fourierTransform_toLp (memLp_one_iff_integrable.2 hf1)))
 
@@ -977,6 +886,9 @@ private lemma diffEntropy_centeredGaussian (V : Type*) [NormedAddCommGroup V]
   linarith [(hd_int.derivWithin (uniqueDiffWithinAt_Iio 2)).symm.trans
     (hd_F.derivWithin (uniqueDiffWithinAt_Iio 2))]
 
+/-- Sharpness witness (`n`-dimensional): the centered Gaussian `centeredGaussian V` satisfies all
+four hypotheses of `diffEntropy_add_fourierIntegral_ge` and attains equality in the
+Białynicki-Birula–Mycielski inequality. -/
 private lemma centeredGaussian_saturation (V : Type*) [NormedAddCommGroup V]
     [InnerProductSpace ℝ V] [FiniteDimensional ℝ V] [MeasurableSpace V] [BorelSpace V] :
     Integrable (centeredGaussian V) volume ∧
@@ -994,20 +906,6 @@ private lemma centeredGaussian_saturation (V : Type*) [NormedAddCommGroup V]
   refine ⟨h1, h2, h3, h4, (le_antisymm ?_ (diffEntropy_add_fourierIntegral_ge h1 h2 h3 h4))⟩
   simp only [fourier_centeredGaussian, diffEntropy_centeredGaussian]
   linarith
-
-/-- Sharpness witness (`n`-dimensional): the centered Gaussian `centeredGaussian V` satisfies all
-four hypotheses of `diffEntropy_add_fourierIntegral_ge` and attains equality in the
-Białynicki-Birula–Mycielski inequality. -/
-example (V : Type*) [NormedAddCommGroup V] [InnerProductSpace ℝ V] [FiniteDimensional ℝ V]
-    [MeasurableSpace V] [BorelSpace V] :
-    Integrable (centeredGaussian V) volume ∧
-      eLpNorm (centeredGaussian V) 2 volume = 1 ∧
-      Integrable (fun x : V => Real.negMulLog (‖centeredGaussian V x‖ ^ 2)) volume ∧
-      Integrable (fun ξ : V => Real.negMulLog (‖𝓕 (centeredGaussian V) ξ‖ ^ 2)) volume ∧
-      diffEntropy volume (fun x : V => ‖centeredGaussian V x‖ ^ 2) +
-          diffEntropy volume (fun ξ : V => ‖𝓕 (centeredGaussian V) ξ‖ ^ 2) =
-        (Module.finrank ℝ V : ℝ) * Real.log (Real.exp 1 / 2) :=
-  centeredGaussian_saturation V
 
 /-- Sharpness witness (1D): on `ℝ`, `centeredGaussian ℝ` satisfies all four hypotheses of
 `diffEntropy_add_fourierIntegral_ge` and attains equality `Real.log (Real.exp 1 / 2)`. -/
