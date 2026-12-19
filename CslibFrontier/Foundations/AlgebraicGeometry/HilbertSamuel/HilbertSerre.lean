@@ -26,12 +26,15 @@ import Mathlib.RingTheory.HopkinsLevitzki
 import Mathlib.RingTheory.Noetherian.Basic
 
 /-!
-# Graded Poincaré Series, Homogeneous Quotients, and the Hilbert–Serre Theorem
+# Graded Poincaré Series, Homogeneous Quotients, and Hilbert–Serre Rationality
 
-Pure-algebraic development (`assert_not_exists Real`, `assert_not_exists Complex`) of graded
-module lengths, formal Poincaré series in `ℤ⟦X⟧`, induced canonical `ℕ`-gradings on homogeneous
-submodules and quotients, finite-length homogeneous pieces over Artinian base rings, and the
-Hilbert–Serre rationality theorem.
+Unregistered foundational algebraic step infrastructure (`assert_not_exists Real`,
+`assert_not_exists Complex`) for graded module lengths, formal Poincaré series in `ℤ⟦X⟧`, induced
+canonical `ℕ`-gradings on homogeneous submodules and quotients, finite-length homogeneous pieces
+over Artinian base rings, and Hilbert–Serre rationality steps (after `[AtiyahMacdonald1969]` and
+`[Matsumura1986]`; bibliographic metadata only—primary books were not inspected locally, so no
+chapter, theorem, or page locators are attributed here and no `CslibFrontierResults/` entries are
+claimed).
 
 ## Main definitions
 
@@ -58,13 +61,17 @@ Hilbert–Serre rationality theorem.
   `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.poincareSeries_smul_exact_eq`: Poincaré series
   additivity for homogeneous submodules and multiplication by homogeneous elements.
 * `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbert_serre_poincareSeries`,
-  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbert_serre_of_finiteType`: the
-  Hilbert–Serre theorem `(∏ i, (1 - X ^ k i)) * P(M, X) ∈ ℤ[X]`.
+  `Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel.hilbert_serre_of_finiteType`: unregistered
+  foundational Hilbert–Serre rationality steps `(∏ i, (1 - X ^ k i)) * P(M, X) ∈ ℤ[X]` over
+  Artinian base rings (using `Module.length R` as the Artinian-base analogue of `dim_k`, specialized
+  to `R := 𝒜 0` in `hilbert_serre_of_finiteType`; after `[AtiyahMacdonald1969]` and
+  `[Matsumura1986]`).
 
 ## References
 
-* M. F. Atiyah and I. G. Macdonald, *Introduction to Commutative Algebra* [AtiyahMacdonald1969].
-* H. Matsumura, *Commutative Ring Theory* [Matsumura1986].
+* M. F. Atiyah and I. G. Macdonald, *Introduction to Commutative Algebra* [AtiyahMacdonald1969]
+  (bibliographic metadata only).
+* H. Matsumura, *Commutative Ring Theory* [Matsumura1986] (bibliographic metadata only).
 -/
 
 assert_not_exists Real
@@ -220,10 +227,8 @@ private lemma span_monomial_smul_generators_eq_top {R A M : Type*} [CommRing R] 
   | smul r _ _ hu => rw [smul_comm]; exact W.smul_mem r hu
 
 private def gradedProj {R M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
-    (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] (n : ℕ) : M →ₗ[R] ℳ n where
-  toFun m := DirectSum.decompose ℳ m n
-  map_add' m₁ m₂ := by simp only [DirectSum.decompose_add, DirectSum.add_apply]
-  map_smul' r m := by simp only [DirectSum.decompose_smul, DirectSum.smul_apply, RingHom.id_apply]
+    (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] (n : ℕ) : M →ₗ[R] ℳ n :=
+  (DirectSum.component R ℕ (fun i => ℳ i) n).comp (DirectSum.decomposeLinearEquiv ℳ).toLinearMap
 
 private lemma gradedProj_apply_mem {R M : Type*} [CommRing R] [AddCommGroup M] [Module R M]
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] {n : ℕ} (z : ℳ n) :
@@ -341,6 +346,19 @@ theorem mem_homogQuotPiece_iff {R A M : Type*} [CommRing R] [CommRing A] [Algebr
     q ∈ homogQuotPiece ℳ N n ↔ ∃ m ∈ ℳ n, Submodule.Quotient.mk m = q :=
   Submodule.mem_map
 
+/-- The degree-`k` component of a finite sum of homogeneous elements `f i ∈ ℳ (deg i)` equals
+`∑ i ∈ s, if deg i = k then f i else 0`. -/
+theorem decompose_sum_of_mem {R M ι : Type*} [Ring R] [AddCommGroup M] [Module R M]
+    (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] (s : Finset ι) (f : ι → M)
+    (deg : ι → ℕ) (hf : ∀ i ∈ s, f i ∈ ℳ (deg i)) (k : ℕ) :
+    (DirectSum.decompose ℳ (∑ i ∈ s, f i) k : M) =
+      ∑ i ∈ s, if deg i = k then f i else 0 := by
+  rw [DirectSum.decompose_sum, DirectSum.sum_apply, Submodule.coe_sum]
+  refine Finset.sum_congr rfl fun i hi => ?_
+  split_ifs with hik
+  · subst hik; exact DirectSum.decompose_of_mem_same ℳ (hf i hi)
+  · exact DirectSum.decompose_of_mem_ne ℳ (hf i hi) hik
+
 private lemma isInternal_homogSubmodulePiece {R A M : Type*} [CommRing R] [CommRing A]
     [Algebra R A] [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ]
@@ -355,14 +373,9 @@ private lemma isInternal_homogSubmodulePiece {R A M : Type*} [CommRing R] [CommR
       simpa only [Submodule.coe_sum, ZeroMemClass.coe_zero] using congrArg Subtype.val hd
     refine DirectSum.ext fun k => Subtype.ext (Subtype.ext ?_)
     have hproj := congrArg (fun w => (DirectSum.decompose ℳ w k : M)) hval
-    rw [DirectSum.decompose_sum, DirectSum.sum_apply, Submodule.coe_sum,
+    rw [decompose_sum_of_mem ℳ d.support (fun n => ((d n : N) : M)) (fun n => n)
+        (fun n _ => (d n).property) k, Finset.sum_ite_eq',
       DirectSum.decompose_zero, DirectSum.zero_apply, ZeroMemClass.coe_zero] at hproj
-    have hsingle : ∀ n ∈ d.support, (DirectSum.decompose ℳ ((d n : N) : M) k : M) =
-        if n = k then ((d k : N) : M) else 0 := fun n _ => by
-      split_ifs with hnk
-      · subst hnk; exact DirectSum.decompose_of_mem_same ℳ (d n).property
-      · exact DirectSum.decompose_of_mem_ne ℳ (d n).property hnk
-    rw [Finset.sum_congr rfl hsingle, Finset.sum_ite_eq'] at hproj
     by_cases hk : k ∈ d.support
     · simpa only [hk, ↓reduceIte, DirectSum.zero_apply, ZeroMemClass.coe_zero] using hproj
     · simp [DFinsupp.notMem_support_iff.mp hk]
@@ -420,13 +433,8 @@ private lemma isInternal_homogQuotPiece {R A M : Type*} [CommRing R] [CommRing A
       change Submodule.Quotient.mk (m k) = 0
       rw [Submodule.Quotient.mk_eq_zero]
       have hcomp := hN k hsum_mem
-      rw [DirectSum.decompose_sum, DirectSum.sum_apply, Submodule.coe_sum] at hcomp
-      have hsingle : ∀ n ∈ d.support, (DirectSum.decompose ℳ (m n) k : M) =
-          if n = k then m k else 0 := fun n _ => by
-        split_ifs with hnk
-        · subst hnk; exact DirectSum.decompose_of_mem_same ℳ (hm_piece n)
-        · exact DirectSum.decompose_of_mem_ne ℳ (hm_piece n) hnk
-      rw [Finset.sum_congr rfl hsingle, Finset.sum_ite_eq'] at hcomp
+      rw [decompose_sum_of_mem ℳ d.support m (fun n => n) (fun n _ => hm_piece n) k,
+        Finset.sum_ite_eq'] at hcomp
       simp only [hk, ↓reduceIte] at hcomp
       exact hcomp
     · rw [DFinsupp.notMem_support_iff] at hk
@@ -516,25 +524,19 @@ private lemma decompose_smul_eq_ite {R A M : Type*} [CommRing R] [CommRing A] [A
   have hsum : y • x = ∑ i ∈ (DirectSum.decompose ℳ x).support,
       y • (DirectSum.decompose ℳ x i : M) := by
     rw [← Finset.smul_sum, DirectSum.sum_support_decompose ℳ x]
-  rw [hsum, DirectSum.decompose_sum, DirectSum.sum_apply, Submodule.coe_sum]
-  have hsingle : ∀ i ∈ (DirectSum.decompose ℳ x).support,
-      (DirectSum.decompose ℳ (y • (DirectSum.decompose ℳ x i : M)) m : M) =
-        if i = m - d ∧ d ≤ m then y • (DirectSum.decompose ℳ x (m - d) : M) else 0 := by
-    intro i _
-    have hmem : y • (DirectSum.decompose ℳ x i : M) ∈ ℳ (d + i) :=
-      SetLike.GradedSMul.smul_mem hy (DirectSum.decompose ℳ x i).property
-    split_ifs with h
-    · rcases h with ⟨rfl, hdm⟩
-      rw [Nat.add_sub_cancel' hdm] at hmem
-      exact DirectSum.decompose_of_mem_same ℳ hmem
-    · exact DirectSum.decompose_of_mem_ne ℳ hmem (fun heq => h ⟨by omega, by omega⟩)
-  rw [Finset.sum_congr rfl hsingle]
+  rw [hsum, decompose_sum_of_mem ℳ _ (fun i => y • (DirectSum.decompose ℳ x i : M)) (d + ·)
+    (fun i _ => SetLike.GradedSMul.smul_mem hy (DirectSum.decompose ℳ x i).property) m]
   split_ifs with hdm
-  · simp only [hdm, and_true, Finset.sum_ite_eq']
+  · have hite : ∀ i, (if d + i = m then y • (DirectSum.decompose ℳ x i : M) else 0) =
+        if i = m - d then y • (DirectSum.decompose ℳ x (m - d) : M) else 0 := fun i => by
+      rcases eq_or_ne i (m - d) with rfl | hne
+      · simp [Nat.add_sub_cancel' hdm]
+      · simp [show d + i ≠ m by omega, hne]
+    rw [Finset.sum_congr rfl fun i _ => hite i, Finset.sum_ite_eq']
     split_ifs with hmem
     · rfl
     · rw [DFinsupp.notMem_support_iff.mp hmem, ZeroMemClass.coe_zero, smul_zero]
-  · simp [hdm]
+  · exact Finset.sum_eq_zero fun i _ => by split_ifs with heq <;> [omega; rfl]
 
 private lemma decompose_smul_add {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
     (𝒜 : ℕ → Submodule R A) [AddCommGroup M] [Module R M] [Module A M]
@@ -680,7 +682,7 @@ theorem poincareSeries_smul_exact_eq {R A M : Type*} [CommRing R] [CommRing A] [
 
 end HomogSubAndQuot
 
-/-! ### 2. The Hilbert–Serre rationality theorem -/
+/-! ### 2. Foundational Hilbert–Serre rationality steps -/
 
 section HilbertSerre
 
@@ -780,10 +782,20 @@ private lemma hilbert_serre_aux {R A : Type*} [CommRing R] [IsArtinianRing R]
       mul_left_comm P_m ((PowerSeries.X : PowerSeries ℤ) ^ d), ← hfQ, ← hfK]
     simp only [Polynomial.coe_sub, Polynomial.coe_mul, Polynomial.coe_pow, Polynomial.coe_X]
 
-/-- **Hilbert–Serre theorem** (Atiyah–Macdonald 1969; Matsumura 1986):
-for any finitely generated `ℕ`-graded module `M` over a graded `R`-algebra generated by homogeneous
-elements `x_0, ..., x_{s-1}` of positive degrees `k_0, ..., k_{s-1}` over an Artinian ring `R`,
-`(∏ i, (1 - X ^ k i)) * poincareSeries R ℳ` is a polynomial in `ℤ[X]`. -/
+/-- Unregistered foundational algebraic step (after `[AtiyahMacdonald1969]` and
+`[Matsumura1986]`; primary books not inspected locally, so this declaration is presented as a
+step rather than a source-verified cited endpoint): for any finitely generated `ℕ`-graded module
+`M` over an `ℕ`-graded `R`-algebra `A` generated over an Artinian commutative ring `R` by
+homogeneous elements `x_0, ..., x_{s-1}` of positive degrees `k_0, ..., k_{s-1}`,
+`(∏ i, (1 - X ^ k i)) * poincareSeries R ℳ` is a polynomial in `ℤ[X]`.
+
+Relation to the classical Hilbert–Serre statement: classically the graded ring
+`A = ⨁_{n ≥ 0} A_n` is finitely generated over an Artinian degree-`0` base ring `A_0` (commonly
+a field `k`), and the Poincaré series records `length_{A_0}(M_n)` (specializing to `dim_k(M_n)`
+over a field `k`). Here `R` plays the role of that Artinian base ring with `A` generated as an
+`R`-algebra in positive degrees and coefficients `gradedLength R ℳ n` given by
+`Module.length R (ℳ n)`; see `hilbert_serre_of_finiteType` for the `R := 𝒜 0` specialization
+under `[IsArtinianRing (𝒜 0)]` and `[Algebra.FiniteType (𝒜 0) A]`. -/
 theorem hilbert_serre_poincareSeries {R A M : Type*} [CommRing R] [IsArtinianRing R]
     [CommRing A] [Algebra R A] (𝒜 : ℕ → Submodule R A) [GradedAlgebra 𝒜]
     [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
@@ -795,7 +807,8 @@ theorem hilbert_serre_poincareSeries {R A M : Type*} [CommRing R] [IsArtinianRin
       (∏ i : Fin s, (1 - (PowerSeries.X : PowerSeries ℤ) ^ k i)) * poincareSeries R ℳ :=
   hilbert_serre_aux 𝒜 x k hk hx_hom hx_gen s le_rfl ℳ (fun i hi => absurd hi (not_le_of_gt i.isLt))
 
-/-- `Algebra.FiniteType` form of the Hilbert–Serre theorem: any finitely generated graded
+/-- Unregistered foundational `Algebra.FiniteType` rationality step (after `[AtiyahMacdonald1969]`
+and `[Matsumura1986]`; not a source-verified cited endpoint): any finitely generated graded
 `(𝒜 0)`-module over an `ℕ`-graded `R`-algebra `A` that is of finite type over an Artinian
 degree-`0` subring `𝒜 0` has a rational Poincaré series over `𝒜 0`. -/
 theorem hilbert_serre_of_finiteType {R A M : Type*} [CommRing R] [CommRing A] [Algebra R A]
