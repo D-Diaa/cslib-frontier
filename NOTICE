@@ -200,10 +200,11 @@ Copyright (c) 2026 Matteo Cipollina.
 Authors: Matteo Cipollina.
 
 The cocompact-quotient compact orbit covers, Borel relatively-compact fundamental domains, and
-quotient-to-ambient L¹ norm-mass transfer lemmas in
+ambient-to-domain L¹ norm-mass transfer lemmas in
 CslibFrontier/Foundations/MeasureTheory/Group/CocompactFundamentalDomain.lean adapt
 https://github.com/AxiomMath/DedekindZetaZeroFree, revision
 15f9d0d31f2336fbc38f8c111e8d3b46e337bfe4, under the Apache License, Version 2.0 (see LICENSE).
 Copyright (c) 2026 Axiom Math.
 Authors: Axiom Math.
-Port, unification, and generalizations by Abdulrahman Diaa.
+Port, unification, and generalizations (including finite-measure L¹ periodization unfolding) by
+Abdulrahman Diaa.
