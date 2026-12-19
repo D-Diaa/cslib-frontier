@@ -45,9 +45,9 @@ Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `PrimeNumberTheoremAnd.Mathlib.Analysis.Complex.HadamardFactorization.Order`), dropping the
 redundant `exp → log → exp` round-trip (`exists_log_growth`) in favor of `HadamardGrowth`'s direct
 exponential-growth hypothesis, omitting unused `centeredHadamardDenom` and `comp_sub_const`
-wrappers, generalizing `of_norm_le_exp` to arbitrary `{C : ℝ}` and dropping `∃ z, f z ≠ 0` from
-`summable_norm_inv_pow_divisorZeroIndex₀`, and supplying `entireOfOrderAtMost_iff` for `module`
-clients.
+wrappers, generalizing `of_norm_le_exp` to arbitrary `{C : ℝ}`, dropping `0 ≤ ρ` from
+`comp_add_const` and `summable_norm_inv_pow_divisorZeroIndex₀`, and supplying
+`entireOfOrderAtMost_iff` for `module` clients.
 
 ## Main definitions
 
@@ -127,35 +127,56 @@ theorem of_norm_le_exp {ρ C : ℝ} {f : ℂ → ℂ} (hf : Differentiable ℂ f
   exact (hbound z).trans (Real.exp_le_exp.mpr
     (mul_le_mul_of_nonneg_right (le_max_left C 1) (by positivity)))
 
-/-- Finite order (`0 ≤ ρ`) is invariant under translation `z ↦ f (z + c)`. -/
-theorem comp_add_const {ρ : ℝ} {f : ℂ → ℂ} (h : EntireOfOrderAtMost ρ f) (hρ : 0 ≤ ρ) (c : ℂ) :
+/-- Finite order is invariant under translation `z ↦ f (z + c)`. -/
+theorem comp_add_const {ρ : ℝ} {f : ℂ → ℂ} (h : EntireOfOrderAtMost ρ f) (c : ℂ) :
     EntireOfOrderAtMost ρ (fun z : ℂ => f (z + c)) := by
   refine ⟨h.differentiable.comp (differentiable_id.add_const c), fun ε hε => ?_⟩
   obtain ⟨C, hC, hCbound⟩ := h.exists_bound hε
   let A : ℝ := 1 + ‖c‖
-  have hA : 0 ≤ A := by positivity
-  refine ⟨C * A ^ (ρ + ε), mul_pos hC (Real.rpow_pos_of_pos (by positivity) _), fun z => ?_⟩
-  have hbase : 1 + ‖z + c‖ ≤ A * (1 + ‖z‖) := by
-    dsimp only [A]
-    nlinarith [norm_add_le z c, norm_nonneg z, norm_nonneg c]
-  exact (hCbound (z + c)).trans (Real.exp_mul_rpow_le_exp_mul_rpow_of_le_mul hC.le hA
-    (by positivity) (by positivity) (by linarith) hbase)
+  have hA : 0 < A := by positivity
+  by_cases hre : 0 ≤ ρ + ε
+  · refine ⟨C * A ^ (ρ + ε), mul_pos hC (Real.rpow_pos_of_pos hA _), fun z => ?_⟩
+    have hbase : 1 + ‖z + c‖ ≤ A * (1 + ‖z‖) := by
+      dsimp only [A]
+      nlinarith [norm_add_le z c, norm_nonneg z, norm_nonneg c]
+    exact (hCbound (z + c)).trans (Real.exp_mul_rpow_le_exp_mul_rpow_of_le_mul hC.le hA.le
+      (by positivity) (by positivity) hre hbase)
+  · have hle : ρ + ε ≤ 0 := (not_le.mp hre).le
+    refine ⟨C * A ^ (-(ρ + ε)), mul_pos hC (Real.rpow_pos_of_pos hA _), fun z => ?_⟩
+    have h1 : 1 + ‖z‖ ≤ A * (1 + ‖z + c‖) := by
+      have hz : ‖z‖ ≤ ‖z + c‖ + ‖c‖ := by simpa using norm_sub_le (z + c) c
+      dsimp only [A]
+      nlinarith [norm_nonneg (z + c), norm_nonneg c]
+    have hpow : (1 + ‖z + c‖) ^ (ρ + ε) ≤ A ^ (-(ρ + ε)) * (1 + ‖z‖) ^ (ρ + ε) := by
+      have h1' : (A⁻¹ * (1 + ‖z‖)) ^ (ρ + ε) ≤ A⁻¹ ^ (ρ + ε) * (1 + ‖z‖) ^ (ρ + ε) :=
+        le_of_eq (Real.mul_rpow (inv_nonneg.mpr hA.le) (by positivity))
+      have hdiv : (1 + ‖z + c‖) ^ (ρ + ε) ≤ (A⁻¹ * (1 + ‖z‖)) ^ (ρ + ε) :=
+        Real.rpow_le_rpow_of_nonpos (by positivity) ((inv_mul_le_iff₀ hA).mpr h1) hle
+      rw [Real.inv_rpow hA.le, ← Real.rpow_neg hA.le] at h1'
+      exact hdiv.trans h1'
+    exact (hCbound (z + c)).trans (Real.exp_le_exp.mpr
+      ((mul_le_mul_of_nonneg_left hpow hC.le).trans_eq (by ring)))
 
-/-- An entire function of finite order `ρ ≥ 0` satisfies the genus-`⌊ρ⌋` divisor inverse-power
+/-- An entire function of finite order `ρ` satisfies the genus-`⌊ρ⌋` divisor inverse-power
 summability condition ([Hadamard1893], Part II, §28, pp. 202–204). -/
 theorem summable_norm_inv_pow_divisorZeroIndex₀ {ρ : ℝ} {f : ℂ → ℂ}
-    (h : EntireOfOrderAtMost ρ f) (hρ : 0 ≤ ρ) :
+    (h : EntireOfOrderAtMost ρ f) :
     Summable (fun p : DivisorZeroIndex₀ f Set.univ => ‖p.val‖⁻¹ ^ (Nat.floor ρ + 1)) := by
-  obtain ⟨τ, hτ, hfloorτ⟩ := Real.exists_between_self_and_floor_add_one_same_floor hρ
-  obtain ⟨C, _, hC⟩ := h.exists_bound (sub_pos.mpr hτ)
-  have hC' : ∀ z : ℂ, ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ τ) := by
-    simpa only [add_sub_cancel] using hC
-  have hτ_lt : τ < ((Nat.floor ρ + 1 : ℕ) : ℝ) := by
-    have : τ < ((Nat.floor τ : ℕ) : ℝ) + 1 := Nat.lt_floor_add_one τ
-    rw [hfloorτ] at this
-    exact_mod_cast this
-  exact summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth (hρ.trans hτ.le) hτ_lt
-    h.differentiable hC'
+  by_cases hρ : 0 ≤ ρ
+  · obtain ⟨τ, hτ, hfloorτ⟩ := Real.exists_between_self_and_floor_add_one_same_floor hρ
+    obtain ⟨C, _, hC⟩ := h.exists_bound (sub_pos.mpr hτ)
+    have hC' : ∀ z : ℂ, ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ τ) := by
+      simpa only [add_sub_cancel] using hC
+    have hτ_lt : τ < ((Nat.floor ρ + 1 : ℕ) : ℝ) := by
+      have : τ < ((Nat.floor τ : ℕ) : ℝ) + 1 := Nat.lt_floor_add_one τ
+      rw [hfloorτ] at this
+      exact_mod_cast this
+    exact summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth hτ_lt h.differentiable hC'
+  · obtain ⟨C, _, hC⟩ := h.exists_bound (by norm_num : (0 : ℝ) < 1 / 2)
+    have hlt : ρ + 1 / 2 < ((Nat.floor ρ + 1 : ℕ) : ℝ) := by
+      rw [Nat.floor_of_nonpos (not_le.mp hρ).le]
+      linarith [not_le.mp hρ]
+    exact summable_norm_inv_pow_divisorZeroIndex₀_of_exp_growth hlt h.differentiable hC
 
 end EntireOfOrderAtMost
 
@@ -216,7 +237,7 @@ theorem hadamard_factorization_of_order_centered {f : ℂ → ℂ} {ρ : ℝ} (h
   have hnot_g : ∃ w : ℂ, g w ≠ 0 :=
     let ⟨z, hz⟩ := hnot
     ⟨z - c, by simpa only [g, sub_add_cancel] using hz⟩
-  obtain ⟨P, hdeg, hfac⟩ := hadamard_factorization_of_order hρ hnot_g (horder.comp_add_const hρ c)
+  obtain ⟨P, hdeg, hfac⟩ := hadamard_factorization_of_order hρ hnot_g (horder.comp_add_const c)
   refine ⟨P, hdeg, fun z => ?_⟩
   have h := hfac (z - c)
   rw [analyticOrderNatAt_comp_add_const f c] at h
