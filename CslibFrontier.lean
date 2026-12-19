@@ -12813,6 +12813,7 @@ public import CslibFrontier.Algorithms.WordRAM.Refuter4n.RunCode
 public import CslibFrontier.Crypto.Protocols.UC.Quantum.QPT.Reply
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.InSpace.StoredCount
 public import CslibFrontier.MachineLearning.UniformLearning.CIKK.Learner
+public import CslibFrontier.Foundations.Analysis.Fourier.BecknerTwoPoint
 public import CslibFrontier.Computability.Complexity.Classes.IP.Reduction
 public import CslibFrontier.Languages.Probabilistic.UntilBad.ChooseTwo
 public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.Menus
@@ -12890,6 +12891,7 @@ public import CslibFrontier.Algorithms.WordRAM.ThreeSum.ChanHe.TraversalVisit
 public import CslibFrontier.Logics.Propositional.CSP.DictatorVsNoNotables
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.GreedyColoring
 public import CslibFrontier.DataStructure.Stack.Doubling
+public import CslibFrontier.Foundations.MeasureTheory.Integral.MinkowskiIntegral
 public import CslibFrontier.Languages.Electrical.FracNSpur
 public import CslibFrontier.MachineLearning.OnlineLearning.MistakeBound.Halving
 public import CslibFrontier.Crypto.Protocols.MPC.OTPrecomputation.Family
