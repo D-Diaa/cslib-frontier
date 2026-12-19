@@ -18,7 +18,6 @@ public import Mathlib.Order.Interval.Set.Defs
 
 import CslibFrontier.Foundations.Analysis.Complex.CartanInverseFactorBound
 import CslibFrontier.Foundations.Analysis.Complex.CartanProductBound
-import CslibFrontier.Foundations.Analysis.Complex.DivisorQuotient
 import CslibFrontier.Foundations.Analysis.Complex.ExpPolyGrowth
 import CslibFrontier.Foundations.Analysis.Complex.HadamardSummability
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Log.ExpGrowth
@@ -45,22 +44,19 @@ Here the good-circle minimum-modulus estimate uses the 1D dyadic radial averagin
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source modules
-`PrimeNumberTheoremAnd.Mathlib.Analysis.Complex.HadamardFactorization.Growth`, `AbsMax`, and
-`CartanMajorantBound`), replacing the 622-line `tsum` majorant module by a direct `Finset`
-majorant bound, inlining the disk maximum-modulus helper via
-`Complex.norm_le_of_forall_mem_frontier_norm_le`, adopting the uniform exponential growth hypothesis
-`‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` (`0 ≤ ρ`), and stating the Cartan circle bounds directly
-without `smallSet` plumbing.
+`PrimeNumberTheoremAnd.Mathlib.Analysis.Complex.HadamardFactorization.Growth`,
+`PrimeNumberTheoremAnd.Mathlib.Analysis.Complex.AbsMax`, and
+`PrimeNumberTheoremAnd.Mathlib.Analysis.Complex.CartanMajorantBound`), replacing the 622-line
+`tsum` majorant module by a direct `Finset` majorant bound, inlining the disk maximum-modulus
+helper via `Complex.norm_le_of_forall_mem_frontier_norm_le`, adopting the uniform exponential growth
+hypothesis `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` (`0 ≤ ρ`), and stating the Cartan circle
+bounds directly without `smallSet` plumbing.
 
 ## Main results
 
 * `Cslib.ForMathlib.Complex.exists_cartan_circle_norm_inv_hadamardDenom_le_exp`: uniform
   exponential bound on `‖(hadamardDenom m f u)⁻¹‖` on good radii `r ∈ Set.Ioc R (2 * R)` avoiding
   all nonzero zero norms.
-* `Cslib.ForMathlib.Complex.exists_cartan_circle_hadamardQuotient_norm_le_exp`: uniform
-  exponential bound on `‖H u‖` on good circles `‖u‖ = r`, `r ∈ Set.Ioc R (2 * R)`.
-* `Cslib.ForMathlib.Complex.hadamardQuotient_norm_le_exp_rpow`: global exponential radial-power
-  bound on `H` at exponent `τ ∈ [m, m + 1]` via maximum modulus on `Metric.ball 0 r`.
 * `Cslib.ForMathlib.Complex.hadamard_factorization_of_growth`: Hadamard factorization for nontrivial
   entire functions satisfying `‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ)` (`0 ≤ ρ`).
 
@@ -106,19 +102,18 @@ private lemma summable_inv_pow_of_summable_inv_rpow {f : ℂ → ℂ} {m : ℕ} 
     exact Real.rpow_le_rpow_of_exponent_ge (inv_pos.mpr (norm_pos_iff.mpr p.ne_zero)) hle1
       (by exact_mod_cast hτm)
 
+open Classical in
 private lemma cartan_sum_majorant_le {f : ℂ → ℂ} {m : ℕ} {τ R r : ℝ}
     (hRpos : 0 < R) (hRr : R ≤ r) (hτ0 : 0 ≤ τ)
     {small : Finset (DivisorZeroIndex₀ f Set.univ)}
     (hsmall_le : ∀ p ∈ small, ‖p.val‖ ≤ 4 * R)
     (hsumτ : Summable (fun p : DivisorZeroIndex₀ f Set.univ => ‖p.val‖⁻¹ ^ τ))
     (hphi : ∑ p ∈ small, CartanBound.φ (r / ‖p.val‖) ≤ 4 * (small.card : ℝ))
-    (s : Finset (DivisorZeroIndex₀ f Set.univ))
-    [DecidablePred fun p : DivisorZeroIndex₀ f Set.univ => p ∈ small] :
+    (s : Finset (DivisorZeroIndex₀ f Set.univ)) :
     ∑ p ∈ s, (if p ∈ small then CartanBound.φ (r / ‖p.val‖) + (m : ℝ) * (1 + (r / ‖p.val‖) ^ τ)
       else 2 * (r / ‖p.val‖) ^ τ) ≤
       ((4 + (m : ℝ)) * (4 : ℝ) ^ τ + (m : ℝ) + 2) *
         (∑' p : DivisorZeroIndex₀ f Set.univ, ‖p.val‖⁻¹ ^ τ) * (1 + r) ^ τ := by
-  classical
   set Sτ : ℝ := ∑' p : DivisorZeroIndex₀ f Set.univ, ‖p.val‖⁻¹ ^ τ
   have hr0 : 0 ≤ r := (hRpos.trans_le hRr).le
   have hSτ0 : 0 ≤ Sτ := tsum_nonneg fun _ => by positivity
@@ -232,69 +227,45 @@ theorem exists_cartan_circle_norm_inv_hadamardDenom_le_exp
     (hasProd_norm_inv_le_exp_of_pointwise_le_exp hprod hfac_ne hterm hsum_b)
     (norm_nonneg _) zero_le_one
 
-/-- **Cartan circle growth bound on the Hadamard quotient** ([Hadamard1893], Part II, §32,
-p. 208): on the good circles `‖u‖ = r` (`r ∈ Set.Ioc R (2 * R)`), the zero-free Hadamard quotient
-`H` satisfies `‖H u‖ ≤ Real.exp (C' * (1 + r) ^ τ)` with a constant `C' > 0` uniform in `R` and
-`r`. -/
-theorem exists_cartan_circle_hadamardQuotient_norm_le_exp
+private lemma hadamardQuotient_norm_le_exp_rpow
     {f H : ℂ → ℂ} {m : ℕ} {τ Cf : ℝ} (hmτ : (m : ℝ) ≤ τ) (hτm : τ ≤ (m + 1 : ℝ))
-    (hentire : Differentiable ℂ f) (hnot : ∃ z : ℂ, f z ≠ 0)
-    (hsumτ : Summable (fun p : DivisorZeroIndex₀ f Set.univ => ‖p.val‖⁻¹ ^ τ))
-    (hf_bound : ∀ z : ℂ, ‖f z‖ ≤ Real.exp (Cf * (1 + ‖z‖) ^ τ))
-    (hfactor : ∀ z : ℂ,
-      f z = H z * z ^ analyticOrderNatAt f 0 * divisorCanonicalProduct m f Set.univ z) :
-    ∃ C' > 0, ∀ {R : ℝ}, 1 ≤ R →
-      ∃ r ∈ Set.Ioc R (2 * R), ∀ u : ℂ, ‖u‖ = r → ‖H u‖ ≤ Real.exp (C' * (1 + r) ^ τ) := by
-  obtain ⟨C₁, hC₁pos, hcircle⟩ :=
-    exists_cartan_circle_norm_inv_hadamardDenom_le_exp hmτ hτm hsumτ
-  refine ⟨max Cf 0 + C₁, add_pos_of_nonneg_of_pos (le_max_right _ _) hC₁pos, fun {R} hR => ?_⟩
-  obtain ⟨r, hr_mem, havoid, hden_inv⟩ := hcircle hR
-  refine ⟨r, hr_mem, fun u hur => ?_⟩
-  have hrpos : 0 < r := by linarith [hr_mem.1]
-  have hfu_ne : f u ≠ 0 := no_zero_on_sphere_of_forall_val_norm_ne hentire hnot hrpos havoid hur
-  have hden_eq : f u = H u * hadamardDenom m f u := by
-    simpa only [hadamardDenom_def, mul_assoc] using hfactor u
-  have hden_ne : hadamardDenom m f u ≠ 0 := fun h0 => hfu_ne (by simp [hden_eq, h0])
-  have hHu : H u = f u * (hadamardDenom m f u)⁻¹ :=
-    (eq_mul_inv_iff_mul_eq₀ hden_ne).mpr hden_eq.symm
-  have hfu_le : ‖f u‖ ≤ Real.exp (max Cf 0 * (1 + r) ^ τ) := by
-    have h1 := (hf_bound u).trans (Real.exp_le_exp.mpr
-      (mul_le_mul_of_nonneg_right (le_max_left Cf 0) (by positivity)))
-    simpa only [hur] using h1
-  calc ‖H u‖ = ‖f u‖ * ‖(hadamardDenom m f u)⁻¹‖ := by rw [hHu, norm_mul]
-    _ ≤ Real.exp (max Cf 0 * (1 + r) ^ τ) * Real.exp (C₁ * (1 + r) ^ τ) :=
-        mul_le_mul hfu_le (hden_inv u hur) (norm_nonneg _) (by positivity)
-    _ = Real.exp ((max Cf 0 + C₁) * (1 + r) ^ τ) := by
-        rw [← Real.exp_add, add_mul]
-
-/-- Global finite-order exponential bound on the Hadamard quotient `H` ([Hadamard1893], Part II,
-§32, pp. 208–209), obtained by transferring the Cartan circle estimate from
-`exists_cartan_circle_hadamardQuotient_norm_le_exp` inside `Metric.ball 0 r` via the maximum
-modulus principle. -/
-theorem hadamardQuotient_norm_le_exp_rpow
-    {f H : ℂ → ℂ} {m : ℕ} {τ Cf : ℝ} (hmτ : (m : ℝ) ≤ τ) (hτm : τ ≤ (m + 1 : ℝ))
-    (hentire : Differentiable ℂ f) (hH_entire : Differentiable ℂ H)
-    (hnot : ∃ z : ℂ, f z ≠ 0)
+    (hH_entire : Differentiable ℂ H)
     (hsumτ : Summable (fun p : DivisorZeroIndex₀ f Set.univ => ‖p.val‖⁻¹ ^ τ))
     (hf_bound : ∀ z : ℂ, ‖f z‖ ≤ Real.exp (Cf * (1 + ‖z‖) ^ τ))
     (hfactor : ∀ z : ℂ,
       f z = H z * z ^ analyticOrderNatAt f 0 * divisorCanonicalProduct m f Set.univ z) :
     ∃ C' > 0, ∀ z : ℂ, ‖H z‖ ≤ Real.exp (C' * (1 + ‖z‖) ^ τ) := by
-  obtain ⟨C', hC'pos, hcircle⟩ := exists_cartan_circle_hadamardQuotient_norm_le_exp
-    hmτ hτm hentire hnot hsumτ hf_bound hfactor
   have hτ0 : 0 ≤ τ := (Nat.cast_nonneg m).trans hmτ
-  refine ⟨C' * (3 : ℝ) ^ τ, mul_pos hC'pos (by positivity), fun z => ?_⟩
-  let R : ℝ := max ‖z‖ 1
-  obtain ⟨r, hr_mem, hH_circle⟩ := hcircle (le_max_right ‖z‖ 1 : 1 ≤ R)
+  have h_sum := summable_inv_pow_of_summable_inv_rpow hτ0 hτm hsumτ
+  obtain ⟨C₁, hC₁pos, hcircle⟩ := exists_cartan_circle_norm_inv_hadamardDenom_le_exp hmτ hτm hsumτ
+  refine ⟨(max Cf 0 + C₁) * (3 : ℝ) ^ τ, by positivity, fun z => ?_⟩
+  obtain ⟨r, hr_mem, havoid, hden_inv⟩ := hcircle (le_max_right ‖z‖ 1)
   have hrpos : 0 < r := by linarith [hr_mem.1, le_max_right ‖z‖ 1]
   have hz_ball : z ∈ Metric.ball (0 : ℂ) r := by
     rw [Metric.mem_ball, dist_zero_right]
     exact (le_max_left ‖z‖ 1).trans_lt hr_mem.1
-  have hball := norm_le_of_mem_ball_of_forall_sphere_norm_le hH_entire hrpos hz_ball hH_circle
+  have hH_circle : ∀ u : ℂ, ‖u‖ = r → ‖H u‖ ≤ Real.exp ((max Cf 0 + C₁) * (1 + r) ^ τ) :=
+    fun u hur => by
+      have hu_ne : u ≠ 0 := norm_pos_iff.mp (hur ▸ hrpos)
+      have hden_ne : hadamardDenom m f u ≠ 0 := by
+        rw [hadamardDenom_def]
+        exact mul_ne_zero (pow_ne_zero _ hu_ne)
+          ((divisorCanonicalProduct_eq_zero_iff h_sum).not.mpr fun ⟨p, hp⟩ =>
+            havoid p (hur ▸ hp ▸ rfl))
+      have hHu : H u = f u * (hadamardDenom m f u)⁻¹ :=
+        (eq_mul_inv_iff_mul_eq₀ hden_ne).mpr
+          (by simpa only [hadamardDenom_def, mul_assoc] using (hfactor u).symm)
+      have hfu_le : ‖f u‖ ≤ Real.exp (max Cf 0 * (1 + r) ^ τ) := by
+        simpa only [hur] using (hf_bound u).trans (Real.exp_le_exp.mpr
+          (mul_le_mul_of_nonneg_right (le_max_left Cf 0) (by positivity)))
+      calc ‖H u‖ = ‖f u‖ * ‖(hadamardDenom m f u)⁻¹‖ := by rw [hHu, norm_mul]
+        _ ≤ Real.exp (max Cf 0 * (1 + r) ^ τ) * Real.exp (C₁ * (1 + r) ^ τ) :=
+            mul_le_mul hfu_le (hden_inv u hur) (norm_nonneg _) (by positivity)
+        _ = Real.exp ((max Cf 0 + C₁) * (1 + r) ^ τ) := by rw [← Real.exp_add, add_mul]
   have hmax_le : max ‖z‖ 1 ≤ 1 + ‖z‖ := max_le (by linarith) (by linarith [norm_nonneg z])
-  have hr_le : 1 + r ≤ 3 * (1 + ‖z‖) := by linarith [hr_mem.2, hmax_le, norm_nonneg z]
-  exact hball.trans (Real.exp_mul_rpow_le_exp_mul_rpow_of_le_mul hC'pos.le (by norm_num)
-    (by linarith) (by positivity) hτ0 hr_le)
+  exact (norm_le_of_mem_ball_of_forall_sphere_norm_le hH_entire hrpos hz_ball hH_circle).trans
+    (Real.exp_mul_rpow_le_exp_mul_rpow_of_le_mul (by positivity) (by norm_num)
+      (by linarith) (by positivity) hτ0 (by linarith [hr_mem.2, hmax_le, norm_nonneg z]))
 
 /-- **Hadamard factorization from an exponential radial-power growth bound** ([Hadamard1893], §1
 eq. (1) p. 171, §14 eq. (18) pp. 187–188, and Part II §§28–32 pp. 202–209): any nontrivial entire
@@ -331,7 +302,7 @@ theorem hadamard_factorization_of_growth {f : ℂ → ℂ} {ρ C : ℝ} (hρ : 0
       (by linarith [norm_nonneg z]) hτ.le <|
       (hC z).trans (Real.exp_le_exp.mpr
         (mul_le_mul_of_nonneg_right (le_max_left C 0) (by positivity)))
-  obtain ⟨C', -, hH_bound⟩ := hadamardQuotient_norm_le_exp_rpow hmτ hτm hf hH_entire hnot
+  obtain ⟨C', -, hH_bound⟩ := hadamardQuotient_norm_le_exp_rpow hmτ hτm hH_entire
     hsumτ hfτ hfactor
   obtain ⟨P, hPnat, hHP⟩ := zero_free_exp_rpow_growth_is_exp_poly hH_entire hH_ne hτ0 hH_bound
   refine ⟨P, Polynomial.degree_le_of_natDegree_le ?_, fun z => ?_⟩

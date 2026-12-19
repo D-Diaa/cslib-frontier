@@ -28,23 +28,25 @@ import Mathlib.Tactic.Ring
 This file defines `Cslib.ForMathlib.Complex.EntireOfOrderAtMost` (the `ε`-family finite-order
 growth condition for entire functions) and upgrades
 `Cslib.ForMathlib.Complex.hadamard_factorization_of_growth` to the classical finite-order Hadamard
-factorization theorem in divisor-indexed, equivalence-reindexed, `ℕ`-sequence-indexed, and
-arbitrary-center forms ([Hadamard1893], §1 eq. (1) p. 171, §14 eq. (18) pp. 187–188, and Part II
-§§28–32 pp. 202–209).
+factorization theorem `Cslib.ForMathlib.Complex.hadamard_factorization_of_order` ([Hadamard1893],
+§1 eq. (1) p. 171, §14 eq. (18) pp. 187–188, and Part II §§27–28, §§32–33, pp. 201–209).
 
 Routing an `EntireOfOrderAtMost ρ f` hypothesis through a midpoint exponent `τ > ρ` with
 `Nat.floor τ = Nat.floor ρ` (`Real.exists_between_self_and_floor_add_one_same_floor`) matches
 Hadamard's genus `E = ⌊ρ⌋` (`E + 1 > ρ` in §28 pp. 202–204 and `deg G ≤ E` in §32 pp. 208–209).
-Note that `hadamard_factorization_of_order` and `_reindex` work for arbitrary finite or countably
-infinite zero sets, whereas the `_sequence` variants take `e : ℕ ≃ DivisorZeroIndex₀ ...` and
-therefore assume countably infinitely many nonzero zeros (counted with multiplicity).
+`hadamard_factorization_of_order` handles finite and countably infinite zero sets uniformly via
+`DivisorZeroIndex₀ f Set.univ`; callers can reindex along `e : ι ≃ DivisorZeroIndex₀ f Set.univ`
+via `divisorCanonicalProduct_eq_tprod_of_equiv` or
+`divisorCanonicalProduct_eq_canonicalProduct_of_equiv`, or shift to an arbitrary center `c : ℂ` via
+`EntireOfOrderAtMost.comp_add_const`.
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source module
 `PrimeNumberTheoremAnd.Mathlib.Analysis.Complex.HadamardFactorization.Order`), dropping the
 redundant `exp → log → exp` round-trip (`exists_log_growth`) in favor of `HadamardGrowth`'s direct
-exponential-growth hypothesis, omitting unused `centeredHadamardDenom` and `comp_sub_const`
-wrappers, generalizing `of_norm_le_exp` to arbitrary `{C : ℝ}`, dropping `0 ≤ ρ` from
+exponential-growth hypothesis, omitting redundant `centered*`, `_reindex`, and `_sequence`
+wrappers in favor of `EntireOfOrderAtMost.comp_add_const` and `DivisorCanonicalProduct`
+reindexing lemmas, generalizing `of_norm_le_exp` to arbitrary `{C : ℝ}`, dropping `0 ≤ ρ` from
 `comp_add_const` and `summable_norm_inv_pow_divisorZeroIndex₀`, and supplying
 `entireOfOrderAtMost_iff` for `module` clients.
 
@@ -55,16 +57,8 @@ wrappers, generalizing `of_norm_le_exp` to arbitrary `{C : ℝ}`, dropping `0 �
 
 ## Main results
 
-* `Cslib.ForMathlib.Complex.hadamard_factorization_of_order`: origin-centered finite-order
-  Hadamard factorization with genus `Nat.floor ρ` over `DivisorZeroIndex₀ f Set.univ`.
-* `Cslib.ForMathlib.Complex.hadamard_factorization_of_order_reindex`: arbitrary equivalence
-  reindexing `ι ≃ DivisorZeroIndex₀ f Set.univ`.
-* `Cslib.ForMathlib.Complex.hadamard_factorization_of_order_sequence`: `canonicalProduct` form
-  for countably infinitely many nonzero zeros `ℕ ≃ DivisorZeroIndex₀ f Set.univ`.
-* `Cslib.ForMathlib.Complex.hadamard_factorization_of_order_centered`,
-  `Cslib.ForMathlib.Complex.hadamard_factorization_of_order_centered_reindex`, and
-  `Cslib.ForMathlib.Complex.hadamard_factorization_of_order_centered_sequence`: arbitrary-center
-  (`z - c`) variants derived by translating `f` by `c`.
+* `Cslib.ForMathlib.Complex.hadamard_factorization_of_order`: finite-order Hadamard factorization
+  with genus `Nat.floor ρ` over `DivisorZeroIndex₀ f Set.univ`.
 
 ## References
 
@@ -80,16 +74,6 @@ open Complex Filter
 open scoped BigOperators
 
 namespace Cslib.ForMathlib.Complex
-
-private lemma analyticOrderNatAt_comp_add_const (f : ℂ → ℂ) (c : ℂ) :
-    analyticOrderNatAt (fun w : ℂ => f (w + c)) 0 = analyticOrderNatAt f c := by
-  let g : ℂ → ℂ := fun w => w + c
-  have hg : AnalyticAt ℂ g 0 := by fun_prop
-  have hg' : deriv g 0 ≠ 0 := by simp [g]
-  have h := analyticOrderAt_comp_of_deriv_ne_zero (f := f) (g := g) (z₀ := (0 : ℂ)) hg hg'
-  have h' : analyticOrderAt (fun w : ℂ => f (w + c)) 0 = analyticOrderAt f c := by
-    simpa only [g, Function.comp_def, zero_add] using h
-  simpa only [analyticOrderNatAt] using congrArg ENat.toNat h'
 
 /-- An entire function `f : ℂ → ℂ` has order at most `ρ` if it is complex-differentiable on `ℂ`
 and for every `ε > 0` there exists `C > 0` such that
@@ -197,78 +181,6 @@ theorem hadamard_factorization_of_order {f : ℂ → ℂ} {ρ : ℝ} (hρ : 0 �
   simpa only [hfloorτ] using
     hadamard_factorization_of_growth (hρ.trans hτ.le) horder.differentiable hnot hC'
 
-/-- Reindexed form of `hadamard_factorization_of_order` along an equivalence
-`e : ι ≃ DivisorZeroIndex₀ f Set.univ` (supporting arbitrary finite or countably infinite zero
-sets). -/
-theorem hadamard_factorization_of_order_reindex {ι : Type*} {f : ℂ → ℂ} {ρ : ℝ}
-    (hρ : 0 ≤ ρ) (hnot : ∃ z : ℂ, f z ≠ 0) (horder : EntireOfOrderAtMost ρ f)
-    (e : ι ≃ DivisorZeroIndex₀ f Set.univ) :
-    ∃ P : Polynomial ℂ, P.degree ≤ Nat.floor ρ ∧ ∀ z : ℂ,
-      f z = Complex.exp (Polynomial.eval z P) * z ^ analyticOrderNatAt f 0 *
-        ∏' i : ι, weierstrassFactor (Nat.floor ρ) (z / (e i).val) := by
-  obtain ⟨P, hdeg, hfac⟩ := hadamard_factorization_of_order hρ hnot horder
-  refine ⟨P, hdeg, fun z => ?_⟩
-  simpa only [divisorCanonicalProduct_eq_tprod_of_equiv (Nat.floor ρ) f Set.univ e z] using hfac z
-
-/-- Sequence-indexed form of `hadamard_factorization_of_order` in terms of
-`Cslib.ForMathlib.Complex.canonicalProduct`. Because `e : ℕ ≃ DivisorZeroIndex₀ f Set.univ`
-enumerates the nonzero zeros (counted with multiplicity) by `ℕ`, this corollary applies when `f`
-has countably infinitely many nonzero zeros; for finite zero sets use
-`hadamard_factorization_of_order` or `hadamard_factorization_of_order_reindex`. -/
-theorem hadamard_factorization_of_order_sequence {f : ℂ → ℂ} {ρ : ℝ} (hρ : 0 ≤ ρ)
-    (hnot : ∃ z : ℂ, f z ≠ 0) (horder : EntireOfOrderAtMost ρ f)
-    (e : ℕ ≃ DivisorZeroIndex₀ f Set.univ) :
-    ∃ P : Polynomial ℂ, P.degree ≤ Nat.floor ρ ∧ ∀ z : ℂ,
-      f z = Complex.exp (Polynomial.eval z P) * z ^ analyticOrderNatAt f 0 *
-        canonicalProduct (Nat.floor ρ) (fun n : ℕ => (e n).val) z := by
-  obtain ⟨P, hdeg, hfac⟩ := hadamard_factorization_of_order_reindex hρ hnot horder e
-  refine ⟨P, hdeg, fun z => ?_⟩
-  simpa only [canonicalProduct_def] using hfac z
-
-/-- Centered finite-order Hadamard factorization around an arbitrary point `c : ℂ`, derived by
-applying `hadamard_factorization_of_order` to `w ↦ f (w + c)`. -/
-theorem hadamard_factorization_of_order_centered {f : ℂ → ℂ} {ρ : ℝ} (hρ : 0 ≤ ρ)
-    (c : ℂ) (hnot : ∃ z : ℂ, f z ≠ 0) (horder : EntireOfOrderAtMost ρ f) :
-    ∃ P : Polynomial ℂ, P.degree ≤ Nat.floor ρ ∧ ∀ z : ℂ,
-      f z = Complex.exp (Polynomial.eval (z - c) P) * (z - c) ^ analyticOrderNatAt f c *
-        divisorCanonicalProduct (Nat.floor ρ) (fun w : ℂ => f (w + c)) Set.univ (z - c) := by
-  let g : ℂ → ℂ := fun w => f (w + c)
-  have hnot_g : ∃ w : ℂ, g w ≠ 0 :=
-    let ⟨z, hz⟩ := hnot
-    ⟨z - c, by simpa only [g, sub_add_cancel] using hz⟩
-  obtain ⟨P, hdeg, hfac⟩ := hadamard_factorization_of_order hρ hnot_g (horder.comp_add_const c)
-  refine ⟨P, hdeg, fun z => ?_⟩
-  have h := hfac (z - c)
-  rw [analyticOrderNatAt_comp_add_const f c] at h
-  simpa only [g, sub_add_cancel] using h
-
-/-- Reindexed centered finite-order Hadamard factorization along
-`e : ι ≃ DivisorZeroIndex₀ (fun w => f (w + c)) Set.univ` (for finite or countably infinite
-centered zero sets). -/
-theorem hadamard_factorization_of_order_centered_reindex {ι : Type*} {f : ℂ → ℂ} {ρ : ℝ}
-    (hρ : 0 ≤ ρ) (c : ℂ) (hnot : ∃ z : ℂ, f z ≠ 0) (horder : EntireOfOrderAtMost ρ f)
-    (e : ι ≃ DivisorZeroIndex₀ (fun w : ℂ => f (w + c)) Set.univ) :
-    ∃ P : Polynomial ℂ, P.degree ≤ Nat.floor ρ ∧ ∀ z : ℂ,
-      f z = Complex.exp (Polynomial.eval (z - c) P) * (z - c) ^ analyticOrderNatAt f c *
-        ∏' i : ι, weierstrassFactor (Nat.floor ρ) ((z - c) / (e i).val) := by
-  obtain ⟨P, hdeg, hfac⟩ := hadamard_factorization_of_order_centered hρ c hnot horder
-  refine ⟨P, hdeg, fun z => ?_⟩
-  simpa only [divisorCanonicalProduct_eq_tprod_of_equiv (Nat.floor ρ)
-    (fun w : ℂ => f (w + c)) Set.univ e (z - c)] using hfac z
-
-/-- Sequence-indexed centered finite-order Hadamard factorization around `c : ℂ`. Assumes countably
-infinitely many nonzero zeros away from `c` (`e : ℕ ≃ DivisorZeroIndex₀ ...`); for finite zero
-sets use `hadamard_factorization_of_order_centered` or `_centered_reindex`. -/
-theorem hadamard_factorization_of_order_centered_sequence {f : ℂ → ℂ} {ρ : ℝ} (hρ : 0 ≤ ρ)
-    (c : ℂ) (hnot : ∃ z : ℂ, f z ≠ 0) (horder : EntireOfOrderAtMost ρ f)
-    (e : ℕ ≃ DivisorZeroIndex₀ (fun w : ℂ => f (w + c)) Set.univ) :
-    ∃ P : Polynomial ℂ, P.degree ≤ Nat.floor ρ ∧ ∀ z : ℂ,
-      f z = Complex.exp (Polynomial.eval (z - c) P) * (z - c) ^ analyticOrderNatAt f c *
-        canonicalProduct (Nat.floor ρ) (fun n : ℕ => (e n).val) (z - c) := by
-  obtain ⟨P, hdeg, hfac⟩ := hadamard_factorization_of_order_centered_reindex hρ c hnot horder e
-  refine ⟨P, hdeg, fun z => ?_⟩
-  simpa only [canonicalProduct_def] using hfac z
-
 private example :
     EntireOfOrderAtMost 1 Complex.exp ∧
     EntireOfOrderAtMost 1 (fun z : ℂ => z * Complex.exp z) ∧
@@ -288,47 +200,29 @@ private example :
           rw [← Real.exp_add, Real.exp_le_exp, Real.rpow_one]
           linarith
   · obtain ⟨C, hC, hbound⟩ := ((entireOfOrderAtMost_iff 0 _).mp h0).2 (1 / 2) (by norm_num)
-    have htend : Filter.Tendsto (fun R : ℝ => R - C * (1 + R) ^ (1 / 2 : ℝ)) Filter.atTop
-        Filter.atTop := by
-      have : ∀ᶠ R : ℝ in Filter.atTop, (1 : ℝ) ≤ R := Filter.eventually_ge_atTop 1
-      have hr : Filter.Tendsto (fun R : ℝ => R ^ (1 / 2 : ℝ) * (R ^ (1 / 2 : ℝ) - C * 2))
-          Filter.atTop Filter.atTop :=
-        (tendsto_rpow_atTop (by norm_num)).atTop_mul_atTop₀ <| by
-          simpa only [sub_eq_add_neg] using
-            Filter.tendsto_atTop_add_const_right Filter.atTop (-(C * 2))
-              (tendsto_rpow_atTop (by norm_num))
-      refine Filter.tendsto_atTop_mono' Filter.atTop ?_ hr
-      filter_upwards [this] with R hR
-      have h1R : 1 + R ≤ 2 * R := by linarith
-      have hsqrt : (1 + R) ^ (1 / 2 : ℝ) ≤ 2 * R ^ (1 / 2 : ℝ) := by
-        calc (1 + R) ^ (1 / 2 : ℝ) ≤ (2 * R) ^ (1 / 2 : ℝ) :=
-              Real.rpow_le_rpow (by linarith) h1R (by norm_num)
-          _ = (2 : ℝ) ^ (1 / 2 : ℝ) * R ^ (1 / 2 : ℝ) :=
-              Real.mul_rpow (by norm_num) (by linarith)
-          _ ≤ 2 * R ^ (1 / 2 : ℝ) := by
-              gcongr
-              exact Real.rpow_le_self_of_one_le (by norm_num) (by norm_num)
-      have hsq : R ^ (1 / 2 : ℝ) * R ^ (1 / 2 : ℝ) = R := by
-        rw [← Real.rpow_add (by linarith)]; norm_num
-      nlinarith [hsq]
-    obtain ⟨R, hR1, hRpos⟩ := ((Filter.eventually_ge_atTop (1 : ℝ)).and
-      (htend.eventually_gt_atTop 0)).exists
-    have hle := hbound (R : ℂ)
+    let R : ℝ := (2 * C + 1) ^ 2
+    have hR1 : 1 ≤ R := by dsimp only [R]; nlinarith
     have hnormR : ‖(R : ℂ)‖ = R := by rw [Complex.norm_real, Real.norm_of_nonneg (by linarith)]
     have hleft : Real.exp R ≤ ‖(R : ℂ) * Complex.exp (R : ℂ)‖ := by
       rw [norm_mul, Complex.norm_exp, hnormR, Complex.ofReal_re]
       exact le_mul_of_one_le_left (Real.exp_pos _).le hR1
     have hright : Real.exp R ≤ Real.exp (C * (1 + R) ^ (1 / 2 : ℝ)) := by
-      simpa only [zero_add, hnormR] using hleft.trans hle
-    rw [Real.exp_le_exp] at hright
-    linarith
+      simpa only [zero_add, hnormR] using hleft.trans (hbound (R : ℂ))
+    have hrpow : (1 + R) ^ (1 / 2 : ℝ) ≤ 2 * C + 2 := by
+      rw [← Real.sqrt_eq_rpow]
+      exact (Real.sqrt_le_sqrt (by dsimp only [R]; nlinarith)).trans_eq
+        (Real.sqrt_sq (by linarith))
+    have hle := Real.exp_le_exp.mp hright
+    have hmul : C * (1 + R) ^ (1 / 2 : ℝ) ≤ C * (2 * C + 2) :=
+      mul_le_mul_of_nonneg_left hrpow hC.le
+    dsimp only [R] at hle hmul
+    nlinarith
 
 private example :
     ∃ P : Polynomial ℂ, P.degree ≤ Nat.floor (0 : ℝ) ∧ ∀ z : ℂ,
-      (z - 1) ^ 2 = Complex.exp (Polynomial.eval (z - 1) P) *
-        (z - 1) ^ analyticOrderNatAt (fun w : ℂ => (w - 1) ^ 2) 1 *
-        divisorCanonicalProduct (Nat.floor (0 : ℝ)) (fun w : ℂ => ((w + 1) - 1) ^ 2) Set.univ
-          (z - 1) := by
+      (z - 1) ^ 2 = Complex.exp (Polynomial.eval z P) *
+        z ^ analyticOrderNatAt (fun w : ℂ => (w - 1) ^ 2) 0 *
+        divisorCanonicalProduct (Nat.floor (0 : ℝ)) (fun w : ℂ => (w - 1) ^ 2) Set.univ z := by
   have horder : EntireOfOrderAtMost 0 (fun w : ℂ => (w - 1) ^ 2) := by
     refine (entireOfOrderAtMost_iff 0 _).mpr
       ⟨(differentiable_id.sub_const 1).pow 2, fun ε hε => ?_⟩
@@ -340,6 +234,6 @@ private example :
       exact pow_le_pow_left₀ (norm_nonneg _)
         ((norm_sub_le z 1).trans_eq (by rw [norm_one, add_comm])) 2
     simpa only [zero_add] using hz.trans (hCbound (1 + ‖z‖) (by positivity))
-  exact hadamard_factorization_of_order_centered le_rfl 1 ⟨0, by norm_num⟩ horder
+  exact hadamard_factorization_of_order le_rfl ⟨0, by norm_num⟩ horder
 
 end Cslib.ForMathlib.Complex
