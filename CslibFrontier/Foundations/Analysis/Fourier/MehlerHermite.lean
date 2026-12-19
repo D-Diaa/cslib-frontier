@@ -9,12 +9,9 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Fourier.MehlerPoly
+public import Mathlib.MeasureTheory.Function.LpSpace.Basic
 
 import CslibFrontier.Foundations.Probability.Gaussian.PolynomialDense
-import Mathlib.Analysis.Normed.Operator.Extend
-import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
-import Mathlib.MeasureTheory.Function.LpSeminorm.CompareExp
-import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
@@ -26,19 +23,23 @@ import Mathlib.Tactic.Ring
 
 This module completes Beckner's Theorem 2 ([Beckner1975], eqs. `[7]`–`[8]`, p. 638) by extending
 the polynomial Mehler contraction `eLpNorm_mehlerOp_poly_le` from `MehlerPoly` via dense
-polynomial approximation to `mehlerCLM : L^p(stdGaussian) →L[ℂ] L^q(stdGaussian)` (`1 < p ≤ 2`)
-and identifying it with `mehlerOp (I * √(p - 1))` on `L^2(stdGaussian)` for `1 < p < 2`.
+polynomial approximation to the full `L^p` operator
+`mehlerCLM : L^p(stdGaussian) →L[ℂ] L^q(stdGaussian)` (`1 < p ≤ 2`), and separately proves a
+restricted pointwise integral version (`mehlerCLM_eq_mehlerOp_of_memLp_two` and
+`eLpNorm_mehlerOp_le`) for `g ∈ L^2(stdGaussian)` and `1 < p < 2`.
 
 ## Main results
 
 * `Cslib.ForMathlib.Analysis.Fourier.dense_polyToLpLM`: polynomials are dense in
   `L^p(stdGaussian)` for `1 ≤ p ≤ 2`.
-* `Cslib.ForMathlib.Analysis.Fourier.mehlerCLM`, `norm_mehlerCLM_le`, and
-  `eLpNorm_mehlerCLM_le`: the contraction `L^p(stdGaussian) →L[ℂ] L^q(stdGaussian)` extending
+* `Cslib.ForMathlib.Analysis.Fourier.mehlerCLM`, `norm_mehlerCLM_le`, `mehlerCLM_poly`, and
+  `eLpNorm_mehlerCLM_le`: the full `L^p` operator version of Beckner's Theorem 2, giving the
+  contraction `L^p(stdGaussian) →L[ℂ] L^q(stdGaussian)` (`1 < p ≤ 2`) extending
   `mehlerOp (I * √(p - 1))` from polynomials.
 * `Cslib.ForMathlib.Analysis.Fourier.mehlerCLM_eq_mehlerOp_of_memLp_two` and
-  `eLpNorm_mehlerOp_le`: on `L^2 ∩ L^p` the extension agrees with the Mehler integral, giving
-  Beckner's Theorem 2 for the pointwise operator.
+  `eLpNorm_mehlerOp_le`: restricted pointwise integral version (`g ∈ L^2(stdGaussian)`,
+  `1 < p < 2`, strictly stronger than `L^p` for `p < 2`), where the extension agrees a.e. with
+  the pointwise Mehler integral `mehlerOp`.
 
 ## References
 
@@ -319,53 +320,37 @@ theorem eLpNorm_mehlerCLM_le {p q : ℝ} (hp2 : p ≤ 2)
 private lemma memLp_mehlerKernel_two {p : ℝ} (hp1 : 1 < p) (hp2 : p < 2) (x : ℝ) :
     MemLp (mehlerKernel (I * ↑(√(p - 1))) x) 2 stdGaussian := by
   have hp0 : 0 < p := by linarith
-  have hω2 : (I * (√(p - 1) : ℂ)) ^ 2 = -((p - 1 : ℝ) : ℂ) := by
-    rw [mul_pow, I_sq, ← Complex.ofReal_pow, Real.sq_sqrt (by linarith)]
-    ring
-  have h1ω2 : 1 - (I * (√(p - 1) : ℂ)) ^ 2 = (p : ℂ) := by
-    rw [hω2]
-    push_cast
-    ring
-  have hnorm (y : ℝ) : ‖mehlerKernel (I * ↑(√(p - 1))) x y‖ =
-      p ^ (-(1 / 2 : ℝ)) * Real.exp ((p - 1) * (x ^ 2 + y ^ 2) / (2 * p)) := by
-    have hp_ne : (p : ℂ) ≠ 0 := Complex.ofReal_ne_zero.2 hp0.ne'
-    have hnum : -((I * (√(p - 1) : ℂ)) ^ 2 * ((x : ℂ) ^ 2 + (y : ℂ) ^ 2) -
-          2 * (I * (√(p - 1) : ℂ)) * x * y) / (2 * (1 - (I * (√(p - 1) : ℂ)) ^ 2)) =
-        (((p - 1) * (x ^ 2 + y ^ 2) / (2 * p) : ℝ) : ℂ) +
-          (((√(p - 1) * x * y / p : ℝ) : ℂ) * I) := by
-      rw [h1ω2, hω2]
-      push_cast
-      field_simp
-      ring
-    rw [mehlerKernel_apply, Complex.norm_mul, Complex.norm_exp, hnum, Complex.add_re,
-      Complex.ofReal_re, Complex.mul_I_re, Complex.ofReal_im, neg_zero, add_zero, h1ω2,
-      show -(1 / 2 : ℂ) = ↑(-(1 / 2 : ℝ)) by norm_num, ← Complex.ofReal_cpow hp0.le,
-      Complex.norm_real, Real.norm_of_nonneg (by positivity)]
+  have h1r : 1 + √(p - 1) ^ 2 = p := by rw [Real.sq_sqrt (by linarith)]; ring
   have hmeas : Measurable (mehlerKernel (I * ↑(√(p - 1))) x) := by
     have : mehlerKernel (I * ↑(√(p - 1))) x = fun y : ℝ => _ := funext (mehlerKernel_apply _ x)
-    rw [this]
-    fun_prop
+    rw [this]; fun_prop
   have hgm : Measurable fun y : ℝ => ENNReal.ofReal (gaussianPDFReal 0 1 y) := by
-    simp only [gaussianPDFReal_def]
-    fun_prop
+    simp only [gaussianPDFReal_def]; fun_prop
   rw [memLp_two_iff_integrable_sq_norm hmeas.aestronglyMeasurable, stdGaussian_eq,
     gaussianReal_of_var_ne_zero 0 one_ne_zero, gaussianPDF_def,
     integrable_withDensity_iff_integrable_smul' hgm (.of_forall fun _ => ENNReal.ofReal_lt_top)]
   refine ((integrable_exp_neg_mul_sq (div_pos (by linarith) (by positivity) :
-    0 < (2 - p) / (2 * p))).const_mul ((√(2 * π))⁻¹ * (p ^ (-(1 / 2 : ℝ))) ^ 2 *
+    0 < (2 - p) / (2 * p))).const_mul ((√(2 * π))⁻¹ * p⁻¹ *
       Real.exp ((p - 1) / p * x ^ 2))).congr <| .of_forall fun y => ?_
+  have hnorm := norm_mehlerKernel_mul_gaussian (√(p - 1)) x y
+  rw [h1r, Real.sq_sqrt (by linarith), Complex.norm_mul, Complex.norm_real,
+    Real.norm_of_nonneg (gaussianPDFReal_nonneg 0 1 y)] at hnorm
+  have hg₀ : 0 < gaussianPDFReal 0 1 y := by rw [gaussianPDFReal_def]; positivity
   dsimp only
-  rw [ENNReal.toReal_ofReal (gaussianPDFReal_nonneg 0 1 y)]
-  simp only [smul_eq_mul, gaussianPDFReal_def, NNReal.coe_one, mul_one, sub_zero, hnorm, mul_pow,
-    ← Real.exp_natCast_mul]
-  have hp_ne : p ≠ 0 := hp0.ne'
-  have hexp : (p - 1) / p * x ^ 2 + -((2 - p) / (2 * p)) * y ^ 2 =
-      -(y ^ 2) / 2 + ↑(2 : ℕ) * ((p - 1) * (x ^ 2 + y ^ 2) / (2 * p)) := by
-    push_cast
-    field_simp
-    ring
-  rw [mul_assoc, ← Real.exp_add, hexp, Real.exp_add]
-  ring
+  rw [eq_comm, ENNReal.toReal_ofReal hg₀.le, smul_eq_mul,
+    show gaussianPDFReal 0 1 y * ‖mehlerKernel (I * ↑(√(p - 1))) x y‖ ^ 2 =
+      (‖mehlerKernel (I * ↑(√(p - 1))) x y‖ * gaussianPDFReal 0 1 y) ^ 2 /
+        gaussianPDFReal 0 1 y by field_simp [hg₀.ne'],
+    hnorm, gaussianPDFReal_def]
+  simp only [NNReal.coe_one, mul_one, sub_zero]
+  rw [mul_pow, mul_pow, inv_pow, mul_pow, Real.sq_sqrt (by positivity), Real.sq_sqrt hp0.le,
+    ← Real.exp_natCast_mul, ← Real.exp_natCast_mul, Nat.cast_ofNat,
+    show 2 * ((p - 1) * x ^ 2 / (2 * p)) = (p - 1) / p * x ^ 2 by ring,
+    show 2 * (-(2 * p)⁻¹ * y ^ 2) = -((2 - p) / (2 * p)) * y ^ 2 + -y ^ 2 / 2 by
+      field_simp [hp0.ne']; ring, Real.exp_add]
+  have hsq : √(2 * π) ^ 2 = 2 * π := Real.sq_sqrt (by positivity)
+  field_simp [hp0.ne', (Real.sqrt_pos.2 (by positivity)).ne', (Real.exp_pos _).ne']
+  rw [hsq]
 
 private lemma tendsto_mehlerOp_poly_of_memLp_two {p : ℝ} (hp1 : 1 < p) (hp2 : p < 2)
     {f : ℝ → ℂ} (hf : MemLp f 2 stdGaussian) (P : ℕ → ℂ[X])
@@ -374,36 +359,35 @@ private lemma tendsto_mehlerOp_poly_of_memLp_two {p : ℝ} (hp1 : 1 < p) (hp2 : 
     Tendsto (fun n => mehlerOp (I * ↑(√(p - 1))) (fun y : ℝ => (P n).eval (y : ℂ)) x)
       atTop (𝓝 (mehlerOp (I * ↑(√(p - 1))) f x)) := by
   have hk := memLp_mehlerKernel_two hp1 hp2 x
+  have heLp {g : ℝ → ℂ} (hg : MemLp g 2 stdGaussian) :
+      (∫ y, ‖g y‖ ^ (2 : ℝ) ∂stdGaussian) ^ (1 / 2 : ℝ) = (eLpNorm g 2 stdGaussian).toReal := by
+    rw [hg.eLpNorm_eq_integral_rpow_norm two_ne_zero ENNReal.ofNat_ne_top, one_div]
+    ennreal_to_real
   rw [tendsto_iff_norm_sub_tendsto_zero]
   refine squeeze_zero (fun _ => norm_nonneg _) (fun n => ?_)
     (by simpa using hP.const_mul (eLpNorm (mehlerKernel (I * ↑(√(p - 1))) x) 2 stdGaussian).toReal)
   have hPn2 : MemLp (fun y : ℝ => (P n).eval (y : ℂ)) 2 stdGaussian := by
     simpa using memLp_poly_stdGaussian (P n) (r := 2) (by norm_num)
-  have hi1 : Integrable (fun y => mehlerKernel (I * ↑(√(p - 1))) x y * (P n).eval (y : ℂ))
-      stdGaussian := hk.integrable_mul hPn2
-  have hi2 : Integrable (fun y => mehlerKernel (I * ↑(√(p - 1))) x y * f y) stdGaussian :=
-    hk.integrable_mul hf
-  rw [mehlerOp_apply, mehlerOp_apply, ← integral_sub hi1 hi2]
+  rw [mehlerOp_apply, mehlerOp_apply, ← integral_sub
+    (show Integrable (fun y => mehlerKernel (I * ↑(√(p - 1))) x y * (P n).eval (y : ℂ)) stdGaussian
+      from hk.integrable_mul hPn2)
+    (show Integrable (fun y => mehlerKernel (I * ↑(√(p - 1))) x y * f y) stdGaussian
+      from hk.integrable_mul hf)]
   refine (norm_integral_le_integral_norm _).trans ?_
-  have h1 := (memLp_one_iff_integrable.2 (hk.integrable_mul
-    (hPn2.sub hf))).eLpNorm_eq_integral_rpow_norm one_ne_zero ENNReal.one_ne_top
-  simp only [ENNReal.toReal_one, rpow_one, inv_one] at h1
-  have hhol : ENNReal.ofReal (∫ y, ‖mehlerKernel (I * ↑(√(p - 1))) x y *
-      (P n).eval (y : ℂ) - mehlerKernel (I * ↑(√(p - 1))) x y * f y‖ ∂stdGaussian) ≤
-      eLpNorm (mehlerKernel (I * ↑(√(p - 1))) x) 2 stdGaussian *
-        eLpNorm ((fun y : ℝ => (P n).eval (y : ℂ)) - f) 2 stdGaussian := by
-    have h1' : ENNReal.ofReal (∫ y, ‖mehlerKernel (I * ↑(√(p - 1))) x y *
-        (P n).eval (y : ℂ) - mehlerKernel (I * ↑(√(p - 1))) x y * f y‖ ∂stdGaussian) =
-        eLpNorm (mehlerKernel (I * ↑(√(p - 1))) x • ((fun y : ℝ => (P n).eval (y : ℂ)) - f))
-          1 stdGaussian := by
-      simpa only [Pi.mul_apply, Pi.sub_apply, Pi.smul_apply, smul_eq_mul, ← mul_sub] using h1.symm
-    exact h1'.le.trans <| eLpNorm_smul_le_mul_eLpNorm (p := (2 : ℝ≥0∞)) (q := 2) (r := 1)
-      hk.aestronglyMeasurable (hPn2.sub hf).aestronglyMeasurable
-  have hk_nt := hk.eLpNorm_lt_top.ne
-  have hf_nt := (hPn2.sub hf).eLpNorm_lt_top.ne
-  ennreal_to_real using hhol
+  have hcs := MeasureTheory.integral_mul_le_Lp_mul_Lq_of_nonneg Real.HolderConjugate.two_two
+    (f := fun y => ‖mehlerKernel (I * ↑(√(p - 1))) x y‖)
+    (g := fun y => ‖((fun y : ℝ => (P n).eval (y : ℂ)) - f) y‖)
+    (.of_forall fun _ => norm_nonneg _) (.of_forall fun _ => norm_nonneg _)
+    (by simpa using hk.norm) (by simpa using (hPn2.sub hf).norm)
+  simp_rw [Pi.sub_apply, ← Complex.norm_mul, mul_sub] at hcs
+  exact hcs.trans_eq (by
+    rw [heLp hk, heLp (g := fun y : ℝ => (P n).eval (y : ℂ) - f y) (hPn2.sub hf)]
+    rfl)
 
-/-- On `MemLp f 2 stdGaussian` with `1 < p < 2`, `mehlerCLM` agrees a.e. with `mehlerOp`. -/
+/-- **Beckner's Theorem 2 (restricted pointwise integral identification)**: for `f ∈ L^2(γ)`
+with `1 < p < 2` (a strictly stronger hypothesis than `L^p(γ)`), `mehlerCLM` agrees a.e. with
+the pointwise integral `mehlerOp (I * √(p - 1))`. Full `L^p` (`1 < p ≤ 2`) Theorem 2 attribution
+belongs to `norm_mehlerCLM_le` / `mehlerCLM_poly`. -/
 theorem mehlerCLM_eq_mehlerOp_of_memLp_two {p q : ℝ} (hp2 : p < 2)
     (hpq : Real.HolderConjugate p q)
     [Fact (1 ≤ ENNReal.ofReal p)] [Fact (1 ≤ ENNReal.ofReal q)]
@@ -452,9 +436,12 @@ theorem mehlerCLM_eq_mehlerOp_of_memLp_two {p q : ℝ} (hp2 : p < 2)
       rw [Lp.norm_def, eLpNorm_congr_ae (hae_sub (by norm_num) hf2 n), ENNReal.ofReal_ofNat])
       x).comp hns.tendsto_atTop)
 
-/-- **Beckner's Theorem 2** ([Beckner1975], eqs. `[7]`–`[8]`): for `1 < p < 2` with Hölder
-conjugate `q`, the Mehler operator `mehlerOp (I * √(p - 1))` maps `L^2(stdGaussian)` into
-`L^q(stdGaussian)` with `‖mehlerOp (I * √(p - 1)) f‖_{L^q(γ)} ≤ ‖f‖_{L^p(γ)}`. -/
+/-- **Beckner's Theorem 2 (restricted pointwise integral version)** ([Beckner1975],
+eqs. `[7]`–`[8]`): for `1 < p < 2` with Hölder conjugate `q` and `f ∈ L^2(stdGaussian)`
+(strictly stronger than `L^p(stdGaussian)`), the pointwise integral
+`mehlerOp (I * √(p - 1)) f` satisfies
+`‖mehlerOp (I * √(p - 1)) f‖_{L^q(γ)} ≤ ‖f‖_{L^p(γ)}`. For the full `L^p(γ)` (`1 < p ≤ 2`)
+operator version of Theorem 2, see `norm_mehlerCLM_le` and `mehlerCLM_poly`. -/
 theorem eLpNorm_mehlerOp_le {p q : ℝ} (hp2 : p < 2)
     (hpq : Real.HolderConjugate p q) {f : ℝ → ℂ} (hf : MemLp f 2 stdGaussian) :
     eLpNorm (mehlerOp (I * ↑(√(p - 1))) f) (ENNReal.ofReal q) stdGaussian ≤

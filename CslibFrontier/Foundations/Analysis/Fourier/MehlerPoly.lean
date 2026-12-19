@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Fourier.BecknerTwoPoint
 public import Mathlib.Algebra.Polynomial.Eval.Defs
-public import Mathlib.MeasureTheory.Function.LpSpace.Basic
 public import Mathlib.Probability.Distributions.Gaussian.Real
 public import Mathlib.RingTheory.Polynomial.Hermite.Basic
 
@@ -36,6 +35,7 @@ import Mathlib.MeasureTheory.Function.LpSeminorm.Basic
 import Mathlib.MeasureTheory.Function.Holder
 import Mathlib.MeasureTheory.Function.LpSeminorm.CompareExp
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
+import Mathlib.MeasureTheory.Function.LpSpace.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
 import Mathlib.MeasureTheory.Integral.Prod
@@ -64,9 +64,9 @@ on the discrete Rademacher cube:
   `T_ω^{(N)}(φ_{N,m}) = ω^m φ_{N,m}`.
 * **Krawtchouk-to-Hermite CLT** (`eLpNorm_mehlerOp_poly_le`): uniform subgaussian moment bounds
   on normalized Rademacher sums transfer the cube contraction to Beckner's polynomial contraction
-  `‖mehlerOp ω P‖_{L^q(stdGaussian)} ≤ ‖P‖_{L^p(stdGaussian)}` for `1 < p ≤ 2`. The continuous
-  extension `mehlerCLM` and the `L^2` identification `eLpNorm_mehlerOp_le` live in
-  `MehlerHermite`.
+  `‖mehlerOp ω P‖_{L^q(stdGaussian)} ≤ ‖P‖_{L^p(stdGaussian)}` for `1 < p ≤ 2`. The full
+  `L^p` continuous extension `mehlerCLM` and the restricted `L^2` pointwise identification
+  `eLpNorm_mehlerOp_le` live in `MehlerHermite`.
 
 ## Main results
 
@@ -168,7 +168,9 @@ private lemma mehlerKernel_exponent_re (r x y : ℝ) :
     Complex.I_im, mul_zero]
   ring
 
-private lemma norm_mehlerKernel_mul_gaussian (r x y : ℝ) :
+/-- Norm of the complex Mehler kernel `mehlerKernel (I * r) x y` weighted by the standard
+Gaussian density `gaussianPDFReal 0 1 y`. -/
+theorem norm_mehlerKernel_mul_gaussian (r x y : ℝ) :
     ‖mehlerKernel (I * ↑r) x y * ↑(gaussianPDFReal 0 1 y)‖ =
       (√(2 * π) * √(1 + r ^ 2))⁻¹ *
         rexp (r ^ 2 * x ^ 2 / (2 * (1 + r ^ 2))) * rexp (-(2 * (1 + r ^ 2))⁻¹ * y ^ 2) := by
@@ -964,18 +966,8 @@ theorem memLp_poly_stdGaussian (R : ℂ[X]) {r : ℝ} (hr : 0 < r) :
     MemLp (fun z : ℝ => R.eval (z : ℂ)) (ENNReal.ofReal r) stdGaussian := by
   have hmeas : AEStronglyMeasurable (fun z : ℝ => R.eval (z : ℂ)) stdGaussian :=
     (R.continuous.comp Complex.continuous_ofReal).aestronglyMeasurable
-  have hf := (integrable_poly_norm_rpow_stdGaussian R hr.le).hasFiniteIntegral
-  have hlint : ∫⁻ z : ℝ, ‖R.eval (z : ℂ)‖ₑ ^ r ∂stdGaussian < ∞ := by
-    have hcongr : (fun z : ℝ => ‖‖R.eval (z : ℂ)‖ ^ r‖ₑ) =
-        fun z : ℝ => ‖R.eval (z : ℂ)‖ₑ ^ r := by
-      ext z
-      rw [Real.eNorm_eq_ofReal (Real.rpow_nonneg (norm_nonneg _) _),
-        ← ENNReal.ofReal_rpow_of_nonneg (norm_nonneg _) hr.le,
-        ← toReal_eNorm (R.eval (z : ℂ)), ENNReal.ofReal_toReal eNorm_ne_top]
-    simpa [HasFiniteIntegral, hcongr] using hf
-  refine (memLp_iff_lintegral_rpow_eNorm_lt_top (ENNReal.ofReal_pos.2 hr).ne'
-    ENNReal.ofReal_ne_top hmeas).2 ?_
-  simpa [ENNReal.toReal_ofReal hr.le] using hlint
+  exact (integrable_norm_rpow_iff hmeas (ENNReal.ofReal_pos.2 hr).ne' ENNReal.ofReal_ne_top).1
+    (by simpa [ENNReal.toReal_ofReal hr.le] using integrable_poly_norm_rpow_stdGaussian R hr.le)
 
 private lemma eLpNorm_poly_stdGaussian_eq (R : ℂ[X]) {r : ℝ} (hr : 0 < r) :
     (eLpNorm (fun z : ℝ => R.eval (z : ℂ)) (ENNReal.ofReal r) stdGaussian).toReal =
