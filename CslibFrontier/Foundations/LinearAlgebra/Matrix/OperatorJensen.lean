@@ -273,9 +273,10 @@ private theorem cfc_le_cfc_of_fin {f : ℝ → ℝ}
     reindex_le_reindex_iff] at h
 
 omit [Fintype k] [DecidableEq k] in
-/-- Reflection argument of Theorem 2.1 of [HansenPedersen1982]: operator concavity on `I` at the
-ambient type `m` gives `Vᴴ * cfc f T * V ≤ cfc f (Vᴴ * T * V)` for every isometry `V`, using the
-unitary reflection `R = 2 • (V * Vᴴ) - 1` and no condition on `0 ∈ I` or `f 0`. -/
+/-- Reflection argument adapting the paired unitary conjugations in (i) ⇒ (ii) of Theorem 2.1
+of [HansenPedersen1982] (printed p. 230): operator concavity on `I` at the ambient type `m`
+gives `Vᴴ * cfc f T * V ≤ cfc f (Vᴴ * T * V)` for every isometry `V`, using the unitary
+reflection `R = 2 • (V * Vᴴ) - 1` and no condition on `0 ∈ I` or `f 0`. -/
 private theorem isometry_of_concave {I : Set ℝ} {f : ℝ → ℝ}
     (hconc : ∀ ⦃A B : Matrix m m 𝕜⦄, A.IsHermitian → B.IsHermitian → spectrum ℝ A ⊆ I →
       spectrum ℝ B ⊆ I → ∀ ⦃a b : ℝ⦄, 0 ≤ a → 0 ≤ b → a + b = 1 →
@@ -665,11 +666,12 @@ theorem hansenPedersen_convex_tfae (𝕜 : Type*) [RCLike 𝕜] {I : Set ℝ}
       Matrix.neg_mul, Finset.sum_neg_distrib, neg_nonneg]
   rwa [heq] at hneg
 
-/-- Isometric-weight variant of Theorem 2.1 of [HansenPedersen1982] (not stated in the paper; it
-follows from the reflection step of the proof of (iv) ⇒ (i) there): for any `I ⊆ ℝ` and any
-`f : ℝ → ℝ`, with no condition on `0 ∈ I` or `f 0`, operator concavity on `I`, the rectangular
-isometry inequality (`Vᴴ * V = 1`), and the isometric finite-sum operator Jensen inequality
-(`∑ (A i)ᴴ * A i = 1`) are equivalent. -/
+/-- Isometric-weight variant of Theorem 2.1 of [HansenPedersen1982] (not stated in the paper; the
+reflection `2P - 1` adapts the paired unitary conjugations in (i) ⇒ (ii), printed p. 230, while
+the proof of (iv) ⇒ (i) on p. 231 uses a block rotation and the projection inequality): for any
+`I ⊆ ℝ` and any `f : ℝ → ℝ`, with no condition on `0 ∈ I` or `f 0`, operator concavity on `I`,
+the rectangular isometry inequality (`Vᴴ * V = 1`), and the isometric finite-sum operator Jensen
+inequality (`∑ (A i)ᴴ * A i = 1`) are equivalent. -/
 theorem hansenPedersen_isometry_tfae (𝕜 : Type*) [RCLike 𝕜] {I : Set ℝ} (f : ℝ → ℝ) :
     List.TFAE
       [ ∀ d : ℕ, ∀ ⦃A B : Matrix (Fin d) (Fin d) 𝕜⦄, A.IsHermitian → B.IsHermitian →

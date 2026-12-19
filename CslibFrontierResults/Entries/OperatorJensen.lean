@@ -55,16 +55,19 @@ register_result "hansen-operator-inequality" where
     block Schur complement without taking square roots. The corollaries cfc_rpow_eq_setIntegral, \
     cfc_log_eq_setIntegral (using Matrix.Norms.L2Operator and scoped instMatrixNormedAlgebraReal), \
     hansen_rpow (p ∈ [0, 1], using 0 ^ 0 = 1 via Real.rpow_zero at p = 0), hansen_sqrt, and \
-    hansen_log (requiring T.PosDef and isometric Vᴴ * V = 1 because Real.log fails continuity \
-    and nonnegativity at 0) are concrete instances derived via resolvent integrals."
+    hansen_log (requiring T.PosDef and isometric Vᴴ * V = 1 because, although Lean has \
+    Real.log 0 = 0, Real.log is discontinuous at zero and negative on (0, 1), as illustrated \
+    by the strict-contraction counterexample in OperatorJensen.lean) are concrete instances \
+    derived via resolvent integrals."
 
 register_result "hansen-pedersen-operator-jensen" where
   title := "Hansen–Pedersen operator Jensen characterizations and rectangular lifts"
   topic := "matrix analysis"
   sources := [
     { paper := HansenPedersen1982,
-      theorem := "Section 2, Theorem 2.1 (with the reflection step of its proof of \
-        (iv) ⇒ (i)) and Theorem 2.5",
+      theorem := "Section 2, Theorem 2.1 (with reflection 2P - 1 adapting the paired unitary \
+        conjugations in (i) ⇒ (ii) on printed p. 230; (iv) ⇒ (i) on p. 231 uses a block \
+        rotation and the projection inequality) and Theorem 2.5",
       locator := "Math. Ann. 258 (1982), pp. 230–233 (GDZ PPN235181684_0258, PDF pp. 3–6)" }
   ]
   theorems := [
@@ -97,8 +100,10 @@ register_result "hansen-pedersen-operator-jensen" where
     hold for arbitrary f : ℝ → ℝ on any I ⊆ ℝ with 0 ∈ I and finite contraction sums, placing \
     0 ≤ f 0 (resp. f 0 ≤ 0) inside clause 1 matching Theorem 2.1(i). The isometric-weight \
     equivalence hansenPedersen_isometry_tfae (any I ⊆ ℝ, no condition at 0) is not stated in \
-    HansenPedersen1982; it follows from the reflection unitary 2P - 1 used in the proof of \
-    (iv) ⇒ (i). hansenPedersen_monotone_iff states only the two-way equivalence between operator \
+    HansenPedersen1982; its reflection unitary 2P - 1 adapts the paired unitary conjugations in \
+    (i) ⇒ (ii) (printed p. 230), while the proof of (iv) ⇒ (i) on p. 231 uses a block rotation \
+    and the projection inequality. hansenPedersen_monotone_iff states only the two-way \
+    equivalence between operator \
     monotonicity and operator concavity ((i) ↔ (vi) of Theorem 2.5 applied to -f, not the other \
     clauses of Theorem 2.5) and retains continuity and nonnegativity on [0, ∞). The rectangular \
     and arbitrary finite-index lifts (operatorJensen_of_operatorConcave and \
