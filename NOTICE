@@ -215,6 +215,16 @@ https://github.com/AlexKontorovich/PrimeNumberTheoremAnd, revision
 Copyright (c) 2026 Matteo Cipollina.
 Authors: Matteo Cipollina, Abdulrahman Diaa.
 
+The cocompact-quotient Borel relatively-compact fundamental domains and ambient-to-domain L¹
+norm-mass transfer lemmas in
+CslibFrontier/Foundations/MeasureTheory/Group/CocompactFundamentalDomain.lean adapt
+https://github.com/AxiomMath/DedekindZetaZeroFree, revision
+15f9d0d31f2336fbc38f8c111e8d3b46e337bfe4, under the Apache License, Version 2.0 (see LICENSE).
+Copyright (c) 2026 Axiom Math.
+Authors: Axiom Math.
+Port, unification, and generalizations (including finite-measure L¹ periodization unfolding) by
+Abdulrahman Diaa.
+
 The Hadamard quotient and divisor-index exponential-growth summability lemmas in
 CslibFrontier/Foundations/Analysis/Complex/{HadamardQuotient,HadamardSummability}.lean adapt
 `PrimeNumberTheoremAnd/Mathlib/Analysis/Complex/HadamardFactorization.lean` and
