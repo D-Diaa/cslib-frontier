@@ -874,6 +874,38 @@ private lemma poincareSeries_quotOfListCons {R A M : Type*} [CommRing R] [CommRi
   · rintro ⟨u, ⟨m, hm, rfl⟩, rfl⟩
     exact ⟨Submodule.Quotient.mk m, ⟨m, hm, rfl⟩, rfl⟩
 
+private lemma pos_degree_of_isRegular_cons {R A M : Type*} [CommRing R]
+    [CommRing A] [Algebra R A] (𝒜 : ℕ → Submodule R A)
+    [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
+    (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] [SetLike.GradedSMul 𝒜 ℳ]
+    (hfin : ∀ n, Module.length R (ℳ n) ≠ ⊤)
+    {r : A} {rs : List A} {δ : ℕ} (hr : r ∈ 𝒜 δ)
+    (hreg : RingTheory.Sequence.IsRegular M (r :: rs)) : 0 < δ := by
+  by_contra h0
+  rw [Nat.eq_zero_of_not_pos h0] at hr
+  obtain ⟨hreg_r, _⟩ := (RingTheory.Sequence.isRegular_cons_iff M r rs).mp hreg
+  have hr_mem : r ∈ Ideal.ofList (r :: rs) := Ideal.subset_span (by simp)
+  have hpiece : ∀ n (m : M), m ∈ ℳ n → m ∈ Ideal.ofList (r :: rs) • (⊤ : Submodule A M) := by
+    intro n m hm
+    let φ : ℳ n →ₗ[R] ℳ n :=
+      { toFun := fun x =>
+          ⟨r • x.val, by simpa only [zero_vadd] using SetLike.GradedSMul.smul_mem hr x.property⟩
+        map_add' := fun x y => Subtype.ext (smul_add r x.val y.val)
+        map_smul' := fun c x =>
+          Subtype.ext (((LinearMap.lsmul A M r).restrictScalars R).map_smul c x.val) }
+    have hφ_inj : Function.Injective φ := fun a b hab =>
+      Subtype.ext (hreg_r (congrArg Subtype.val hab))
+    have : IsArtinian R (ℳ n) :=
+      (isFiniteLength_iff_isNoetherian_isArtinian.mp (Module.length_ne_top_iff.mp (hfin n))).2
+    obtain ⟨w, hw⟩ := IsArtinian.surjective_of_injective_endomorphism φ hφ_inj ⟨m, hm⟩
+    have hwm : r • w.val = m := congrArg Subtype.val hw
+    rw [← hwm]
+    exact Submodule.smul_mem_smul hr_mem Submodule.mem_top
+  refine hreg.top_ne_smul (eq_top_iff.mpr fun m _ => ?_).symm
+  classical
+  rw [← DirectSum.sum_support_decompose ℳ m]
+  exact Submodule.sum_mem _ fun i _ => hpiece i _ (SetLike.coe_mem _)
+
 private lemma hilbert_complete_intersection_bezout_list {R A M : Type*} [CommRing R]
     [IsArtinianRing R] [CommRing A] [Algebra R A] (𝒜 : ℕ → Submodule R A) [GradedAlgebra 𝒜]
     [AddCommGroup M] [Module R M] [Module A M] [IsScalarTower R A M]
@@ -881,7 +913,7 @@ private lemma hilbert_complete_intersection_bezout_list {R A M : Type*} [CommRin
     [Module.Finite A M] {s : ℕ} (x : Fin s → A) (hx_hom : ∀ i, x i ∈ 𝒜 1)
     (hx_gen : Algebra.adjoin R (Set.range x) = ⊤) :
     ∀ (rs : List A) (δs : List ℕ),
-      List.Forall₂ (fun r δ => 0 < δ ∧ r ∈ 𝒜 δ) rs δs →
+      List.Forall₂ (fun r δ => r ∈ 𝒜 δ) rs δs →
       RingTheory.Sequence.IsRegular M rs →
       rs.length ≤ hilbertPoleOrder (poincareSeries R ℳ) ∧
         hilbertPoleOrder
@@ -909,8 +941,10 @@ private lemma hilbert_complete_intersection_bezout_list {R A M : Type*} [CommRin
   | cons r rs ih =>
     intro δs hfor hreg
     cases hfor with
-    | cons hdr hfor' =>
-      obtain ⟨hδ_pos, hr_hom⟩ := hdr
+    | cons hr_hom hfor' =>
+      have hfin : ∀ n, Module.length R (ℳ n) ≠ ⊤ :=
+        length_gradedPiece_ne_top 𝒜 ℳ x (fun _ => 1) (fun _ => Nat.zero_lt_one) hx_hom hx_gen
+      have hδ_pos : 0 < _ := pos_degree_of_isRegular_cons 𝒜 ℳ hfin hr_hom hreg
       obtain ⟨hreg_r, hreg_rs⟩ := (RingTheory.Sequence.isRegular_cons_iff M r rs).mp hreg
       have : Nontrivial (M ⧸ (Ideal.ofList (r :: rs) • (⊤ : Submodule A M))) :=
         Submodule.Quotient.nontrivial_iff.mpr hreg.top_ne_smul.symm
@@ -931,8 +965,9 @@ private lemma hilbert_complete_intersection_bezout_list {R A M : Type*} [CommRin
 /-- Algebraic regular-sequence step after `[Hartshorne1977]` and `[AtiyahMacdonald1969]` (primary
 books not inspected locally), not the geometric intersection-multiplicity Bézout theorem: iterating
 `hilbert_hypersurface_section_bezout` along a homogeneous `M`-regular sequence
-`f_0, ..., f_{r-1}` of degrees `δ_j ≥ 1` on a finitely generated module `M` over a standard-graded
-Artinian-base `R`-algebra (`x_i ∈ 𝒜 1`) gives `r ≤ d(M)`, `d(M / (f)M) + r = d(M)`, and
+`f_0, ..., f_{r-1}` of degrees `δ_j` on a finitely generated module `M` over a standard-graded
+Artinian-base `R`-algebra (`x_i ∈ 𝒜 1`; positivity `0 < δ_j` follows automatically from
+`M`-regularity) gives `r ≤ d(M)`, `d(M / (f)M) + r = d(M)`, and
 `e(M / (f)M) = (∏ j, δ_j) · e(M)` (algebraic degree/multiplicity scaling for regular-sequence
 quotients, not geometric intersection multiplicities over irreducible components). -/
 theorem hilbert_complete_intersection_bezout {R A M : Type*} [CommRing R] [IsArtinianRing R]
@@ -941,7 +976,7 @@ theorem hilbert_complete_intersection_bezout {R A M : Type*} [CommRing R] [IsArt
     (ℳ : ℕ → Submodule R M) [DirectSum.Decomposition ℳ] [SetLike.GradedSMul 𝒜 ℳ]
     [Module.Finite A M] {s : ℕ} (x : Fin s → A) (hx_hom : ∀ i, x i ∈ 𝒜 1)
     (hx_gen : Algebra.adjoin R (Set.range x) = ⊤)
-    {r : ℕ} (f : Fin r → A) (δ : Fin r → ℕ) (hδ : ∀ j, 0 < δ j)
+    {r : ℕ} (f : Fin r → A) (δ : Fin r → ℕ)
     (hf_hom : ∀ j, f j ∈ 𝒜 (δ j))
     (hreg : RingTheory.Sequence.IsRegular M (List.ofFn f)) :
     r ≤ hilbertPoleOrder (poincareSeries R ℳ) ∧
@@ -953,9 +988,9 @@ theorem hilbert_complete_intersection_bezout {R A M : Type*} [CommRing R] [IsArt
             (poincareSeries R
               (homogQuotPiece ℳ (Ideal.ofList (List.ofFn f) • (⊤ : Submodule A M)))) =
           (∏ j : Fin r, δ j) * hilbertMultiplicity (poincareSeries R ℳ) := by
-  have hfor : List.Forall₂ (fun a d => 0 < d ∧ a ∈ 𝒜 d) (List.ofFn f) (List.ofFn δ) :=
+  have hfor : List.Forall₂ (fun a d => a ∈ 𝒜 d) (List.ofFn f) (List.ofFn δ) :=
     List.forall₂_iff_get.mpr ⟨by simp only [List.length_ofFn], fun i _ _ => by
-      simp only [List.get_eq_getElem, List.getElem_ofFn]; exact ⟨hδ _, hf_hom _⟩⟩
+      simp only [List.get_eq_getElem, List.getElem_ofFn]; exact hf_hom _⟩
   simpa only [List.length_ofFn, List.prod_ofFn] using
     hilbert_complete_intersection_bezout_list 𝒜 ℳ x hx_hom hx_gen
       (List.ofFn f) (List.ofFn δ) hfor hreg
@@ -1103,11 +1138,11 @@ theorem length_eq_hilbertMultiplicity_of_poleOrder_zero {R M : Type*} [Ring R]
 /-- Algebraic polynomial regular-sequence multiplicity scaling step after `[Hartshorne1977]` and
 `[AtiyahMacdonald1969]` (not the geometric intersection-multiplicity Bézout theorem): over a field
 `K`, for any homogeneous regular sequence `f_0, ..., f_{r-1}` in `K[X_0, ..., X_{m-1}]` of degrees
-`δ_j ≥ 1`, `r ≤ m`, the quotient has pole order `m - r` and multiplicity `∏ j, δ_j` (see
-`bezout_mvPolynomial_complete_intersection_dim` for the zero-dimensional `r = m` length and
-dimension identity). -/
+`δ_j` (positivity `0 < δ_j` follows automatically from regularity), `r ≤ m`, the quotient has pole
+order `m - r` and multiplicity `∏ j, δ_j` (see `bezout_mvPolynomial_complete_intersection_dim` for
+the zero-dimensional `r = m` length and dimension identity). -/
 theorem bezout_mvPolynomial_complete_intersection (K : Type*) [Field K] {m r : ℕ}
-    (f : Fin r → MvPolynomial (Fin m) K) (δ : Fin r → ℕ) (hδ : ∀ j, 0 < δ j)
+    (f : Fin r → MvPolynomial (Fin m) K) (δ : Fin r → ℕ)
     (hf_hom : ∀ j, f j ∈ MvPolynomial.homogeneousSubmodule (Fin m) K (δ j))
     (hreg : RingTheory.Sequence.IsRegular (MvPolynomial (Fin m) K) (List.ofFn f)) :
     r ≤ m ∧
@@ -1137,17 +1172,17 @@ theorem bezout_mvPolynomial_complete_intersection (K : Type*) [Field K] {m r : �
     dsimp only [hilbertMultiplicity]
     simp only [hg_base, Polynomial.eval_one, Int.natAbs_one]
   have hci := hilbert_complete_intersection_bezout (MvPolynomial.homogeneousSubmodule (Fin m) K)
-    (MvPolynomial.homogeneousSubmodule (Fin m) K) x hx_hom hx_gen f δ hδ hf_hom hreg
+    (MvPolynomial.homogeneousSubmodule (Fin m) K) x hx_hom hx_gen f δ hf_hom hreg
   rw [hd_base, hm_eq, mul_one] at hci
   exact ⟨hci.1, by omega, hci.2.2⟩
 
 /-- Zero-dimensional algebraic regular-sequence quotient corollary (`r = m`) of
 `bezout_mvPolynomial_complete_intersection` (algebraic degree-product step, not the geometric
 intersection-multiplicity Bézout theorem): for a homogeneous regular sequence of length `m` in
-`K[X_0, ..., X_{m-1}]` of degrees `δ_j ≥ 1`, the quotient has `K`-length and `K`-vector-space
+`K[X_0, ..., X_{m-1}]` of degrees `δ_j`, the quotient has `K`-length and `K`-vector-space
 dimension `∏ j, δ_j`. -/
 theorem bezout_mvPolynomial_complete_intersection_dim (K : Type*) [Field K] {m : ℕ}
-    (f : Fin m → MvPolynomial (Fin m) K) (δ : Fin m → ℕ) (hδ : ∀ j, 0 < δ j)
+    (f : Fin m → MvPolynomial (Fin m) K) (δ : Fin m → ℕ)
     (hf_hom : ∀ j, f j ∈ MvPolynomial.homogeneousSubmodule (Fin m) K (δ j))
     (hreg : RingTheory.Sequence.IsRegular (MvPolynomial (Fin m) K) (List.ofFn f)) :
     Module.length K (MvPolynomial (Fin m) K ⧸ Ideal.span (Set.range f)) =
@@ -1174,7 +1209,7 @@ theorem bezout_mvPolynomial_complete_intersection_dim (K : Type*) [Field K] {m :
     MvPolynomial.X (fun _ => 1) (fun _ => Nat.zero_lt_one)
     (fun i => MvPolynomial.isHomogeneous_X K i) MvPolynomial.adjoin_range_X
   simp only [pow_one, Finset.prod_const, Finset.card_fin] at hf_serre
-  obtain ⟨_, hpole, hmult⟩ := bezout_mvPolynomial_complete_intersection K f δ hδ hf_hom hreg
+  obtain ⟨_, hpole, hmult⟩ := bezout_mvPolynomial_complete_intersection K f δ hf_hom hreg
   rw [Nat.sub_self] at hpole
   have hlen : Module.length K (A ⧸ N) = ((∏ j : Fin m, δ j : ℕ) : ℕ∞) := by
     rw [length_eq_hilbertMultiplicity_of_poleOrder_zero (homogQuotPiece 𝒜 N) hfin hpole
@@ -1191,4 +1226,77 @@ theorem bezout_mvPolynomial_complete_intersection_dim (K : Type*) [Field K] {m :
   exact ⟨hlen.trans (Nat.cast_prod δ Finset.univ), hfinrank⟩
 
 end BezoutDegree
+
+section Witnesses
+
+private example :
+    hilbertPoleOrder (poincareSeries ℚ (MvPolynomial.homogeneousSubmodule (Fin 0) ℚ)) = 0 ∧
+      hilbertMultiplicity (poincareSeries ℚ (MvPolynomial.homogeneousSubmodule (Fin 0) ℚ)) = 1 ∧
+      gradedHilbertPoly (poincareSeries ℚ (MvPolynomial.homogeneousSubmodule (Fin 0) ℚ)) = 0 := by
+  have h : poincareSeries ℚ (MvPolynomial.homogeneousSubmodule (Fin 0) ℚ) =
+      (Polynomial.C (1 : ℤ) : PowerSeries ℤ) := by
+    have h0 := poincareSeries_mvPolynomial ℚ 0
+    rw [pow_zero, one_mul, Module.length_eq_finrank, Module.finrank_self, Nat.cast_one,
+      ENat.toNat_one, Int.ofNat_one] at h0
+    exact h0
+  obtain ⟨hd, hg⟩ := eq_hilbertPoleOrder_and_numerator (d := 0) (g := Polynomial.C 1)
+    (by simpa only [pow_zero, one_mul] using h) (Or.inl rfl)
+  have hmult : (hilbertMultiplicity
+      (poincareSeries ℚ (MvPolynomial.homogeneousSubmodule (Fin 0) ℚ)) : ℤ) = 1 := by
+    rw [hilbertMultiplicity_cast_eq (poincareSeries_coeff_nonneg ℚ _), hg, Polynomial.eval_C]
+  exact ⟨hd, by exact_mod_cast hmult, gradedHilbertPoly_eq_zero_of_poleOrder_zero hd⟩
+
+private example :
+    hilbertPoleOrder (poincareSeries ℚ (MvPolynomial.homogeneousSubmodule (Fin 2) ℚ)) = 2 ∧
+      hilbertMultiplicity (poincareSeries ℚ (MvPolynomial.homogeneousSubmodule (Fin 2) ℚ)) = 1 := by
+  have h : (1 - PowerSeries.X) ^ 2 *
+      poincareSeries ℚ (MvPolynomial.homogeneousSubmodule (Fin 2) ℚ) =
+      (Polynomial.C (1 : ℤ) : PowerSeries ℤ) := by
+    have h0 := poincareSeries_mvPolynomial ℚ 2
+    rw [Module.length_eq_finrank, Module.finrank_self, Nat.cast_one,
+      ENat.toNat_one, Int.ofNat_one] at h0
+    exact h0
+  obtain ⟨hd, hg⟩ := eq_hilbertPoleOrder_and_numerator h (by simp)
+  have hmult : (hilbertMultiplicity
+      (poincareSeries ℚ (MvPolynomial.homogeneousSubmodule (Fin 2) ℚ)) : ℤ) = 1 := by
+    rw [hilbertMultiplicity_cast_eq (poincareSeries_coeff_nonneg ℚ _), hg, Polynomial.eval_C]
+  exact ⟨hd, by exact_mod_cast hmult⟩
+
+private example :
+    hilbertPoleOrder (poincareSeries ℚ (homogQuotPiece
+        (MvPolynomial.homogeneousSubmodule (Fin 1) ℚ)
+        (((MvPolynomial.X 0 : MvPolynomial (Fin 1) ℚ) ^ 3) •
+          (⊤ : Submodule (MvPolynomial (Fin 1) ℚ) (MvPolynomial (Fin 1) ℚ))))) = 0 ∧
+      hilbertMultiplicity (poincareSeries ℚ (homogQuotPiece
+        (MvPolynomial.homogeneousSubmodule (Fin 1) ℚ)
+        (((MvPolynomial.X 0 : MvPolynomial (Fin 1) ℚ) ^ 3) •
+          (⊤ : Submodule (MvPolynomial (Fin 1) ℚ) (MvPolynomial (Fin 1) ℚ))))) = 3 := by
+  let A := MvPolynomial (Fin 1) ℚ
+  let 𝒜 := MvPolynomial.homogeneousSubmodule (Fin 1) ℚ
+  let f : A := MvPolynomial.X 0 ^ 3
+  let : GradedAlgebra 𝒜 := MvPolynomial.gradedAlgebra
+  have hf_hom : f ∈ 𝒜 3 := by
+    dsimp only [𝒜]
+    rw [MvPolynomial.mem_homogeneousSubmodule]
+    simpa only [f, one_mul] using (MvPolynomial.isHomogeneous_X ℚ (0 : Fin 1)).pow 3
+  have hreg : IsSMulRegular A f := fun a b hab =>
+    mul_left_cancel₀ (pow_ne_zero 3 (MvPolynomial.X_ne_zero (0 : Fin 1))) hab
+  obtain ⟨_, hbez_d, hbez_e⟩ := hilbert_hypersurface_section_bezout 𝒜 𝒜
+    (fun i => MvPolynomial.X i) (fun i => MvPolynomial.isHomogeneous_X ℚ i)
+    MvPolynomial.adjoin_range_X (by omega) hf_hom hreg
+  have hp : (1 - PowerSeries.X) * poincareSeries ℚ 𝒜 = (Polynomial.C (1 : ℤ) : PowerSeries ℤ) := by
+    have hp0 := poincareSeries_mvPolynomial ℚ 1
+    rw [pow_one, Module.length_eq_finrank, Module.finrank_self, Nat.cast_one,
+      ENat.toNat_one, Int.ofNat_one] at hp0
+    exact hp0
+  obtain ⟨hd, hg⟩ := eq_hilbertPoleOrder_and_numerator (d := 1) (g := Polynomial.C 1)
+    (by simpa only [pow_one] using hp) (by simp)
+  have he : hilbertMultiplicity (poincareSeries ℚ 𝒜) = 1 := by
+    have hcast : (hilbertMultiplicity (poincareSeries ℚ 𝒜) : ℤ) = 1 := by
+      rw [hilbertMultiplicity_cast_eq (poincareSeries_coeff_nonneg ℚ 𝒜), hg, Polynomial.eval_C]
+    exact_mod_cast hcast
+  exact ⟨hbez_d.trans (by rw [hd]), hbez_e.trans (by rw [he, mul_one])⟩
+
+end Witnesses
+
 end Cslib.ForMathlib.AlgebraicGeometry.HilbertSamuel
