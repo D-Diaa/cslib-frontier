@@ -61,19 +61,25 @@ register_result "hadamard-factorization" where
     hadamard_factorization_of_order establishes the existence of a polynomial P : Polynomial ℂ \
     with P.degree ≤ Nat.floor ρ such that f z = Complex.exp (P.eval z) * z ^ analyticOrderNatAt \
     f 0 * divisorCanonicalProduct (Nat.floor ρ) f Set.univ z for all z : ℂ. This uses the \
-    midpoint exponent τ ∈ (ρ, ⌊ρ⌋₊ + 1) with Nat.floor τ = Nat.floor ρ. On printed p. 203 (PDF \
-    p. 34), Hadamard defines E + 1 via 'nous désignerons par E + 1 l'entier immédiatement \
-    supérieur (et non égal) à λ', whence E = ⌊λ⌋. Here three distinct quantities are kept \
-    separate: (1) the chosen canonical-product genus m = ⌊ρ⌋ in divisorCanonicalProduct \
-    (Nat.floor ρ), fixed uniformly; (2) the minimal genus of the zero product (smallest p : ℕ \
-    with ∑ ‖a_n‖⁻¹ ^ (p + 1) < ∞), which can be < ⌊ρ⌋ and at integer λ = k in §28 p. 203 and \
-    §33 p. 209 can be k - 1 or k; and (3) deg P, bounded separately by P.degree ≤ Nat.floor ρ \
-    (for instance, Complex.exp at order ρ = 1 has an empty zero product with minimal \
-    zero-product genus 0 and deg P = 1). The unordered product over DivisorZeroIndex₀ f Set.univ \
-    is unconditional and replaces Hadamard's root-gap circle bound in §§29–31 by 1D dyadic \
-    radial Cartan averaging in HadamardGrowth. Growth-bound form hadamard_factorization_of_growth \
-    takes a fixed exponential radial-power bound ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ); \
-    hadamard_factorization_of_order covers both finite and countably infinite zero sets \
-    uniformly (callers may reindex via divisorCanonicalProduct_eq_tprod_of_equiv or \
+    midpoint exponent τ ∈ (ρ, ⌊ρ⌋₊ + 1) with Nat.floor τ = Nat.floor ρ. On printed p. 203 \
+    (PDF p. 34, §28), Hadamard defines E + 1 via 'nous désignerons par E + 1 l'entier \
+    immédiatement supérieur (et non égal) à λ' (whence E = ⌊λ⌋), ensuring convergence of \
+    ∑ 1/ρ_p^{E+1} while noting that at integer λ the borderline reciprocal-power series \
+    ∑ 1/ρ_p^λ requires direct study. Here three distinct quantities are kept separate: (1) the \
+    chosen canonical-product genus m = ⌊ρ⌋ in divisorCanonicalProduct (Nat.floor ρ), fixed \
+    uniformly; (2) the minimal genus of the zero product (smallest p : ℕ with ∑ ‖a_n‖⁻¹ ^ \
+    (p + 1) < ∞), which can be < ⌊ρ⌋ (at integer λ = k, §28 p. 203 discusses convergence of \
+    this borderline reciprocal-power sum); and (3) deg P, bounded separately by P.degree ≤ \
+    Nat.floor ρ (for instance, Complex.exp at order ρ = 1 has an empty zero product with \
+    minimal zero-product genus 0 and deg P = 1). By contrast, §33 (printed p. 209, PDF p. 40) \
+    states the k - 1 or k (E or E + 1 for integer λ = E + 1 = k) alternatives for the genus of \
+    the entire function, whose definition in §1 (printed p. 171, PDF p. 2) combines both the \
+    primary factors and the degree of the exponential polynomial. The unordered product over \
+    DivisorZeroIndex₀ f Set.univ is unconditional and replaces Hadamard's root-gap circle bound \
+    in §§29–31 by 1D dyadic radial Cartan averaging in HadamardGrowth. Growth-bound form \
+    hadamard_factorization_of_growth takes a fixed exponential radial-power bound \
+    ‖f z‖ ≤ Real.exp (C * (1 + ‖z‖) ^ ρ); hadamard_factorization_of_order covers both finite \
+    and countably infinite zero sets uniformly (callers may reindex via \
+    divisorCanonicalProduct_eq_tprod_of_equiv or \
     divisorCanonicalProduct_eq_canonicalProduct_of_equiv, or shift center via \
     EntireOfOrderAtMost.comp_add_const)."
