@@ -10,27 +10,28 @@ module
 public import CslibFrontier.Init -- shake: keep
 public import Mathlib.MeasureTheory.Group.FundamentalDomain
 
-import Mathlib.Analysis.Complex.Circle -- shake: keep
 import Mathlib.MeasureTheory.Integral.DominatedConvergence
 import Mathlib.MeasureTheory.Measure.Lebesgue.Basic -- shake: keep
 import Mathlib.Topology.Covering.Quotient
 
 /-!
-# Borel Fundamental Domains for Cocompact Quotients and `L¹` Periodization Unfolding
+# Measurable Fundamental Domains for Cocompact Quotients and `L¹` Periodization Unfolding
 
-Provides Borel measurable, relatively compact `MeasureTheory.IsFundamentalDomain` /
-`MeasureTheory.IsAddFundamentalDomain` witnesses for discrete cocompact subgroups of weakly locally
-compact topological groups (`WeaklyLocallyCompactSpace`) equipped with a Borel measurable structure
-(`MeasurableSpace`, `BorelSpace`), ambient-to-domain `L¹` norm-mass transfer lemmas, and finite
-measure plus `L¹` Haar periodization unfolding theorems for countable discrete cocompact subgroups.
+Provides measurable, relatively compact `MeasureTheory.IsFundamentalDomain` /
+`MeasureTheory.IsAddFundamentalDomain` witnesses for discrete cocompact subgroups of topological
+groups equipped with an `OpensMeasurableSpace` structure (`MeasurableSpace`,
+`OpensMeasurableSpace`; local compactness is derived internally from discreteness and
+cocompactness), ambient-to-domain `L¹` norm-mass transfer lemmas, and finite measure plus `L¹` Haar
+periodization unfolding theorems for countable discrete cocompact subgroups.
 
 Adapted and unified from `AxiomMath/DedekindZetaZeroFree`
 (`https://github.com/AxiomMath/DedekindZetaZeroFree`, commit
 `15f9d0d31f2336fbc38f8c111e8d3b46e337bfe4`, Apache 2.0,
-`DedekindZetaZeroFree.Geometry.{CompactQuotientLifts,DiscreteCocompactQuotientSlices}` and
+`DedekindZetaZeroFree.Geometry.DiscreteCocompactQuotientSlices` and
 `DedekindZetaZeroFree.MeasureTheory.{BorelCocompactTransversals,IntegratedNormMassTransfer}`),
-generalized to arbitrary weakly locally compact Borel topological groups (without commutativity)
-via right-translation actions, with `IsFundamentalDomain` / `IsAddFundamentalDomain` integration,
+generalized to arbitrary topological groups (without commutativity, separation, or an external
+`WeaklyLocallyCompactSpace` hypothesis) via right-translation actions, direct quotient subcovers,
+and `OpensMeasurableSpace`, with `IsFundamentalDomain` / `IsAddFundamentalDomain` integration,
 general normed-group ambient-to-domain `L¹` mass transfer, and finite-covolume `L¹` periodization
 unfolding.
 
@@ -38,8 +39,8 @@ unfolding.
 
 * `Cslib.ForMathlib.MeasureTheory.exists_measurable_isCompact_closure_isFundamentalDomain`,
   `Cslib.ForMathlib.MeasureTheory.exists_measurable_isCompact_closure_isAddFundamentalDomain`:
-  existence of a Borel measurable, relatively compact fundamental domain for any discrete
-  cocompact subgroup of a weakly locally compact Borel topological group and any measure on it.
+  existence of a measurable, relatively compact fundamental domain for any discrete cocompact
+  subgroup of a topological group with `OpensMeasurableSpace` and any measure on it.
 * `Cslib.ForMathlib.MeasureTheory.summable_setIntegral_norm_prod_of_isFundamentalDomain`,
   `Cslib.ForMathlib.MeasureTheory.summable_setIntegral_norm_prod_of_isAddFundamentalDomain`:
   ambient-to-domain `L¹` norm-mass transfer from an ambient `L¹`-summable family `g : O → X → E`
@@ -47,9 +48,10 @@ unfolding.
   domain `D`, indexed by `O × Γ`.
 * `Cslib.ForMathlib.MeasureTheory.exists_isFundamentalDomain_finiteMeasure_and_periodization`,
   `Cslib.ForMathlib.MeasureTheory.exists_isAddFundamentalDomain_finiteMeasure_and_periodization`:
-  for a countable discrete cocompact subgroup and an invariant measure finite on compact sets,
-  existence of a Borel measurable, relatively compact fundamental domain of finite measure over
-  which any `L¹` function's orbit periodization converges a.e., is integrable, has summable
+  for a countable discrete cocompact subgroup and an invariant measure finite on compact sets
+  under `OpensMeasurableSpace` and `MeasurableConstSMul` / `MeasurableConstVAdd`, existence of a
+  measurable, relatively compact fundamental domain of finite measure over which any `L¹`
+  function's orbit series has a.e. summable norms, converges a.e., is integrable, has summable
   restricted `L¹` norms, and integrates to the ambient integral.
 -/
 
@@ -62,51 +64,66 @@ namespace Cslib.ForMathlib.MeasureTheory
 
 section BorelFundamentalDomain
 
--- Continuous cocompact actions on weakly locally compact R₁ spaces admit compact orbit covers.
-@[to_additive]
-private theorem exists_isCompact_smul_cover
-    {H X : Type*} [Group H] [TopologicalSpace X] [WeaklyLocallyCompactSpace X] [R1Space X]
-    [MulAction H X] [ContinuousConstSMul H X]
-    [CompactSpace (Quotient (MulAction.orbitRel H X))] :
-    ∃ K : Set X, IsCompact K ∧ ∀ x : X, ∃ h : H, h • x ∈ K := by
-  classical
-  have hq : IsOpenMap (Quotient.mk (MulAction.orbitRel H X)) :=
-    MulAction.isOpenQuotientMap_quotientMk.isOpenMap
-  choose V hVopen hxV hVcomp using fun x : X => exists_isOpen_mem_isCompact_closure x
-  have hcover : (Set.univ : Set (Quotient (MulAction.orbitRel H X))) ⊆
-      ⋃ x : X, Quotient.mk (MulAction.orbitRel H X) '' V x := fun y _ => by
-    obtain ⟨x, rfl⟩ := MulAction.isOpenQuotientMap_quotientMk.surjective y
-    exact Set.mem_iUnion.2 ⟨x, x, hxV x, rfl⟩
-  obtain ⟨t, ht⟩ := isCompact_univ.elim_finite_subcover _ (fun x => hq _ (hVopen x)) hcover
-  refine ⟨⋃ x ∈ t, closure (V x), t.isCompact_biUnion fun x _ => hVcomp x, fun y => ?_⟩
-  obtain ⟨x, hxt, v, hvV, hvq⟩ :=
-    Set.mem_iUnion₂.1 (ht (Set.mem_univ (Quotient.mk (MulAction.orbitRel H X) y)))
-  obtain ⟨h, hh⟩ := MulAction.mem_orbit_iff.1 (MulAction.orbitRel_apply.1 (Quotient.exact hvq))
-  exact ⟨h, (show h • y = v from hh) ▸ Set.mem_biUnion hxt (subset_closure hvV)⟩
+open scoped Pointwise in
+@[to_additive locallyCompactSpace_of_discrete_addCocompact]
+private theorem locallyCompactSpace_of_discrete_cocompact
+    {G : Type*} [Group G] [TopologicalSpace G] [IsTopologicalGroup G]
+    (Γ : Subgroup G) [DiscreteTopology Γ] [CompactSpace (G ⧸ Γ)] :
+    LocallyCompactSpace G := by
+  have hdisc : IsDiscrete (Γ : Set G) := isDiscrete_iff_discreteTopology.mpr inferInstance
+  obtain ⟨U₀, hU₀, hU₀_inter⟩ := nhds_inter_eq_singleton_of_mem_discrete hdisc Γ.one_mem
+  obtain ⟨e, h1e, heq⟩ :=
+    IsQuotientCoveringMap.isLocalHomeomorph _ _ (Γ.isQuotientCoveringMap hdisc) 1
+  obtain ⟨V, hV, -, -, hVV⟩ :=
+    exists_closed_nhds_one_inv_eq_mul_subset (Filter.inter_mem hU₀ (e.open_source.mem_nhds h1e))
+  obtain ⟨W, hW, hWclosed, hWinv, hWW⟩ := exists_closed_nhds_one_inv_eq_mul_subset hV
+  have hW_sub : W ⊆ e.source := fun w hw =>
+    (mul_one w ▸ hVV (mul_mem_mul (mul_one w ▸ hWW (mul_mem_mul hw (mem_of_mem_nhds hW)))
+      (mem_of_mem_nhds hV))).2
+  have hWΓ_closed : IsClosed (W * (Γ : Set G)) :=
+    isOpen_compl_iff.mp <| isOpen_iff_mem_nhds.mpr fun x hx => by
+      have hNx : IsOpen (interior W * {x}) := isOpen_interior.mul_right
+      have hxN : x ∈ interior W * {x} := ⟨1, mem_interior_iff_mem_nhds.mpr hW, x, rfl, one_mul x⟩
+      by_cases hne : ((interior W * {x}) ∩ (W * (Γ : Set G))).Nonempty
+      · obtain ⟨y₀, ⟨u₀, hu₀, _, hx₀, hy₀⟩, w₀, hw₀, γ₀, hγ₀, hy₀'⟩ := hne
+        rw [mem_singleton_iff.mp hx₀] at hy₀
+        refine Filter.mem_of_superset
+          ((hNx.sdiff (hWclosed.preimage (continuous_mul_const γ₀⁻¹))).mem_nhds
+            ⟨hxN, fun hxW => hx ⟨x * γ₀⁻¹, hxW, γ₀, hγ₀, inv_mul_cancel_right x γ₀⟩⟩)
+          fun y ⟨⟨u, hu, _, hxu, hyu⟩, hyW⟩ ⟨w, hw, γ, hγ, hyw⟩ => ?_
+        rw [mem_singleton_iff.mp hxu] at hyu
+        have hy₀_eq : u₀ * x = w₀ * γ₀ := hy₀.trans hy₀'.symm
+        have hy_eq : u * x = w * γ := hyu.trans hyw.symm
+        have hprod : (w₀⁻¹ * u₀) * (u⁻¹ * w) * γ = γ₀ := by
+          rw [mul_assoc (w₀⁻¹ * u₀), mul_assoc u⁻¹, ← hy_eq, inv_mul_cancel_left,
+            mul_assoc, hy₀_eq, inv_mul_cancel_left]
+        have h1 : (w₀⁻¹ * u₀) * (u⁻¹ * w) = 1 := mem_singleton_iff.mp <| hU₀_inter ▸
+          ⟨(hVV (mul_mem_mul (hWW (mul_mem_mul (hWinv ▸ inv_mem_inv.mpr hw₀) (interior_subset hu₀)))
+            (hWW (mul_mem_mul (hWinv ▸ inv_mem_inv.mpr (interior_subset hu)) hw)))).1,
+            eq_mul_inv_of_mul_eq hprod ▸ Γ.mul_mem hγ₀ (Γ.inv_mem hγ)⟩
+        rw [h1, one_mul] at hprod
+        exact hyW <| Set.mem_preimage.mpr (by rwa [show y = w * γ from hyw.symm, hprod,
+          mul_inv_cancel_right])
+      · exact Filter.mem_of_superset (hNx.mem_nhds hxN) fun y hyN hyΓ => hne ⟨y, hyN, hyΓ⟩
+  have hW_img : IsCompact ((QuotientGroup.mk : G → G ⧸ Γ) '' W) :=
+    IsClosed.isCompact <| (QuotientGroup.isQuotientMap_mk Γ).isClosed_preimage.mp
+      (QuotientGroup.preimage_image_mk_eq_mul Γ W ▸ hWΓ_closed)
+  have hW_comp : IsCompact W := by
+    rw [← e.symm_image_image_of_subset_source hW_sub]
+    exact (heq ▸ hW_img).image_of_continuousOn
+      (e.continuousOn_symm.mono (e.mapsTo.mono_left hW_sub).image_subset)
+  exact hW_comp.locallyCompactSpace_of_mem_nhds_of_group hW
 
 @[to_additive exists_finite_isCompact_closure_addQuotient_slices]
 private theorem exists_finite_isCompact_closure_quotient_slices
     {G : Type*} [Group G] [TopologicalSpace G] [IsTopologicalGroup G]
-    [WeaklyLocallyCompactSpace G] (Γ : Subgroup G)
-    [DiscreteTopology Γ] [CompactSpace (G ⧸ Γ)] :
+    (Γ : Subgroup G) [DiscreteTopology Γ] [CompactSpace (G ⧸ Γ)] :
     ∃ (n : ℕ) (V : Fin n → Set G),
       (∀ i, IsOpen (V i) ∧ IsCompact (closure (V i)) ∧
         Set.InjOn (QuotientGroup.mk : G → G ⧸ Γ) (V i)) ∧
       (⋃ i : Fin n, (QuotientGroup.mk : G → G ⧸ Γ) '' V i) = Set.univ := by
   classical
-  let q : G ⧸ Γ → Quotient (MulAction.orbitRel Γ.op G) :=
-    Quotient.lift (Quotient.mk (MulAction.orbitRel Γ.op G)) fun a b hab =>
-      Quotient.sound (MulAction.orbitRel_apply.mpr
-        ⟨⟨MulOpposite.op (b⁻¹ * a),
-          Subgroup.mem_op.mpr (QuotientGroup.eq.mp (Quotient.sound hab).symm)⟩,
-          mul_inv_cancel_left b a⟩)
-  have hq_cont : Continuous q :=
-    (QuotientGroup.isQuotientMap_mk Γ).continuous_iff.mpr continuous_quotient_mk'
-  have hq_surj : Function.Surjective q := fun y =>
-    Quotient.inductionOn y fun g => ⟨QuotientGroup.mk g, rfl⟩
-  let : CompactSpace (Quotient (MulAction.orbitRel Γ.op G)) :=
-    ⟨by rw [← Set.image_univ_of_surjective hq_surj]; exact isCompact_univ.image hq_cont⟩
-  obtain ⟨K, hKcomp, hKcov⟩ := exists_isCompact_smul_cover (H := Γ.op) (X := G)
+  have : LocallyCompactSpace G := locallyCompactSpace_of_discrete_cocompact Γ
   have hlocal := (Γ.isQuotientCoveringMap
     (isDiscrete_iff_discreteTopology.mpr inferInstance)).isLocalHomeomorph.isLocallyInjective
   have hslices : ∀ g : G, ∃ U : Set G, IsOpen U ∧ g ∈ U ∧
@@ -118,20 +135,23 @@ private theorem exists_finite_isCompact_closure_quotient_slices
       hcT.of_isClosed_subset isClosed_closure (closure_mono Set.inter_subset_right),
       hinj.mono Set.inter_subset_left⟩
   choose U hopen hmem hcompact hinj using hslices
-  obtain ⟨s, hs⟩ := hKcomp.elim_finite_subcover U hopen fun g _ => Set.mem_iUnion.mpr ⟨g, hmem g⟩
+  have hcover : (Set.univ : Set (G ⧸ Γ)) ⊆
+      ⋃ g : G, (QuotientGroup.mk : G → G ⧸ Γ) '' U g := fun x _ => by
+    obtain ⟨g, rfl⟩ := QuotientGroup.mk_surjective x
+    exact Set.mem_iUnion.mpr ⟨g, g, hmem g, rfl⟩
+  obtain ⟨s, hs⟩ := isCompact_univ.elim_finite_subcover
+    (fun g : G => (QuotientGroup.mk : G → G ⧸ Γ) '' U g)
+    (fun g => QuotientGroup.isOpenQuotientMap_mk.isOpenMap _ (hopen g)) hcover
   let e := s.equivFin
   refine ⟨s.card, fun i => U (e.symm i), fun i => ⟨hopen _, hcompact _, hinj _⟩,
     Set.Subset.antisymm (Set.subset_univ _) fun x _ => ?_⟩
-  obtain ⟨g, rfl⟩ := QuotientGroup.mk_surjective x
-  obtain ⟨γ, hγK⟩ := hKcov g
-  obtain ⟨k, hks, hgk⟩ := Set.mem_iUnion₂.mp (hs hγK)
-  exact Set.mem_iUnion.mpr ⟨e ⟨k, hks⟩, γ • g, by simpa using hgk,
-    QuotientGroup.mk_mul_of_mem g (Subgroup.mem_op.mp γ.property)⟩
+  obtain ⟨g, hgs, hx⟩ := Set.mem_iUnion₂.mp (hs (Set.mem_univ x))
+  exact Set.mem_iUnion.mpr ⟨e ⟨g, hgs⟩, by simpa using hx⟩
 
 @[to_additive exists_measurable_isCompact_closure_addTransversal]
 private theorem exists_measurable_isCompact_closure_transversal
     {G : Type*} [Group G] [TopologicalSpace G] [IsTopologicalGroup G]
-    [WeaklyLocallyCompactSpace G] [MeasurableSpace G] [BorelSpace G]
+    [MeasurableSpace G] [OpensMeasurableSpace G]
     (Γ : Subgroup G) [DiscreteTopology Γ] [CompactSpace (G ⧸ Γ)] :
     ∃ D : Set G, MeasurableSet D ∧ IsCompact (closure D) ∧
       ∀ y : G, ∃! γ : Γ.op, γ • y ∈ D := by
@@ -176,19 +196,18 @@ private theorem exists_measurable_isCompact_closure_transversal
       (hV i₀).2.2 (hii ▸ hi'V) hv ((hmk_smul γ' y).trans hqv.symm)
     exact Subtype.ext (MulOpposite.unop_injective (mul_left_cancel (hEq.trans hγ₀y.symm)))
 
-/-- Every discrete cocompact subgroup `Γ` of a weakly locally compact topological group `G`
-(`WeaklyLocallyCompactSpace G`) equipped with a Borel measurable structure (`MeasurableSpace G`,
-`BorelSpace G`) admits a Borel measurable, relatively compact fundamental domain for the
-right-translation action of `Γ.op`, with respect to any measure `μ` on `G`. -/
+/-- Every discrete cocompact subgroup `Γ` of a topological group `G` equipped with an
+`OpensMeasurableSpace` structure (`MeasurableSpace G`, `OpensMeasurableSpace G`) admits a
+measurable, relatively compact fundamental domain for the right-translation action of `Γ.op`,
+with respect to any measure `μ` on `G`. -/
 @[to_additive exists_measurable_isCompact_closure_isAddFundamentalDomain
-/-- Every discrete cocompact additive subgroup `Γ` of a weakly locally compact additive topological
-group `G` (`WeaklyLocallyCompactSpace G`) equipped with a Borel measurable structure
-(`MeasurableSpace G`, `BorelSpace G`) admits a Borel measurable, relatively compact additive
-fundamental domain for the right-translation action of `Γ.op`, with respect to any measure `μ` on
-`G`. -/]
+/-- Every discrete cocompact additive subgroup `Γ` of an additive topological group `G` equipped
+with an `OpensMeasurableSpace` structure (`MeasurableSpace G`, `OpensMeasurableSpace G`) admits a
+measurable, relatively compact additive fundamental domain for the right-translation action of
+`Γ.op`, with respect to any measure `μ` on `G`. -/]
 theorem exists_measurable_isCompact_closure_isFundamentalDomain
     {G : Type*} [Group G] [TopologicalSpace G] [IsTopologicalGroup G]
-    [WeaklyLocallyCompactSpace G] [MeasurableSpace G] [BorelSpace G]
+    [MeasurableSpace G] [OpensMeasurableSpace G]
     (Γ : Subgroup G) [DiscreteTopology Γ] [CompactSpace (G ⧸ Γ)] (μ : Measure G) :
     ∃ D : Set G, MeasurableSet D ∧ IsCompact (closure D) ∧
       IsFundamentalDomain Γ.op D μ := by
@@ -268,30 +287,31 @@ end AmbientToDomainTransfer
 section Periodization
 
 /-- Classical finite-covolume fundamental domain and `L¹` Haar periodization unfolding:
-for a countable discrete cocompact subgroup `Γ` of a weakly locally compact topological group `G`
-(`WeaklyLocallyCompactSpace G`) equipped with a Borel measurable structure (`MeasurableSpace G`,
-`BorelSpace G`), any measure `μ` finite on compact sets (`IsFiniteMeasureOnCompacts μ`) and
-invariant under right translations by `Γ.op` (`SMulInvariantMeasure Γ.op G μ`), and any
-`μ`-integrable function `f : G → E` into a real Banach space, there exists a Borel measurable,
-relatively compact fundamental domain `D` of finite measure `μ D < ⊤` over which each translate
-`x ↦ f (γ • x)` is integrable on `D` with summable `L¹` norms, the orbit sum
-`∑' γ : Γ.op, f (γ • x)` converges `μ.restrict D`-a.e. and is integrable on `D`, and
+for a countable discrete cocompact subgroup `Γ` of a topological group `G` equipped with
+`OpensMeasurableSpace G` and `MeasurableConstSMul Γ.op G`, any measure `μ` finite on compact sets
+(`IsFiniteMeasureOnCompacts μ`) and invariant under right translations by `Γ.op`
+(`SMulInvariantMeasure Γ.op G μ`), and any `μ`-integrable function `f : G → E` into a real Banach
+space, there exists a measurable, relatively compact fundamental domain `D` of finite measure
+`μ D < ⊤` over which each translate `x ↦ f (γ • x)` is integrable on `D` with summable `L¹` norms,
+the orbit norms are summable `μ.restrict D`-a.e. (`Summable (fun γ : Γ.op => ‖f (γ • x)‖)`), the
+orbit sum `∑' γ : Γ.op, f (γ • x)` is integrable on `D`, and
 `∫ x in D, ∑' γ : Γ.op, f (γ • x) ∂μ = ∫ x, f x ∂μ`. -/
 @[to_additive exists_isAddFundamentalDomain_finiteMeasure_and_periodization
 /-- Classical finite-covolume fundamental domain and `L¹` Haar periodization unfolding:
-for a countable discrete cocompact additive subgroup `Γ` of a weakly locally compact additive
-topological group `G` (`WeaklyLocallyCompactSpace G`) equipped with a Borel measurable structure
-(`MeasurableSpace G`, `BorelSpace G`), any measure `μ` finite on compact sets
-(`IsFiniteMeasureOnCompacts μ`) and invariant under right translations by `Γ.op`
+for a countable discrete cocompact additive subgroup `Γ` of an additive topological group `G`
+equipped with `OpensMeasurableSpace G` and `MeasurableConstVAdd Γ.op G`, any measure `μ` finite on
+compact sets (`IsFiniteMeasureOnCompacts μ`) and invariant under right translations by `Γ.op`
 (`VAddInvariantMeasure Γ.op G μ`), and any `μ`-integrable function `f : G → E` into a real Banach
-space, there exists a Borel measurable, relatively compact additive fundamental domain `D` of finite
+space, there exists a measurable, relatively compact additive fundamental domain `D` of finite
 measure `μ D < ⊤` over which each translate `x ↦ f (γ +ᵥ x)` is integrable on `D` with summable
-`L¹` norms, the orbit sum `∑' γ : Γ.op, f (γ +ᵥ x)` converges `μ.restrict D`-a.e. and is integrable
-on `D`, and `∫ x in D, ∑' γ : Γ.op, f (γ +ᵥ x) ∂μ = ∫ x, f x ∂μ`. -/]
+`L¹` norms, the orbit norms are summable `μ.restrict D`-a.e.
+(`Summable (fun γ : Γ.op => ‖f (γ +ᵥ x)‖)`), the orbit sum `∑' γ : Γ.op, f (γ +ᵥ x)` is
+integrable on `D`, and `∫ x in D, ∑' γ : Γ.op, f (γ +ᵥ x) ∂μ = ∫ x, f x ∂μ`. -/]
 theorem exists_isFundamentalDomain_finiteMeasure_and_periodization
     {G E : Type*} [Group G] [TopologicalSpace G] [IsTopologicalGroup G]
-    [WeaklyLocallyCompactSpace G] [MeasurableSpace G] [BorelSpace G]
+    [MeasurableSpace G] [OpensMeasurableSpace G]
     (Γ : Subgroup G) [DiscreteTopology Γ] [CompactSpace (G ⧸ Γ)] [Countable Γ]
+    [MeasurableConstSMul Γ.op G]
     (μ : Measure G) [IsFiniteMeasureOnCompacts μ] [SMulInvariantMeasure Γ.op G μ]
     [NormedAddCommGroup E] [NormedSpace ℝ E] [CompleteSpace E]
     (f : G → E) (hf : Integrable f μ) :
@@ -299,7 +319,7 @@ theorem exists_isFundamentalDomain_finiteMeasure_and_periodization
       IsFundamentalDomain Γ.op D μ ∧
       (∀ γ : Γ.op, IntegrableOn (fun x => f (γ • x)) D μ) ∧
       Summable (fun γ : Γ.op => ∫ x in D, ‖f (γ • x)‖ ∂μ) ∧
-      (∀ᵐ x ∂(μ.restrict D), Summable (fun γ : Γ.op => f (γ • x))) ∧
+      (∀ᵐ x ∂(μ.restrict D), Summable (fun γ : Γ.op => ‖f (γ • x)‖)) ∧
       IntegrableOn (fun x => ∑' γ : Γ.op, f (γ • x)) D μ ∧
       (∫ x in D, ∑' γ : Γ.op, f (γ • x) ∂μ) = ∫ x, f x ∂μ := by
   obtain ⟨D, hDmeas, hDcomp, hD⟩ := exists_measurable_isCompact_closure_isFundamentalDomain Γ μ
@@ -309,39 +329,22 @@ theorem exists_isFundamentalDomain_finiteMeasure_and_periodization
   have hInt : ∀ γ : Γ.op, IntegrableOn (fun x => f (γ • x)) D μ := fun γ => hIntProd ((), γ)
   have hSumNorm : Summable (fun γ : Γ.op => ∫ x in D, ‖f (γ • x)‖ ∂μ) :=
     hSumProd.comp_injective (i := fun γ => ((), γ)) fun _ _ h => congrArg Prod.snd h
-  have he_ne_top : (∑' γ : Γ.op, ∫⁻ x in D, ‖f (γ • x)‖ₑ ∂μ) ≠ ⊤ := by
-    simp_rw [← ofReal_integral_norm_eq_lintegral_eNorm (hInt _)]
-    rw [← ENNReal.ofReal_tsum_of_nonneg (fun _ => integral_nonneg fun _ => norm_nonneg _) hSumNorm]
-    exact ENNReal.ofReal_ne_top
-  have hnorm_ae : ∀ᵐ x ∂(μ.restrict D), Summable (fun γ : Γ.op => ‖f (γ • x)‖) := by
-    have hle : ∫⁻ x in D, ∑' γ : Γ.op, ‖f (γ • x)‖ₑ ∂μ ≠ ⊤ := by
-      rwa [lintegral_tsum fun γ => (hInt γ).1.eNorm]
-    filter_upwards [ae_lt_top' (AEMeasurable.tsum fun γ => (hInt γ).1.eNorm) hle] with x hx
-    exact tsum_eNorm_ne_top_iff_summable_norm.1 hx.ne
-  have hf_ae : ∀ᵐ x ∂(μ.restrict D), Summable (fun γ : Γ.op => f (γ • x)) :=
-    hnorm_ae.mono fun _ hx => hx.of_norm
+  have hle : ∫⁻ x in D, ∑' γ : Γ.op, ‖f (γ • x)‖ₑ ∂μ < ⊤ := by
+    rw [lintegral_tsum fun γ => (hInt γ).1.eNorm, ← hD.lintegral_eq_tsum'' (fun x => ‖f x‖ₑ)]
+    exact hf.2
+  have hnorm_ae : ∀ᵐ x ∂(μ.restrict D), Summable (fun γ : Γ.op => ‖f (γ • x)‖) :=
+    (ae_lt_top' (AEMeasurable.tsum fun γ => (hInt γ).1.eNorm) hle.ne).mono fun _ hx =>
+      tsum_eNorm_ne_top_iff_summable_norm.1 hx.ne
   have hSum_ae : ∀ᵐ x ∂(μ.restrict D),
       Filter.Tendsto (fun s : Finset Γ.op => ∑ γ ∈ s, f (γ • x)) Filter.atTop
         (nhds (∑' γ : Γ.op, f (γ • x))) :=
-    hf_ae.mono fun _ hx => hx.hasSum
+    hnorm_ae.mono fun _ hx => hx.of_norm.hasSum
   have hMeas : AEStronglyMeasurable (fun x => ∑' γ : Γ.op, f (γ • x)) (μ.restrict D) :=
     aestronglyMeasurable_of_tendsto_ae Filter.atTop
       (fun s => Finset.aestronglyMeasurable_fun_sum s fun γ _ => (hInt γ).1) hSum_ae
-  have hFin : HasFiniteIntegral (fun x => ∑' γ : Γ.op, f (γ • x)) (μ.restrict D) := by
-    have hle_ae : ∀ᵐ x ∂(μ.restrict D), ‖∑' γ : Γ.op, f (γ • x)‖ₑ ≤ ∑' γ : Γ.op, ‖f (γ • x)‖ₑ := by
-      filter_upwards [hnorm_ae] with x hx
-      calc
-        ‖∑' γ : Γ.op, f (γ • x)‖ₑ = ENNReal.ofReal ‖∑' γ : Γ.op, f (γ • x)‖ :=
-          (ofReal_norm _).symm
-        _ ≤ ENNReal.ofReal (∑' γ : Γ.op, ‖f (γ • x)‖) :=
-          ENNReal.ofReal_le_ofReal (norm_tsum_le_tsum_norm hx)
-        _ = ∑' γ : Γ.op, ‖f (γ • x)‖ₑ := by
-          simp_rw [← ofReal_norm]
-          exact ENNReal.ofReal_tsum_of_nonneg (fun _ => norm_nonneg _) hx
-    refine (lintegral_mono_ae hle_ae).trans_lt ?_
-    rw [lintegral_tsum fun γ => (hInt γ).1.eNorm]
-    exact he_ne_top.lt_top
-  refine ⟨D, hDmeas, hDcomp, hDfin, hD, hInt, hSumNorm, hf_ae, ⟨hMeas, hFin⟩, ?_⟩
+  have hFin : HasFiniteIntegral (fun x => ∑' γ : Γ.op, f (γ • x)) (μ.restrict D) :=
+    (lintegral_mono fun _ => eNorm_tsum_le_tsum_eNorm).trans_lt hle
+  refine ⟨D, hDmeas, hDcomp, hDfin, hD, hInt, hSumNorm, hnorm_ae, ⟨hMeas, hFin⟩, ?_⟩
   exact (integral_tsum_of_summable_integral_norm hInt hSumNorm).symm.trans
     (hD.integral_eq_tsum'' f hf).symm
 
@@ -350,7 +353,7 @@ end Periodization
 section Examples
 
 -- Discrete cocompact additive subgroup `ℤ ∙ 1` of `ℝ` (`AddCircle 1 = ℝ ⧸ ℤ ∙ 1`):
--- finite-measure Borel fundamental domain and `L¹` periodization unfolding witness.
+-- finite-measure measurable fundamental domain and `L¹` periodization unfolding witness.
 private example :
     ∃ D : Set ℝ, MeasurableSet D ∧ IsCompact (closure D) ∧ volume D < ⊤ ∧
       IsAddFundamentalDomain (AddSubgroup.zmultiples (1 : ℝ)).op D volume ∧
@@ -365,25 +368,6 @@ private example :
   have hunit : ∫ x, g x = 1 := by
     simp [g, integral_indicator measurableSet_Ico]
   exact ⟨D, hDmeas, hDcomp, hDfin, hD, hunfold.trans hunit⟩
-
--- Multiplicative discrete cocompact subgroup of the circle group `Circle`.
-private example :
-    let : MeasurableSpace Circle := borel Circle
-    let : BorelSpace Circle := ⟨rfl⟩
-    ∃ D : Set Circle, MeasurableSet D ∧ IsCompact (closure D) ∧ Measure.dirac 1 D < ⊤ ∧
-      IsFundamentalDomain (⊥ : Subgroup Circle).op D (Measure.dirac 1) ∧
-      (∫ _x in D, ∑' _γ : (⊥ : Subgroup Circle).op, (1 : ℝ) ∂(Measure.dirac 1)) = 1 := by
-  let : MeasurableSpace Circle := borel Circle
-  let : BorelSpace Circle := ⟨rfl⟩
-  let : SMulInvariantMeasure (⊥ : Subgroup Circle).op Circle (Measure.dirac 1) :=
-    ⟨fun γ _ _ => by
-      have hγ : γ = 1 := Subtype.ext (MulOpposite.unop_injective (Subgroup.mem_bot.mp
-        (Subgroup.mem_op.mp γ.property)))
-      simp [hγ]⟩
-  obtain ⟨D, hDmeas, hDcomp, hDfin, hD, -, -, -, -, hunfold⟩ :=
-    exists_isFundamentalDomain_finiteMeasure_and_periodization
-      (⊥ : Subgroup Circle) (Measure.dirac 1) (fun _ : Circle => (1 : ℝ)) (integrable_const 1)
-  exact ⟨D, hDmeas, hDcomp, hDfin, hD, by simpa using hunfold⟩
 
 end Examples
 
