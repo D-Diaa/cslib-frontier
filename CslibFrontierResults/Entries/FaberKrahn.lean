@@ -31,11 +31,16 @@ register_result "faber-krahn-dirichlet-first-eigenvalue" where
     faber_krahn_dirichletFirstEig_of_open
   ]
   review := .recorded
-  scope := "Proves the n-dimensional (1 <= n) weak Faber--Krahn inequality for the smooth \
-    compactly supported Dirichlet Rayleigh quotient infimum dirichletFirstEig over arbitrary sets \
-    Omega in EuclideanSpace Real (Fin n) with nonempty interior and Lebesgue volume at most that \
-    of Metric.ball 0 R. The formal proof uses Brock--Solynin two-point polarization, \
-    Arzela--Ascoli compactness, heat-kernel Fourier positivity, and ContDiffBump mollification \
-    rather than Krahn's planar coarea/isoperimetric Schwarz-symmetrization argument \
-    (pp. 98--100, piecewise-analytic planar curves); the strict equality characterization for \
-    non-ball domains (Krahn1925 eq. (17), p. 100) is not formalized."
+  scope := "Proves the weak n-dimensional (1 <= n) Faber--Krahn inequality for \
+    dirichletFirstEig over arbitrary sets Omega in EuclideanSpace Real (Fin n) with nonempty \
+    interior and Lebesgue volume at most that of Metric.ball 0 R. Comparison to Krahn's papers: \
+    Krahn1925 proves only the planar 2D case (n = 2, piecewise-analytic domains, with strict \
+    inequality for non-disks via eqs. (1)--(3) p. 97 and eq. (17) p. 100), whereas Krahn's 1926 \
+    sequel (Krahn1926, Acta Comm. Univ. Dorpatensis A IX) treats higher dimensions n >= 3. Here \
+    two-point polarization covers all 1 <= n uniformly, extending to n = 1 (where Metric.ball 0 R \
+    is (-R, R) of length 2*R) and to arbitrary sets Omega rather than smooth-boundary domains by \
+    defining dirichletFirstEig Omega via the infimum of Rayleigh quotients over smooth compactly \
+    supported functions with tsupport f subseteq Omega (using nonempty interior only to ensure a \
+    nonzero test bump via dirichletFirstEig_set_nonempty, avoiding Real.sInf empty = 0). Strict \
+    equality characterization on non-ball domains and H_0^1 eigenfunction attainment are outside \
+    this scope."

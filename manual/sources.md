@@ -7764,8 +7764,16 @@ Edgar Krahn.
 "Über eine von Rayleigh formulierte Minimaleigenschaft des Kreises."
 *Mathematische Annalen* 94, 97–100, 1925 (bibliography key `Krahn1925`).
 Open-access GDZ scan http://resolver.sub.uni-goettingen.de/purl?PPN235181684_0094 (5 PDF pp., printed pp. 97–100, SHA-256 `0c6fe24d616e0399c963a41fe922c4428d27bd8b3397a4e55b205f7f64d9688c`).
-Checked firsthand against the GDZ PDF on 2026-12-19 UTC: Theorem (p. 97, eqs. (1)–(3)) states the planar Dirichlet first-eigenvalue minimality of the disk among piecewise-analytic equal-area domains, and eq. (17) (p. 100) derives the strict inequality for non-circular domains via level-set coordinates and the planar isoperimetric inequality.
-Cited by [FaberKrahn.lean](../CslibFrontier/Foundations/Analysis/Sobolev/FaberKrahn.lean) (via [PolarizationHeatKernel.lean](../CslibFrontier/Foundations/Analysis/Sobolev/PolarizationHeatKernel.lean)) for the n-dimensional weak Faber–Krahn inequality `faber_krahn_dirichletFirstEig` (`faber_krahn_rayleigh_le`, `faber_krahn_dirichletFirstEig_of_open`).
+Checked firsthand against the GDZ PDF on 2026-12-19 UTC: Theorem (p. 97, eqs. (1)–(3)) states the planar (`n = 2`) Dirichlet first-eigenvalue minimality of the disk among piecewise-analytic equal-area domains, and eq. (17) (p. 100) derives the strict inequality for non-circular domains (higher dimensions `n >= 3` appear in Krahn's 1926 sequel [#krahn1926](#krahn1926)).
+Cited by [FaberKrahn.lean](../CslibFrontier/Foundations/Analysis/Sobolev/FaberKrahn.lean) (via [PolarizationHeatKernel.lean](../CslibFrontier/Foundations/Analysis/Sobolev/PolarizationHeatKernel.lean)) for `faber_krahn_dirichletFirstEig` (`faber_krahn_rayleigh_le`, `faber_krahn_dirichletFirstEig_of_open`), which extends uniformly across all `1 <= n` (including `n = 1`) and arbitrary sets `Omega` with nonempty interior under the `C_c^infty` Rayleigh-quotient infimum `dirichletFirstEig`.
+
+<a id="krahn1926"></a>
+## krahn1926
+
+Edgar Krahn.
+"Über Minimaleigenschaften der Kugel in drei und mehr Dimensionen."
+*Acta et Commentationes Universitatis Dorpatensis (Tartuensis)* A IX, 1–44, 1926 (bibliography key `Krahn1926`). https://ojs.utlib.ee/index.php/tyt/article/view/29446 . Bibliographic metadata checked against the University of Tartu OJS record on 2026-12-19 UTC; the full text was not inspected locally in this pass and no theorem numbers are attributed here.
+Historical sequel extending [#krahn1925](#krahn1925) from dimension `n = 2` to `n >= 3`, contrasted in the scope note of `FaberKrahn.lean`.
 
 <a id="krajicek1998"></a>
 ## krajicek1998
