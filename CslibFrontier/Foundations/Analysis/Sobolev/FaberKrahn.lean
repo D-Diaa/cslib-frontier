@@ -346,9 +346,10 @@ theorem polarize_gaussian_integral_gt_of_norm_lt {n : ℕ} {R0 : ℝ}
         ∫ z : EuclideanSpace ℝ (Fin n), polarize u c g z * Real.exp (-‖z‖ ^ 2) := by
   obtain ⟨u, c, hu, hc, hxH, hrefl⟩ := exists_halfSpace_reflect_eq_of_norm_lt hxy
   have hx_gt : c < ⟪x, u⟫ := (lt_or_eq_of_le (show c ≤ ⟪x, u⟫ from hxH)).resolve_right fun h =>
-    lt_irrefl _ ((hrefl.symm.trans ((halfSpaceReflect_eq_self_iff hu).mpr h.symm)) ▸ hxy)
+    lt_irrefl _ ((hrefl.symm.trans
+      ((halfSpaceReflect_eq_self_iff (by rintro rfl; simp at hu)).mpr h.symm)) ▸ hxy)
   let pg : EuclideanSpace ℝ (Fin n) → ℝ := polarize u c g
-  have hpg_cont : Continuous pg := polarize_continuous hu c hg_cont
+  have hpg_cont : Continuous pg := polarize_continuous c hg_cont
   have hpg_supp : ∀ z ∉ Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R0, pg z = 0 :=
     fun _ hz => polarize_eq_zero_of_notMem_ball hu hc.le hg_nn hg_supp hz
   have int_w : ∀ {h : EuclideanSpace ℝ (Fin n) → ℝ}, Continuous h →
@@ -364,7 +365,7 @@ theorem polarize_gaussian_integral_gt_of_norm_lt {n : ℕ} {R0 : ℝ}
     (pg z - g z) * (Real.exp (-‖z‖ ^ 2) - Real.exp (-‖halfSpaceReflect u c z‖ ^ 2))
   have hD_cont : Continuous D := (hpg_cont.sub hg_cont).mul
     ((Real.continuous_exp.comp (continuous_norm.pow 2).neg).sub
-      (Real.continuous_exp.comp ((halfSpaceReflect_continuous hu c).norm.pow 2).neg))
+      (Real.continuous_exp.comp ((halfSpaceReflect_continuous u c).norm.pow 2).neg))
   have hD_nn : ∀ z ∈ U, 0 ≤ D z := fun z hz => mul_nonneg (sub_nonneg.mpr <| by
       rw [show pg z = _ from polarize_mem_halfSpace (le_of_lt (show c < ⟪z, u⟫ from hz))]
       exact le_max_left _ _)
@@ -458,7 +459,7 @@ theorem exists_polarize_heatEnergy_le_gaussian_lt {n : ℕ} {R R0 M : ℝ} {L : 
         rw [Real.norm_of_nonneg (sq_nonneg _), ← sq_abs]
         exact pow_le_pow_left₀ (abs_nonneg _) ((abs_of_nonneg (hg_nn z)).trans_le (hg_le z)) 2)
       fun z hz => by simp [hg_supp z fun h => hz (Metric.ball_subset_closedBall h)]),
-    fun _ ht => heatEnergy_le_polarize hu c ht hg_lip.continuous.measurable
+    fun _ ht => heatEnergy_le_polarize hu c ht
       (hg_lip.continuous.integrable_of_hasCompactSupport
         (HasCompactSupport.of_support_subset_isCompact (isCompact_closedBall 0 R0) fun z hz =>
           Metric.ball_subset_closedBall (not_imp_comm.mp (hg_supp z) hz))), hgt⟩
