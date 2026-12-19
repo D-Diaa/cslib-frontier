@@ -240,7 +240,6 @@ import CslibFrontierResults.Entries.EzraGarbuzMaximinShare
 import CslibFrontierResults.Entries.SequentialShattering
 import CslibFrontierResults.Entries.Nepomnjascii
 import CslibFrontierResults.Entries.OracleQMAAdvice
-import CslibFrontierResults.Entries.ExtendedLWE
 import CslibFrontierResults.Entries.BlockPumping
 import CslibFrontierResults.Entries.AsymmetricCommunication
 import CslibFrontierResults.Entries.HalfBlockPRPCCA

@@ -8,9 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Computational.LWE.ModulusSwitch
+public import CslibFrontier.Crypto.Computational.LWE.ModulusSwitch.Core
 public import CslibFrontier.Crypto.Computational.SIS.MR07Core.Grid
-public import CslibFrontier.Probability.PMF
 public import CslibFrontier.Probability.PMF.Uniform
 public import Mathlib.Data.Matrix.Mul
 public import Mathlib.Data.ZMod.Basic
@@ -18,10 +17,11 @@ public import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 public import Mathlib.MeasureTheory.Measure.Prod
 
 /-!
-# Extended LWE Definitions ([BrakerskiLangloisPeikertRegevStehle2013], Definition 4.4)
+# Extended LWE Definitions (BLPRS13, Definition 4.4)
 
 This module defines the single-secret and multi-secret `extLWE` distributions and distinguishing
-advantages from Section 4.2 of [BrakerskiLangloisPeikertRegevStehle2013].
+advantages from Section 4.2 (Definition 4.4, p. 15) of Brakerski, Langlois, Peikert, Regev, and
+Stehlé (STOC 2013 / ePrint 2013/069, [BrakerskiLangloisPeikertRegevStehle2013]).
 -/
 
 open scoped Matrix BigOperators
@@ -34,26 +34,20 @@ namespace Cslib.Crypto.LWE.ExtendedLWE
 @[expose] public section
 /-! ## Section 1: Definition 4.4 (`extLWE` and Multi-Secret `extLWE`) -/
 
-/-- Centered discrete Gaussian distribution on `gridLattice m q = q⁻¹ ℤ^m` with parameter `r > 0`.
-Under `gridCoord q`, this pushes forward to `D_{ℤ^m, q * r, 0}`. -/
-noncomputable def discreteGaussianGridPMF (m q : ℕ) {r : ℝ} (hr : 0 < r) :
-    PMF ↥(gridLattice m q) :=
-  ZLattice.discreteGaussian (gridLattice m q) r hr 0
-
 /-- Integer inner-product hint `⟨q * e, z⟩ = ∑ i, gridCoord q e i * z i` for `e ∈ gridLattice m q`
 and `z : Fin m → ℤ`. -/
 noncomputable def extHint {m : ℕ} (q : ℕ) (z : Fin m → ℤ)
     (e : EuclideanSpace ℝ (Fin m)) : ℤ :=
   ∑ i : Fin m, gridCoord q e i * z i
 
-/-- Fixed-secret real `extLWE` distribution ([BrakerskiLangloisPeikertRegevStehle2013],
-Definition 4.4): outputs `((a_i, a_i ⬝ᵥ s + gridMod q e i), ⟨q * e, z⟩)` for uniform
-`a : Fin m → Fin n → ZMod q` and `e ← D_{gridLattice m q, t, 0}`. -/
+/-- Fixed-secret real `extLWE` distribution (BLPRS13, Definition 4.4, p. 15): outputs
+`((a_i, a_i ⬝ᵥ s + gridMod q e i), ⟨q * e, z⟩)` for uniform `a : Fin m → Fin n → ZMod q` and
+`e ← D_{gridLattice m q, t, 0}`. -/
 noncomputable def extLWERealSample {n : ℕ} (m q : ℕ) [NeZero q] (s : Fin n → ZMod q)
     {t : ℝ} (ht : 0 < t) (z : Fin m → ℤ) :
     Measure ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) :=
   (((Cslib.Probability.PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).toMeasure).prod
-    ((discreteGaussianGridPMF m q ht).toMeasure)).map
+    ((ZLattice.discreteGaussian (gridLattice m q) t ht 0).toMeasure)).map
     fun p =>
       (fun i => (p.fst i, p.fst i ⬝ᵥ s + gridMod q p.snd.val i), extHint q z p.snd.val)
 
@@ -64,14 +58,14 @@ noncomputable def extLWERealAvg {n : ℕ} (m q : ℕ) [NeZero q]
     Measure ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) :=
   (fun s => extLWERealSample m q s ht z) ∘ₘ s_dist.toMeasure
 
-/-- Uniform `extLWE` distribution ([BrakerskiLangloisPeikertRegevStehle2013], Definition 4.4):
+/-- Uniform `extLWE` distribution (BLPRS13, Definition 4.4, p. 15):
 outputs `((a_i, u_i), ⟨q * e, z⟩)` for independent uniform `(a, u)` and
 `e ← D_{gridLattice m q, t, 0}`. -/
 noncomputable def extLWEUnifSample (n m q : ℕ) [NeZero q] {t : ℝ} (ht : 0 < t)
     (z : Fin m → ℤ) :
     Measure ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) :=
   (((Cslib.Probability.PMF.uniformOfFintype (Fin m → (Fin n → ZMod q) × ZMod q)).toMeasure).prod
-    ((discreteGaussianGridPMF m q ht).toMeasure)).map
+    ((ZLattice.discreteGaussian (gridLattice m q) t ht 0).toMeasure)).map
     fun p => (p.fst, extHint q z p.snd.val)
 
 /-- Distinguishing advantage of `A` on `extLWE` with secret distribution `s_dist` and fixed hint
@@ -97,7 +91,7 @@ noncomputable def multiExtLWERealSample (t n m q : ℕ) [NeZero q]
     Measure ((Fin m → Fin n → ZMod q) × (Fin t → (Fin m → ZMod q) × ℤ)) :=
   (((Cslib.Probability.PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).toMeasure).prod
     (Measure.pi fun _ : Fin t =>
-      s_dist.toMeasure.prod (discreteGaussianGridPMF m q hr).toMeasure)).map
+      s_dist.toMeasure.prod (ZLattice.discreteGaussian (gridLattice m q) r hr 0).toMeasure)).map
     fun p => (p.fst, fun j =>
       (fun i => p.fst i ⬝ᵥ (p.snd j).fst + gridMod q (p.snd j).snd.val i,
         extHint q z (p.snd j).snd.val))
@@ -109,7 +103,7 @@ noncomputable def multiExtLWEUnifSample (t n m q : ℕ) [NeZero q] {r : ℝ} (hr
   (((Cslib.Probability.PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).toMeasure).prod
     (Measure.pi fun _ : Fin t =>
       ((Cslib.Probability.PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure).prod
-        (discreteGaussianGridPMF m q hr).toMeasure)).map
+        (ZLattice.discreteGaussian (gridLattice m q) r hr 0).toMeasure)).map
     fun p => (p.fst, fun j => ((p.snd j).fst, extHint q z (p.snd j).snd.val))
 
 /-- Multi-secret distinguishing advantage of `D` for `t` secrets drawn from `s_dist`. -/
