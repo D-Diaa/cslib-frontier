@@ -7,28 +7,36 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
-public import CslibFrontier.Foundations.Analysis.Sobolev.PolarizationHeatKernel
 public import CslibFrontier.Init
-public import Mathlib.Analysis.Calculus.BumpFunction.InnerProduct
-public import Mathlib.Analysis.Calculus.BumpFunction.Normed
-public import Mathlib.Analysis.Convolution
-public import Mathlib.Analysis.Fourier.FourierTransform
+public import Mathlib.Analysis.Calculus.ContDiff.Defs
+public import Mathlib.Analysis.Calculus.FDeriv.Defs
+public import Mathlib.Analysis.InnerProductSpace.PiL2
+public import Mathlib.Analysis.Normed.Lp.MeasurableSpace
+public import Mathlib.MeasureTheory.Integral.Bochner.Basic
+public import Mathlib.MeasureTheory.Measure.Haar.OfBasis
 
+import CslibFrontier.Foundations.Analysis.Sobolev.PolarizationHeatKernel
 import Mathlib.Analysis.Calculus.BumpFunction.Convolution
+import Mathlib.Analysis.Calculus.BumpFunction.InnerProduct
+import Mathlib.Analysis.Calculus.BumpFunction.Normed
+import Mathlib.Analysis.Convolution
 import Mathlib.Analysis.Fourier.Convolution
+import Mathlib.Analysis.Fourier.FourierTransform
 import Mathlib.MeasureTheory.Measure.Lebesgue.VolumeOfBalls
 import Mathlib.Topology.ContinuousMap.Bounded.ArzelaAscoli
 
 /-!
 # Faber–Krahn Inequality for the Dirichlet Laplacian
 
-Formalizes Krahn's Faber–Krahn inequality on `EuclideanSpace ℝ (Fin n)` (`1 ≤ n`) via
+Formalizes Krahn's Faber–Krahn inequality on `EuclideanSpace ℝ (Fin n)` for all `n : ℕ`
+(including `n = 0` and `n = 1`) and arbitrary sets `Omega` with nonempty interior via
 Brock–Solynin two-point polarization (`PolarizationHeatKernel`), Arzelà–Ascoli compactness,
 Plancherel/heat-energy comparison, and `ContDiffBump` mollification (`dirichletFirstEig`,
-`faber_krahn_rayleigh_le`, `faber_krahn_dirichletFirstEig`,
-`faber_krahn_dirichletFirstEig_of_open`).
+`dirichletFirstEig_le_rayleigh`, `dirichletFirstEig_set_nonempty`, `faber_krahn_rayleigh_le`,
+`faber_krahn_dirichletFirstEig`, `faber_krahn_dirichletFirstEig_of_open`).
 
-* Reference: E. Krahn, *Math. Ann.* 94 (1925), pp. 97–100.
+* References: E. Krahn, *Math. Ann.* 94 (1925), pp. 97–100 (`n = 2`), and
+  *Acta Comm. Univ. Dorpatensis* A IX.1 (1926), § 3, pp. 39–43 (`n ≥ 3`).
 -/
 
 public section
@@ -44,7 +52,7 @@ namespace Cslib.ForMathlib.Analysis
 section PolarizeMaximizer
 
 /-- Zero-extension of a continuous function on `Metric.closedBall 0 R₀` to `EuclideanSpace`. -/
-@[expose] noncomputable def extendZeroBall {n : ℕ} (R0 : ℝ)
+private noncomputable def extendZeroBall {n : ℕ} (R0 : ℝ)
     (g : C(Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ℝ))
     (x : EuclideanSpace ℝ (Fin n)) : ℝ :=
   open Classical in
@@ -116,41 +124,37 @@ private lemma measurable_extendZeroBall {n : ℕ} {R0 : ℝ}
     ).measurableSet_image.mpr (g.continuous.measurable hs)).union
     (by split_ifs; exacts [measurableSet_closedBall.compl, MeasurableSet.empty])
 
+private lemma integrable_closedBall_const {n : ℕ} (R0 C : ℝ) :
+    Integrable ((Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0).indicator fun _ => C) :=
+  (integrable_indicator_iff measurableSet_closedBall).mpr
+    (integrableOn_const (hs := measure_closedBall_lt_top.ne))
+
 private lemma integrable_of_bdd_closedBall {n : ℕ} (R0 C : ℝ)
     {h : EuclideanSpace ℝ (Fin n) → ℝ} (hh_m : AEStronglyMeasurable h)
     (hh_b : ∀ x ∈ Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ‖h x‖ ≤ C)
     (hh_s : ∀ x ∉ Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, h x = 0) :
-    Integrable h := by
-  refine ((integrable_indicator_iff
-      (measurableSet_closedBall (x := (0 : EuclideanSpace ℝ (Fin n))) (ε := R0))
-      (f := fun _ : EuclideanSpace ℝ (Fin n) => C)).mpr (integrableOn_const (hs :=
-      (measure_closedBall_lt_top (x := (0 : EuclideanSpace ℝ (Fin n))) (r := R0)).ne))).mono'
-      hh_m (Filter.Eventually.of_forall fun x => ?_)
-  by_cases hx : x ∈ Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0
-  · rw [Set.indicator_of_mem hx]
-    exact hh_b x hx
-  · rw [Set.indicator_of_notMem hx, hh_s x hx, norm_zero]
+    Integrable h :=
+  (integrable_closedBall_const R0 C).mono' hh_m (Filter.Eventually.of_forall fun x => by
+    by_cases hx : x ∈ Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0
+    · simpa [hx] using hh_b x hx
+    · simp [hx, hh_s x hx])
 
 private lemma norm_integral_closedBall_le {n : ℕ} (R0 C : ℝ) {F : EuclideanSpace ℝ (Fin n) → ℝ}
     (hF_le : ∀ x ∈ Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ‖F x‖ ≤ C)
     (hF_zero : ∀ x ∉ Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, F x = 0) :
     ‖∫ x : EuclideanSpace ℝ (Fin n), F x‖ ≤
       C * volume.real (Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0) := by
-  have hle := norm_integral_le_of_norm_le ((integrable_indicator_iff
-      (measurableSet_closedBall (x := (0 : EuclideanSpace ℝ (Fin n))) (ε := R0))
-      (f := fun _ : EuclideanSpace ℝ (Fin n) => C)).mpr (integrableOn_const (hs :=
-      (measure_closedBall_lt_top (μ := volume) (x := 0) (r := R0)).ne)))
+  have hle := norm_integral_le_of_norm_le (f := F) (integrable_closedBall_const R0 C)
     (Filter.Eventually.of_forall fun x => by
       by_cases hx : x ∈ Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0
       · rw [Set.indicator_of_mem hx]
         exact hF_le x hx
       · rw [Set.indicator_of_notMem hx, hF_zero x hx, norm_zero])
-  rwa [integral_indicator (measurableSet_closedBall (x := (0 : EuclideanSpace ℝ (Fin n)))
-    (ε := R0)), setIntegral_const, smul_eq_mul, mul_comm] at hle
+  rwa [integral_indicator measurableSet_closedBall, setIntegral_const, smul_eq_mul, mul_comm] at hle
 
 /-- Extending a boundary-vanishing Lipschitz map on `Metric.closedBall 0 R₀` by zero preserves
 `LipschitzWith L`. -/
-theorem extendZeroBall_lipschitzWith {n : ℕ} {R0 : ℝ} {L : ℝ≥0}
+private theorem extendZeroBall_lipschitzWith {n : ℕ} {R0 : ℝ} {L : ℝ≥0}
     {g : C(Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ℝ)} (hg_lip : LipschitzWith L g)
     (hg_bdry : ∀ x : Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0,
       ‖(x : EuclideanSpace ℝ (Fin n))‖ = R0 → g x = 0) :
@@ -198,12 +202,11 @@ private lemma extendZeroBall_nonneg {n : ℕ} {R0 : ℝ}
   · exact (extendZeroBall_of_notMem g hx).symm ▸ le_rfl
 
 /-- Extending continuous maps on `Metric.closedBall 0 R₀` by zero is continuous for the `L²`
-energy on bounded functions vanishing on the sphere. -/
-theorem continuous_integral_sq_extendZeroBall {n : ℕ} {R0 M : ℝ} (hM : 0 ≤ M) :
+energy on bounded nonnegative functions. -/
+private theorem continuous_integral_sq_extendZeroBall {n : ℕ} {R0 M : ℝ} (hM : 0 ≤ M) :
     ContinuousOn (fun g : C(Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ℝ) =>
         ∫ x : EuclideanSpace ℝ (Fin n), (extendZeroBall R0 g x) ^ 2)
-      {g | (∀ x, g x ∈ Set.Icc 0 M) ∧ ∀ x : Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0,
-        ‖(x : EuclideanSpace ℝ (Fin n))‖ = R0 → g x = 0} := by
+      {g | ∀ x, g x ∈ Set.Icc 0 M} := by
   refine (lipschitzOnWith_iff_dist_le_mul (K := ⟨2 * M * volume.real
     (Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0), by positivity⟩).mpr
       fun h hh g hg => ?_).continuousOn
@@ -216,21 +219,22 @@ theorem continuous_integral_sq_extendZeroBall {n : ℕ} {R0 M : ℝ} (hM : 0 ≤
         exact pow_le_pow_left₀ (abs_nonneg _)
           (by simpa [Real.norm_eq_abs] using extendZeroBall_bdd_of_mem_Icc hM hk x) 2)
       fun x hx => by simp [extendZeroBall_of_notMem k hx]
-  rw [Real.dist_eq, ← Real.norm_eq_abs, ← integral_sub (hi h hh.1) (hi g hg.1)]
+  rw [Real.dist_eq, ← Real.norm_eq_abs, ← integral_sub (hi h hh) (hi g hg)]
   refine (norm_integral_closedBall_le (n := n) R0 (2 * M * dist h g) (fun x _ => ?_)
     fun x hx => by simp [extendZeroBall_of_notMem h hx, extendZeroBall_of_notMem g hx]).trans_eq
     (mul_right_comm (2 * M) (dist h g) _)
   rw [Real.norm_eq_abs, sq_sub_sq, abs_mul]
   have hhx : |extendZeroBall R0 h x| ≤ M := by
-    simpa [Real.norm_eq_abs] using extendZeroBall_bdd_of_mem_Icc hM hh.1 x
+    simpa [Real.norm_eq_abs] using extendZeroBall_bdd_of_mem_Icc hM hh x
   have hgx : |extendZeroBall R0 g x| ≤ M := by
-    simpa [Real.norm_eq_abs] using extendZeroBall_bdd_of_mem_Icc hM hg.1 x
+    simpa [Real.norm_eq_abs] using extendZeroBall_bdd_of_mem_Icc hM hg x
   exact mul_le_mul ((abs_add_le _ _).trans (by linarith)) (extendZeroBall_dist_le h g x)
     (abs_nonneg _) (by positivity)
 
 /-- Extending continuous maps on `Metric.closedBall 0 R₀` by zero is continuous for
 `heatEnergy t` on bounded functions vanishing on the sphere. -/
-theorem continuousOn_heatEnergy_extendZeroBall {n : ℕ} {R0 M t : ℝ} (ht : 0 < t) (hM : 0 ≤ M) :
+private theorem continuousOn_heatEnergy_extendZeroBall {n : ℕ} {R0 M t : ℝ} (ht : 0 < t)
+    (hM : 0 ≤ M) :
     ContinuousOn (fun g : C(Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ℝ) =>
         heatEnergy t (extendZeroBall R0 g))
       {g | (∀ x, g x ∈ Set.Icc 0 M) ∧ ∀ x : Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0,
@@ -248,7 +252,7 @@ theorem continuousOn_heatEnergy_extendZeroBall {n : ℕ} {R0 M t : ℝ} (ht : 0 
 
 /-- Bounded `L`-Lipschitz continuous functions on `Metric.closedBall 0 R₀` vanishing on the
 sphere form a compact set. -/
-theorem isCompact_closedBall_Icc_lipschitz {n : ℕ} (R0 M : ℝ) (L : ℝ≥0) :
+private theorem isCompact_closedBall_Icc_lipschitz {n : ℕ} (R0 M : ℝ) (L : ℝ≥0) :
     IsCompact {g : C(Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ℝ) | (∀ x, g x ∈
       Set.Icc 0 M) ∧ (∀ x : Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0,
         ‖(x : EuclideanSpace ℝ (Fin n))‖ = R0 → g x = 0) ∧ LipschitzWith L g} := by
@@ -262,8 +266,7 @@ theorem isCompact_closedBall_Icc_lipschitz {n : ℕ} (R0 M : ℝ) (L : ℝ≥0) 
         (⋂ x : K, (fun g : C(K, ℝ) => g x) ⁻¹' Set.Icc (0 : ℝ) M) ∩ ((⋂ x : K, ⋂ _ :
           ‖(x : EuclideanSpace ℝ (Fin n))‖ = R0, (fun g : C(K, ℝ) => g x) ⁻¹' {(0 : ℝ)}) ∩
           ⋂ x, ⋂ y, {g : C(K, ℝ) | dist (g x) (g y) ≤ (L : ℝ) * dist x y}) by
-      ext g
-      simp [lipschitzWith_iff_dist_le_mul]]
+      ext g; simp [lipschitzWith_iff_dist_le_mul]]
     exact (isClosed_iInter fun x => isClosed_Icc.preimage (hev x)).inter ((isClosed_iInter fun x =>
       isClosed_iInter fun _ => isClosed_singleton.preimage (hev x)).inter (isClosed_iInter fun x =>
       isClosed_iInter fun y => isClosed_le ((hev x).dist (hev y)) continuous_const))
@@ -275,12 +278,12 @@ theorem isCompact_closedBall_Icc_lipschitz {n : ℕ} (R0 M : ℝ) (L : ℝ≥0) 
       fun x hx ⟨_, ⟨g, hg, rfl⟩⟩ => ((lipschitzWith_iff_dist_le_mul.mp hg.2.2 x0 x).trans
         (mul_le_mul_of_nonneg_left (dist_comm x0 x ▸ hx.le) L.coe_nonneg)).trans_lt (by
           rw [show (L : ℝ) * (ε / ((L : ℝ) + 1)) = ε * ((L : ℝ) / ((L : ℝ) + 1)) by ring]
-          exact mul_lt_of_lt_one_right hε
-            ((div_lt_one (by positivity)).mpr (by linarith [L.coe_nonneg])))⟩
+          exact mul_lt_of_lt_one_right hε ((div_lt_one (by positivity)).mpr
+            (by linarith [L.coe_nonneg])))⟩
 
 /-- Continuous functions on `Metric.closedBall 0 R₀` whose positive superlevel sets have volume at
 most `volume (Metric.ball 0 R)` form a closed set. -/
-theorem isClosed_superlevel_volume_le {n : ℕ} (R R0 : ℝ) :
+private theorem isClosed_superlevel_volume_le {n : ℕ} (R R0 : ℝ) :
     IsClosed {g : C(Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ℝ) |
       ∀ s : ℝ, 0 < s → volume {x : EuclideanSpace ℝ (Fin n) | s < extendZeroBall R0 g x} ≤
         volume (Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R)} := by
@@ -290,10 +293,8 @@ theorem isClosed_superlevel_volume_le {n : ℕ} (R R0 : ℝ) :
   have hA : {x : EuclideanSpace ℝ (Fin n) | s < extendZeroBall R0 g x} = ⋃ m : ℕ, A m := by
     ext x
     simp only [Set.mem_ofPred_eq, Set.mem_iUnion, A]
-    refine ⟨fun hx => ?_, fun ⟨m, hm⟩ => by
-      linarith [show (0 : ℝ) < 1 / ((m : ℝ) + 1) by positivity]⟩
-    obtain ⟨m, hm⟩ := exists_nat_one_div_lt (sub_pos.mpr hx)
-    exact ⟨m, by linarith⟩
+    exact ⟨fun hx => let ⟨m, hm⟩ := exists_nat_one_div_lt (sub_pos.mpr hx); ⟨m, by linarith⟩,
+      fun ⟨m, hm⟩ => by linarith [show (0 : ℝ) < 1 / ((m : ℝ) + 1) by positivity]⟩
   have hmono : Monotone A := fun i j hij x hx =>
     lt_of_le_of_lt (by gcongr : s + 1 / ((j : ℝ) + 1) ≤ s + 1 / ((i : ℝ) + 1)) hx
   rw [hA, hmono.measure_iUnion]
@@ -303,26 +304,24 @@ theorem isClosed_superlevel_volume_le {n : ℕ} (R R0 : ℝ) :
   simp only [Set.mem_ofPred_eq, A] at hx ⊢
   by_cases hm : x ∈ Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0
   · rw [extendZeroBall_of_mem h hm]
-    rw [extendZeroBall_of_mem g hm] at hx
-    have hd := abs_lt.mp (by simpa [Real.dist_eq] using
-      (ContinuousMap.dist_apply_le_dist ⟨x, hm⟩).trans_lt hgh)
-    rw [one_div] at hx
-    linarith
-  · rw [extendZeroBall_of_notMem g hm] at hx
-    exact absurd (lt_trans (by positivity) hx) (lt_irrefl _)
+    rw [extendZeroBall_of_mem g hm, one_div] at hx
+    linarith [abs_lt.mp (by simpa [Real.dist_eq] using
+      (ContinuousMap.dist_apply_le_dist ⟨x, hm⟩).trans_lt hgh)]
+  · exact absurd (lt_trans (by positivity) (extendZeroBall_of_notMem g hm ▸ hx)) (lt_irrefl _)
 
 /-- The Gaussian-weighted integral of `extendZeroBall R₀ g` depends continuously on `g`. -/
-theorem continuous_gaussianMoment_extendZeroBall {n : ℕ} (R0 : ℝ) :
+private theorem continuous_gaussianMoment_extendZeroBall {n : ℕ} (R0 : ℝ) :
     Continuous (fun g : C(Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ℝ) =>
       ∫ x : EuclideanSpace ℝ (Fin n), extendZeroBall R0 g x * Real.exp (-‖x‖ ^ 2)) := by
   let V := volume.real (Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0)
+  have hexp (x : EuclideanSpace ℝ (Fin n)) : Real.exp (-‖x‖ ^ 2) ≤ 1 :=
+    Real.exp_le_one_iff.mpr (neg_nonpos.mpr (sq_nonneg _))
   have hPhi (g : C(Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ℝ)) :
       Integrable (fun x => extendZeroBall R0 g x * Real.exp (-‖x‖ ^ 2)) :=
-    integrable_of_bdd_closedBall R0 ‖g‖
-      ((measurable_extendZeroBall g).mul (by fun_prop)).aestronglyMeasurable (fun x hx => by
+    integrable_of_bdd_closedBall R0 ‖g‖ ((measurable_extendZeroBall g).mul
+      (by fun_prop)).aestronglyMeasurable (fun x hx => by
         rw [extendZeroBall_of_mem g hx, norm_mul, Real.norm_of_nonneg (Real.exp_pos _).le]
-        exact (mul_le_of_le_one_right (norm_nonneg _)
-          (Real.exp_le_one_iff.mpr (neg_nonpos.mpr (sq_nonneg _)))).trans
+        exact (mul_le_of_le_one_right (norm_nonneg _) (hexp x)).trans
           (g.norm_coe_le_norm ⟨x, hx⟩)) fun x hx => by simp [extendZeroBall_of_notMem g hx]
   refine (lipschitzWith_iff_dist_le_mul (K := ⟨V, ENNReal.toReal_nonneg⟩).mpr fun g2 g1 =>
     ?_).continuous
@@ -330,14 +329,13 @@ theorem continuous_gaussianMoment_extendZeroBall {n : ℕ} (R0 : ℝ) :
   simp_rw [← sub_mul]
   refine (norm_integral_closedBall_le (n := n) R0 (dist g2 g1) (fun x _ => by
     rw [norm_mul, Real.norm_of_nonneg (Real.exp_pos _).le, Real.norm_eq_abs]
-    exact (mul_le_of_le_one_right (abs_nonneg _)
-      (Real.exp_le_one_iff.mpr (neg_nonpos.mpr (sq_nonneg _)))).trans
-      (extendZeroBall_dist_le g2 g1 x)) fun x hx => by simp [extendZeroBall_of_notMem g2 hx,
-        extendZeroBall_of_notMem g1 hx]).trans_eq (by change dist g2 g1 * V = V * dist g2 g1; ring)
+    exact (mul_le_of_le_one_right (abs_nonneg _) (hexp x)).trans (extendZeroBall_dist_le g2 g1 x))
+    fun x hx => by simp [extendZeroBall_of_notMem g2 hx, extendZeroBall_of_notMem g1 hx]).trans_eq
+    (mul_comm _ V)
 
 /-- Strict increase of the Gaussian-weighted integral under two-point polarization when
 `‖x‖ < ‖y‖` and `g x < g y`. -/
-theorem polarize_gaussian_integral_gt_of_norm_lt {n : ℕ} {R0 : ℝ}
+private theorem polarize_gaussian_integral_gt_of_norm_lt {n : ℕ} {R0 : ℝ}
     {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg_cont : Continuous g) (hg_nn : ∀ z, 0 ≤ g z)
     (hg_supp : ∀ z ∉ Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R0, g z = 0)
     {x y : EuclideanSpace ℝ (Fin n)} (hxy : ‖x‖ < ‖y‖) (hgxy : g x < g y) :
@@ -366,11 +364,14 @@ theorem polarize_gaussian_integral_gt_of_norm_lt {n : ℕ} {R0 : ℝ}
   have hD_cont : Continuous D := (hpg_cont.sub hg_cont).mul
     ((Real.continuous_exp.comp (continuous_norm.pow 2).neg).sub
       (Real.continuous_exp.comp ((halfSpaceReflect_continuous u c).norm.pow 2).neg))
-  have hD_nn : ∀ z ∈ U, 0 ≤ D z := fun z hz => mul_nonneg (sub_nonneg.mpr <| by
-      rw [show pg z = _ from polarize_mem_halfSpace (le_of_lt (show c < ⟪z, u⟫ from hz))]
-      exact le_max_left _ _)
-    (sub_nonneg.mpr (Real.exp_le_exp.mpr
-      (neg_le_neg (norm_sq_lt_norm_sq_halfSpaceReflect hu hc hz).le)))
+  have hp1 z (hz : z ∈ U) : 0 ≤ pg z - g z := sub_nonneg.mpr (by
+    rw [show pg z = _ from polarize_mem_halfSpace (le_of_lt (show c < ⟪z, u⟫ from hz))]
+    exact le_max_left _ _)
+  have hp2 z (hz : z ∈ U) :
+      0 ≤ Real.exp (-‖z‖ ^ 2) - Real.exp (-‖halfSpaceReflect u c z‖ ^ 2) :=
+    sub_nonneg.mpr (Real.exp_le_exp.mpr
+      (neg_le_neg (norm_sq_lt_norm_sq_halfSpaceReflect hu hc hz).le))
+  have hD_nn : ∀ z ∈ U, 0 ≤ D z := fun z hz => mul_nonneg (hp1 z hz) (hp2 z hz)
   have hDx_pos : 0 < D x := mul_pos (sub_pos.mpr <| by
       rw [show pg x = _ from polarize_mem_halfSpace hxH, hrefl, max_eq_right hgxy.le]
       exact hgxy)
@@ -379,14 +380,9 @@ theorem polarize_gaussian_integral_gt_of_norm_lt {n : ℕ} {R0 : ℝ}
   have hD_int : IntegrableOn D U := by
     refine (int_w hpg_cont hpg_supp).integrableOn.mono' hD_cont.aestronglyMeasurable ?_
     filter_upwards [ae_restrict_mem hU_open.measurableSet] with z hz
-    have h1 : 0 ≤ pg z - g z := sub_nonneg.mpr (by
-      rw [show pg z = _ from polarize_mem_halfSpace (le_of_lt (show c < ⟪z, u⟫ from hz))]
-      exact le_max_left _ _)
-    have h2 : 0 ≤ Real.exp (-‖z‖ ^ 2) - Real.exp (-‖halfSpaceReflect u c z‖ ^ 2) := sub_nonneg.mpr
-      (Real.exp_le_exp.mpr (neg_le_neg (norm_sq_lt_norm_sq_halfSpaceReflect hu hc hz).le))
     dsimp only [D]
-    rw [Real.norm_of_nonneg (mul_nonneg h1 h2)]
-    exact mul_le_mul (sub_le_self _ (hg_nn z)) (sub_le_self _ (Real.exp_pos _).le) h2
+    rw [Real.norm_of_nonneg (mul_nonneg (hp1 z hz) (hp2 z hz))]
+    exact mul_le_mul (sub_le_self _ (hg_nn z)) (sub_le_self _ (Real.exp_pos _).le) (hp2 z hz)
       (polarize_nonneg hg_nn z)
   exact ⟨u, c, hu, hc, sub_pos.mp ((polarize_weighted_integral_sub hu c
       (int_w hg_cont hg_supp) (int_w hpg_cont hpg_supp)).trans_gt
@@ -396,7 +392,7 @@ theorem polarize_gaussian_integral_gt_of_norm_lt {n : ℕ} {R0 : ℝ}
 
 /-- A continuous radially nonincreasing nonnegative function whose positive superlevel sets have
 volume at most `volume (Metric.ball 0 R)` vanishes outside `Metric.ball 0 R`. -/
-theorem eq_zero_of_radially_antitone_of_volume_le {n : ℕ} (hn : 1 ≤ n) {R : ℝ} (hR : 0 < R)
+private theorem eq_zero_of_radially_antitone_of_volume_le {n : ℕ} {R : ℝ} (hR : 0 < R)
     {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg_cont : Continuous g) (hg_nn : ∀ z, 0 ≤ g z)
     (hradial : ∀ x y : EuclideanSpace ℝ (Fin n), ‖x‖ < ‖y‖ → g y ≤ g x)
     (hvol : ∀ s : ℝ, 0 < s → volume {z : EuclideanSpace ℝ (Fin n) | s < g z} ≤
@@ -405,6 +401,8 @@ theorem eq_zero_of_radially_antitone_of_volume_le {n : ℕ} (hn : 1 ≤ n) {R : 
   by_contra hne
   have hgx_pos : 0 < g x := lt_of_le_of_ne (hg_nn x) (Ne.symm hne)
   have hx_pos : 0 < ‖x‖ := lt_of_lt_of_le hR hxR
+  rcases eq_or_ne n 0 with rfl | hn0
+  · simp [Subsingleton.elim x 0] at hx_pos
   obtain ⟨δ, hδ, hcont_x⟩ := Metric.continuousAt_iff.mp hg_cont.continuousAt (g x / 2)
     (half_pos hgx_pos)
   let y : EuclideanSpace ℝ (Fin n) := (1 + δ / (2 * ‖x‖)) • x
@@ -422,19 +420,19 @@ theorem eq_zero_of_radially_antitone_of_volume_le {n : ℕ} (hn : 1 ≤ n) {R : 
   have hsub : Metric.ball (0 : EuclideanSpace ℝ (Fin n)) ‖y‖ ⊆ {z | g x / 2 < g z} :=
     fun z hz => lt_of_lt_of_le hgy (hradial z y (by simpa [Metric.mem_ball] using hz))
   have hvol_ball := (measure_mono hsub).trans (hvol (g x / 2) (half_pos hgx_pos))
-  have : Nonempty (Fin n) := ⟨⟨0, by omega⟩⟩
+  have : Nonempty (Fin n) := ⟨⟨0, Nat.pos_of_ne_zero hn0⟩⟩
   rw [Measure.addHaar_ball volume 0 (norm_nonneg y), Measure.addHaar_ball volume 0 hR.le,
     finrank_euclideanSpace, Fintype.card_fin] at hvol_ball
   exact not_lt_of_ge hvol_ball (ENNReal.mul_lt_mul_left
     (Metric.isOpen_ball.measure_pos volume (Metric.nonempty_ball.mpr zero_lt_one)).ne'
     measure_ball_lt_top.ne ((ENNReal.ofReal_lt_ofReal_iff (pow_pos (by linarith) n)).mpr
-      (pow_lt_pow_left₀ (by linarith) hR.le (by omega))))
+      (pow_lt_pow_left₀ (by linarith) hR.le hn0)))
 
 /-- If a Lipschitz nonnegative function `g` vanishing outside `Metric.ball 0 R₀` fails to be
 radially nonincreasing, two-point polarization preserves its range, Lipschitz constant, support
 ball, superlevel volumes, `L²` energy, and heat energies while strictly increasing its Gaussian
 moment. -/
-theorem exists_polarize_heatEnergy_le_gaussian_lt {n : ℕ} {R R0 M : ℝ} {L : ℝ≥0}
+private theorem exists_polarize_heatEnergy_le_gaussian_lt {n : ℕ} {R R0 M : ℝ} {L : ℝ≥0}
     {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg_lip : LipschitzWith L g) (hg_nn : ∀ z, 0 ≤ g z)
     (hg_le : ∀ z, g z ≤ M)
     (hg_supp : ∀ z ∉ Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R0, g z = 0)
@@ -466,7 +464,7 @@ theorem exists_polarize_heatEnergy_le_gaussian_lt {n : ℕ} {R R0 M : ℝ} {L : 
 
 /-- Competitor class of bounded Lipschitz boundary-vanishing maps on `Metric.closedBall 0 R₀`
 matching the `L²` norm, superlevel volumes, and heat energies of `f`. -/
-@[expose] noncomputable def polarizeClass {n : ℕ} (R R0 M : ℝ) (L : ℝ≥0)
+private noncomputable def polarizeClass {n : ℕ} (R R0 M : ℝ) (L : ℝ≥0)
     (f : EuclideanSpace ℝ (Fin n) → ℝ) :
     Set C(Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ℝ) :=
   let B := {g : C(Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0, ℝ) | (∀ x, g x ∈ Set.Icc 0 M)
@@ -479,7 +477,7 @@ matching the `L²` norm, superlevel volumes, and heat energies of `f`. -/
     heatEnergy (1 / ((k : ℝ) + 1)) (extendZeroBall R0 g)}
 
 /-- Compactness of `polarizeClass R R₀ M L f`. -/
-theorem isCompact_polarizeClass {n : ℕ} (R R0 M : ℝ) (L : ℝ≥0) (hM : 0 ≤ M)
+private theorem isCompact_polarizeClass {n : ℕ} (R R0 M : ℝ) (L : ℝ≥0) (hM : 0 ≤ M)
     (f : EuclideanSpace ℝ (Fin n) → ℝ) : IsCompact (polarizeClass R R0 M L f) := by
   let K := Metric.closedBall (0 : EuclideanSpace ℝ (Fin n)) R0
   have hB_cpt : IsCompact {g : C(K, ℝ) | (∀ x, g x ∈ Set.Icc 0 M) ∧ (∀ x : K,
@@ -491,7 +489,8 @@ theorem isCompact_polarizeClass {n : ℕ} (R R0 M : ℝ) (L : ℝ≥0) (hM : 0 �
         ‖(x : EuclideanSpace ℝ (Fin n))‖ = R0 → g x = 0} := fun _ h => ⟨h.1, h.2.1⟩
   exact hB_cpt.of_isClosed_subset (((hB_cpt.isClosed.inter (isClosed_superlevel_volume_le R
     R0)).inter (((continuous_integral_sq_extendZeroBall (n := n) hM).mono
-      hB_sub).preimage_isClosed_of_isClosed hB_cpt.isClosed isClosed_singleton)).inter
+      (hB_sub.trans fun _ h => h.1)).preimage_isClosed_of_isClosed hB_cpt.isClosed
+      isClosed_singleton)).inter
     (isClosed_iInter fun k => ((continuousOn_heatEnergy_extendZeroBall (n := n)
       (t := 1 / ((k : ℝ) + 1)) (by positivity) hM).mono hB_sub).preimage_isClosed_of_isClosed
         hB_cpt.isClosed isClosed_Ici)) fun _ hg => hg.1.1.1
@@ -499,7 +498,7 @@ theorem isCompact_polarizeClass {n : ℕ} (R R0 M : ℝ) (L : ℝ≥0) (hM : 0 �
 /-- Nonnegative `f ∈ C_c^∞` supported in volume at most `volume (Metric.ball 0 R)` has a
 continuous nonnegative competitor `g` on `Metric.closedBall 0 R` with equal `L²` norm and larger
 heat energy at all times `1 / (k + 1)`. -/
-theorem exists_radial_heat_maximizer {n : ℕ} (hn : 1 ≤ n) {R : ℝ} (hR : 0 < R)
+private theorem exists_radial_heat_maximizer {n : ℕ} {R : ℝ} (hR : 0 < R)
     {f : EuclideanSpace ℝ (Fin n) → ℝ} (hf_cd : ContDiff ℝ (⊤ : ℕ∞) f)
     (hf_cs : HasCompactSupport f) (hf_nn : ∀ x, 0 ≤ f x)
     (hvol : volume (Function.support f) ≤ volume (Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R)) :
@@ -556,7 +555,7 @@ theorem exists_radial_heat_maximizer {n : ℕ} (hn : 1 ≤ n) {R : ℝ} (hR : 0 
         (hpg_heat _ (by positivity))
     exact absurd (hgK_max hpgK_mem) (not_le.mpr (by simpa [g, hpgK_ext] using hgt))
   exact ⟨g, hg_lip.continuous, hg_nn, fun x hx => by
-    simpa [g] using eq_zero_of_radially_antitone_of_volume_le hn hR hg_lip.continuous hg_nn
+    simpa [g] using eq_zero_of_radially_antitone_of_volume_le hR hg_lip.continuous hg_nn
       hradial (fun s hs => hgK_mem.1.1.2 s hs) hx,
     by simpa [g] using hgK_mem.1.2.2, fun k => by simpa [g] using (Set.mem_iInter.mp hgK_mem.2 k).2⟩
 
@@ -589,7 +588,7 @@ private lemma integral_heatKernel {n : ℕ} {t : ℝ} (ht : 0 < t) :
     show (-(n : ℝ) / 2) + (n : ℝ) / 2 = 0 by ring, Real.rpow_zero]
 
 /-- Fourier representation of the Euclidean Gaussian heat kernel. -/
-theorem heatKernel_eq_fourier_gaussian {n : ℕ} {t : ℝ} (ht : 0 < t)
+private theorem heatKernel_eq_fourier_gaussian {n : ℕ} {t : ℝ} (ht : 0 < t)
     (z : EuclideanSpace ℝ (Fin n)) : ((heatKernel t z : ℝ) : ℂ) =
       ∫ ξ : EuclideanSpace ℝ (Fin n), (Real.fourierChar (⟪z, ξ⟫) : ℂ) *
         Complex.exp (-((4 * Real.pi ^ 2 * t : ℝ) : ℂ) * ((‖ξ‖ ^ 2 : ℝ) : ℂ)) := by
@@ -633,7 +632,7 @@ private lemma fourierChar_conj_eq {r : ℝ} :
   ring
 
 /-- Fourier representation of the Gaussian heat energy `heatEnergy t g`. -/
-theorem heatEnergy_eq_fourier_integral {n : ℕ} {t : ℝ} (ht : 0 < t)
+private theorem heatEnergy_eq_fourier_integral {n : ℕ} {t : ℝ} (ht : 0 < t)
     {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg : Integrable g) :
     heatEnergy t g = ∫ ξ : EuclideanSpace ℝ (Fin n), ‖𝓕 (fun x => (g x : ℂ)) ξ‖ ^ 2 *
       Real.exp (-(4 * Real.pi ^ 2 * t) * ‖ξ‖ ^ 2) := by
@@ -642,20 +641,13 @@ theorem heatEnergy_eq_fourier_integral {n : ℕ} {t : ℝ} (ht : 0 < t)
   let F : (EuclideanSpace ℝ (Fin n) × EuclideanSpace ℝ (Fin n)) × EuclideanSpace ℝ (Fin n) → ℂ :=
     fun q => (g q.fst.fst : ℂ) * ((Real.fourierChar (⟪q.fst.fst - q.fst.snd, q.snd⟫) : ℂ) *
       Complex.exp (-(b : ℂ) * ((‖q.snd‖ ^ 2 : ℝ) : ℂ))) * (g q.fst.snd : ℂ)
-  have hF_m1 : AEStronglyMeasurable (fun q : (EuclideanSpace ℝ (Fin n) × EuclideanSpace ℝ (Fin n))
-      × EuclideanSpace ℝ (Fin n) => (g q.fst.fst : ℂ)) ((volume.prod volume).prod volume) :=
-    (Complex.continuous_ofReal.comp_aestronglyMeasurable
-      hg.aestronglyMeasurable).comp_fst.comp_fst
-  have hF_m2 : AEStronglyMeasurable (fun q : (EuclideanSpace ℝ (Fin n) × EuclideanSpace ℝ (Fin n))
-      × EuclideanSpace ℝ (Fin n) => (g q.fst.snd : ℂ)) ((volume.prod volume).prod volume) :=
-    (Complex.continuous_ofReal.comp_aestronglyMeasurable
-      hg.aestronglyMeasurable).comp_snd.comp_fst
+  have hR := Complex.continuous_ofReal.comp_aestronglyMeasurable hg.aestronglyMeasurable
   have hF_int : Integrable F ((volume.prod volume).prod volume) :=
     ((hg.norm.mul_prod hg.norm).mul_prod (integrable_rexp_neg_mul_sq_norm hb)).mono'
-      ((hF_m1.mul (by fun_prop : Continuous fun q : (EuclideanSpace ℝ (Fin n) ×
+      ((hR.comp_fst.comp_fst.mul (by fun_prop : Continuous fun q : (EuclideanSpace ℝ (Fin n) ×
           EuclideanSpace ℝ (Fin n)) × EuclideanSpace ℝ (Fin n) => (Real.fourierChar
           (⟪q.fst.fst - q.fst.snd, q.snd⟫) : ℂ) * Complex.exp (-(b : ℂ) *
-            ((‖q.snd‖ ^ 2 : ℝ) : ℂ))).aestronglyMeasurable).mul hF_m2)
+            ((‖q.snd‖ ^ 2 : ℝ) : ℂ))).aestronglyMeasurable).mul hR.comp_snd.comp_fst)
       (Filter.Eventually.of_forall fun q => by
         simp only [F, norm_mul, Complex.norm_real, Circle.norm_coe, one_mul, ← Complex.ofReal_neg,
           ← Complex.ofReal_mul, ← Complex.ofReal_exp, Real.norm_of_nonneg (Real.exp_pos _).le]
@@ -721,7 +713,7 @@ private lemma heatKernel_comp_smul_sqrt {n : ℕ} {t : ℝ} (ht : 0 < t)
   rw [← mul_assoc, hpow]
 
 /-- Heat energy `heatEnergy t g` converges to `∫ (g x) ^ 2` as `t → 0+`. -/
-theorem heatEnergy_tendsto_l2 {n : ℕ} {g : EuclideanSpace ℝ (Fin n) → ℝ}
+private theorem heatEnergy_tendsto_l2 {n : ℕ} {g : EuclideanSpace ℝ (Fin n) → ℝ}
     (hg_cont : Continuous g) (hg_cs : HasCompactSupport g) :
     Filter.Tendsto (fun t : ℝ => heatEnergy t g) (nhdsWithin 0 (Set.Ioi 0))
       (nhds (∫ x : EuclideanSpace ℝ (Fin n), (g x) ^ 2)) := by
@@ -735,53 +727,49 @@ theorem heatEnergy_tendsto_l2 {n : ℕ} {g : EuclideanSpace ℝ (Fin n) → ℝ}
     (integrable_rexp_neg_mul_sq_norm zero_lt_one).const_mul _
   let G (t : ℝ) (x w : EuclideanSpace ℝ (Fin n)) :=
     heatKernel (1 / 4) w * g (x - Real.sqrt (4 * t) • w)
-  have hG_m (t : ℝ) (x : EuclideanSpace ℝ (Fin n)) : AEStronglyMeasurable (G t x) :=
-    ((heatKernel_continuous (1 / 4)).mul
-      (hg_cont.comp (continuous_const.sub (continuous_const_smul _)))).aestronglyMeasurable
-  have hG_b (t : ℝ) (x w : EuclideanSpace ℝ (Fin n)) : ‖G t x w‖ ≤ M * heatKernel (1 / 4) w := by
-    rw [norm_mul, Real.norm_of_nonneg (heatKernel_nonneg (by positivity) w), mul_comm]
-    exact mul_le_mul_of_nonneg_right (hM _) (heatKernel_nonneg (by positivity) w)
+  have hG_m t x : AEStronglyMeasurable (G t x) := ((heatKernel_continuous (1 / 4)).mul
+    (hg_cont.comp (continuous_const.sub (continuous_const_smul _)))).aestronglyMeasurable
+  have hG_b t x w : ‖G t x w‖ ≤ M * heatKernel (1 / 4) w :=
+    (norm_mul _ _).trans_le ((mul_le_mul_of_nonneg_left (hM _) (norm_nonneg _)).trans_eq
+      (by rw [Real.norm_of_nonneg (heatKernel_nonneg (by positivity) w), mul_comm]))
   have hmain : Filter.Tendsto (fun t : ℝ => ∫ x, g x * ∫ w, G t x w) (nhdsWithin 0 (Set.Ioi 0))
       (nhds (∫ x : EuclideanSpace ℝ (Fin n), (g x) ^ 2)) := by
     refine tendsto_integral_filter_of_dominated_convergence (fun x => M * ‖g x‖)
       (Filter.Eventually.of_forall fun t => (hg_cont.mul (continuous_of_dominated (hG_m t)
         (fun x => Filter.Eventually.of_forall (hG_b t x)) (hk_int.const_mul M)
-        (Filter.Eventually.of_forall fun w => continuous_const.mul
-          (hg_cont.comp (continuous_id.sub continuous_const))))).aestronglyMeasurable)
+        (Filter.Eventually.of_forall fun w => continuous_const.mul (hg_cont.comp
+          (continuous_id.sub continuous_const))))).aestronglyMeasurable)
       (Filter.Eventually.of_forall fun t => Filter.Eventually.of_forall fun x => by
         rw [norm_mul, mul_comm]
         exact mul_le_mul_of_nonneg_right (norm_conv_le_of_nonneg hk_int (fun y =>
           heatKernel_nonneg (t := 1 / 4) (by norm_num) y) (integral_heatKernel (by positivity))
           fun w => hM _) (norm_nonneg _)) (hg_int.norm.const_mul M)
-      (Filter.Eventually.of_forall fun x => ?_)
-    have hlim := tendsto_integral_filter_of_dominated_convergence
-      (fun w => M * heatKernel (1 / 4) w) (Filter.Eventually.of_forall fun t => hG_m t x)
-      (Filter.Eventually.of_forall fun t => Filter.Eventually.of_forall (hG_b t x))
-      (hk_int.const_mul M) (Filter.Eventually.of_forall fun w => by
-        have hc : Continuous (fun t : ℝ => G t x w) := by fun_prop
-        simpa [G, Real.sqrt_zero, zero_smul, sub_zero] using
-          (hc.tendsto 0).mono_left (nhdsWithin_le_nhds (s := Set.Ioi (0 : ℝ))))
-    rw [integral_mul_const, integral_heatKernel (n := n) (by norm_num), one_mul] at hlim
-    simpa [pow_two] using hlim.const_mul (g x)
+      (Filter.Eventually.of_forall fun x => by
+        have hlim := tendsto_integral_filter_of_dominated_convergence
+          (fun w => M * heatKernel (1 / 4) w) (Filter.Eventually.of_forall fun t => hG_m t x)
+          (Filter.Eventually.of_forall fun t => Filter.Eventually.of_forall (hG_b t x))
+          (hk_int.const_mul M) (Filter.Eventually.of_forall fun w => by
+            simpa [G, Real.sqrt_zero, zero_smul, sub_zero] using ((by fun_prop : Continuous
+              fun t : ℝ => G t x w).tendsto 0).mono_left (nhdsWithin_le_nhds (s := Set.Ioi 0)))
+        rw [integral_mul_const, integral_heatKernel (n := n) (by norm_num), one_mul] at hlim
+        simpa [pow_two] using hlim.const_mul (g x))
   refine hmain.congr' (eventually_nhdsWithin_of_forall fun t ht => (integral_congr_ae
     (Filter.Eventually.of_forall fun x => ?_)).symm)
-  rw [show (fun y : EuclideanSpace ℝ (Fin n) => g x * heatKernel t (x - y) * g y) = fun y =>
-      g x * (heatKernel t (x - y) * g y) from funext fun y => mul_assoc _ _ _, integral_const_mul]
+  simp_rw [mul_assoc, integral_const_mul]
+  congr 1
   have hs_pos : 0 < Real.sqrt (4 * t) := Real.sqrt_pos.mpr (mul_pos (by norm_num) ht)
-  have hsc := MeasureTheory.Measure.integral_comp_smul_of_nonneg (μ := volume)
-    (fun z : EuclideanSpace ℝ (Fin n) => heatKernel t z * g (x - z))
-    (Real.sqrt (4 * t)) (hR := hs_pos.le)
+  have hsc := MeasureTheory.Measure.integral_comp_smul_of_nonneg (μ := volume) (fun z :
+    EuclideanSpace ℝ (Fin n) => heatKernel t z * g (x - z)) (Real.sqrt (4 * t)) (hR := hs_pos.le)
   rw [finrank_euclideanSpace, Fintype.card_fin, smul_eq_mul, ← integral_sub_left_eq_self
     (fun z : EuclideanSpace ℝ (Fin n) => heatKernel t z * g (x - z)) volume x] at hsc
-  congr 1
-  refine mul_left_cancel₀ (inv_ne_zero (pow_ne_zero n hs_pos.ne')) ?_
-  calc ((Real.sqrt (4 * t)) ^ n)⁻¹ * ∫ y, heatKernel t (x - y) * g y
-      = ∫ w, heatKernel t (Real.sqrt (4 * t) • w) * g (x - Real.sqrt (4 * t) • w) := by
-        simpa [sub_sub_cancel] using hsc.symm
-    _ = ((Real.sqrt (4 * t)) ^ n)⁻¹ * ∫ w, G t x w := by
-        rw [← integral_const_mul]
-        exact integral_congr_ae (Filter.Eventually.of_forall fun w => by
-          simp only [G, heatKernel_comp_smul_sqrt ht w, mul_assoc])
+  exact mul_left_cancel₀ (inv_ne_zero (pow_ne_zero n hs_pos.ne')) (by
+    rw [show ((Real.sqrt (4 * t)) ^ n)⁻¹ * ∫ w, G t x w =
+        ∫ w, heatKernel t (Real.sqrt (4 * t) • w) * g (x - Real.sqrt (4 * t) • w) from by
+      rw [← integral_const_mul]
+      exact integral_congr_ae (Filter.Eventually.of_forall fun w => by
+        dsimp only [G]
+        rw [← mul_assoc, ← heatKernel_comp_smul_sqrt ht w])]
+    simpa [sub_sub_cancel] using hsc.symm)
 
 private lemma continuous_fourier_of_integrable {n : ℕ}
     {g : EuclideanSpace ℝ (Fin n) → ℂ} (hg : Integrable g) : Continuous (𝓕 g) :=
@@ -789,8 +777,8 @@ private lemma continuous_fourier_of_integrable {n : ℕ}
 
 /-- Plancherel identity for compactly supported continuous real functions on
 `EuclideanSpace ℝ (Fin n)`. -/
-theorem plancherel_of_continuous_hasCompactSupport {n : ℕ} {g : EuclideanSpace ℝ (Fin n) → ℝ}
-    (hg_cont : Continuous g) (hg_cs : HasCompactSupport g) :
+private theorem plancherel_of_continuous_hasCompactSupport {n : ℕ}
+    {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg_cont : Continuous g) (hg_cs : HasCompactSupport g) :
     Integrable (fun ξ : EuclideanSpace ℝ (Fin n) => ‖𝓕 (fun x => (g x : ℂ)) ξ‖ ^ 2) ∧
       ∫ ξ : EuclideanSpace ℝ (Fin n), ‖𝓕 (fun x => (g x : ℂ)) ξ‖ ^ 2 =
         ∫ x : EuclideanSpace ℝ (Fin n), (g x) ^ 2 := by
@@ -847,7 +835,7 @@ theorem plancherel_of_continuous_hasCompactSupport {n : ℕ} {g : EuclideanSpace
     (integral_nonneg fun _ => sq_nonneg _)).mp hlint_eq⟩
 
 /-- Gradient `L²` energy identity `∫ ‖∇u‖² = ∫ 4π² ‖ξ‖² ‖𝓕 u(ξ)‖²` for `u ∈ C_c^∞`. -/
-theorem grad_l2_eq_fourier_of_contDiff {n : ℕ} {u : EuclideanSpace ℝ (Fin n) → ℝ}
+private theorem grad_l2_eq_fourier_of_contDiff {n : ℕ} {u : EuclideanSpace ℝ (Fin n) → ℝ}
     (hu_cd : ContDiff ℝ (⊤ : ℕ∞) u) (hu_cs : HasCompactSupport u) :
     Integrable (fun ξ : EuclideanSpace ℝ (Fin n) =>
         4 * Real.pi ^ 2 * ‖ξ‖ ^ 2 * ‖𝓕 (fun x => (u x : ℂ)) ξ‖ ^ 2) ∧
@@ -952,17 +940,14 @@ private lemma tendsto_one_sub_exp_div (c : ℝ) :
   have hd : HasDerivAt (fun s : ℝ => Real.exp (-c * s)) (-c) 0 := by
     simpa using (((hasDerivAt_id (0 : ℝ)).const_mul (-c)).exp)
   have h1 : Filter.Tendsto (fun s : ℝ => (1 - Real.exp (-c * s)) / s) (nhdsWithin 0 (Set.Ioi 0))
-      (nhds c) := by
-    refine (neg_neg c ▸ hd.tendsto_slope_zero_right.neg).congr' (Filter.Eventually.of_forall
-      fun s => ?_)
-    simp only [smul_eq_mul, zero_add, mul_zero, Real.exp_zero, div_eq_mul_inv]
-    ring
+      (nhds c) := (neg_neg c ▸ hd.tendsto_slope_zero_right.neg).congr' (Filter.Eventually.of_forall
+    fun s => by simp [div_eq_mul_inv]; ring)
   exact h1.comp (tendsto_nhdsWithin_iff.mpr ⟨tendsto_one_div_add_atTop_nhds_zero_nat,
     Filter.Eventually.of_forall fun k : ℕ => one_div_pos.mpr (by positivity)⟩)
 
 /-- Heat-energy domination `heatEnergy t_k f ≤ heatEnergy t_k g` with equal `L²` norm yields
 `4π² ∫ ‖ξ‖² ‖𝓕 g(ξ)‖² ≤ ∫ ‖∇f‖²`. -/
-theorem fourier_weighted_l2_le_grad_l2 {n : ℕ} {f g : EuclideanSpace ℝ (Fin n) → ℝ}
+private theorem fourier_weighted_l2_le_grad_l2 {n : ℕ} {f g : EuclideanSpace ℝ (Fin n) → ℝ}
     (hf_cd : ContDiff ℝ (⊤ : ℕ∞) f) (hf_cs : HasCompactSupport f)
     (hg_cont : Continuous g) (hg_cs : HasCompactSupport g)
     (hl2 : ∫ x : EuclideanSpace ℝ (Fin n), (g x) ^ 2 = ∫ x : EuclideanSpace ℝ (Fin n), (f x) ^ 2)
@@ -1045,18 +1030,16 @@ private lemma fourier_comp_smul_pos {n : ℕ} {a : ℝ} (ha : 0 < a)
     (fun y : EuclideanSpace ℝ (Fin n) => Real.fourierChar (-⟪y, a⁻¹ • ξ⟫) • g y) a (hR := ha.le)
   rw [finrank_euclideanSpace, Fintype.card_fin, Complex.real_smul] at h1
   rw [← h1]
-  refine integral_congr_ae (Filter.Eventually.of_forall fun x => ?_)
-  dsimp only
-  rw [show -⟪x, ξ⟫ = -⟪a • x, a⁻¹ • ξ⟫ by
-    rw [real_inner_smul_left, real_inner_smul_right, ← mul_assoc, mul_inv_cancel₀ ha.ne', one_mul]]
+  exact integral_congr_ae (Filter.Eventually.of_forall fun x => by
+    simp [real_inner_smul_left, real_inner_smul_right, inv_mul_cancel_left₀ ha.ne'])
 
 /-- Mollifying a continuous function vanishing outside `Metric.ball 0 r` by a `ContDiffBump` of
 outer radius `ρ` with `r + ρ < R` produces a `C_c^∞(Metric.ball 0 R)` function whose gradient `L²`
 energy is at most the weighted Fourier `L²` energy of `h`. -/
-theorem mollify_contDiff_tsupport_grad_l2_le {n : ℕ} {R r ρ : ℝ}
+private theorem mollify_contDiff_tsupport_grad_l2_le {n : ℕ} {R r ρ : ℝ}
     {h : EuclideanSpace ℝ (Fin n) → ℝ} (hh_cont : Continuous h)
     (hh_zero : ∀ x : EuclideanSpace ℝ (Fin n), r ≤ ‖x‖ → h x = 0)
-    (hh_cs : HasCompactSupport h) (hh_wint : Integrable (fun ξ : EuclideanSpace ℝ (Fin n) =>
+    (hh_wint : Integrable (fun ξ : EuclideanSpace ℝ (Fin n) =>
       4 * Real.pi ^ 2 * ‖ξ‖ ^ 2 * ‖𝓕 (fun x => (h x : ℂ)) ξ‖ ^ 2))
     (hrho : r + ρ < R) (b : ContDiffBump (0 : EuclideanSpace ℝ (Fin n))) (hb_out : b.rOut = ρ) :
     let u := (b.normed volume) ⋆[ContinuousLinearMap.lsmul ℝ ℝ, volume] h
@@ -1065,6 +1048,10 @@ theorem mollify_contDiff_tsupport_grad_l2_le {n : ℕ} {R r ρ : ℝ}
       ∫ x : EuclideanSpace ℝ (Fin n), ‖fderiv ℝ u x‖ ^ 2 ≤ ∫ ξ : EuclideanSpace ℝ (Fin n),
         4 * Real.pi ^ 2 * ‖ξ‖ ^ 2 * ‖𝓕 (fun x => (h x : ℂ)) ξ‖ ^ 2 := by
   intro u
+  have hh_cs : HasCompactSupport h := HasCompactSupport.of_support_subset_isCompact
+    (isCompact_closedBall 0 r) fun x hx => Classical.byContradiction fun hnot => by
+      have hlt : r < ‖x‖ := by simpa [Metric.mem_closedBall, dist_zero_right] using hnot
+      exact hx (hh_zero x hlt.le)
   have hu_cd : ContDiff ℝ (⊤ : ℕ∞) u := b.hasCompactSupport_normed.contDiff_convolution_left
     (ContinuousLinearMap.lsmul ℝ ℝ) (b.contDiff_normed (n := (⊤ : ℕ∞)))
     hh_cont.locallyIntegrable
@@ -1102,7 +1089,7 @@ theorem mollify_contDiff_tsupport_grad_l2_le {n : ℕ} {R r ρ : ℝ}
   exact mul_le_of_le_one_left (sq_nonneg _) (pow_le_one₀ (norm_nonneg _) hη_hat)
 
 /-- `L²` convergence of `ContDiffBump` mollifications `((b m).normed volume) ⋆ h` to `h`. -/
-theorem mollify_sq_integral_tendsto {n : ℕ} {R : ℝ}
+private theorem mollify_sq_integral_tendsto {n : ℕ} {R : ℝ}
     {h : EuclideanSpace ℝ (Fin n) → ℝ} (hh_cont : Continuous h) (hh_cs : HasCompactSupport h)
     (b : ℕ → ContDiffBump (0 : EuclideanSpace ℝ (Fin n)))
     (hb_lim : Filter.Tendsto (fun m => (b m).rOut) Filter.atTop (nhds 0))
@@ -1131,7 +1118,7 @@ theorem mollify_sq_integral_tendsto {n : ℕ} {R : ℝ}
     (ContDiffBump.convolution_tendsto_right_of_continuous hb_lim hh_cont x).pow 2)
 
 /-- Dilation scaling of the weighted Fourier `L²` energy for `0 < a`. -/
-theorem fourier_weighted_l2_comp_smul_le {n : ℕ} {a E : ℝ} (ha : 0 < a)
+private theorem fourier_weighted_l2_comp_smul_le {n : ℕ} {a E : ℝ} (ha : 0 < a)
     {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg_wint : Integrable (fun ξ : EuclideanSpace ℝ (Fin n) =>
       4 * Real.pi ^ 2 * ‖ξ‖ ^ 2 * ‖𝓕 (fun x => (g x : ℂ)) ξ‖ ^ 2))
     (hg_wle : ∫ ξ : EuclideanSpace ℝ (Fin n),
@@ -1168,7 +1155,7 @@ theorem dirichletFirstEig_le_rayleigh {n : ℕ} {K : Set (EuclideanSpace ℝ (Fi
 /-- Fourier Sobolev-eigenvalue bound on `Metric.ball 0 R`: any continuous `g` vanishing for
 `R ≤ ‖x‖` with `0 < ∫ (g x) ^ 2` and finite weighted Fourier energy satisfies
 `dirichletFirstEig (Metric.ball 0 R) ≤ (∫ 4π² ‖ξ‖² ‖𝓕 g(ξ)‖²) / (∫ (g x) ^ 2)`. -/
-theorem dirichletFirstEig_ball_le_of_fourier_le {n : ℕ} {R E : ℝ} (hR : 0 < R)
+private theorem dirichletFirstEig_ball_le_of_fourier_le {n : ℕ} {R E : ℝ}
     {g : EuclideanSpace ℝ (Fin n) → ℝ} (hg_cont : Continuous g)
     (hg_zero : ∀ x : EuclideanSpace ℝ (Fin n), R ≤ ‖x‖ → g x = 0)
     (hg_l2_pos : 0 < ∫ x : EuclideanSpace ℝ (Fin n), (g x) ^ 2)
@@ -1178,6 +1165,10 @@ theorem dirichletFirstEig_ball_le_of_fourier_le {n : ℕ} {R E : ℝ} (hR : 0 < 
         4 * Real.pi ^ 2 * ‖ξ‖ ^ 2 * ‖𝓕 (fun x => (g x : ℂ)) ξ‖ ^ 2 ≤ E) :
     dirichletFirstEig (Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R) ≤
       E / ∫ x : EuclideanSpace ℝ (Fin n), (g x) ^ 2 := by
+  have hR : 0 < R := by
+    by_contra hle
+    have hg0 : g = 0 := funext fun x => hg_zero x ((not_lt.mp hle).trans (norm_nonneg x))
+    simp [hg0] at hg_l2_pos
   have heps (eps : ℝ) (heps : 0 < eps) : dirichletFirstEig
       (Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R) ≤
       (1 + eps) ^ 2 * (E / ∫ x : EuclideanSpace ℝ (Fin n), (g x) ^ 2) := by
@@ -1189,8 +1180,7 @@ theorem dirichletFirstEig_ball_le_of_fourier_le {n : ℕ} {R E : ℝ} (hR : 0 < 
     have hh_cs : HasCompactSupport h := HasCompactSupport.of_support_subset_isCompact
       (isCompact_closedBall 0 (R / a)) fun x hx => Classical.byContradiction fun hgt =>
         hx (hh_zero x (not_le.mp (by simpa [Metric.mem_closedBall, dist_zero_right] using hgt)).le)
-    have hh_l2 : ∫ x : EuclideanSpace ℝ (Fin n), (h x) ^ 2 =
-        (a ^ n)⁻¹ * ∫ x : EuclideanSpace ℝ (Fin n), (g x) ^ 2 := by
+    have hh_l2 : ∫ x, (h x) ^ 2 = (a ^ n)⁻¹ * ∫ x, (g x) ^ 2 := by
       simpa [h, finrank_euclideanSpace, Fintype.card_fin, smul_eq_mul] using
         MeasureTheory.Measure.integral_comp_smul_of_nonneg (μ := volume)
           (fun y : EuclideanSpace ℝ (Fin n) => (g y) ^ 2) a (hR := ha0.le)
@@ -1202,11 +1192,9 @@ theorem dirichletFirstEig_ball_le_of_fourier_le {n : ℕ} {R E : ℝ} (hR : 0 < 
     let b (m : ℕ) : ContDiffBump (0 : EuclideanSpace ℝ (Fin n)) :=
       ⟨gap / ((m : ℝ) + 2) / 2, gap / ((m : ℝ) + 2), by positivity, half_lt_self (by positivity)⟩
     have hu_props (m : ℕ) := mollify_contDiff_tsupport_grad_l2_le
-      (hg_cont.comp (continuous_const_smul a)) hh_zero hh_cs hh_wint
-      (show R / a + gap / ((m : ℝ) + 2) < R by
-        dsimp only [gap]
-        linarith [show gap / ((m : ℝ) + 2) < gap from
-          div_lt_self hgap (by linarith [show (0 : ℝ) ≤ m from Nat.cast_nonneg m])]) (b m) rfl
+      (hg_cont.comp (continuous_const_smul a)) hh_zero hh_wint (show R / a + gap / ((m : ℝ) + 2)
+        < R by dsimp only [gap]; linarith [div_lt_self hgap (by linarith : (1 : ℝ) < m + 2)])
+      (b m) rfl
     have hu_l2_tend := mollify_sq_integral_tendsto (hg_cont.comp (continuous_const_smul a)) hh_cs b
       (by simpa [b, div_eq_mul_inv, add_assoc, one_add_one_eq_two] using
         ((tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ)).comp
@@ -1216,39 +1204,44 @@ theorem dirichletFirstEig_ball_le_of_fourier_le {n : ℕ} {R E : ℝ} (hR : 0 < 
         (((b m).normed volume ⋆[ContinuousLinearMap.lsmul ℝ ℝ, volume] h) x) ^ 2)
         Filter.atTop (nhds (a ^ 2 * (E / ∫ x, (g x) ^ 2))) := (show a ^ 2 *
       (E / ∫ x, (g x) ^ 2) = (a ^ 2 * (a ^ n)⁻¹ * E) / ∫ x, (h x) ^ 2 by
-        rw [hh_l2]
-        field_simp [ha0.ne', hg_l2_pos.ne']) ▸ tendsto_const_nhds.div hu_l2_tend hh_l2_pos.ne'
+        rw [hh_l2]; field_simp [ha0.ne', hg_l2_pos.ne']) ▸ tendsto_const_nhds.div hu_l2_tend
+      hh_l2_pos.ne'
     refine ge_of_tendsto hlim_rhs ?_
     filter_upwards [hu_l2_tend.eventually (lt_mem_nhds hh_l2_pos)] with m hum_pos
     exact (dirichletFirstEig_le_rayleigh (hu_props m).1 (hu_props m).2.1 (hu_props m).2.2.1
       hum_pos).trans (div_le_div_of_nonneg_right ((hu_props m).2.2.2.trans hh_wle) hum_pos.le)
-  have hlim0 : Filter.Tendsto (fun eps : ℝ => (1 + eps) ^ 2 *
-      (E / ∫ x : EuclideanSpace ℝ (Fin n), (g x) ^ 2)) (nhdsWithin 0 (Set.Ioi 0))
-      (nhds (E / ∫ x : EuclideanSpace ℝ (Fin n), (g x) ^ 2)) := by simpa using
-    ((by fun_prop : Continuous fun eps : ℝ => (1 + eps) ^ 2 *
-      (E / ∫ x : EuclideanSpace ℝ (Fin n), (g x) ^ 2)).tendsto 0).mono_left nhdsWithin_le_nhds
+  have hlim0 : Filter.Tendsto (fun eps : ℝ => (1 + eps) ^ 2 * (E / ∫ x, (g x) ^ 2))
+      (nhdsWithin 0 (Set.Ioi 0)) (nhds (E / ∫ x, (g x) ^ 2)) := by
+    simpa using ((by fun_prop : Continuous fun eps : ℝ => (1 + eps) ^ 2 *
+      (E / ∫ x, (g x) ^ 2)).tendsto 0).mono_left (nhdsWithin_le_nhds (s := Set.Ioi (0 : ℝ)))
   exact ge_of_tendsto hlim0 (eventually_nhdsWithin_of_forall fun x hx => heps x hx)
 
 /-- Rayleigh-quotient form of the Faber–Krahn inequality for any `f` in `C_c^∞` whose support
 has volume at most `volume (Metric.ball 0 R)`. -/
-theorem faber_krahn_rayleigh_le {n : ℕ} (hn : 1 ≤ n)
-    {R : ℝ} (hR : 0 < R) {f : EuclideanSpace ℝ (Fin n) → ℝ}
+theorem faber_krahn_rayleigh_le {n : ℕ} {R : ℝ} {f : EuclideanSpace ℝ (Fin n) → ℝ}
     (hf_cd : ContDiff ℝ (⊤ : ℕ∞) f) (hf_cs : HasCompactSupport f)
     (hf_pos : 0 < ∫ x : EuclideanSpace ℝ (Fin n), (f x) ^ 2)
     (hvol : volume (tsupport f) ≤ volume (Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R)) :
     dirichletFirstEig (Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R) ≤
       (∫ x : EuclideanSpace ℝ (Fin n), ‖fderiv ℝ f x‖ ^ 2) /
         (∫ x : EuclideanSpace ℝ (Fin n), (f x) ^ 2) := by
+  have hR : 0 < R := lt_of_not_ge fun hle => ((isOpen_ne_fun hf_cd.continuous continuous_const
+    ).measure_pos volume (Function.support_nonempty_iff.mpr fun h0 => hf_pos.ne'
+      (by simp [h0]))).ne' (le_antisymm ((measure_mono (subset_tsupport f)).trans
+      (hvol.trans_eq (by rw [Metric.ball_eq_empty.mpr hle, measure_empty]))) bot_le)
+  rcases eq_or_ne n 0 with rfl | _
+  · exact dirichletFirstEig_le_rayleigh hf_cd hf_cs (fun x _ =>
+      Metric.mem_ball.mpr (by simpa [Subsingleton.elim x 0] using hR)) hf_pos
   refine le_of_forall_pos_le_add fun eps heps => ?_
   obtain ⟨u, hu_cd, hu_cs, hu_ts, hu_nn, hu_pos, hu_lt⟩ :=
     exists_nonneg_rayleigh_lt hf_cd hf_cs hf_pos heps
-  obtain ⟨g, hg_cont, _, hg_zero, hg_l2, hg_heat⟩ := exists_radial_heat_maximizer hn hR hu_cd hu_cs
+  obtain ⟨g, hg_cont, _, hg_zero, hg_l2, hg_heat⟩ := exists_radial_heat_maximizer hR hu_cd hu_cs
     hu_nn ((measure_mono ((subset_tsupport u).trans hu_ts)).trans hvol)
   have hg_cs : HasCompactSupport g := HasCompactSupport.of_support_subset_isCompact
     (isCompact_closedBall 0 R) fun x hx => Classical.byContradiction fun hgt => hx (hg_zero x
       (not_le.mp (by simpa [Metric.mem_closedBall, dist_zero_right] using hgt)).le)
   obtain ⟨hg_wint, hg_wle⟩ := fourier_weighted_l2_le_grad_l2 hu_cd hu_cs hg_cont hg_cs hg_l2 hg_heat
-  exact ((dirichletFirstEig_ball_le_of_fourier_le hR hg_cont hg_zero (hg_l2 ▸ hu_pos) hg_wint
+  exact ((dirichletFirstEig_ball_le_of_fourier_le hg_cont hg_zero (hg_l2 ▸ hu_pos) hg_wint
     hg_wle).trans_eq (by rw [hg_l2])).trans hu_lt.le
 
 /-- If `Omega` has nonempty interior, the Rayleigh-quotient set defining
@@ -1269,28 +1262,36 @@ theorem dirichletFirstEig_set_nonempty {n : ℕ} {Omega : Set (EuclideanSpace �
       (by simp [b.one_of_mem_closedBall (Metric.mem_closedBall_self (by positivity))]), rfl⟩
 
 /-- **Faber–Krahn inequality** for the first Dirichlet Laplacian eigenvalue on
-`EuclideanSpace ℝ (Fin n)` (`1 ≤ n`). Requires `(interior Omega).Nonempty` so the Rayleigh-quotient
-set defining `dirichletFirstEig Omega` is nonempty (avoiding empty `Real.sInf = 0`). -/
-theorem faber_krahn_dirichletFirstEig {n : ℕ} (hn : 1 ≤ n) {Omega : Set (EuclideanSpace ℝ (Fin n))}
-    {R : ℝ} (hR : 0 < R) (hOmega : (interior Omega).Nonempty)
+`EuclideanSpace ℝ (Fin n)` (`n : ℕ`). Requires `(interior Omega).Nonempty` so the
+Rayleigh-quotient set defining `dirichletFirstEig Omega` is nonempty (avoiding empty
+`Real.sInf = 0`). -/
+theorem faber_krahn_dirichletFirstEig {n : ℕ} {Omega : Set (EuclideanSpace ℝ (Fin n))} {R : ℝ}
+    (hOmega : (interior Omega).Nonempty)
     (hvol : volume Omega ≤ volume (Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R)) :
     dirichletFirstEig (Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R) ≤ dirichletFirstEig Omega :=
   le_csInf (dirichletFirstEig_set_nonempty hOmega) fun _ ⟨_, hcd, hcs, hsupp, hpos, hq⟩ =>
-    hq ▸ faber_krahn_rayleigh_le hn hR hcd hcs hpos ((measure_mono hsupp).trans hvol)
+    hq ▸ faber_krahn_rayleigh_le hcd hcs hpos ((measure_mono hsupp).trans hvol)
 
 /-- Open-domain corollary of `faber_krahn_dirichletFirstEig`. -/
-theorem faber_krahn_dirichletFirstEig_of_open {n : ℕ} (hn : 1 ≤ n)
+theorem faber_krahn_dirichletFirstEig_of_open {n : ℕ}
     {Omega : Set (EuclideanSpace ℝ (Fin n))} (hopen : IsOpen Omega) (hne : Omega.Nonempty)
-    {R : ℝ} (hR : 0 < R) (hvol : volume Omega ≤ volume (Metric.ball (0 : EuclideanSpace ℝ (Fin n))
-      R)) : dirichletFirstEig (Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R) ≤
-    dirichletFirstEig Omega := faber_krahn_dirichletFirstEig hn hR (hopen.interior_eq.symm ▸ hne)
-  hvol
+    {R : ℝ} (hvol : volume Omega ≤ volume (Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R)) :
+    dirichletFirstEig (Metric.ball (0 : EuclideanSpace ℝ (Fin n)) R) ≤ dirichletFirstEig Omega :=
+  faber_krahn_dirichletFirstEig (hopen.interior_eq.symm ▸ hne) hvol
 
 /-- One-dimensional Poincaré inequality on `[-1, 1]`: for `g ∈ C^∞` vanishing for `1 ≤ |t|`,
 `∫ (g t) ^ 2 ≤ 4 * ∫ (deriv g t) ^ 2`. -/
-theorem poincare_interval_neg_one_one {g : ℝ → ℝ} (hg_cd : ContDiff ℝ (⊤ : ℕ∞) g)
-    (hg0 : ∀ t : ℝ, 1 ≤ |t| → g t = 0) (hg_int : Integrable (fun t : ℝ => (deriv g t) ^ 2)) :
+private theorem poincare_interval_neg_one_one {g : ℝ → ℝ} (hg_cd : ContDiff ℝ (⊤ : ℕ∞) g)
+    (hg0 : ∀ t : ℝ, 1 ≤ |t| → g t = 0) :
     ∫ t : ℝ, (g t) ^ 2 ≤ 4 * ∫ t : ℝ, (deriv g t) ^ 2 := by
+  have hdg_supp : HasCompactSupport (fun t : ℝ => (deriv g t) ^ 2) := by
+    refine HasCompactSupport.of_support_subset_isCompact (isCompact_Icc (a := (-1 : ℝ)) (b := 1))
+      fun t ht => Classical.byContradiction fun hnot => ht ?_
+    have hgt : 1 < |t| := lt_abs.mpr (by
+      rw [Set.mem_Icc, not_and_or, not_le] at hnot
+      rcases hnot with h | h <;> [right; left] <;> linarith)
+    simp [(show g =ᶠ[nhds t] 0 from Filter.eventually_of_mem
+      ((isOpen_lt continuous_const continuous_abs).mem_nhds hgt) fun s hs => hg0 s hs.le).deriv_eq]
   have hDc : Continuous fun t : ℝ => (g t) ^ 2 + 2 * t * g t * deriv g t :=
     (hg_cd.continuous.pow 2).add (((continuous_const.mul continuous_id).mul hg_cd.continuous).mul
       (hg_cd.continuous_deriv (by simp)))
@@ -1319,7 +1320,9 @@ theorem poincare_interval_neg_one_one {g : ℝ → ℝ} (hg_cd : ContDiff ℝ (�
     intervalIntegral.integral_const_mul, intervalIntegral.integral_const_mul, hD0] at hi
   have hle2 : ∫ t in (-1 : ℝ)..1, (deriv g t) ^ 2 ≤ ∫ t : ℝ, (deriv g t) ^ 2 := by
     rw [intervalIntegral.integral_of_le (by norm_num)]
-    exact setIntegral_le_integral hg_int (Filter.Eventually.of_forall fun _ => sq_nonneg _)
+    exact setIntegral_le_integral
+      (((hg_cd.continuous_deriv (by simp)).pow 2).integrable_of_hasCompactSupport hdg_supp)
+      (Filter.Eventually.of_forall fun _ => sq_nonneg _)
   simp only [Pi.pow_apply] at hi
   linarith
 
@@ -1329,14 +1332,11 @@ section Examples
 
 -- Necessity of `(interior Omega).Nonempty`: `dirichletFirstEig ∅ = 0` by empty `sInf`.
 private example : dirichletFirstEig (∅ : Set (EuclideanSpace ℝ (Fin 1))) = 0 := by
-  unfold dirichletFirstEig
-  rw [show {q : ℝ | ∃ f : EuclideanSpace ℝ (Fin 1) → ℝ, ContDiff ℝ (⊤ : ℕ∞) f ∧
-      HasCompactSupport f ∧ tsupport f ⊆ (∅ : Set _) ∧ 0 < ∫ x, (f x) ^ 2 ∧ q = (∫ x,
-      ‖fderiv ℝ f x‖ ^ 2) / (∫ x, (f x) ^ 2)} = ∅ from Set.eq_empty_of_forall_notMem fun _
-    ⟨f, _, _, hts, hpos, _⟩ => by
-      have hf0 : f = 0 := funext fun x =>
-        Classical.byContradiction fun hne => hts (subset_tsupport f hne)
-      simp [hf0] at hpos, Real.sInf_empty]
+  rw [show dirichletFirstEig (∅ : Set (EuclideanSpace ℝ (Fin 1))) = sInf ∅ from
+    congrArg sInf (Set.eq_empty_of_forall_notMem fun _ ⟨f, _, _, hts, hpos, _⟩ => by
+      have hf0 : f = 0 := funext fun x => Classical.byContradiction fun h =>
+        hts (subset_tsupport f h)
+      simp [hf0] at hpos), Real.sInf_empty]
 
 -- Quantitative 1D check: `1 / 4 ≤ dirichletFirstEig (ball 0 1)`.
 private example :
@@ -1345,7 +1345,7 @@ private example :
     (Fin 1))).interior_eq.symm ▸ Metric.mem_ball_self zero_lt_one⟩) ?_
   rintro _ ⟨f, hf_cd, hf_cs, hts, hf_pos, rfl⟩
   let e1 : ℝ ≃ₗᵢ[ℝ] EuclideanSpace ℝ (Fin 1) :=
-    { toFun := fun t => EuclideanSpace.single 0 t
+    { toFun := EuclideanSpace.single 0
       map_add' := fun _ _ => PiLp.ext fun i => by simp [Fin.eq_zero i]
       map_smul' := fun _ _ => PiLp.ext fun i => by simp [Fin.eq_zero i]
       invFun := fun x => x 0, left_inv := fun _ => by simp
@@ -1353,8 +1353,7 @@ private example :
       norm_map' := fun _ => by simp }
   have hg0 (t : ℝ) (ht : 1 ≤ |t|) : f (e1 t) = 0 := Classical.byContradiction fun h => by
     have hm := mem_ball_zero_iff.mp (hts (subset_tsupport f h))
-    rw [e1.norm_map, Real.norm_eq_abs] at hm
-    linarith
+    linarith [e1.norm_map t, Real.norm_eq_abs t]
   have hgcd : ContDiff ℝ (⊤ : ℕ∞) (f ∘ e1) := hf_cd.comp e1.toContinuousLinearEquiv.contDiff
   have hdg (t : ℝ) : |deriv (f ∘ e1) t| ≤ ‖fderiv ℝ f (e1 t)‖ := (((hf_cd.differentiable
     (by simp)).differentiableAt (x := e1 t)).hasFDerivAt.comp_hasDerivAt t (by simpa [one_smul]
@@ -1369,7 +1368,7 @@ private example :
     ((hgcd.continuous_deriv (by simp)).pow 2).aestronglyMeasurable (Filter.Eventually.of_forall
       fun t => (Real.norm_of_nonneg (sq_nonneg _)).symm ▸
         (sq_abs (deriv (f ∘ e1) t) ▸ pow_le_pow_left₀ (abs_nonneg _) (hdg t) 2))
-  have h4 := (poincare_interval_neg_one_one hgcd hg0 hdg_int).trans (mul_le_mul_of_nonneg_left
+  have h4 := (poincare_interval_neg_one_one hgcd hg0).trans (mul_le_mul_of_nonneg_left
     (integral_mono hdg_int hgf_int fun t => sq_abs (deriv (f ∘ e1) t) ▸
       pow_le_pow_left₀ (abs_nonneg _) (hdg t) 2) (by norm_num))
   rw [le_div_iff₀ hf_pos, ← e1.measurePreserving.integral_comp e1.toHomeomorph.measurableEmbedding
@@ -1390,17 +1389,19 @@ private example :
     rw [← (PiLp.volume_preserving_toLp (Fin 2)).measure_preimage
       hopen.measurableSet.nullMeasurableSet, show WithLp.toLp 2 ⁻¹' sq = Set.pi Set.univ fun _ :
       Fin 2 => Set.Ioo (0 : ℝ) 1 from rfl, volume_pi, Measure.pi_pi, Finset.prod_eq_one]
-    intro _ _
-    simp [Real.volume_Ioo]
+    exact fun _ _ => by simp [Real.volume_Ioo]
   have hvol_ball : (1 : ℝ≥0∞) ≤ volume (Metric.ball (0 : EuclideanSpace ℝ (Fin 2)) 1) := by
     rw [EuclideanSpace.volume_ball]
-    simp only [Fintype.card_fin, ENNReal.ofReal_one, one_pow, one_mul, Nat.cast_ofNat]
-    have hpi : 1 ≤ Real.pi / Real.Gamma (1 + 1) := by
-      rw [show (1 : ℝ) + 1 = 2 by norm_num, show Real.Gamma 2 = 1 by simp]
-      linarith [Real.two_le_pi]
-    simpa [Real.sq_sqrt Real.pi_pos.le] using ENNReal.ofReal_le_ofReal hpi
-  exact faber_krahn_dirichletFirstEig_of_open (by decide) hopen ⟨WithLp.toLp 2 (fun _ => 1 / 2),
-    fun _ _ => by norm_num⟩ zero_lt_one (hvol_sq.le.trans hvol_ball)
+    norm_num
+    rw [_root_.sq]
+    have h1 : (1 : ℝ≥0∞) ≤ ENNReal.ofReal √Real.pi := by
+      rw [← ENNReal.ofReal_one]
+      exact ENNReal.ofReal_le_ofReal (by
+        rw [← Real.sqrt_one]
+        exact Real.sqrt_le_sqrt (by linarith [Real.two_le_pi]))
+    simpa using mul_le_mul' h1 h1
+  exact faber_krahn_dirichletFirstEig_of_open hopen ⟨WithLp.toLp 2 (fun _ => 1 / 2),
+    fun _ _ => by norm_num⟩ (hvol_sq.le.trans hvol_ball)
 
 end Examples
 

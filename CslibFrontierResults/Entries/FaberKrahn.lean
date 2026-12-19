@@ -23,7 +23,10 @@ register_result "faber-krahn-dirichlet-first-eigenvalue" where
   sources := [
     { paper := Krahn1925,
       theorem := "Theorem (eqs. (1)--(3), p. 97; eq. (17), p. 100)",
-      locator := "Mathematische Annalen 94 (1925), pp. 97--100 (GDZ scan, SHA-256 0c6fe24d)" }
+      locator := "Mathematische Annalen 94 (1925), pp. 97--100 (GDZ scan, SHA-256 0c6fe24d)" },
+    { paper := Krahn1926,
+      theorem := "Section 3 (pp. 39--43)",
+      locator := "Acta Comm. Univ. Dorpatensis A IX.1 (1926), monograph pp. 1--44 (OJS 29446)" }
   ]
   theorems := [
     faber_krahn_dirichletFirstEig,
@@ -31,16 +34,11 @@ register_result "faber-krahn-dirichlet-first-eigenvalue" where
     faber_krahn_dirichletFirstEig_of_open
   ]
   review := .recorded
-  scope := "Proves the weak n-dimensional (1 <= n) Faber--Krahn inequality for \
-    dirichletFirstEig over arbitrary sets Omega in EuclideanSpace Real (Fin n) with nonempty \
-    interior and Lebesgue volume at most that of Metric.ball 0 R. Comparison to Krahn's papers: \
-    Krahn1925 proves only the planar 2D case (n = 2, piecewise-analytic domains, with strict \
-    inequality for non-disks via eqs. (1)--(3) p. 97 and eq. (17) p. 100), whereas Krahn's 1926 \
-    sequel (Krahn1926, Acta Comm. Univ. Dorpatensis A IX) treats higher dimensions n >= 3. Here \
-    two-point polarization covers all 1 <= n uniformly, extending to n = 1 (where Metric.ball 0 R \
-    is (-R, R) of length 2*R) and to arbitrary sets Omega rather than smooth-boundary domains by \
-    defining dirichletFirstEig Omega via the infimum of Rayleigh quotients over smooth compactly \
-    supported functions with tsupport f subseteq Omega (using nonempty interior only to ensure a \
-    nonzero test bump via dirichletFirstEig_set_nonempty, avoiding Real.sInf empty = 0). Strict \
-    equality characterization on non-ball domains and H_0^1 eigenfunction attainment are outside \
-    this scope."
+  scope := "Proves the weak n-dimensional Faber--Krahn inequality for dirichletFirstEig over \
+    arbitrary sets Omega in EuclideanSpace Real (Fin n) (all n : Nat, including n = 0 \
+    subsingleton and n = 1) with nonempty interior and volume at most Metric.ball 0 R. \
+    Krahn1925 treats n = 2 (eqs. (1)--(3) p. 97, eq. (17) p. 100); Krahn1926 (Section 3, \
+    pp. 39--43) treats n >= 3. Polarization covers all n uniformly without assuming 1 <= n or \
+    0 < R (deriving 0 < R from nonempty interior or nonzero test function), using C_c^infty \
+    Rayleigh quotients (nonempty interior via dirichletFirstEig_set_nonempty avoids Real.sInf \
+    empty = 0). Strict equality and H_0^1 eigenfunction attainment are out of scope."
