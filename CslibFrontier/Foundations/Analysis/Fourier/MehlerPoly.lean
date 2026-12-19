@@ -8,16 +8,19 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.Analysis.Fourier.BecknerTwoPoint
-public import CslibFrontier.Foundations.MeasureTheory.Integral.MinkowskiIntegral
 public import Mathlib.Algebra.Polynomial.Eval.Defs
+public import Mathlib.Basic.Real.ConjExponents
+public import Mathlib.MeasureTheory.Function.LpSeminorm.Defs
+public import Mathlib.MeasureTheory.Integral.Bochner.Basic
 public import Mathlib.Probability.Distributions.Gaussian.Real
 public import Mathlib.RingTheory.Polynomial.Hermite.Basic
 
+import CslibFrontier.Foundations.Analysis.Fourier.BecknerTwoPoint
 import CslibFrontier.Foundations.BooleanAnalysis.CentralLimit
 import CslibFrontier.Foundations.Data.BitString.Sign
 import CslibFrontier.Foundations.Data.Finset.Expect
 import CslibFrontier.Foundations.Data.Finset.ExpectPi
+import CslibFrontier.Foundations.MeasureTheory.Integral.MinkowskiIntegral
 import CslibFrontier.Foundations.MeasureTheory.Measure.WeakConvergenceMoments
 import Mathlib.Algebra.Polynomial.Degree.Operations
 import Mathlib.Algebra.Polynomial.Derivative
@@ -32,9 +35,9 @@ import Mathlib.MeasureTheory.Constructions.Pi
 import Mathlib.MeasureTheory.Function.LpSeminorm.Basic
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 import Mathlib.MeasureTheory.Function.LpSpace.Basic
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.SumMeasure
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
+import Mathlib.MeasureTheory.Integral.Pi
 import Mathlib.MeasureTheory.Integral.Prod
 import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
 import Mathlib.Probability.Moments.IntegrableExpMul
@@ -377,17 +380,6 @@ end MehlerKernel
 
 section RademacherCube
 
-private lemma integral_uniformOn_bool {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
-    [CompleteSpace E] (f : Bool → E) :
-    ∫ x, f x ∂ProbabilityTheory.uniformOn (Set.univ : Set Bool) =
-      (2 : ℝ)⁻¹ • (f false + f true) := by
-  have hs (b : Bool) :
-      (ProbabilityTheory.uniformOn (Set.univ : Set Bool)).real {b} = (2 : ℝ)⁻¹ := by
-    rw [Measure.real_def, ProbabilityTheory.uniformOn_univ, Measure.count_singleton,
-      Fintype.card_bool, Nat.cast_ofNat, one_div, ENNReal.toReal_inv, ENNReal.toReal_ofNat]
-  rw [integral_fintype .of_finite, Fintype.univ_bool, Finset.sum_pair (by decide : true ≠ false),
-    hs, hs, ← smul_add, add_comm (f true)]
-
 /-- Product uniform Bernoulli probability measure on `Fin N → Bool`. -/
 private noncomputable def bernoulliPi (N : ℕ) : Measure (Fin N → Bool) :=
   Measure.pi fun _ => ProbabilityTheory.uniformOn (Set.univ : Set Bool)
@@ -400,61 +392,20 @@ private instance (N : ℕ) : IsProbabilityMeasure (bernoulliPi N) := by
 private noncomputable def rademacherKernel (ω : ℂ) (N : ℕ) (x y : Fin N → Bool) : ℂ :=
   ∏ i : Fin N, twoPointKernel ω (x i) (y i)
 
-/-- Relation between Bochner integrals over `bernoulliPi N` and normalized sums. -/
-private lemma integral_bernoulliPi_eq_sum {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
-    [CompleteSpace E] :
-    ∀ (N : ℕ) (f : (Fin N → Bool) → E),
-      ∫ x, f x ∂(bernoulliPi N) = (2 ^ N : ℝ)⁻¹ • ∑ x : Fin N → Bool, f x
-  | 0, f => by
-      have hf : f = fun _ => f default := funext fun x => congrArg f (Subsingleton.elim x default)
-      conv_lhs => rw [hf]
-      rw [integral_const, probReal_univ, one_smul]
-      conv_rhs => rw [hf]
-      simp
-  | N + 1, f => by
-      let e := MeasurableEquiv.piFinSuccAbove (fun _ : Fin (N + 1) => Bool) 0
-      have he : MeasurePreserving e (bernoulliPi (N + 1))
-          ((ProbabilityTheory.uniformOn (Set.univ : Set Bool)).prod (bernoulliPi N)) :=
-        measurePreserving_piFinSuccAbove
-          (fun _ => ProbabilityTheory.uniformOn (Set.univ : Set Bool)) 0
-      rw [← he.symm.integral_comp', integral_prod _ Integrable.of_finite]
-      simp_rw [integral_uniformOn_bool, integral_bernoulliPi_eq_sum N]
-      have hsum : ∑ x : Fin (N + 1) → Bool, f x =
-          ∑ u : Fin N → Bool, (f (e.symm (false, u)) + f (e.symm (true, u))) := by
-        rw [Fintype.sum_equiv e.toEquiv f (fun p => f (e.symm p)) (fun x => by simp),
-          Fintype.sum_prod_type]
-        simp_rw [Fintype.sum_bool, ← Finset.sum_add_distrib]
-        congr 1; ext u; rw [add_comm]
-      rw [hsum, Finset.sum_add_distrib, pow_succ', mul_inv, ← smul_smul (2 : ℝ)⁻¹, smul_add]
-      simp only [smul_add, smul_smul]
-
 /-- Relation between real Bochner integrals over `bernoulliPi N` and `Finset.univ.expect`. -/
 private lemma integral_bernoulliPi_eq_expect (N : ℕ) (f : (Fin N → Bool) → ℝ) :
     ∫ x, f x ∂(bernoulliPi N) = Finset.univ.expect f := by
-  rw [integral_bernoulliPi_eq_sum, Finset.expect_univ]
-  simp [Finset.card_univ, NNRat.smul_def]
-
-/-- Factoring product integrals over `bernoulliPi N`. -/
-private lemma integral_bernoulliPi_prod :
-    ∀ (N : ℕ) (g : Fin N → Bool → ℂ),
-      ∫ y, (∏ i : Fin N, g i (y i)) ∂(bernoulliPi N) =
-        ∏ i : Fin N, ∫ b, g i b ∂ProbabilityTheory.uniformOn (Set.univ : Set Bool)
-  | 0, _ => by simp
-  | N + 1, g => by
-      let e := MeasurableEquiv.piFinSuccAbove (fun _ : Fin (N + 1) => Bool) 0
-      have he : MeasurePreserving e (bernoulliPi (N + 1))
-          ((ProbabilityTheory.uniformOn (Set.univ : Set Bool)).prod (bernoulliPi N)) :=
-        measurePreserving_piFinSuccAbove
-          (fun _ => ProbabilityTheory.uniformOn (Set.univ : Set Bool)) 0
-      rw [← he.symm.integral_comp']
-      have hfn : (fun p : Bool × (Fin N → Bool) => ∏ i : Fin (N + 1), g i ((e.symm p) i)) =
-          fun p => g 0 p.1 * ∏ j : Fin N, g j.succ (p.2 j) := by
-        ext ⟨b, u⟩
-        rw [Fin.prod_univ_succ]
-        rfl
-      rw [hfn, integral_prod_mul (μ := ProbabilityTheory.uniformOn (Set.univ : Set Bool))
-        (ν := bernoulliPi N) (g 0) (fun u => ∏ j : Fin N, g j.succ (u j)),
-        integral_bernoulliPi_prod N (fun j => g j.succ), Fin.prod_univ_succ]
+  have hb (b : Bool) :
+      (ProbabilityTheory.uniformOn (Set.univ : Set Bool)) {b} = ENNReal.ofReal 2⁻¹ := by
+    rw [ProbabilityTheory.uniformOn_univ, Measure.count_singleton, Fintype.card_bool,
+      Nat.cast_ofNat, one_div, ENNReal.ofReal_inv_of_pos zero_lt_two, ENNReal.ofReal_ofNat]
+  rw [integral_fintype .of_finite, Finset.expect_eq_sum_div_card, Finset.sum_div]
+  refine Finset.sum_congr rfl fun x _ => ?_
+  rw [bernoulliPi, Measure.real_def, Measure.pi_singleton]
+  simp only [hb, Finset.prod_const, Finset.card_univ, Fintype.card_fin,
+    ← ENNReal.ofReal_pow (by positivity : (0 : ℝ) ≤ 2⁻¹), smul_eq_mul, div_eq_inv_mul,
+    Fintype.card_fun, Fintype.card_bool, Nat.cast_pow, Nat.cast_ofNat, inv_pow]
+  rw [ENNReal.toReal_ofReal (by positivity)]
 
 /-- **Rademacher cube contraction**: for `1 < p ≤ 2` with Hölder conjugate `q` and
 `ω = I * √(p - 1)`, `kernelOp (bernoulliPi N) (rademacherKernel ω N)` maps `L^p` to `L^q` with
@@ -523,9 +474,11 @@ private lemma rademacherOp_elemSymm (ω : ℂ) (N m : ℕ) (x : Fin N → Bool) 
       (∫ b, twoPointKernel ω (x i) b * (if c then (signVal b : ℂ) else 1)
         ∂ProbabilityTheory.uniformOn (Set.univ : Set Bool)) =
         if c then ω * (signVal (x i) : ℂ) else 1 := by
-    rw [integral_uniformOn_bool]
-    cases c <;> cases x i <;>
-      simp [twoPointKernel_apply, signVal] <;> ring
+    rw [integral_fintype .of_finite, Fintype.univ_bool]
+    simp only [Measure.real_def, ProbabilityTheory.uniformOn_univ, Measure.count_singleton,
+      Fintype.card_bool, Nat.cast_ofNat, one_div, ENNReal.toReal_inv, ENNReal.toReal_ofNat,
+      Finset.sum_pair (by decide : true ≠ false)]
+    cases c <;> cases x i <;> simp [twoPointKernel_apply, signVal, Complex.real_smul] <;> ring
   rw [kernelOp_apply]
   have hpush (y : Fin N → Bool) :
       rademacherKernel ω N x y * (elemSymm N m y : ℂ) =
@@ -540,7 +493,7 @@ private lemma rademacherOp_elemSymm (ω : ℂ) (N m : ℕ) (x : Fin N → Bool) 
   rw [integral_finsetSum _ (fun _ _ => Integrable.of_finite), elemSymm, Complex.ofReal_sum,
     Finset.mul_sum]
   refine Finset.sum_congr rfl fun s hs => ?_
-  rw [integral_bernoulliPi_prod N (fun i b => twoPointKernel ω (x i) b *
+  rw [bernoulliPi, integral_fintype_prod_eq_prod (fun i b => twoPointKernel ω (x i) b *
     if decide (i ∈ s) then (signVal b : ℂ) else 1)]
   simp_rw [hfac]
   simp only [decide_eq_true_eq, Finset.prod_ite_mem, Finset.univ_inter,
