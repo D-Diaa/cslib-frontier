@@ -29,11 +29,12 @@ along the negative contour line `σ = -(1 + a)` (`0 < a < b`), for `C¹` test fu
 whose strip shift `x ↦ φ x * Complex.exp (x / 2)` decays as
 `O(Real.exp (-(1 / 2 + b) * |x|))` at `cocompact ℝ`.
 
-Adapted from `IEANTN/{KadiriEq11Reduction,KadiriSupport,KadiriEq12Foundations}.lean` in
-`AlexKontorovich/PrimeNumberTheoremAnd` (commit `471f10c8164d59ed782680c5cd5d884e632e43c9`,
-Apache-2.0) as unregistered intermediate infrastructure (`-- upstream: candidate`): the redundant
-`0 < b` hypothesis is omitted since `0 < a < b` implies `0 < b`, and the quantitative finite-window
-Eq. 11 estimate and full contour reduction remain separate follow-up work.
+Adapted from `KadiriEq11Reduction.lean`, `KadiriSupport.lean`, and `KadiriEq12Foundations.lean`
+in the `IEANTN` directory of `AlexKontorovich/PrimeNumberTheoremAnd` (commit
+`471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0) as unregistered intermediate
+infrastructure (`-- upstream: candidate`): the redundant `0 < b` hypothesis is omitted since
+`0 < a < b` implies `0 < b`, and the quantitative finite-window Eq. 11 estimate and full contour
+reduction remain separate follow-up work.
 
 ## Main results
 
