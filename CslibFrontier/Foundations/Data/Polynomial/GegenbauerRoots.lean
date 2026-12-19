@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.Algebra.Polynomial.InterlacingFamilies
 public import CslibFrontier.Foundations.Data.Polynomial.Gegenbauer
 public import Mathlib.Algebra.Polynomial.Roots
 public import Mathlib.Analysis.SpecialFunctions.Sqrt
@@ -28,11 +29,12 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Real Roots, Interlacing, Quadrature Weights, and Spectral Bounds for Gegenbauer Polynomials
+# Real Roots, Interlacing, Christoffel Weights, and Spectral Bounds for Gegenbauer Polynomials
 
 Analytic and spectral properties of the real Gegenbauer (ultraspherical) polynomials
 `gegenbauer lam n` and their monic normalizations `monicGegenbauer lam n` for `0 < lam : ℝ` and
-`n : ℕ`, advancing #17961 on top of `CslibFrontier.Foundations.Data.Polynomial.Gegenbauer` and
+`n : ℕ`, advancing #17961 on top of `CslibFrontier.Foundations.Data.Polynomial.Gegenbauer`,
+`CslibFrontier.Foundations.Algebra.Polynomial.InterlacingFamilies`, and
 `CslibFrontier.Foundations.LinearAlgebra.Matrix.Tridiagonal`.
 
 This module is library infrastructure without `CslibFrontierResults/` registration (tracked in
@@ -43,11 +45,13 @@ This module is library infrastructure without `CslibFrontierResults/` registrati
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.symmJacobiMatrix`: the `n × n` real symmetric
   tridiagonal Jacobi matrix with `0` diagonal and off-diagonal `m ↦ √(jacobiBeta lam m)`.
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.gegenbauerRoot`: the `i`-th smallest real root of
-  `monicGegenbauer lam n` (`i : Fin n`), strictly increasing for `0 < lam`.
-* `Cslib.ForMathlib.Polynomial.Gegenbauer.christoffelWeight`: the Christoffel–Darboux Gaussian
-  quadrature weight `(∑ k < n, (k ! * (k + λ) / (2 λ)_k) * (C_k^{(λ)}(r))^2)⁻¹`.
+  `monicGegenbauer lam n` (`i : Fin n`) via `Cslib.InterlacingFamilies.orderedRoot`, strictly
+  increasing for `0 < lam`.
+* `Cslib.ForMathlib.Polynomial.Gegenbauer.christoffelWeight`: the Christoffel–Darboux
+  weight `(∑ k < n, (k ! * (k + λ) / (2 λ)_k) * (C_k^{(λ)}(r))^2)⁻¹`.
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.largestRoot`: the maximal real root of
-  `monicGegenbauer lam n` (`0` at `n = 0`).
+  `monicGegenbauer lam n` via `Cslib.InterlacingFamilies.maxRoot` (`0` when the root multiset is
+  empty).
 
 ## Main results
 
@@ -58,6 +62,7 @@ This module is library infrastructure without `CslibFrontierResults/` registrati
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.roots_card_monicGegenbauer`,
   `Cslib.ForMathlib.Polynomial.Gegenbauer.roots_card_gegenbauer`,
   `Cslib.ForMathlib.Polynomial.Gegenbauer.nodup_roots_monicGegenbauer`,
+  `Cslib.ForMathlib.Polynomial.Gegenbauer.isRealRooted_monicGegenbauer`,
   `Cslib.ForMathlib.Polynomial.Gegenbauer.mem_Ioo_of_mem_roots_monicGegenbauer`: `n` simple real
   roots strictly inside `(-1, 1)` with reflection symmetry `roots_map_neg_gegenbauer`.
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.gegenbauerRoot_interlace`: strict interlacing between
@@ -65,7 +70,9 @@ This module is library infrastructure without `CslibFrontierResults/` registrati
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.christoffelWeight_pos`,
   `Cslib.ForMathlib.Polynomial.Gegenbauer.sum_christoffelWeight_mul_gegenbauer`,
   `Cslib.ForMathlib.Polynomial.Gegenbauer.sum_christoffelWeight_mul_eval_eq`:
-  positivity, discrete orthogonality, and degree-`< 2 n` Gaussian quadrature exactness.
+  positivity, discrete orthogonality, and finite-sum agreement across orders `n ≤ m` for
+  `P.natDegree < 2 * n` (weighted-integral equality for Gaussian quadrature remains open in
+  #17961).
 * `Cslib.ForMathlib.Polynomial.Gegenbauer.largestRoot_le_two_mul_sqrt_jacobiBeta`,
   `Cslib.ForMathlib.Polynomial.Gegenbauer.two_mul_sqrt_jacobiBeta_mul_cos_le_largestRoot`,
   `Cslib.ForMathlib.Polynomial.Gegenbauer.cos_le_largestRoot_of_le_one`: Gershgorin upper bound
@@ -297,36 +304,67 @@ end RealRoots
 
 section Interlacing
 
+/-- For `0 < lam`, `monicGegenbauer lam n` is real-rooted in the sense of
+`Cslib.InterlacingFamilies.IsRealRooted`. -/
+theorem isRealRooted_monicGegenbauer {lam : ℝ} (hlam : 0 < lam) (n : ℕ) :
+    Cslib.InterlacingFamilies.IsRealRooted (monicGegenbauer lam n) :=
+  ⟨monic_monicGegenbauer (ascPochhammer_pos n lam hlam).ne',
+    (roots_card_monicGegenbauer hlam n).trans
+      (natDegree_monicGegenbauer (ascPochhammer_pos n lam hlam).ne').symm⟩
+
 private theorem card_toFinset_monicGegenbauer {lam : ℝ} (hlam : 0 < lam) (n : ℕ) :
     (monicGegenbauer lam n).roots.toFinset.card = n := by
   rw [Multiset.toFinset_card_of_nodup (nodup_roots_monicGegenbauer hlam n),
     roots_card_monicGegenbauer hlam n]
 
-/-- The `i`-th smallest real root of `monicGegenbauer lam n` (`0` outside `0 < lam`). -/
+/-- The `i`-th smallest real root of `monicGegenbauer lam n` (`i : Fin n`), defined via
+`Cslib.InterlacingFamilies.orderedRoot (monicGegenbauer lam n) i.val`. It falls back to `0` when
+`i.val ≥ (monicGegenbauer lam n).roots.card` (e.g. `n = 0` or `monicGegenbauer lam n = 0`, such
+as `λ = 0` with `n ≥ 1`), and at parameters outside `0 < λ` with real roots (such as
+`λ = -1 / 2, n = 2`, where `monicGegenbauer (-1 / 2) 2 = X ^ 2 - 1`) it returns those sorted
+real roots (`-1`, `1`). For `0 < λ`, all `n` real roots are simple (`nodup_roots_monicGegenbauer`),
+so `gegenbauerRoot lam n` is strictly increasing (`strictMono_gegenbauerRoot`). -/
 noncomputable def gegenbauerRoot (lam : ℝ) (n : ℕ) (i : Fin n) : ℝ :=
-  if h : (monicGegenbauer lam n).roots.toFinset.card = n then
-    (monicGegenbauer lam n).roots.toFinset.orderEmbOfFin h i
-  else 0
+  Cslib.InterlacingFamilies.orderedRoot (monicGegenbauer lam n) i.val
 
-private theorem gegenbauerRoot_eq_orderEmbOfFin {lam : ℝ} (hlam : 0 < lam) (n : ℕ) :
-    gegenbauerRoot lam n =
-      (monicGegenbauer lam n).roots.toFinset.orderEmbOfFin
-        (card_toFinset_monicGegenbauer hlam n) := by
-  ext i
-  exact dite_eq_left (card_toFinset_monicGegenbauer hlam n)
+/-- Unfolding lemma expressing `gegenbauerRoot` via `Cslib.InterlacingFamilies.orderedRoot`. -/
+theorem gegenbauerRoot_def (lam : ℝ) (n : ℕ) (i : Fin n) :
+    gegenbauerRoot lam n i =
+      Cslib.InterlacingFamilies.orderedRoot (monicGegenbauer lam n) i.val := by
+  conv_lhs => unfold gegenbauerRoot
 
 /-- For `0 < lam`, `gegenbauerRoot lam n` is strictly increasing on `Fin n`. -/
 theorem strictMono_gegenbauerRoot {lam : ℝ} (hlam : 0 < lam) (n : ℕ) :
     StrictMono (gegenbauerRoot lam n) := by
-  rw [gegenbauerRoot_eq_orderEmbOfFin hlam n]
-  exact ((monicGegenbauer lam n).roots.toFinset.orderEmbOfFin
-    (card_toFinset_monicGegenbauer hlam n)).strictMono
+  intro i j hij
+  have hp := isRealRooted_monicGegenbauer hlam n
+  have hdeg : (monicGegenbauer lam n).natDegree = n :=
+    natDegree_monicGegenbauer (ascPochhammer_pos n lam hlam).ne'
+  have hle := Cslib.InterlacingFamilies.orderedRoot_mono hp (Fin.le_def.mp hij.le)
+    (Nat.lt_of_lt_of_eq j.isLt hdeg.symm)
+  refine lt_of_le_of_ne hle fun heq => ?_
+  have hlen : (Cslib.InterlacingFamilies.orderedRoots (monicGegenbauer lam n)).length = n :=
+    (Cslib.InterlacingFamilies.length_orderedRoots_of_isRealRooted hp).trans hdeg
+  have hnd : (Cslib.InterlacingFamilies.orderedRoots (monicGegenbauer lam n)).Nodup := by
+    rw [← Multiset.coe_nodup, Cslib.InterlacingFamilies.orderedRoots, Multiset.sort_eq]
+    exact nodup_roots_monicGegenbauer hlam n
+  have hi' : i.val < (Cslib.InterlacingFamilies.orderedRoots (monicGegenbauer lam n)).length :=
+    Nat.lt_of_lt_of_eq i.isLt hlen.symm
+  have hj' : j.val < (Cslib.InterlacingFamilies.orderedRoots (monicGegenbauer lam n)).length :=
+    Nat.lt_of_lt_of_eq j.isLt hlen.symm
+  have hget : (Cslib.InterlacingFamilies.orderedRoots (monicGegenbauer lam n))[i.val] =
+      (Cslib.InterlacingFamilies.orderedRoots (monicGegenbauer lam n))[j.val] := by
+    simpa only [gegenbauerRoot_def, Cslib.InterlacingFamilies.orderedRoot,
+      List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi',
+      List.getElem?_eq_getElem hj', Option.getD_some] using heq
+  exact hij.ne (Fin.ext (hnd.getElem_inj_iff.mp hget))
 
 /-- Every `gegenbauerRoot lam n i` is a root of `monicGegenbauer lam n`. -/
 theorem gegenbauerRoot_mem_roots {lam : ℝ} (hlam : 0 < lam) {n : ℕ} (i : Fin n) :
     gegenbauerRoot lam n i ∈ (monicGegenbauer lam n).roots := by
-  rw [gegenbauerRoot_eq_orderEmbOfFin hlam n]
-  exact Multiset.mem_toFinset.mp (Finset.orderEmbOfFin_mem _ _ i)
+  rw [gegenbauerRoot_def]
+  exact Cslib.InterlacingFamilies.mem_roots_orderedRoot (isRealRooted_monicGegenbauer hlam n)
+    ((natDegree_monicGegenbauer (ascPochhammer_pos n lam hlam).ne').symm ▸ i.isLt)
 
 /-- Evaluation of `monicGegenbauer lam n` at `gegenbauerRoot lam n i` vanishes. -/
 theorem eval_gegenbauerRoot_eq_zero {lam : ℝ} (hlam : 0 < lam) {n : ℕ} (i : Fin n) :
@@ -343,7 +381,14 @@ private theorem eval_gegenbauer_gegenbauerRoot {lam : ℝ} (hlam : 0 < lam) {n :
 /-- The range of `gegenbauerRoot lam n` equals `(monicGegenbauer lam n).roots.toFinset`. -/
 theorem range_gegenbauerRoot {lam : ℝ} (hlam : 0 < lam) (n : ℕ) :
     Set.range (gegenbauerRoot lam n) = (monicGegenbauer lam n).roots.toFinset := by
-  rw [gegenbauerRoot_eq_orderEmbOfFin hlam n, Finset.range_orderEmbOfFin]
+  have hfinset :
+      Finset.univ.image (gegenbauerRoot lam n) = (monicGegenbauer lam n).roots.toFinset :=
+    Finset.eq_of_subset_of_card_le
+      (Finset.image_subset_iff.mpr fun i _ => Multiset.mem_toFinset.mpr
+        (gegenbauerRoot_mem_roots hlam i))
+      (by rw [Finset.card_image_of_injective _ (strictMono_gegenbauerRoot hlam n).injective,
+        Finset.card_fin, card_toFinset_monicGegenbauer hlam n])
+  rw [← Set.image_univ, ← Finset.coe_univ, ← Finset.coe_image, hfinset]
 
 private theorem deriv_mul_lt_zero_of_no_root_Ioo {p : ℝ[X]} {a b : ℝ} (hab : a < b)
     (ha : p.eval a = 0) (hb : p.eval b = 0) (hda : (derivative p).eval a ≠ 0)
@@ -437,17 +482,19 @@ theorem gegenbauerRoot_interlace {lam : ℝ} (hlam : 0 < lam) (n : ℕ) (i : Fin
   have hs_mem : ∀ j : Fin n, s j ∈ (monicGegenbauer lam n).roots.toFinset := fun j => by
     rw [Multiset.mem_toFinset, roots_monicGegenbauer hlam n]
     exact (mem_roots (gegenbauer_ne_zero (ascPochhammer_pos n lam hlam).ne')).mpr (hs0 j)
-  have hs_eq : s = gegenbauerRoot lam n := by
-    rw [gegenbauerRoot_eq_orderEmbOfFin hlam n]
-    exact Finset.orderEmbOfFin_unique (card_toFinset_monicGegenbauer hlam n) hs_mem hs_mono
+  have hs_eq : s = gegenbauerRoot lam n :=
+    (Finset.orderEmbOfFin_unique (card_toFinset_monicGegenbauer hlam n) hs_mem hs_mono).trans
+      (Finset.orderEmbOfFin_unique (card_toFinset_monicGegenbauer hlam n)
+        (fun j => Multiset.mem_toFinset.mpr (gegenbauerRoot_mem_roots hlam j))
+        (strictMono_gegenbauerRoot hlam n)).symm
   simpa [hs_eq] using hsI i
 
 end Interlacing
 
 section Quadrature
 
-/-- Christoffel–Darboux weight associated with the `n`-point Gegenbauer quadrature rule at node
-`r`: `(∑ k ∈ range n, (k ! * (k + λ) / (2 λ)_k) * (C_k^{(λ)}(r))^2)⁻¹`. -/
+/-- Christoffel–Darboux weight at node `r`:
+`(∑ k ∈ range n, (k ! * (k + λ) / (2 λ)_k) * (C_k^{(λ)}(r))^2)⁻¹`. -/
 noncomputable def christoffelWeight (lam : ℝ) (n : ℕ) (r : ℝ) : ℝ :=
   (∑ k ∈ range n,
     ((k.factorial : ℝ) * ((k : ℝ) + lam) / (ascPochhammer ℝ k).eval (2 * lam)) *
@@ -496,8 +543,8 @@ theorem christoffelWeight_eq_inv_deriv_mul {lam : ℝ} (hlam : 0 < lam) (n : ℕ
     field_simp [hp]
   linarith
 
-/-- **Discrete orthogonality at the Gaussian quadrature nodes**: for `0 < lam` and `j, k < n`,
-`∑ r ∈ (monicGegenbauer lam n).roots.toFinset, christoffelWeight lam n r * C_j(r) * C_k(r)`
+/-- **Discrete orthogonality at the roots of `monicGegenbauer lam n`**: for `0 < lam` and
+`j, k < n`, `∑ r ∈ (monicGegenbauer lam n).roots.toFinset, christoffelWeight lam n r * ...`
 equals `(2 λ)_j / (j ! * (j + λ))` if `j = k` and `0` otherwise. -/
 theorem sum_christoffelWeight_mul_gegenbauer {lam : ℝ} (hlam : 0 < lam) {n j k : ℕ}
     (hj : j < n) (hk : k < n) :
@@ -567,75 +614,56 @@ theorem sum_christoffelWeight_mul_gegenbauer {lam : ℝ} (hlam : 0 < lam) {n j k
       (Real.sqrt_pos.mpr (christoffelCoeff_pos hlam j)).ne'
       (Real.sqrt_pos.mpr (christoffelCoeff_pos hlam k)).ne')
 
-/-- The Gaussian quadrature weights sum to `lam⁻¹` for `0 < lam` and `1 ≤ n`. -/
+/-- The Christoffel weights sum to `lam⁻¹` for `0 < lam` and `1 ≤ n`. -/
 theorem sum_christoffelWeight {lam : ℝ} (hlam : 0 < lam) {n : ℕ} (hn : 1 ≤ n) :
     ∑ r ∈ (monicGegenbauer lam n).roots.toFinset, christoffelWeight lam n r = lam⁻¹ := by
   have h := sum_christoffelWeight_mul_gegenbauer hlam (j := 0) (k := 0) hn hn
   simpa using h
 
-private theorem exists_gegenbauer_linear_comb {lam : ℝ} (hlam : 0 < lam) (d : ℕ) (P : ℝ[X])
-    (hP : P.natDegree ≤ d) :
-    ∃ c : ℕ → ℝ, P = ∑ k ∈ range (d + 1), C (c k) * gegenbauer lam k := by
-  induction d generalizing P with
-  | zero =>
-    refine ⟨fun _ => P.coeff 0, ?_⟩
-    rw [range_one, sum_singleton, gegenbauer_zero, mul_one]
-    exact eq_C_of_natDegree_le_zero hP
-  | succ d ih =>
-    let a := P.coeff (d + 1) / (gegenbauer lam (d + 1)).leadingCoeff
-    let Q := P - C a * gegenbauer lam (d + 1)
-    have hdegG : (gegenbauer lam (d + 1)).natDegree = d + 1 :=
-      natDegree_gegenbauer_of_pos hlam (d + 1)
-    have hlc_ne : (gegenbauer lam (d + 1)).leadingCoeff ≠ 0 :=
-      leadingCoeff_ne_zero.mpr (gegenbauer_ne_zero (ascPochhammer_pos (d + 1) lam hlam).ne')
-    have hQdeg : Q.natDegree ≤ d := by
-      refine Polynomial.natDegree_le_iff_coeff_eq_zero.mpr fun k hk => ?_
-      rw [coeff_sub, coeff_C_mul]
-      rcases eq_or_lt_of_le (Nat.succ_le_of_lt hk) with hkd | hgt
-      · have hk' : k = d + 1 := hkd.symm
-        subst hk'
-        rw [show (gegenbauer lam (d + 1)).coeff (d + 1) = (gegenbauer lam (d + 1)).leadingCoeff by
-          rw [leadingCoeff, hdegG]]
-        dsimp only [a]
-        rw [div_mul_cancel₀ _ hlc_ne, sub_self]
-      · have hP0 : P.coeff k = 0 := coeff_eq_zero_of_natDegree_lt (hP.trans_lt hgt)
-        have hG0 : (gegenbauer lam (d + 1)).coeff k = 0 :=
-          coeff_eq_zero_of_natDegree_lt (hdegG.symm ▸ hgt)
-        rw [hP0, hG0, mul_zero, sub_zero]
-    obtain ⟨c, hc⟩ := ih Q hQdeg
-    refine ⟨fun k => if k = d + 1 then a else c k, ?_⟩
-    rw [sum_range_succ]
-    dsimp only
-    rw [ite_eq_left rfl]
-    have hsum : ∑ k ∈ range (d + 1), C (if k = d + 1 then a else c k) * gegenbauer lam k = Q := by
-      rw [hc]
-      exact sum_congr rfl fun k hk => by rw [ite_eq_right (mem_range.mp hk).ne]
-    rw [hsum]
-    dsimp only [Q]
-    ring
+private theorem eq_sum_gegenbauer_of_natDegree_lt {lam : ℝ} (hlam : 0 < lam) {n : ℕ}
+    (hn : 1 ≤ n) {P : ℝ[X]} (hP : P.natDegree < n) :
+    ∃ c : Fin n → ℝ, P = ∑ k : Fin n, C (c k) * gegenbauer lam k.val := by
+  let S := gegenbauerSequence lam fun k => (ascPochhammer_pos k lam hlam).ne'
+  have hspan : P ∈ Submodule.span ℝ (Set.range fun k : Fin n => S k.val) := by
+    have hset : Set.range (fun k : Fin n => S k.val) = S '' Set.Iic (n - 1) := by
+      ext p
+      simp only [Set.mem_range, Set.mem_image, Set.mem_Iic]
+      exact ⟨fun ⟨k, hk⟩ => ⟨k.val, by omega, hk⟩, fun ⟨k, hk, hp⟩ => ⟨⟨k, by omega⟩, hp⟩⟩
+    rw [hset, S.span_degreeLE fun i _ =>
+        isUnit_iff_ne_zero.mpr (leadingCoeff_ne_zero.mpr (S.ne_zero i)),
+      Polynomial.mem_degreeLE]
+    exact Polynomial.degree_le_of_natDegree_le (by omega)
+  obtain ⟨c, hc⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).mp hspan
+  refine ⟨c, hc.symm.trans (Fintype.sum_congr _ _ fun k => ?_)⟩
+  rw [Polynomial.smul_eq_C_mul, gegenbauerSequence_apply]
 
 private theorem sum_christoffelWeight_mul_eval_of_lt {lam : ℝ} (hlam : 0 < lam) {n m : ℕ}
     (hn : 1 ≤ n) (hnm : n ≤ m) {R : ℝ[X]} (hR : R.natDegree < n) :
     ∑ r ∈ (monicGegenbauer lam m).roots.toFinset, christoffelWeight lam m r * R.eval r =
       ∑ r ∈ (monicGegenbauer lam n).roots.toFinset, christoffelWeight lam n r * R.eval r := by
-  obtain ⟨c, rfl⟩ := exists_gegenbauer_linear_comb hlam (n - 1) R (by omega)
+  obtain ⟨c, rfl⟩ := eq_sum_gegenbauer_of_natDegree_lt hlam hn hR
+  let k0 : Fin n := ⟨0, hn⟩
   have heval (t : ℕ) (hnt : n ≤ t) : ∑ r ∈ (monicGegenbauer lam t).roots.toFinset,
-      christoffelWeight lam t r * (∑ k ∈ range n, C (c k) * gegenbauer lam k).eval r =
-      c 0 * lam⁻¹ := by
+      christoffelWeight lam t r * (∑ k : Fin n, C (c k) * gegenbauer lam k.val).eval r =
+      c k0 * lam⁻¹ := by
     simp only [eval_finsetSum, eval_mul, eval_C, mul_sum]
     rw [sum_comm]
-    trans ∑ k ∈ range n, if k = 0 then c 0 * lam⁻¹ else 0
-    · refine sum_congr rfl fun k hk => ?_
-      have h1 := sum_christoffelWeight_mul_gegenbauer hlam (lt_of_lt_of_le (mem_range.mp hk) hnt)
+    trans ∑ k : Fin n, if k = k0 then c k0 * lam⁻¹ else 0
+    · refine sum_congr rfl fun k _ => ?_
+      have h1 := sum_christoffelWeight_mul_gegenbauer hlam (lt_of_lt_of_le k.isLt hnt)
         (by omega : 0 < t)
       simp only [gegenbauer_zero, eval_one, mul_one] at h1
       simp_rw [mul_left_comm (christoffelWeight lam t _) (c k), ← mul_sum, h1]
-      split_ifs with hk0 <;> simp [hk0]
-    · rw [sum_ite_eq', ite_eq_left (mem_range.mpr hn)]
-  rw [show (n - 1) + 1 = n by omega, heval m hnm, heval n le_rfl]
+      by_cases hk0 : k = k0
+      · subst hk0; simp [k0]
+      · have hval : k.val ≠ 0 := fun h => hk0 (Fin.ext h)
+        simp [hk0, hval]
+    · simp
+  rw [heval m hnm, heval n le_rfl]
 
-/-- **Gaussian quadrature exactness**: for `0 < lam`, `1 ≤ n ≤ m`, and any polynomial `P` of
-degree `< 2 * n`, the `m`-node and `n`-node Gegenbauer quadrature sums coincide. -/
+/-- **Finite-sum quadrature agreement across orders**: for `0 < lam`, `1 ≤ n ≤ m`, and any
+polynomial `P` with `P.natDegree < 2 * n`, the `m`-node and `n`-node finite Christoffel-weight sums
+coincide (weighted-integral equality for Gaussian quadrature remains open in #17961). -/
 theorem sum_christoffelWeight_mul_eval_eq {lam : ℝ} (hlam : 0 < lam) {n m : ℕ} (hn : 1 ≤ n)
     (hnm : n ≤ m) {P : ℝ[X]} (hP : P.natDegree < 2 * n) :
     ∑ r ∈ (monicGegenbauer lam m).roots.toFinset, christoffelWeight lam m r * P.eval r =
@@ -657,22 +685,22 @@ theorem sum_christoffelWeight_mul_eval_eq {lam : ℝ} (hlam : 0 < lam) {n m : �
     · refine sum_eq_zero fun r hr => ?_
       have hrm := (mem_roots hg_monic.ne_zero).mp (Multiset.mem_toFinset.mp hr)
       rw [eval_mul, hrm.eq_zero, zero_mul, mul_zero]
-    · obtain ⟨c, hc⟩ := exists_gegenbauer_linear_comb hlam (n - 1) Q (by omega)
-      rw [show (n - 1) + 1 = n by omega] at hc
+    · obtain ⟨c, hc⟩ := eq_sum_gegenbauer_of_natDegree_lt hlam hn hQdeg
       rw [show (∑ r ∈ (monicGegenbauer lam m).roots.toFinset,
             christoffelWeight lam m r * (g * Q).eval r) =
           ((n.factorial : ℝ) / (2 ^ n * (ascPochhammer ℝ n).eval lam)) *
-            ∑ k ∈ range n, c k * ∑ r ∈ (monicGegenbauer lam m).roots.toFinset,
-              christoffelWeight lam m r * (gegenbauer lam n).eval r * (gegenbauer lam k).eval r by
+            ∑ k : Fin n, c k * ∑ r ∈ (monicGegenbauer lam m).roots.toFinset,
+              christoffelWeight lam m r * (gegenbauer lam n).eval r *
+                (gegenbauer lam k.val).eval r by
         simp_rw [eval_mul, show g = monicGegenbauer lam n from rfl, monicGegenbauer_def lam n, hc,
           eval_mul, eval_C, eval_finsetSum, mul_sum]
         rw [sum_comm]
         refine sum_congr rfl fun k _ => sum_congr rfl fun r _ => ?_
         rw [eval_mul, eval_C]
         ring]
-      refine mul_eq_zero.mpr (Or.inr (sum_eq_zero fun k hk => ?_))
-      rw [sum_christoffelWeight_mul_gegenbauer hlam hlt ((mem_range.mp hk).trans hlt),
-        ite_eq_right (mem_range.mp hk).ne', mul_zero]
+      refine mul_eq_zero.mpr (Or.inr (sum_eq_zero fun k _ => ?_))
+      rw [sum_christoffelWeight_mul_gegenbauer hlam hlt (k.isLt.trans hlt),
+        ite_eq_right k.isLt.ne', mul_zero]
   have hm_eq : ∑ r ∈ (monicGegenbauer lam m).roots.toFinset, christoffelWeight lam m r * P.eval r =
       ∑ r ∈ (monicGegenbauer lam m).roots.toFinset, christoffelWeight lam m r * R.eval r := by
     simp_rw [hsplit, eval_add, mul_add]
@@ -689,46 +717,55 @@ end Quadrature
 
 section LargestRoot
 
-/-- The maximal real root of `monicGegenbauer lam n` (`0` when the root set is empty, in
-particular at `n = 0`). -/
+/-- The maximal real root of `monicGegenbauer lam n`, defined via
+`Cslib.InterlacingFamilies.maxRoot (monicGegenbauer lam n)`. It returns `0` when
+`(monicGegenbauer lam n).roots = 0` (in particular at `n = 0` or `monicGegenbauer lam n = 0`,
+such as `λ = 0` with `n ≥ 1`), and at parameters outside `0 < λ` with real roots (such as
+`λ = -1 / 2, n = 2`) it returns the largest real root (`1`). -/
 noncomputable def largestRoot (lam : ℝ) (n : ℕ) : ℝ :=
-  if h : (monicGegenbauer lam n).roots.toFinset.Nonempty then
-    (monicGegenbauer lam n).roots.toFinset.max' h
-  else 0
+  Cslib.InterlacingFamilies.maxRoot (monicGegenbauer lam n)
+
+/-- Unfolding lemma expressing `largestRoot` via `Cslib.InterlacingFamilies.maxRoot`. -/
+theorem largestRoot_def (lam : ℝ) (n : ℕ) :
+    largestRoot lam n = Cslib.InterlacingFamilies.maxRoot (monicGegenbauer lam n) := by
+  conv_lhs => unfold largestRoot
 
 /-- `largestRoot lam 0 = 0`. -/
 @[simp]
 theorem largestRoot_zero (lam : ℝ) : largestRoot lam 0 = 0 := by
-  simp [largestRoot]
+  simp [largestRoot, Cslib.InterlacingFamilies.maxRoot, Cslib.InterlacingFamilies.orderedRoots]
 
 /-- `largestRoot lam 1 = 0`. -/
 @[simp]
 theorem largestRoot_one (lam : ℝ) : largestRoot lam 1 = 0 := by
   by_cases hlam : lam = 0
   · subst hlam
-    simp [largestRoot, monicGegenbauer_def]
-  · simp [largestRoot, monicGegenbauer_one hlam]
-
-private theorem roots_toFinset_nonempty {lam : ℝ} (hlam : 0 < lam) {n : ℕ} (hn : 1 ≤ n) :
-    (monicGegenbauer lam n).roots.toFinset.Nonempty := by
-  rw [← Finset.card_pos, card_toFinset_monicGegenbauer hlam n]
-  exact hn
+    simp [largestRoot, Cslib.InterlacingFamilies.maxRoot,
+      Cslib.InterlacingFamilies.orderedRoots, monicGegenbauer_def]
+  · simp [largestRoot, Cslib.InterlacingFamilies.maxRoot,
+      Cslib.InterlacingFamilies.orderedRoots, monicGegenbauer_one hlam]
 
 /-- For `0 < lam`, `largestRoot lam (k + 1)` equals the last ordered root
 `gegenbauerRoot lam (k + 1) (Fin.last k)`. -/
 theorem largestRoot_eq_gegenbauerRoot_last {lam : ℝ} (hlam : 0 < lam) (k : ℕ) :
     largestRoot lam (k + 1) = gegenbauerRoot lam (k + 1) (Fin.last k) := by
-  have hne := roots_toFinset_nonempty hlam (Nat.succ_pos k)
-  rw [largestRoot, dite_eq_left hne, gegenbauerRoot_eq_orderEmbOfFin hlam (k + 1)]
-  exact (Finset.orderEmbOfFin_last (card_toFinset_monicGegenbauer hlam (k + 1))
-    (Nat.succ_pos k)).symm
+  have hp := isRealRooted_monicGegenbauer hlam (k + 1)
+  have hdeg : (monicGegenbauer lam (k + 1)).natDegree = k + 1 :=
+    natDegree_monicGegenbauer (ascPochhammer_pos (k + 1) lam hlam).ne'
+  have hext := Cslib.InterlacingFamilies.mem_roots_minRoot_and_maxRoot hp
+    (by rw [hdeg]; exact Nat.succ_pos k)
+  rw [largestRoot_def, gegenbauerRoot_def, hext.2.2.2, hdeg]
+  rfl
 
 /-- For `0 < lam` and `1 ≤ n`, `largestRoot lam n` is a root of `monicGegenbauer lam n`. -/
 theorem largestRoot_mem_roots {lam : ℝ} (hlam : 0 < lam) {n : ℕ} (hn : 1 ≤ n) :
     largestRoot lam n ∈ (monicGegenbauer lam n).roots := by
-  have hne := roots_toFinset_nonempty hlam hn
-  rw [largestRoot, dite_eq_left hne]
-  exact Multiset.mem_toFinset.mp (Finset.max'_mem _ hne)
+  have hp := isRealRooted_monicGegenbauer hlam n
+  have hdeg : (monicGegenbauer lam n).natDegree = n :=
+    natDegree_monicGegenbauer (ascPochhammer_pos n lam hlam).ne'
+  rw [largestRoot_def]
+  exact (Cslib.InterlacingFamilies.mem_roots_minRoot_and_maxRoot hp
+    (by rw [hdeg]; exact hn)).2.1
 
 /-- For `0 < lam` and `1 ≤ n`, `(monicGegenbauer lam n).eval (largestRoot lam n) = 0`. -/
 theorem eval_largestRoot_eq_zero {lam : ℝ} (hlam : 0 < lam) {n : ℕ} (hn : 1 ≤ n) :
@@ -736,14 +773,13 @@ theorem eval_largestRoot_eq_zero {lam : ℝ} (hlam : 0 < lam) {n : ℕ} (hn : 1 
   (mem_roots (monic_monicGegenbauer (ascPochhammer_pos n lam hlam).ne').ne_zero).mp
     (largestRoot_mem_roots hlam hn)
 
-/-- Every real root of `monicGegenbauer lam n` (`0 < lam`, `1 ≤ n`) is at most
-`largestRoot lam n`. -/
-theorem le_largestRoot {lam : ℝ} (hlam : 0 < lam) {n : ℕ} (hn : 1 ≤ n) {r : ℝ}
+/-- Every real root of `monicGegenbauer lam n` (`0 < lam`) is at most `largestRoot lam n`. -/
+theorem le_largestRoot {lam : ℝ} (hlam : 0 < lam) {n : ℕ} {r : ℝ}
     (hr : (monicGegenbauer lam n).eval r = 0) : r ≤ largestRoot lam n := by
-  have hne := roots_toFinset_nonempty hlam hn
-  rw [largestRoot, dite_eq_left hne]
-  exact Finset.le_max' _ _ (Multiset.mem_toFinset.mpr
-    ((mem_roots (monic_monicGegenbauer (ascPochhammer_pos n lam hlam).ne').ne_zero).mpr hr))
+  have hmem : r ∈ (monicGegenbauer lam n).roots :=
+    (mem_roots (monic_monicGegenbauer (ascPochhammer_pos n lam hlam).ne').ne_zero).mpr hr
+  rw [largestRoot_def]
+  exact (Cslib.InterlacingFamilies.minRoot_le_and_le_maxRoot hmem).2
 
 /-- For `0 < lam` and all `n : ℕ`, `0 ≤ largestRoot lam n`. -/
 theorem largestRoot_nonneg {lam : ℝ} (hlam : 0 < lam) (n : ℕ) : 0 ≤ largestRoot lam n := by
@@ -753,7 +789,7 @@ theorem largestRoot_nonneg {lam : ℝ} (hlam : 0 < lam) (n : ℕ) : 0 ≤ larges
       rw [roots_monicGegenbauer hlam n, neg_mem_roots_gegenbauer_iff,
         ← roots_monicGegenbauer hlam n]
       exact largestRoot_mem_roots hlam hn
-    have hneg := le_largestRoot hlam hn
+    have hneg := le_largestRoot hlam
       ((mem_roots (monic_monicGegenbauer (ascPochhammer_pos n lam hlam).ne').ne_zero).mp hmem)
     linarith
 
@@ -777,7 +813,7 @@ private theorem largestRoot_eq_sup_eigenvalues {lam : ℝ} (hlam : 0 < lam) (k :
   have hchar : (symmJacobiMatrix lam (k + 1)).charpoly = monicGegenbauer lam (k + 1) :=
     charpoly_symmJacobiMatrix hlam (k + 1)
   have hle : Finset.univ.sup' Finset.univ_nonempty hJ.eigenvalues ≤ largestRoot lam (k + 1) := by
-    refine Finset.sup'_le _ _ fun i _ => le_largestRoot hlam (Nat.succ_pos k) ?_
+    refine Finset.sup'_le _ _ fun i _ => le_largestRoot hlam ?_
     refine (mem_roots
       (monic_monicGegenbauer (ascPochhammer_pos (k + 1) lam hlam).ne').ne_zero).mp ?_
     rw [← hchar, hJ.roots_charpoly_eq_eigenvalues]
@@ -854,29 +890,8 @@ theorem symmJacobiMatrix_rayleigh_eq (lam : ℝ) (k : ℕ) (v : ℕ → ℝ) :
     dotProduct (fun i : Fin (k + 1) => v i.val)
         ((symmJacobiMatrix lam (k + 1)).mulVec fun i : Fin (k + 1) => v i.val) =
       2 * ∑ m ∈ range k, √(jacobiBeta lam m) * (v m * v (m + 1)) := by
-  let s : ℕ → ℝ := fun m => √(jacobiBeta lam m)
-  have hmul (i : Fin (k + 1)) :
-      (symmJacobiMatrix lam (k + 1)).mulVec (fun j => v j.val) i =
-        (if i.val + 1 < k + 1 then s i.val * v (i.val + 1) else 0) +
-          (if 0 < i.val then s (i.val - 1) * v (i.val - 1) else 0) := by
-    change (tridiagonal s 0 s (k + 1)).mulVec (fun j => v j.val) i = _
-    rw [tridiagonal_mulVec]
-    simp only [Pi.zero_apply, zero_mul, zero_add]
-  rw [dotProduct]
-  simp_rw [hmul, mul_add, sum_add_distrib]
-  rw [Fin.sum_univ_eq_sum_range (fun i => v i * (if i + 1 < k + 1 then s i * v (i + 1) else 0)),
-    Fin.sum_univ_eq_sum_range (fun i => v i * (if 0 < i then s (i - 1) * v (i - 1) else 0))]
-  have h1 : (∑ i ∈ range (k + 1), v i * (if i + 1 < k + 1 then s i * v (i + 1) else 0)) =
-      ∑ m ∈ range k, s m * (v m * v (m + 1)) := by
-    rw [sum_range_succ, ite_eq_right (by omega), mul_zero, add_zero]
-    exact sum_congr rfl fun m hm => by rw [ite_eq_left (by have := mem_range.mp hm; omega)]; ring
-  have h2 : (∑ i ∈ range (k + 1), v i * (if 0 < i then s (i - 1) * v (i - 1) else 0)) =
-      ∑ m ∈ range k, s m * (v m * v (m + 1)) := by
-    rw [sum_range_succ', ite_eq_right (lt_irrefl 0), mul_zero, add_zero]
-    exact sum_congr rfl fun m _ => by
-      rw [ite_eq_left (Nat.succ_pos m), Nat.add_sub_cancel]; ring
-  rw [h1, h2]
-  ring
+  rw [symmJacobiMatrix, dotProduct_tridiagonal_mulVec]
+  simp [two_mul, add_mul, mul_sum]
 
 private theorem rayleigh_le_largestRoot {lam : ℝ} (hlam : 0 < lam) (k : ℕ) (v : Fin (k + 1) → ℝ) :
     dotProduct v ((symmJacobiMatrix lam (k + 1)).mulVec v) ≤
@@ -1008,7 +1023,7 @@ private example : largestRoot 1 2 = 1 / 2 := by
     ring
   have hev : (monicGegenbauer (1 : ℝ) 2).eval (1 / 2) = 0 := by
     rw [h2]; norm_num
-  refine le_antisymm ?_ (le_largestRoot one_pos (by decide) hev)
+  refine le_antisymm ?_ (le_largestRoot one_pos hev)
   have hr := eval_largestRoot_eq_zero one_pos (by decide : 1 ≤ 2)
   rw [h2] at hr
   nlinarith [largestRoot_nonneg one_pos 2]
@@ -1019,5 +1034,40 @@ private example : christoffelWeight 1 2 (1 / 2) = 1 / 2 := by
     ascPochhammer_zero, ascPochhammer_one, eval_one, eval_X, div_one, gegenbauer_zero,
     gegenbauer_one, eval_mul, eval_C, mul_one]
   norm_num
+
+-- Boundary checks outside `0 < λ`: `λ = -1 / 2, n = 2` (`X ^ 2 - 1` -> `-1, 1`), `λ = 0, n = 2`.
+private example :
+    gegenbauerRoot (-1 / 2) 2 0 = -1 ∧
+      gegenbauerRoot (-1 / 2) 2 1 = 1 ∧
+      largestRoot (-1 / 2) 2 = 1 ∧
+      gegenbauerRoot 0 2 0 = 0 := by
+  have hpoly : monicGegenbauer (-1 / 2 : ℝ) 2 = (X - C (1 : ℝ)) * (X - C (-1 : ℝ)) := by
+    rw [monicGegenbauer_def, gegenbauer_two]
+    have hc1 : ((2 : ℕ).factorial : ℝ) / (2 ^ 2 * (ascPochhammer ℝ 2).eval (-1 / 2)) = -2 := by
+      rw [Nat.factorial_two, ascPochhammer_succ_eval, ascPochhammer_one, eval_X]
+      norm_num
+    have hc2 : (2 : ℝ) * (-1 / 2) * (-1 / 2 + 1) = -1 / 2 := by norm_num
+    have h12 : C (-2 : ℝ) * C (-1 / 2 : ℝ) = 1 := by rw [← C_mul]; norm_num
+    rw [hc1, hc2, mul_sub, ← mul_assoc, h12, one_mul]
+    simp only [C_1, C_neg]
+    ring
+  have hroots : (monicGegenbauer (-1 / 2 : ℝ) 2).roots = {1, -1} := by
+    rw [hpoly, roots_mul (mul_ne_zero (X_sub_C_ne_zero 1) (X_sub_C_ne_zero (-1))),
+      roots_X_sub_C, roots_X_sub_C]
+    rfl
+  have hperm :
+      (Cslib.InterlacingFamilies.orderedRoots (monicGegenbauer (-1 / 2 : ℝ) 2)).Perm [-1, 1] := by
+    rw [← Multiset.coe_eq_coe, Cslib.InterlacingFamilies.orderedRoots, Multiset.sort_eq, hroots]
+    exact Multiset.cons_swap (1 : ℝ) (-1) 0
+  have hsort :
+      Cslib.InterlacingFamilies.orderedRoots (monicGegenbauer (-1 / 2 : ℝ) 2) = [-1, 1] :=
+    hperm.eq_of_pairwise (fun _ _ _ _ => le_antisymm) (Multiset.pairwise_sort _ _)
+      (by simp [List.pairwise_cons])
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · simp [gegenbauerRoot_def, Cslib.InterlacingFamilies.orderedRoot, hsort]
+  · simp [gegenbauerRoot_def, Cslib.InterlacingFamilies.orderedRoot, hsort]
+  · simp [largestRoot_def, Cslib.InterlacingFamilies.maxRoot, hsort]
+  · simp [gegenbauerRoot_def, Cslib.InterlacingFamilies.orderedRoot,
+      Cslib.InterlacingFamilies.orderedRoots, monicGegenbauer_def]
 
 end Cslib.ForMathlib.Polynomial.Gegenbauer
