@@ -139,12 +139,6 @@ theorem rectangleIntegral'_congr (h : Set.EqOn f g (RectangleBorder z w)) :
     RectangleIntegral' f z w = RectangleIntegral' g z w := by
   rw [RectangleIntegral', rectangleIntegral_congr h]
 
-private theorem add_mul_I_re (x y : ℝ) : ((x : ℂ) + (y : ℂ) * I).re = x := by
-  simp
-
-private theorem add_mul_I_im (x y : ℝ) : ((x : ℂ) + (y : ℂ) * I).im = y := by
-  simp
-
 private theorem sub_I_mul_re (x y : ℝ) : ((x : ℂ) - I * (y : ℂ)).re = x := by
   simp
 
@@ -159,7 +153,8 @@ private theorem add_I_mul_im (x y : ℝ) : ((x : ℂ) + I * (y : ℂ)).im = y :=
 
 theorem rectangleIntegral_symm_re (f : ℂ → E) (z w : ℂ) :
     RectangleIntegral f (w.re + z.im * I) (z.re + w.im * I) = -RectangleIntegral f z w := by
-  simp only [RectangleIntegral, add_mul_I_re, add_mul_I_im]
+  simp only [RectangleIntegral, add_re, ofReal_re, mul_re, I_re, mul_zero, ofReal_im, I_im,
+    mul_one, sub_self, add_zero, add_im, mul_im, zero_add]
   rw [HIntegral_symm (y := z.im), HIntegral_symm (y := w.im)]
   abel
 
