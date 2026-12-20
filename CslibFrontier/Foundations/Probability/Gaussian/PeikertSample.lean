@@ -10,12 +10,11 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.SingularValueWeyl
 public import CslibFrontier.Foundations.Probability.Gaussian.Discrete
-public import CslibFrontier.Foundations.Probability.Gaussian.SmoothingParameter
 public import CslibFrontier.Foundations.Probability.Gaussian.Wishart
 
 import CslibFrontier.Foundations.MeasureTheory.Integral.Pi
-import CslibFrontier.Foundations.Probability.Gaussian.Convolution
 import CslibFrontier.Foundations.Probability.Gaussian.PeikertCoupling
+import CslibFrontier.Foundations.Probability.Gaussian.Periodization
 import CslibFrontier.Foundations.Probability.Gaussian.Standard
 import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
 import Mathlib.Tactic.FieldSimp
@@ -23,17 +22,16 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Peikert's shifted convolution lower bound and ellipsoid covariance splitting
+# Shifted discrete-Gaussian commutation and ellipsoid covariance splitting
 
-This module builds on `CslibFrontier.Foundations.Probability.Gaussian.PeikertCoupling` and
-`Convolution` to provide the remaining Gaussian convolution and covariance-splitting tools used by
-the stacked `CslibFrontier.Crypto.Computational.LWE.ExtendedLWE` reduction (`EllipsoidTiling`,
-`RealReduction`, and `UnifReduction`):
+This module builds on `CslibFrontier.Foundations.Probability.Gaussian.PeikertCoupling` to
+provide the remaining discrete-Gaussian measure commutation and ellipsoid covariance-splitting tools
+used by the stacked `CslibFrontier.Crypto.Computational.LWE.ExtendedLWE` reduction
+(`EllipsoidTiling`, `RealReduction`, and `UnifReduction`):
 
-1. **Shifted Peikert convolution helpers (`measurable_discreteGaussian_map`,
-   `bind_prod_discreteGaussian_map_eq`, `peikert_sample_lower_bound_center`):** measurability and
-   `bind`-pushforward commutation for `ZLattice.discreteGaussian` maps, plus Peikert's pointwise
-   convolution lower bound around arbitrary centers `c : E` when `η_ε(L) ≤ s`.
+1. **Shifted discrete-Gaussian commutation (`measurable_discreteGaussian_map`,
+   `measurable_discreteGaussian_map_const`, `bind_prod_discreteGaussian_map_eq`):** measurability
+   and `bind`-pushforward commutation for `ZLattice.discreteGaussian` maps.
 2. **Ellipsoid covariance decomposition (`gaussianVec_ellipsoid_add_eq_gaussianWeight`):** splitting
    an isotropic Gaussian `ν_{ξ α}` into `U' *ᵥ g' + f` where `g'` is i.i.d. `ν_α` and `f` has
    covariance `(α ^ 2 / (2 * π)) • (ξ ^ 2 • 1 - U' * U'ᵀ)`, together with pushforward weight
@@ -49,7 +47,7 @@ Adapted from `anthropics/formal-math` (`QL.Cited.BLPRS13.Extended`, commit
 
 * [Z. Brakerski, A. Langlois, C. Peikert, O. Regev, and D. Stehlé, *Classical Hardness of
   Learning with Errors*][BrakerskiLangloisPeikertRegevStehle2013], Section 2 (Lemma 2.10, p. 7 of
-  ePrint 2013/069).
+  arXiv:1306.0281v1).
 -/
 
 public section
@@ -128,95 +126,7 @@ end Cslib.ForMathlib.ZLattice
 
 namespace Cslib.ForMathlib.ProbabilityTheory
 
-/-- Lebesgue convolution integral of two Gaussian weights with `t ^ 2 = r ^ 2 + s ^ 2`. -/
-private theorem lintegral_gaussianWeight_mul_gaussianWeight {E : Type*} [NormedAddCommGroup E]
-    [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
-    {r s t : ℝ} (hr : 0 < r) (hs : 0 < s) (ht : 0 < t) (ht2 : t ^ 2 = r ^ 2 + s ^ 2) (z : E) :
-    ∫⁻ x : E, ENNReal.ofReal (gaussianWeight s (z - x) * gaussianWeight r x) ∂volume =
-      ENNReal.ofReal ((r * s / t) ^ Module.finrank ℝ E * gaussianWeight t z) := by
-  let u : ℝ := r * s / t
-  have hu : 0 < u := div_pos (mul_pos hr hs) ht
-  have hsq : ∀ x : E, gaussianWeight s (z - x) * gaussianWeight r x =
-      gaussianWeight t z * gaussianWeight u (x - (r ^ 2 / t ^ 2) • z) := fun x => by
-    rw [mul_comm, ZLattice.gaussianWeight_mul_complete_square r s t hr hs ht ht2 z x, div_pow]
-  have hint_u : ∫⁻ x : E, ENNReal.ofReal (gaussianWeight u (x - (r ^ 2 / t ^ 2) • z)) ∂volume =
-      ENNReal.ofReal (u ^ Module.finrank ℝ E) := by
-    have hg : Integrable (fun x : E => gaussianWeight u (x - (r ^ 2 / t ^ 2) • z)) volume :=
-      (ProbabilityTheory.integrable_gaussianWeight_real u hu).comp_sub_right _
-    rw [← ofReal_integral_eq_lintegral_ofReal hg (.of_forall fun _ =>
-        (ProbabilityTheory.gaussianWeight_pos u _).le),
-      integral_sub_right_eq_self (gaussianWeight u) _,
-      ProbabilityTheory.integral_gaussianWeight u hu]
-  have hm_u : Measurable fun x : E => ENNReal.ofReal (gaussianWeight u (x - (r ^ 2 / t ^ 2) • z)) :=
-    ENNReal.measurable_ofReal.comp
-      ((ProbabilityTheory.continuous_gaussianWeight u).measurable.comp (measurable_id.sub_const _))
-  simp_rw [hsq, ENNReal.ofReal_mul (ProbabilityTheory.gaussianWeight_pos t z).le,
-    lintegral_const_mul _ hm_u, hint_u, ← ENNReal.ofReal_mul
-    (ProbabilityTheory.gaussianWeight_pos t z).le, mul_comm (gaussianWeight t z)]
-  rfl
-
-end Cslib.ForMathlib.ProbabilityTheory
-
-namespace Cslib.ForMathlib.ZLattice
-
-open Cslib.ForMathlib.ProbabilityTheory
-
-/-- Peikert's discrete-Gaussian convolution pointwise lower bound around center `c : E` when
-`smoothingParameter L ε ≤ s`. -/
-theorem peikert_sample_lower_bound_center {E : Type*} [NormedAddCommGroup E]
-    [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
-    (L : Submodule ℤ E) [DiscreteTopology ↥L] [IsZLattice ℝ L]
-    {r s t ε : ℝ} (hr : 0 < r) (hs : 0 < s) (ht : 0 < t) (ht2 : t ^ 2 = r ^ 2 + s ^ 2)
-    (hε : 0 < ε) (hη : ZLattice.smoothingParameter L ε ≤ s) (c : E) (z : ↥L) :
-    ENNReal.ofReal (ZLattice.covolume L volume / (t ^ Module.finrank ℝ E * (1 + ε)) *
-        gaussianWeight t ((z : E) - c)) ≤
-      ∫⁻ x : E, (ZLattice.discreteGaussian L s hs (c + x)) z *
-        ENNReal.ofReal (gaussianWeight r x / r ^ Module.finrank ℝ E) ∂volume := by
-  let d := Module.finrank ℝ E
-  let K : ℝ := ZLattice.covolume L volume / (r ^ d * s ^ d * (1 + ε))
-  have hK : 0 ≤ K := div_nonneg (ZLattice.covolume_pos L volume).le (by positivity)
-  have hpt (x : E) :
-      ENNReal.ofReal K * ENNReal.ofReal (gaussianWeight s (((z : E) - c) - x) *
-          gaussianWeight r x) ≤
-        (ZLattice.discreteGaussian L s hs (c + x)) z *
-          ENNReal.ofReal (gaussianWeight r x / r ^ d) := by
-    have hmass_bd :=
-      (ZLattice.gaussianMass_mem_Icc_of_smoothingParameter_le L s hs ε hε hη (c + x)).2
-    have hmass_pos := ZLattice.gaussianMass_pos L s hs (c + x)
-    have hdiv1 : 0 ≤ gaussianWeight s ((z : E) - (c + x)) / ZLattice.gaussianMass L s (c + x) :=
-      div_nonneg (ProbabilityTheory.gaussianWeight_pos s _).le hmass_pos.le
-    have hdiv2 : 0 ≤ gaussianWeight r x / r ^ d :=
-      div_nonneg (ProbabilityTheory.gaussianWeight_pos r x).le (pow_nonneg hr.le d)
-    rw [ZLattice.discreteGaussian_apply, ← ENNReal.ofReal_div_of_pos hmass_pos,
-      ← ENNReal.ofReal_mul hdiv1, ← ENNReal.ofReal_mul hK]
-    refine ENNReal.ofReal_le_ofReal (le_of_eq_of_le ?_ (mul_le_mul_of_nonneg_right
-      (div_le_div_of_nonneg_left (ProbabilityTheory.gaussianWeight_pos s _).le hmass_pos hmass_bd)
-      hdiv2))
-    rw [show (z : E) - (c + x) = ((z : E) - c) - x by abel]
-    dsimp only [K, d]
-    field_simp
-  have hconv := lintegral_gaussianWeight_mul_gaussianWeight hr hs ht ht2 ((z : E) - c)
-  have hm : Measurable fun x : E =>
-      ENNReal.ofReal (gaussianWeight s (((z : E) - c) - x) * gaussianWeight r x) :=
-    ENNReal.measurable_ofReal.comp
-      (((ProbabilityTheory.continuous_gaussianWeight s).measurable.comp
-        (measurable_const.sub measurable_id)).mul
-        (ProbabilityTheory.continuous_gaussianWeight r).measurable)
-  have hlhs : ENNReal.ofReal (ZLattice.covolume L volume / (t ^ d * (1 + ε)) *
-      gaussianWeight t ((z : E) - c)) =
-      ENNReal.ofReal K *
-        ENNReal.ofReal ((r * s / t) ^ d * gaussianWeight t ((z : E) - c)) := by
-    rw [← ENNReal.ofReal_mul hK]
-    congr 1
-    dsimp only [K, d]
-    rw [div_pow, mul_pow]
-    field_simp
-  rw [hlhs, ← hconv, ← lintegral_const_mul _ hm]
-  exact lintegral_mono hpt
-
-end Cslib.ForMathlib.ZLattice
-
-namespace Cslib.ForMathlib.ProbabilityTheory
+open Cslib.ForMathlib.ProbabilityTheory (lintegral_gaussianWeight_mul_gaussianWeight)
 
 /-- `Measure.pi` of i.i.d. centered Gaussians of parameter `α` coincides with `gaussianVec` of
 covariance `(α ^ 2 / (2 * π)) • 1`. -/

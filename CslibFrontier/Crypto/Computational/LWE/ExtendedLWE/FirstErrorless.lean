@@ -16,8 +16,9 @@ public import Mathlib.MeasureTheory.Group.AddCircle
 public import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 public import Mathlib.Topology.Instances.AddCircle.Real
 
-import CslibFrontier.Crypto.Computational.LWE.ModulusSwitch.Core
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.SmithNormalForm
+import CslibFrontier.Foundations.MeasureTheory.Group.UnitAddCircle
+import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Integral
 import CslibFrontier.Probability.PMF.ToMeasure
 import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
 import Mathlib.Probability.Kernel.Composition.IntegralCompProd
@@ -33,7 +34,7 @@ Exact (`noncomputable`) distributional formalization toward Section 4.1 (Definit
 Lemma 4.3, pp. 13–14) of Brakerski, Langlois, Peikert, Regev, and Stehlé
 ([BrakerskiLangloisPeikertRegevStehle2013]), adapted from `anthropics/formal-math`
 (`QL.Cited.BLPRS13.First`, commit `6bb031d7ecd6f25331359cd20e5d4333f389da9b`) to `cslib-frontier`'s
-`ModulusSwitch`, `SmithNormalForm`, and `MeasureTheory` APIs:
+`UnitAddCircle`, `SmithNormalForm`, and `MeasureTheory` APIs:
 
 1. **Coprime-gcd bad-event bounds:** `vecGcd a` computes the coordinatewise gcd of
    `a : Fin n → ZMod q`. For uniform `a`, `{a | ¬ Nat.Coprime (vecGcd a) q}` has probability at
@@ -65,8 +66,6 @@ Lemma 4.3, pp. 13–14) of Brakerski, Langlois, Peikert, Regev, and Stehlé
 * `Cslib.Crypto.LWE.ExtendedLWE.firstErrorlessTransform`, `firstErrorlessRedKernel`,
   `firstErrorlessReduceDist`: distributional reduction transformation and reduced distinguisher
   (after BLPRS13 Lemma 4.3, pp. 13–14).
-* `Cslib.Crypto.LWE.ExtendedLWE.integral_mem_Icc`: expectation of a `[0, 1]`-valued function
-  under a probability measure lies in `[0, 1]`.
 
 ## Main results
 
@@ -88,7 +87,7 @@ Lemma 4.3, pp. 13–14) of Brakerski, Langlois, Peikert, Regev, and Stehlé
 
 * [Z. Brakerski, A. Langlois, C. Peikert, O. Regev, and D. Stehlé, *Classical Hardness of
   Learning with Errors*][BrakerskiLangloisPeikertRegevStehle2013], Section 4.1 (Definition 4.2,
-  Lemma 4.3, pp. 13–14 of ePrint 2013/069).
+  Lemma 4.3, pp. 13–14 of arXiv:1306.0281v1).
 -/
 
 public section
@@ -96,7 +95,6 @@ public section
 noncomputable section
 
 open MeasureTheory ProbabilityTheory _root_.Matrix Cslib.Probability
-open Cslib.Crypto.LWE.ModulusSwitch
 open scoped _root_.Matrix BigOperators ENNReal NNReal Cslib.Probability.PMF
 
 namespace Cslib.Crypto.LWE.ExtendedLWE
@@ -386,7 +384,7 @@ one uniform sample in `ℤ_q^n × T_q` paired with `m` independent uniform sampl
 
 instance isProbabilityMeasure_firstErrorlessUnif (n m q : ℕ) [NeZero q] :
     IsProbabilityMeasure (firstErrorlessUnif n m q) := by
-  have _ := ModulusSwitch.isProbabilityMeasure_volume_unitAddCircle
+  have _ := Cslib.ForMathlib.MeasureTheory.isProbabilityMeasure_volume_unitAddCircle
   unfold firstErrorlessUnif
   infer_instance
 
@@ -411,6 +409,13 @@ scenario: first-is-errorless LWE with uniformly random secret `s ← Uniform(Fin
     Measure (((Fin n → ZMod q) × UnitAddCircle) × (Fin m → (Fin n → ZMod q) × UnitAddCircle)) :=
   (PMF.uniformOfFintype (Fin n → ZMod q)).toMeasure.bind fun s => firstErrorlessReal m q s φ
 
+instance isProbabilityMeasure_firstErrorlessRealAvg (n m q : ℕ) [NeZero q]
+    (φ : Measure UnitAddCircle) [IsProbabilityMeasure φ] :
+    IsProbabilityMeasure (firstErrorlessRealAvg n m q φ) :=
+  isProbabilityMeasure_bind
+    (Measure.measurable_of_measurable_coe _ fun _ _ => measurable_of_countable _).aemeasurable
+    (.of_forall fun _ => inferInstance)
+
 /-- `m`-sample LWE uniform baseline on `Fin m → (Fin k → ZMod q) × UnitAddCircle`. -/
 @[expose] noncomputable def lweUnif (k m q : ℕ) [NeZero q] :
     Measure (Fin m → (Fin k → ZMod q) × UnitAddCircle) :=
@@ -419,7 +424,7 @@ scenario: first-is-errorless LWE with uniformly random secret `s ← Uniform(Fin
 
 instance isProbabilityMeasure_lweUnif (k m q : ℕ) [NeZero q] :
     IsProbabilityMeasure (lweUnif k m q) := by
-  have _ := ModulusSwitch.isProbabilityMeasure_volume_unitAddCircle
+  have _ := Cslib.ForMathlib.MeasureTheory.isProbabilityMeasure_volume_unitAddCircle
   unfold lweUnif
   infer_instance
 
@@ -428,6 +433,13 @@ instance isProbabilityMeasure_lweUnif (k m q : ℕ) [NeZero q] :
     Measure (Fin m → (Fin k → ZMod q) × UnitAddCircle) :=
   (PMF.uniformOfFintype (Fin k → ZMod q)).toMeasure.bind fun s =>
     Measure.pi fun _ : Fin m => torusLWELaw q s φ
+
+instance isProbabilityMeasure_lweRealAvg (k m q : ℕ) [NeZero q] (φ : Measure UnitAddCircle)
+    [IsProbabilityMeasure φ] :
+    IsProbabilityMeasure (lweRealAvg k m q φ) :=
+  isProbabilityMeasure_bind
+    (Measure.measurable_of_measurable_coe _ fun _ _ => measurable_of_countable _).aemeasurable
+    (.of_forall fun _ => inferInstance)
 
 /-- Packed `Fin m`-tuple uniform first-is-errorless LWE distribution (`1 ≤ m`): coordinate `0` lies
 in `ℤ_q^n × T_q` and coordinates `1..m-1` lie in `ℤ_q^n × T`. -/
@@ -489,7 +501,7 @@ instance isProbabilityMeasure_firstErrorlessRealVec {n : ℕ} (m q : ℕ) [NeZer
 private theorem isProbabilityMeasure_firstErrorlessUnifAt {k : ℕ} (m q : ℕ) [NeZero q]
     (a' : Fin (k + 1) → ZMod q) :
     IsProbabilityMeasure (firstErrorlessUnifAt m q a') := by
-  have _ := ModulusSwitch.isProbabilityMeasure_volume_unitAddCircle
+  have _ := Cslib.ForMathlib.MeasureTheory.isProbabilityMeasure_volume_unitAddCircle
   unfold firstErrorlessUnifAt
   have _ : IsProbabilityMeasure
       ((PMF.uniformOfFintype (ZMod q)).toMeasure.map (fun s₀ => (a', ZMod.toAddCircle s₀))) :=
@@ -659,7 +671,7 @@ private lemma singleTransform_unif {k q : ℕ} [NeZero q]
         (U *ᵥ Fin.cons d a, b + ZMod.toAddCircle (s₀ * d))) =
       (PMF.uniformOfFintype (Fin (k + 1) → ZMod q)).toMeasure.prod
         (volume : Measure UnitAddCircle) := by
-  have _ := ModulusSwitch.isProbabilityMeasure_volume_unitAddCircle
+  have _ := Cslib.ForMathlib.MeasureTheory.isProbabilityMeasure_volume_unitAddCircle
   refine singleTransform_fiber U hU s₀ (fun _ => volume) _ _ (fun S hS => by
     rw [Measure.prod_apply hS, PMF.lintegral_toMeasure _ (measurable_measure_prodMk_left hS),
       tsum_fintype]; rfl)
@@ -811,7 +823,7 @@ theorem firstErrorless_cond_unif_eq {k m q : ℕ} [NeZero q]
     (a' : Fin (k + 1) → ZMod q) (U : Matrix (Fin (k + 1)) (Fin (k + 1)) (ZMod q))
     (hU : IsUnit U.det) :
     (lweUnif k m q).bind (firstErrorlessRedKernel U a') = firstErrorlessUnifAt m q a' := by
-  have _ := ModulusSwitch.isProbabilityMeasure_volume_unitAddCircle
+  have _ := Cslib.ForMathlib.MeasureTheory.isProbabilityMeasure_volume_unitAddCircle
   let νk := (PMF.uniformOfFintype (Fin k → ZMod q)).toMeasure.prod (volume : Measure UnitAddCircle)
   let νk1 := (PMF.uniformOfFintype (Fin (k + 1) → ZMod q)).toMeasure.prod
     (volume : Measure UnitAddCircle)
@@ -895,7 +907,7 @@ private theorem firstErrorlessUnif_eq_sum {k m q : ℕ} [NeZero q] :
     firstErrorlessUnif (k + 1) m q =
       ∑ a' : Fin (k + 1) → ZMod q,
         (PMF.uniformOfFintype (Fin (k + 1) → ZMod q)) a' • firstErrorlessUnifAt m q a' := by
-  have _ := ModulusSwitch.isProbabilityMeasure_volume_unitAddCircle
+  have _ := Cslib.ForMathlib.MeasureTheory.isProbabilityMeasure_volume_unitAddCircle
   ext S hS
   let νm : Measure (Fin m → (Fin (k + 1) → ZMod q) × UnitAddCircle) :=
     Measure.pi fun _ => (PMF.uniformOfFintype (Fin (k + 1) → ZMod q)).toMeasure.prod volume
@@ -1001,19 +1013,12 @@ theorem measurable_firstErrorlessReduceDist {k m q : ℕ} [NeZero q]
   · simp only [dite_eq_left h]; exact measurable_integral_redKernel (Ufn a' h) a' hA_meas
   · simp [dite_eq_right h]
 
-/-- The expectation of a `[0, 1]`-valued function under a probability measure lies in `[0, 1]`. -/
-lemma integral_mem_Icc {α : Type*} [MeasurableSpace α] (ρ : Measure α)
-    [IsProbabilityMeasure ρ] {f : α → ℝ} (hf_bd : ∀ a, f a ∈ Set.Icc 0 1) :
-    (∫ a, f a ∂ρ) ∈ Set.Icc 0 1 :=
-  ⟨integral_nonneg fun a => (hf_bd a).1, (integral_mono_of_nonneg (.of_forall fun a => (hf_bd a).1)
-    (integrable_const 1) (.of_forall fun a => (hf_bd a).2)).trans_eq (by simp)⟩
-
 private lemma abs_integral_sub_le_one {α : Type*} [MeasurableSpace α] (ρ₁ ρ₂ : Measure α)
     [IsProbabilityMeasure ρ₁] [IsProbabilityMeasure ρ₂] {f : α → ℝ}
     (hf_bd : ∀ a, f a ∈ Set.Icc 0 1) :
     |(∫ a, f a ∂ρ₁) - ∫ a, f a ∂ρ₂| ≤ 1 := by
-  have h1 := integral_mem_Icc ρ₁ hf_bd
-  have h2 := integral_mem_Icc ρ₂ hf_bd
+  have h1 := Cslib.ForMathlib.MeasureTheory.integral_mem_Icc ρ₁ hf_bd
+  have h2 := Cslib.ForMathlib.MeasureTheory.integral_mem_Icc ρ₂ hf_bd
   exact abs_le.mpr ⟨by linarith [h1.1, h2.2], by linarith [h1.2, h2.1]⟩
 
 /-- `firstErrorlessReduceDist` preserves `[0, 1]`-boundedness of `A`. -/
@@ -1031,7 +1036,7 @@ theorem firstErrorlessReduceDist_mem_Icc {k m q : ℕ} [NeZero q]
     by_cases h : Nat.Coprime (vecGcd a') q
     · rw [dite_eq_left h]
       have _ := isProbabilityMeasure_firstErrorlessRedKernel (Ufn a' h) a' xs
-      exact integral_mem_Icc _ hA_bd
+      exact Cslib.ForMathlib.MeasureTheory.integral_mem_Icc _ hA_bd
     · rw [dite_eq_right h]; norm_num
   have hwsum : ∑ a' : Fin (k + 1) → ZMod q,
       ((PMF.uniformOfFintype (Fin (k + 1) → ZMod q)) a').toReal = 1 := by
@@ -1066,7 +1071,8 @@ private lemma firstErrorlessReduceDist_integral {k m q : ℕ} [NeZero q]
         (measurable_const.mul (measurable_integral_redKernel _ _ hA_meas)).aestronglyMeasurable
         (w a') (.of_forall fun xs => ?_)
       have _ := isProbabilityMeasure_firstErrorlessRedKernel (Ufn a' h) a' xs
-      have hi := integral_mem_Icc (firstErrorlessRedKernel (Ufn a' h) a' xs) hA_bd
+      have hi := Cslib.ForMathlib.MeasureTheory.integral_mem_Icc
+        (firstErrorlessRedKernel (Ufn a' h) a' xs) hA_bd
       rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg ENNReal.toReal_nonneg, abs_of_nonneg hi.1]
       exact mul_le_of_le_one_right ENNReal.toReal_nonneg hi.2
     · simp only [dite_eq_right h, mul_zero]; exact integrable_zero _ _ _
@@ -1110,10 +1116,6 @@ theorem firstErrorless_advantage_le_of_completion {k m q : ℕ} [NeZero q]
       |∫ xs, firstErrorlessReduceDist Ufn A xs ∂(lweRealAvg k m q φ) -
           ∫ xs, firstErrorlessReduceDist Ufn A xs ∂(lweUnif k m q)| +
         ∑ p ∈ q.primeFactors, (p : ℝ)⁻¹ ^ (k + 1) := by
-  have _ : IsProbabilityMeasure (lweRealAvg k m q φ) :=
-    isProbabilityMeasure_bind
-      (Measure.measurable_of_measurable_coe _ fun _ _ => measurable_of_countable _).aemeasurable
-      (.of_forall fun _ => inferInstance)
   let w (a' : Fin (k + 1) → ZMod q) : ℝ := ((PMF.uniformOfFintype _ ) a').toReal
   have hsum_int (ν : (Fin (k + 1) → ZMod q) → Measure _) [∀ a', IsProbabilityMeasure (ν a')] :
       ∫ y, A y ∂(∑ a', (PMF.uniformOfFintype _ a') • ν a') = ∑ a', w a' * ∫ y, A y ∂(ν a') := by
@@ -1163,7 +1165,8 @@ theorem firstErrorless_advantage_le_of_completion {k m q : ℕ} [NeZero q]
 
 /-- Exact distributional step toward `#16720` (after BLPRS13 Lemma 4.3, pp. 13–14, without PPT
 runtime bounds; exponential tail with caller-supplied completion): advantage loss is at most
-`(2 : ℝ) ^ (-((k + 1 : ℕ) : ℤ) + 2)` for arbitrary `k : ℕ` (the bound exceeds `1` when `k = 0`). -/
+`(2 : ℝ) ^ (-((k + 1 : ℕ) : ℤ) + 2)` for arbitrary `k : ℕ` (the bound is `≥ 1`, hence trivial,
+when `k = 0` (`2`) or `k = 1` (`1`), and nontrivial for `k ≥ 2`). -/
 theorem firstErrorless_advantage_le_two_pow_of_completion {k m q : ℕ} [NeZero q]
     (Ufn : ∀ a' : Fin (k + 1) → ZMod q, Nat.Coprime (vecGcd a') q →
       Matrix (Fin (k + 1)) (Fin (k + 1)) (ZMod q))
@@ -1179,11 +1182,7 @@ theorem firstErrorless_advantage_le_two_pow_of_completion {k m q : ℕ} [NeZero 
           ∫ xs, firstErrorlessReduceDist Ufn A xs ∂(lweUnif k m q)| +
         (2 : ℝ) ^ (-((k + 1 : ℕ) : ℤ) + 2) := by
   rcases Nat.eq_zero_or_pos k with rfl | hk
-  · have _ : IsProbabilityMeasure (firstErrorlessRealAvg (0 + 1) m q φ) :=
-      isProbabilityMeasure_bind
-        (Measure.measurable_of_measurable_coe _ fun _ _ => measurable_of_countable _).aemeasurable
-        (.of_forall fun _ => inferInstance)
-    have hle := abs_integral_sub_le_one
+  · have hle := abs_integral_sub_le_one
       (firstErrorlessRealAvg (0 + 1) m q φ) (firstErrorlessUnif (0 + 1) m q) hA_bd
     have hpow : (1 : ℝ) ≤ (2 : ℝ) ^ (-((0 + 1 : ℕ) : ℤ) + 2) := by norm_num
     linarith [abs_nonneg (∫ xs, firstErrorlessReduceDist Ufn A xs ∂(lweRealAvg 0 m q φ) -
@@ -1212,7 +1211,8 @@ theorem firstErrorless_advantage_le {k m q : ℕ} [NeZero q]
 
 /-- Exact `noncomputable` distributional step toward `#16720` (after BLPRS13 Lemma 4.3, pp. 13–14,
 without PPT runtime bounds): exponential tail form instantiating `firstErrorlessReduceDist` with
-`exists_unitDet_firstCol_eq` for arbitrary `k : ℕ` (the bound exceeds `1` when `k = 0`). -/
+`exists_unitDet_firstCol_eq` for arbitrary `k : ℕ` (the bound is `≥ 1`, hence trivial, when
+`k = 0` (`2`) or `k = 1` (`1`), and nontrivial for `k ≥ 2`). -/
 theorem firstErrorless_advantage_le_two_pow {k m q : ℕ} [NeZero q]
     (φ : Measure UnitAddCircle) [IsProbabilityMeasure φ]
     {A : ((Fin (k + 1) → ZMod q) × UnitAddCircle) ×

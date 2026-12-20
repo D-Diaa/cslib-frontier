@@ -42,9 +42,9 @@ modulus switching with `q' ≤ q`), `switchLattice 1 q' = gridLattice n q'`, eve
 singleton, and the single smoothing condition `η_ε(gridLattice n q') ≤ r` suffices.
 
 No continuous noise convolution, rounding, finite-precision sampling algorithm, or Turing
-machine implementation is claimed in this foundation layer. The `gridLattice`, `liftCircle`,
-and `UnitAddCircle` probability-measure exports are consumed by
-`CslibFrontier.Crypto.LWE.ExtendedLWE` (`FirstErrorless` and the stacked reduction layer).
+machine implementation is claimed in this foundation layer. The `gridLattice` coordinate and
+smoothing-parameter exports are consumed by `CslibFrontier.Crypto.Computational.LWE.ExtendedLWE`
+(and the stacked reduction layer).
 
 ## Main definitions
 
@@ -63,9 +63,6 @@ and `UnitAddCircle` probability-measure exports are consumed by
   `covolume_gridLattice_eq`, `smoothingParameter_gridLattice`,
   `smoothingParameter_gridLattice_le_of_le`: scaling, coordinates, covolume, and monotonicity of
   `gridLattice` smoothing parameters.
-* `Cslib.Crypto.LWE.ModulusSwitch.isProbabilityMeasure_volume_unitAddCircle`, `liftCircle`,
-  `liftCircle_measurable`, `coe_liftCircle`, `liftCircle_map_volume`: canonical representative
-  on `UnitAddCircle` in `(0, 1]` and Haar probability measure.
 * `Cslib.Crypto.LWE.ModulusSwitch.switchLattice_one`, `switchSolutions_nonempty`,
   `card_switchSolutions`, `switchSolutions_one`, `switchCoeffPMF_one`: fiber equicardinality
   and pure modulus-switching (`G = 1`) simplification.
@@ -233,38 +230,6 @@ theorem covolume_gridLattice_eq (k q : ℕ) [NeZero q] :
   rw [gridLattice_eq_smul_intLattice q,
     covolume_smul (intLattice (1 : Matrix (Fin k) (Fin k) ℤ)) (inv_ne_zero hq.ne') volume, hcov1,
     abs_of_pos (inv_pos.mpr hq), mul_one, finrank_euclideanSpace_fin]
-
-/-- The canonical Haar measure `volume` on `UnitAddCircle` is a probability measure. -/
-theorem isProbabilityMeasure_volume_unitAddCircle :
-    IsProbabilityMeasure (volume : Measure UnitAddCircle) := by
-  have _ : Fact ((0 : ℝ) < 1) := ⟨zero_lt_one⟩
-  exact ⟨by simp [AddCircle.measure_univ]⟩
-
-/-- Canonical representative of a `UnitAddCircle` element in `(0, 1]`. -/
-@[expose] noncomputable def liftCircle (c : UnitAddCircle) : ℝ :=
-  (AddCircle.measurableEquivIoc 1 0 c : ℝ)
-
-/-- `liftCircle` is measurable. -/
-theorem liftCircle_measurable : Measurable liftCircle :=
-  measurable_subtypeVal.comp (AddCircle.measurableEquivIoc 1 0).measurable
-
-/-- Coercing `liftCircle c` back into `UnitAddCircle` recovers `c`. -/
-theorem coe_liftCircle (c : UnitAddCircle) : ((liftCircle c : ℝ) : UnitAddCircle) = c :=
-  AddCircle.coe_equivIoc
-
-/-- Pushing `volume` on `UnitAddCircle` forward along `liftCircle` gives `volume` restricted to
-`Set.Ioc 0 1`. -/
-theorem liftCircle_map_volume :
-    Measure.map liftCircle (volume : Measure UnitAddCircle) =
-      volume.restrict (Set.Ioc (0 : ℝ) 1) := by
-  have he : Measure.map (AddCircle.measurableEquivIoc (1 : ℝ) 0)
-      (volume : Measure UnitAddCircle) = Measure.comap Subtype.val volume :=
-    (AddCircle.measurePreserving_equivIoc (1 : ℝ) (a := 0)).map_eq
-  have hcomp : liftCircle = Subtype.val ∘ ⇑(AddCircle.measurableEquivIoc (1 : ℝ) 0) := rfl
-  rw [hcomp, ← Measure.map_map measurable_subtypeVal
-      (AddCircle.measurableEquivIoc 1 0).measurable,
-    he, (MeasurableEmbedding.subtypeVal measurableSet_Ioc).map_comap volume,
-    Subtype.range_coe, zero_add]
 
 /-- The smoothing parameter of `gridLattice n q` scales as `q⁻¹` times that of `ℤⁿ`. -/
 theorem smoothingParameter_gridLattice (q : ℕ) [NeZero q] {ε : ℝ} (hε : 0 < ε) :
