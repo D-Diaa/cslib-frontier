@@ -33,6 +33,8 @@ bounds:
 
 ## Main results
 
+* `Cslib.ForMathlib.ZLattice.pure_tensor_of_evalRank_eq_one`: characterization of evaluation-rank-1
+  lattice tensors as pure tensors `v₀ ⊗ₜ[ℝ] u₀`.
 * `Cslib.ForMathlib.ZLattice.normalizedDet_ge_of_finrank_eq_two`: rank-2 sublattice lower bound
   inside `tensorLattice L₁ L₂`.
 * `Cslib.ForMathlib.ZLattice.mem_tensorLattice_pair_span`: decomposition of elements of
@@ -71,7 +73,9 @@ variable {E₁ E₂ : Type*}
   [NormedAddCommGroup E₁] [InnerProductSpace ℝ E₁] [FiniteDimensional ℝ E₁]
   [NormedAddCommGroup E₂] [InnerProductSpace ℝ E₂] [FiniteDimensional ℝ E₂]
 
-private theorem pure_tensor_of_evalRank_eq_one
+/-- A lattice tensor `w ∈ tensorLattice L₁ L₂` of evaluation rank `1` is a pure tensor
+`v₀ ⊗ₜ[ℝ] u₀` with `0 ≠ v₀ ∈ L₁` and `0 ≠ u₀ ∈ L₂`. -/
+theorem pure_tensor_of_evalRank_eq_one
     (L₁ : Submodule ℤ E₁) (L₂ : Submodule ℤ E₂)
     [DiscreteTopology L₁] [IsZLattice ℝ L₁] [DiscreteTopology L₂]
     {w : E₁ ⊗[ℝ] E₂} (hw : w ∈ tensorLattice L₁ L₂) (hrk : evalRank w = 1) :
