@@ -7,10 +7,13 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
-public import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.ArakelovDiscriminant
-public import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.DobrowolskiVoutier
+public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.Log.Base
 public import Mathlib.NumberTheory.NumberField.CMField
+public import Mathlib.NumberTheory.NumberField.Discriminant.Defs
+public import Mathlib.NumberTheory.NumberField.Units.Regulator
+import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.ArakelovDiscriminant
+import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.DobrowolskiVoutier
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 
 /-!
@@ -37,8 +40,8 @@ absolute discriminant `|discr K|`:
 
 ## References
 
-* [AkhtariVaaler2022] Shabnam Akhtari and Jeffrey D. Vaaler, _Lower bounds for the regulator of
-  number fields_, 2022, `arXiv:2112.15268v2`.
+* [AkhtariVaaler2022] Shabnam Akhtari and Jeffrey D. Vaaler, _Lower Bounds for Regulators of
+  Number Fields in Terms of Their Discriminants_, 2022, `arXiv:2112.15268v2`.
 * [Silverman1984] Joseph H. Silverman, _An inequality relating the regulator and the discriminant
   of a number field_, J. Number Theory 19 (1984), 437–442.
 * [Voutier1996] Paul M. Voutier, _An effective lower bound for the height of algebraic numbers_,
@@ -52,7 +55,8 @@ open scoped NumberField
 
 section SubfieldRanks
 
-/-- Akhtari–Vaaler eq. `(1.2)`: the maximum unit rank `ρ(K)` of a strict subfield `k' ⊊ K`. -/
+/-- Akhtari–Vaaler eq. `(1.2)`: the maximum unit rank `ρ(K)` of a strict subfield `k' ⊊ K`.
+For `K ≃ ℚ` the set of strict subfields is empty, so `sSup ∅ = 0`. -/
 @[expose] public noncomputable def maxSubfieldUnitRank
     (K : Type*) [Field K] [NumberField K] : ℕ :=
   sSup {r : ℕ | ∃ k' : Subfield K, k' ≠ ⊤ ∧ r = Units.rank k'}
@@ -350,7 +354,7 @@ private lemma sum_log_eq_zero_of_sum_logEmbedding_eq_zero {F : Type*} [Field F] 
   · exact hother w' hw'
 
 private lemma adjoin_units_eq_top_of_gt_rho {K : Type*} [Field K] [NumberField K]
-    (_hncm : ¬ IsCMField K) {u : Fin (Units.rank K) → (𝓞 K)ˣ}
+    {u : Fin (Units.rank K) → (𝓞 K)ˣ}
     (hind : LinearIndependent ℝ (fun i => Units.logEmbedding K (Additive.ofMul (u i))))
     {i : Fin (Units.rank K)} (hi : maxSubfieldUnitRank K ≤ i.val) :
     IntermediateField.adjoin ℚ
@@ -546,7 +550,7 @@ private lemma half_prod_units_le {K : Type*} [Field K] [NumberField K]
   field_simp
 
 private lemma akhtariVaaler_high_unit {K : Type*} [Field K] [NumberField K]
-    (hncm : ¬ IsCMField K) {u : Fin (Units.rank K) → (𝓞 K)ˣ}
+    {u : Fin (Units.rank K) → (𝓞 K)ˣ}
     (hind : LinearIndependent ℝ (fun i => Units.logEmbedding K (Additive.ofMul (u i))))
     (hmono : Monotone (fun i => absLogHeight₁ (u i : K)))
     {i : Fin (Units.rank K)} (hi : maxSubfieldUnitRank K ≤ i.val) :
@@ -554,7 +558,7 @@ private lemma akhtariVaaler_high_unit {K : Type*} [Field K] [NumberField K]
         |(NumberField.discr K : ℝ)|) / (4 * (Module.finrank ℚ K : ℝ)) ≤
       (1 / 2 : ℝ) * ((Module.finrank ℚ K : ℝ) * absLogHeight₁ (u i : K)) := by
   set d : ℕ := Module.finrank ℚ K
-  have hgen := adjoin_units_eq_top_of_gt_rho hncm hind hi
+  have hgen := adjoin_units_eq_top_of_gt_rho hind hi
   obtain ⟨N, hN, hNprod, hdiscr_le⟩ := log_abs_discr_tower_le
     (fun j : Fin (i.val + 1) => ((u ⟨j.val, by omega⟩ : (𝓞 K)ˣ) : K)) hgen
   have hsum_le : ∑ j : Fin (i.val + 1),
@@ -625,7 +629,7 @@ public theorem akhtariVaaler_regulator_lower_bound (K : Type*) [Field K] [Number
       ∏ i ∈ sᶜ, ((1 / 2 : ℝ) * ((d : ℝ) * absLogHeight₁ (u i : K))) := by
     rw [← hsc_card, ← Finset.prod_const]
     exact Finset.prod_le_prod₀ (fun _ _ => hhigh_nn) fun i hi =>
-      akhtariVaaler_high_unit hncm hind hmono <| by
+      akhtariVaaler_high_unit hind hmono <| by
         by_contra! hlt
         exact (Finset.mem_compl.mp hi) (Finset.mem_filter.mpr ⟨Finset.mem_univ i, hlt⟩)
   have hcomb : (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
@@ -706,6 +710,20 @@ private lemma av_coeff_ge_inv_pow {r d : ℕ} (hr : r ≤ d - 1) (hd : 1 ≤ d) 
     _ = ((2 * r).choose r : ℝ) * (r.factorial : ℝ) * (r.factorial : ℝ) * (d : ℝ) ^ (d - 1) := by
         ring
 
+private lemma pow_le_voutier_mul_inv_four {d : ℕ} (r ρ : ℕ) {b : ℝ}
+    (hb_pos : 0 < b) (hb1 : b ≤ 1) (hb4 : b ≤ 1 / (4 * (d : ℝ)))
+    (hbv : b ≤ Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ)))
+    (hexp : 3 * ρ + (r - ρ) ≤ 3 * (d - 1)) :
+    b ^ (3 * (d - 1)) ≤
+      (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
+        (1 / (4 * (d : ℝ))) ^ (r - ρ) := by
+  calc
+    b ^ (3 * (d - 1)) ≤ b ^ (3 * ρ + (r - ρ)) := pow_le_pow_of_le_one hb_pos.le hb1 hexp
+    _ = b ^ (3 * ρ) * b ^ (r - ρ) := pow_add _ _ _
+    _ ≤ _ := mul_le_mul (pow_le_pow_left₀ hb_pos.le hbv _)
+        (pow_le_pow_left₀ hb_pos.le hb4 _) (pow_nonneg hb_pos.le _)
+        (pow_nonneg (hb_pos.le.trans hbv) _)
+
 private lemma silverman_const_small_d {d r ρ : ℕ} (hd : 3 ≤ d) (hd4 : d ≤ 4)
     (hr : r ≤ d - 1) (hρ : ρ ≤ r)
     (hstep : 1 / (24 * ((d : ℝ) - 1)) <
@@ -725,19 +743,7 @@ private lemma silverman_const_small_d {d r ρ : ℕ} (hd : 3 ≤ d) (hd4 : d ≤
   have hb4 : (1 / (24 * ((d : ℝ) - 1)) : ℝ) ≤ 1 / (4 * (d : ℝ)) := by
     rw [div_le_div_iff₀ h24_pos h4_pos]
     nlinarith
-  have hexp : 3 * ρ + (r - ρ) ≤ 3 * (d - 1) := by omega
-  have hb_ge : (1 / (24 * ((d : ℝ) - 1))) ^ (3 * (d - 1)) ≤
-      (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
-        (1 / (4 * (d : ℝ))) ^ (r - ρ) := by
-    calc
-      (1 / (24 * ((d : ℝ) - 1))) ^ (3 * (d - 1)) ≤
-          (1 / (24 * ((d : ℝ) - 1))) ^ (3 * ρ + (r - ρ)) :=
-        pow_le_pow_of_le_one hb_pos.le hb1 hexp
-      _ = (1 / (24 * ((d : ℝ) - 1))) ^ (3 * ρ) * (1 / (24 * ((d : ℝ) - 1))) ^ (r - ρ) :=
-        pow_add _ _ _
-      _ ≤ _ := mul_le_mul (pow_le_pow_left₀ hb_pos.le hstep.le _)
-          (pow_le_pow_left₀ hb_pos.le hb4 _) (pow_nonneg hb_pos.le _)
-          (pow_nonneg (lt_trans hb_pos hstep).le _)
+  have hb_ge := pow_le_voutier_mul_inv_four r ρ hb_pos hb1 hb4 hstep.le (by omega)
   have hnum_lt : 1 / ((2 : ℝ) ^ (4 * d ^ 2)) <
       (1 / (24 * ((d : ℝ) - 1))) ^ (3 * (d - 1)) := by
     have hd34 : d = 3 ∨ d = 4 := by omega
@@ -768,17 +774,7 @@ private lemma silverman_const_large_d {d r ρ : ℕ} (hd5 : 5 ≤ d)
   have hb1 : (1 / (32 * (d : ℝ)) : ℝ) ≤ 1 := div_le_one_of_le₀ (by linarith) h32_pos.le
   have hb4 : (1 / (32 * (d : ℝ)) : ℝ) ≤ 1 / (4 * (d : ℝ)) :=
     one_div_le_one_div_of_le (by linarith) (by linarith)
-  have hexp : 3 * ρ + (r - ρ) ≤ 3 * (d - 1) := by omega
-  have hb_ge : (1 / (32 * (d : ℝ))) ^ (3 * (d - 1)) ≤
-      (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
-        (1 / (4 * (d : ℝ))) ^ (r - ρ) := by
-    calc
-      (1 / (32 * (d : ℝ))) ^ (3 * (d - 1)) ≤ (1 / (32 * (d : ℝ))) ^ (3 * ρ + (r - ρ)) :=
-        pow_le_pow_of_le_one hb_pos.le hb1 hexp
-      _ = (1 / (32 * (d : ℝ))) ^ (3 * ρ) * (1 / (32 * (d : ℝ))) ^ (r - ρ) := pow_add _ _ _
-      _ ≤ _ := mul_le_mul (pow_le_pow_left₀ hb_pos.le h32_lt.le _)
-          (pow_le_pow_left₀ hb_pos.le hb4 _) (pow_nonneg hb_pos.le _)
-          (pow_nonneg (lt_trans hb_pos h32_lt).le _)
+  have hb_ge := pow_le_voutier_mul_inv_four r ρ hb_pos hb1 hb4 h32_lt.le (by omega)
   have hcoeff := av_coeff_ge_inv_pow hr (by omega : 1 ≤ d)
   have hcomb_ge : 1 / ((32 : ℝ) ^ (3 * (d - 1)) * (d : ℝ) ^ (4 * (d - 1))) ≤
       ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 *
@@ -863,7 +859,9 @@ private lemma silverman_cm_case {K : Type*} [Field K] [NumberField K]
     (2 : ℝ) ^ (-(4 * (Module.finrank ℚ K : ℤ) ^ 2)) < Units.regulator K := by
   set d : ℕ := Module.finrank ℚ K
   set r : ℕ := Units.rank K
-  have hr_le : r ≤ d - 1 := by have := rank_add_one_le_finrank K; omega
+  have hr_le : r ≤ d - 1 := by
+    have := rank_add_one_le_finrank K
+    omega
   rcases eq_or_lt_of_le hd with hd2 | hd3
   · have hrank0 : r = 0 := by
       have htot := IsTotallyComplex.finrank K
@@ -965,7 +963,9 @@ private lemma silverman_ge_three_nonCM_case {K : Type*} [Field K] [NumberField K
   set r : ℕ := Units.rank K
   set ρ : ℕ := maxSubfieldUnitRank K
   set γ : ℝ := (d : ℝ) ^ (-((d : ℝ) ^ Real.logb 2 (8 * (d : ℝ))))
-  have hr_le : r ≤ d - 1 := by have := rank_add_one_le_finrank K; omega
+  have hr_le : r ≤ d - 1 := by
+    have := rank_add_one_le_finrank K
+    omega
   have hd_pos : (0 : ℝ) < d := by exact_mod_cast (by omega : 0 < d)
   have hd1 : (1 : ℝ) ≤ d := by exact_mod_cast (by omega : 1 ≤ d)
   have hlogb_ge : (1 : ℝ) ≤ Real.logb 2 (8 * (d : ℝ)) := by

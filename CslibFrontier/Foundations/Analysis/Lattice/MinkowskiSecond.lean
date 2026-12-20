@@ -1,21 +1,15 @@
 /-
-Copyright (c) 2026 Cslib Contributors. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: D-Diaa
+Authors: Abdulrahman Diaa
 -/
 module
-
 -- upstream: candidate
+
 public import CslibFrontier.Foundations.Analysis.Lattice.Minimum
 public import Mathlib.Analysis.Normed.Module.Seminorm.Basic
 
 import Mathlib.Analysis.Convex.Measure
-import Mathlib.Analysis.LocallyConvex.Separation
-import Mathlib.MeasureTheory.Constructions.Pi
-import Mathlib.MeasureTheory.Group.GeometryOfNumbers
-import Mathlib.MeasureTheory.Integral.Bochner.ContinuousLinearMap
-import Mathlib.MeasureTheory.Integral.Bochner.Set
-import Mathlib.MeasureTheory.Integral.Prod
 import Mathlib.MeasureTheory.Measure.Haar.Unique
 import Mathlib.Topology.Maps.Proper.CompactlyGenerated
 
@@ -28,14 +22,16 @@ specialization to `ZLattice.successiveMinimum`.
 
 ## Main results
 
+* `Cslib.ForMathlib.ZLattice.measure_le_covolume_of_pairwise_disjoint_vadd`: Blichfeldt's packing
+  bound for a measurable set with pairwise disjoint lattice translates.
 * `Cslib.ForMathlib.Seminorm.successiveMinimum`: the `k`-th successive minimum of a lattice `L`
   with respect to a seminorm `p`.
+* `Cslib.ForMathlib.Seminorm.measure_closedBall_zero_eq_ball`: equality of Haar measures of
+  unit closed and open seminorm balls.
 * `Cslib.ForMathlib.Seminorm.prod_successiveMinimum_mul_volume_le`: Minkowski's second theorem for a
   definite seminorm `p`.
 * `Cslib.ForMathlib.ZLattice.prod_successiveMinimum_mul_volume_closedBall_le`: specialization to
   `Metric.closedBall 0 1` and `ZLattice.successiveMinimum`.
-* `Cslib.ForMathlib.ZLattice.prod_successiveMinimum_mul_volume_ball_le`: specialization to
-  `Metric.ball 0 1`.
 -/
 
 open MeasureTheory MeasureTheory.Measure Bornology Metric Set Filter
@@ -94,16 +90,6 @@ end Centroid
 
 section SeminormEquiv
 
-private lemma seminorm_sum_le {ι E : Type*} [AddCommGroup E] [Module ℝ E]
-    (p : Seminorm ℝ E) (s : Finset ι) (f : ι → E) :
-    p (∑ i ∈ s, f i) ≤ ∑ i ∈ s, p (f i) := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simp
-  | @insert a s ha ih =>
-    rw [Finset.sum_insert ha, Finset.sum_insert ha]
-    exact (map_add_le_add p _ _).trans (add_le_add le_rfl ih)
-
 private lemma seminorm_le_const_mul_norm {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     [FiniteDimensional ℝ E] (p : Seminorm ℝ E) :
     ∃ C : ℝ, 0 < C ∧ ∀ x : E, p x ≤ C * ‖x‖ := by
@@ -117,7 +103,7 @@ private lemma seminorm_le_const_mul_norm {E : Type*} [NormedAddCommGroup E] [Nor
   have hx : ∑ i, b.coord i x • b i = x := by
     simpa only [Module.Basis.coord_apply] using b.sum_repr x
   calc p x = p (∑ i, b.coord i x • b i) := by rw [hx]
-    _ ≤ ∑ i, p (b.coord i x • b i) := seminorm_sum_le p _ _
+    _ ≤ ∑ i, p (b.coord i x • b i) := Finset.map_sum_le_sum p _ _
     _ = ∑ i, ‖b.coord i x‖ * p (b i) := by
         refine Finset.sum_congr rfl fun i _ => ?_
         rw [map_smul_eq_mul, Real.norm_eq_abs]
@@ -197,32 +183,6 @@ private lemma seminorm_ball_isBounded {E : Type*} [NormedAddCommGroup E] [Normed
   rw [mem_closedBall_zero_iff, le_div_iff₀ hc_pos, mul_comm]
   exact (hc x).trans hx
 
-private lemma seminorm_lt_convex {E : Type*} [AddCommGroup E] [Module ℝ E]
-    (p : Seminorm ℝ E) (r : ℝ) : Convex ℝ {x : E | p x < r} := by
-  intro x hx y hy a b ha hb hab
-  simp only [Set.mem_ofPred_eq] at hx hy ⊢
-  calc p (a • x + b • y) ≤ p (a • x) + p (b • y) := map_add_le_add p _ _
-    _ = a * p x + b * p y := by
-        rw [map_smul_eq_mul, map_smul_eq_mul, Real.norm_of_nonneg ha, Real.norm_of_nonneg hb]
-    _ < a * r + b * r := by
-        rcases eq_or_lt_of_le ha with rfl | ha'
-        · rw [zero_add] at hab; subst hab; simpa using hy
-        · rcases eq_or_lt_of_le hb with rfl | hb'
-          · rw [add_zero] at hab; subst hab; simpa using hx
-          · exact add_lt_add (mul_lt_mul_of_pos_left hx ha') (mul_lt_mul_of_pos_left hy hb')
-    _ = r := by rw [← add_mul, hab, one_mul]
-
-private lemma seminorm_le_convex {E : Type*} [AddCommGroup E] [Module ℝ E]
-    (p : Seminorm ℝ E) (r : ℝ) : Convex ℝ {x : E | p x ≤ r} := by
-  intro x hx y hy a b ha hb hab
-  simp only [Set.mem_ofPred_eq] at hx hy ⊢
-  calc p (a • x + b • y) ≤ p (a • x) + p (b • y) := map_add_le_add p _ _
-    _ = a * p x + b * p y := by
-        rw [map_smul_eq_mul, map_smul_eq_mul, Real.norm_of_nonneg ha, Real.norm_of_nonneg hb]
-    _ ≤ a * r + b * r :=
-        add_le_add (mul_le_mul_of_nonneg_left hx ha) (mul_le_mul_of_nonneg_left hy hb)
-    _ = r := by rw [← add_mul, hab, one_mul]
-
 end SeminormEquiv
 
 section SuccessiveMinimum
@@ -239,32 +199,19 @@ private lemma exists_min_outside_span {E : Type*} [NormedAddCommGroup E] [Normed
     (hk : k < Module.finrank ℝ E) (v : Fin k → E) (hv : LinearIndependent ℝ v) :
     ∃ u ∈ L, u ∉ Submodule.span ℝ (Set.range v) ∧
       ∀ w ∈ L, w ∉ Submodule.span ℝ (Set.range v) → p u ≤ p w := by
-  let W := Submodule.span ℝ (Set.range v)
-  have hW_ne : W ≠ ⊤ := by
-    intro htop
-    have hdim : Module.finrank ℝ W = k := by simp [W, finrank_span_eq_card hv]
-    rw [htop, finrank_top] at hdim
-    omega
-  have hne : ∃ w₀ ∈ L, w₀ ∉ W := by
+  have ⟨w₀, hw₀L, hw₀W⟩ : ∃ w₀ ∈ L, w₀ ∉ Submodule.span ℝ (Set.range v) := by
     by_contra hall
     push Not at hall
-    have hle : Submodule.span ℝ (L : Set E) ≤ W := Submodule.span_le.mpr hall
-    rw [IsZLattice.span_top (K := ℝ) (L := L)] at hle
-    exact hW_ne (top_le_iff.mp hle)
-  obtain ⟨w₀, hw₀L, hw₀W⟩ := hne
-  classical
-  let S : Finset E := (finite_lattice_seminorm_le hp L (p w₀)).toFinset.filter (· ∉ W)
-  have hw₀S : w₀ ∈ S := by
-    rw [Finset.mem_filter, Set.Finite.mem_toFinset, Set.mem_ofPred_eq]
-    exact ⟨⟨hw₀L, le_rfl⟩, hw₀W⟩
-  obtain ⟨u, huS, hu_min⟩ := S.exists_min_image p ⟨w₀, hw₀S⟩
-  rw [Finset.mem_filter, Set.Finite.mem_toFinset, Set.mem_ofPred_eq] at huS
-  refine ⟨u, huS.1.1, huS.2, fun w hwL hwW => ?_⟩
-  by_cases hpw : p w ≤ p w₀
-  · apply hu_min
-    rw [Finset.mem_filter, Set.Finite.mem_toFinset, Set.mem_ofPred_eq]
-    exact ⟨⟨hwL, hpw⟩, hwW⟩
-  · exact (hu_min w₀ hw₀S).trans (le_of_not_ge hpw)
+    have hdim := finrank_span_eq_card hv
+    have htop : Submodule.span ℝ (Set.range v) = ⊤ :=
+      top_le_iff.mp ((IsZLattice.span_top (K := ℝ) (L := L)) ▸ Submodule.span_le.mpr hall)
+    rw [htop, finrank_top, Fintype.card_fin] at hdim
+    omega
+  obtain ⟨u, ⟨⟨huL, hu₀⟩, huW⟩, hu_min⟩ := Set.exists_min_image
+    {w | (w ∈ L ∧ p w ≤ p w₀) ∧ w ∉ Submodule.span ℝ (Set.range v)} p
+    ((finite_lattice_seminorm_le hp L (p w₀)).subset fun _ h => h.1) ⟨w₀, ⟨hw₀L, le_rfl⟩, hw₀W⟩
+  exact ⟨u, huL, huW, fun w hwL hwW => (le_or_gt (p w) (p w₀)).elim
+    (fun h => hu_min w ⟨⟨hwL, h⟩, hwW⟩) fun h => hu₀.trans h.le⟩
 
 private lemma min_outside_span_eq_successiveMinimum {E : Type*} [NormedAddCommGroup E]
     [NormedSpace ℝ E] [FiniteDimensional ℝ E] {p : Seminorm ℝ E}
@@ -274,33 +221,31 @@ private lemma min_outside_span_eq_successiveMinimum {E : Type*} [NormedAddCommGr
     (hmin : ∀ w ∈ L, w ∉ Submodule.span ℝ (Set.range v) → p u ≤ p w)
     (hle : ∀ i : Fin k, p (v i) ≤ p u) :
     p u = Cslib.ForMathlib.Seminorm.successiveMinimum p L (k + 1) := by
-  let W := Submodule.span ℝ (Set.range v)
-  have hfinW : Module.finrank ℝ W = k := by simp [W, finrank_span_eq_card hv]
-  let v' : Fin (k + 1) → E := Fin.snoc v u
-  have hv' : LinearIndependent ℝ v' :=
-    linearIndependent_finSnoc.mpr ⟨hv, huW⟩
-  have hv'sub : Set.range v' ⊆ {w : E | w ∈ L ∧ p w ≤ p u} := by
-    rintro _ ⟨i, rfl⟩
-    refine Fin.lastCases (motive := fun i => v' i ∈ L ∧ p (v' i) ≤ p u)
-      ⟨by simpa only [v', Fin.snoc_last] using huL, by simp [v']⟩ (fun j => ?_) i
-    simpa only [v', Fin.snoc_castSucc] using ⟨hvL j, hle j⟩
+  have hv'sub : Set.range (Fin.snoc v u) ⊆ {w : E | w ∈ L ∧ p w ≤ p u} :=
+    Set.range_subset_iff.mpr fun i =>
+      Fin.lastCases ⟨by simpa using huL, by simp⟩ (fun j => by simpa using ⟨hvL j, hle j⟩) i
   have hmem : p u ∈ {r : ℝ | 0 ≤ r ∧
-      k + 1 ≤ Module.finrank ℝ ↥(Submodule.span ℝ {w : E | w ∈ L ∧ p w ≤ r})} := by
-    refine ⟨apply_nonneg p u, ?_⟩
-    have hcard : k + 1 = Module.finrank ℝ ↥(Submodule.span ℝ (Set.range v')) := by
-      rw [finrank_span_eq_card hv', Fintype.card_fin]
-    rw [hcard]
-    exact Submodule.finrank_mono (Submodule.span_mono hv'sub)
-  refine le_antisymm (le_csInf ⟨p u, hmem⟩ fun r ⟨_, hr⟩ => ?_)
+      k + 1 ≤ Module.finrank ℝ ↥(Submodule.span ℝ {w : E | w ∈ L ∧ p w ≤ r})} :=
+    ⟨apply_nonneg p u, ((finrank_span_eq_card (linearIndependent_finSnoc.mpr ⟨hv, huW⟩)).trans
+      (Fintype.card_fin _)).symm.le.trans (Submodule.finrank_mono (Submodule.span_mono hv'sub))⟩
+  refine le_antisymm (le_csInf ⟨p u, hmem⟩ fun r ⟨_, hr⟩ => not_lt.mp fun hru => ?_)
     (csInf_le ⟨0, fun _ ⟨hr, _⟩ => hr⟩ hmem)
-  have hnot : ¬ {w : E | w ∈ L ∧ p w ≤ r} ⊆ W := by
-    intro hsub
-    have hdim := Submodule.finrank_mono (Submodule.span_le.mpr hsub)
-    rw [hfinW] at hdim
-    omega
-  rw [Set.not_subset] at hnot
-  obtain ⟨w, ⟨hwL, hwr⟩, hwW⟩ := hnot
-  exact (hmin w hwL hwW).trans hwr
+  have hsub : {w : E | w ∈ L ∧ p w ≤ r} ⊆ Submodule.span ℝ (Set.range v) := fun w ⟨hwL, hwr⟩ =>
+    not_not.mp fun hwW => (hmin w hwL hwW).not_gt (hwr.trans_lt hru)
+  have hdim := Submodule.finrank_mono (Submodule.span_le.mpr hsub)
+  rw [finrank_span_eq_card hv, Fintype.card_fin] at hdim
+  omega
+
+private lemma range_snoc_lt {E : Type*} {k m : ℕ} (hm : m ≤ k) (v : Fin k → E) (u : E) :
+    (Set.range fun j : Fin m =>
+        Fin.snoc (α := fun _ => E) v u ⟨j.val, j.isLt.trans_le (hm.trans k.le_succ)⟩) =
+      Set.range fun j : Fin m => v ⟨j.val, j.isLt.trans_le hm⟩ := by
+  ext y
+  refine exists_congr fun j => ?_
+  dsimp only
+  have hj : (⟨j.val, j.isLt.trans_le (hm.trans k.le_succ)⟩ : Fin (k + 1)) =
+      (⟨j.val, j.isLt.trans_le hm⟩ : Fin k).castSucc := rfl
+  rw [hj, Fin.snoc_castSucc (α := fun _ => E)]
 
 private lemma exists_filtrationBasis_aux {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     [FiniteDimensional ℝ E] {p : Seminorm ℝ E} (hp : ∀ x : E, p x = 0 → x = 0)
@@ -318,79 +263,36 @@ private lemma exists_filtrationBasis_aux {E : Type*} [NormedAddCommGroup E] [Nor
     obtain ⟨v, hv, hvL, hv_eq, hv_pos, hv_mono, hv_filt⟩ :=
       exists_filtrationBasis_aux hp L k (Nat.le_of_succ_le hk)
     obtain ⟨u, huL, huW, hmin⟩ := exists_min_outside_span hp L hk v hv
-    have hle_prev : ∀ i : Fin k, p (v i) ≤ p u := by
-      intro i
+    have hle_prev : ∀ i : Fin k, p (v i) ≤ p u := fun i => by
       by_contra hlt
-      push Not at hlt
-      have hu_in := hv_filt i u huL hlt
-      have hsub : Submodule.span ℝ (Set.range fun j : Fin i.val =>
-          v ⟨j.val, j.isLt.trans i.isLt⟩) ≤ Submodule.span ℝ (Set.range v) :=
-        Submodule.span_mono (Set.range_subset_iff.mpr fun j => Set.mem_range_self _)
-      exact huW (hsub hu_in)
-    have hu_eq : p u = Cslib.ForMathlib.Seminorm.successiveMinimum p L (k + 1) :=
-      min_outside_span_eq_successiveMinimum L v hv hvL huL huW hmin hle_prev
-    have hu_ne : u ≠ 0 := fun h0 => huW (h0 ▸ Submodule.zero_mem _)
+      exact huW (Submodule.span_mono (Set.range_subset_iff.mpr fun j => Set.mem_range_self _)
+        (hv_filt i u huL (not_le.mp hlt)))
+    have hu_eq := min_outside_span_eq_successiveMinimum L v hv hvL huL huW hmin hle_prev
     have hu_pos : 0 < p u :=
-      lt_of_le_of_ne (apply_nonneg p u) (Ne.symm (fun h => hu_ne (hp u h)))
+      lt_of_le_of_ne (apply_nonneg p u) fun h => huW (hp u h.symm ▸ Submodule.zero_mem _)
     let v' : Fin (k + 1) → E := Fin.snoc v u
-    refine ⟨v', linearIndependent_finSnoc.mpr ⟨hv, huW⟩, ?_, ?_, ?_, ?_, ?_⟩
-    · intro i
-      refine Fin.lastCases (motive := fun i => v' i ∈ L)
-        (by simpa only [v', Fin.snoc_last] using huL) (fun j => ?_) i
-      simpa only [v', Fin.snoc_castSucc] using hvL j
-    · intro i
-      refine Fin.lastCases
-        (motive := fun i =>
-          p (v' i) = Cslib.ForMathlib.Seminorm.successiveMinimum p L (i.val + 1))
-        ?_ (fun j => ?_) i
-      · simpa only [v', Fin.snoc_last, Fin.val_last] using hu_eq
-      · simpa only [v', Fin.snoc_castSucc, Fin.val_castSucc] using hv_eq j
-    · intro i
-      refine Fin.lastCases (motive := fun i => 0 < p (v' i)) ?_ (fun j => ?_) i
-      · simpa only [v', Fin.snoc_last] using hu_pos
-      · simpa only [v', Fin.snoc_castSucc] using hv_pos j
-    · intro a b hab
-      refine Fin.lastCases (motive := fun a => ∀ b, a ≤ b → p (v' a) ≤ p (v' b))
-        (fun b hb => ?_) (fun a' b hab' => ?_) a b hab
-      · have hb' : b = Fin.last k := Fin.eq_last_of_not_lt (fun h => hb.not_gt h)
-        subst hb'; rfl
-      · refine Fin.lastCases (motive := fun b => a'.castSucc ≤ b → p (v' a'.castSucc) ≤ p (v' b))
-          (fun _ => ?_) (fun b' hab'' => ?_) b hab'
-        · simpa only [v', Fin.snoc_castSucc, Fin.snoc_last] using hle_prev a'
-        · simpa only [v', Fin.snoc_castSucc] using hv_mono (Fin.castSucc_le_castSucc_iff.mp hab'')
-    · intro i
-      refine Fin.lastCases (motive := fun i => ∀ w ∈ L, p w < p (v' i) →
-          w ∈ Submodule.span ℝ (Set.range fun j : Fin i.val => v' ⟨j.val, j.isLt.trans i.isLt⟩))
-        (fun w hwL hpw => ?_) (fun i' w hwL hpw => ?_) i
-      · have hpw' : p w < p u := by simpa only [v', Fin.snoc_last] using hpw
-        have hwW : w ∈ Submodule.span ℝ (Set.range v) := by
-          by_contra hw_not
-          exact hpw'.not_ge (hmin w hwL hw_not)
-        have hsub : Set.range v = Set.range fun j : Fin (Fin.last k).val =>
-            v' ⟨j.val, j.isLt.trans (Fin.last k).isLt⟩ := by
-          ext y
-          simp only [Set.mem_range]
-          constructor
-          · rintro ⟨j, rfl⟩
-            exact ⟨⟨j.val, j.isLt⟩, Fin.snoc_castSucc (α := fun _ => E) u v j⟩
-          · rintro ⟨j, rfl⟩
-            exact ⟨⟨j.val, j.isLt⟩, (Fin.snoc_castSucc (α := fun _ => E) u v ⟨j.val, j.isLt⟩).symm⟩
-        rwa [← hsub]
-      · have hpw' : p w < p (v i') := by simpa only [v', Fin.snoc_castSucc] using hpw
-        have hmem := hv_filt i' w hwL hpw'
-        have hsub : (Set.range fun j : Fin i'.val => v ⟨j.val, j.isLt.trans i'.isLt⟩) =
-            (Set.range fun j : Fin i'.castSucc.val =>
-              v' ⟨j.val, j.isLt.trans i'.castSucc.isLt⟩) := by
-          ext y
-          simp only [Set.mem_range]
-          constructor
-          · rintro ⟨j, rfl⟩
-            exact ⟨⟨j.val, j.isLt⟩,
-              Fin.snoc_castSucc (α := fun _ => E) u v ⟨j.val, j.isLt.trans i'.isLt⟩⟩
-          · rintro ⟨j, rfl⟩
-            exact ⟨⟨j.val, j.isLt⟩,
-              (Fin.snoc_castSucc (α := fun _ => E) u v ⟨j.val, j.isLt.trans i'.isLt⟩).symm⟩
-        simpa only [← hsub] using hmem
+    refine ⟨v', linearIndependent_finSnoc.mpr ⟨hv, huW⟩,
+      Fin.lastCases (by simpa [v'] using huL) (fun j => by simpa [v'] using hvL j),
+      Fin.lastCases (by simpa [v'] using hu_eq) (fun j => by simpa [v'] using hv_eq j),
+      Fin.lastCases (by simpa [v'] using hu_pos) (fun j => by simpa [v'] using hv_pos j),
+      fun a b hab => ?_, fun i w hwL hpw => ?_⟩
+    · refine Fin.lastCases (fun b hb => ?_) (fun a' b hab' => ?_) a b hab
+      · rw [Fin.eq_last_of_not_lt fun h => hb.not_gt h]
+      · exact Fin.lastCases (fun _ => by simpa [v'] using hle_prev a')
+          (fun b' h => by simpa [v'] using hv_mono (Fin.castSucc_le_castSucc_iff.mp h)) b hab'
+    · refine Fin.lastCases (fun hpw => ?_) (fun i' hpw => ?_) i hpw
+      · have hw_s : w ∈ Submodule.span ℝ (Set.range v) := by
+          by_contra hnot
+          exact (by simpa [v'] using hpw : p w < p u).not_ge (hmin w hwL hnot)
+        change w ∈ Submodule.span ℝ (Set.range fun j : Fin k =>
+          Fin.snoc (α := fun _ => E) v u ⟨j.val, j.isLt.trans_le (le_rfl.trans k.le_succ)⟩)
+        rw [range_snoc_lt le_rfl v u]
+        simpa only [Fin.eta] using hw_s
+      · have hpw' : p w < p (v i') := by simpa [v'] using hpw
+        change w ∈ Submodule.span ℝ (Set.range fun j : Fin i'.val =>
+          Fin.snoc (α := fun _ => E) v u ⟨j.val, j.isLt.trans_le (i'.isLt.le.trans k.le_succ)⟩)
+        rw [range_snoc_lt i'.isLt.le v u]
+        exact hv_filt i' w hwL hpw'
 
 end SuccessiveMinimum
 
@@ -506,6 +408,16 @@ private lemma volume_eq_lintegral_sliceFiber {n k : ℕ} {S : Set (Fin n → ℝ
   rw [heq, Measure.prod_apply_symm (hS.preimage (sliceEquiv n k).symm.measurable)]
   rfl
 
+private lemma sliceFiber_compressStep_eq_empty {n k : ℕ} {r : ℝ} {U : Set (Fin n → ℝ)}
+    {z : {j : Fin n // ¬ j.val < k} → ℝ} (hz : volume (sliceFiber n k U z) = 0) :
+    sliceFiber n k (compressStep n k r U) z = ∅ := by
+  ext x
+  simp only [sliceFiber, compressStep, (sliceEquiv n k).apply_symm_apply, Set.mem_ofPred_eq,
+    Set.mem_empty_iff_false, iff_false, not_and]
+  intro hpos
+  rw [show {x | (sliceEquiv n k).symm (x, z) ∈ U} = sliceFiber n k U z from rfl, hz] at hpos
+  exact absurd hpos (lt_irrefl 0)
+
 private lemma compressStep_volume {n k : ℕ} (hk : k ≤ n) {r : ℝ} (hr : 0 < r)
     {U : Set (Fin n → ℝ)} (hU : MeasurableSet U) :
     volume (compressStep n k r U) = ENNReal.ofReal (r ^ k) * volume U := by
@@ -514,46 +426,26 @@ private lemma compressStep_volume {n k : ℕ} (hk : k ≤ n) {r : ℝ} (hr : 0 <
     ← lintegral_const_mul' (ENNReal.ofReal (r ^ k)) _ ENNReal.ofReal_ne_top]
   · refine lintegral_congr fun z => ?_
     by_cases hz : volume (sliceFiber n k U z) = 0
-    · have hempty : sliceFiber n k (compressStep n k r U) z = ∅ := by
-        ext x
-        have hsimp : (sliceEquiv n k) ((sliceEquiv n k).symm (x, z)) = (x, z) :=
-          (sliceEquiv n k).apply_symm_apply (x, z)
-        simp only [sliceFiber, compressStep, hsimp, Set.mem_ofPred_eq, Set.mem_empty_iff_false,
-          iff_false, not_and]
-        intro hpos
-        exact (hz ▸ hpos).false.elim
-      rw [hempty, measure_empty, hz, mul_zero]
-    · have hpos : 0 < volume (sliceFiber n k U z) := pos_iff_ne_zero.mpr hz
-      set c := sliceCentroid n k U z
+    · rw [sliceFiber_compressStep_eq_empty hz, measure_empty, hz, mul_zero]
+    · set c := sliceCentroid n k U z
       have hset : sliceFiber n k (compressStep n k r U) z =
           (c +ᵥ ·) '' ((r • ·) '' ((-c +ᵥ ·) '' sliceFiber n k U z)) := by
         ext x
-        have hsimp : (sliceEquiv n k) ((sliceEquiv n k).symm (x, z)) = (x, z) :=
-          (sliceEquiv n k).apply_symm_apply (x, z)
-        simp only [sliceFiber, compressStep, hsimp, Set.mem_ofPred_eq, Set.mem_image, vadd_eq_add]
-        constructor
-        · rintro ⟨_, hx⟩
-          refine ⟨r • (-c + (c + r⁻¹ • (x - c))), ⟨-c + (c + r⁻¹ • (x - c)),
-            ⟨c + r⁻¹ • (x - c), hx, rfl⟩, rfl⟩, ?_⟩
-          have h1 : -c + (c + r⁻¹ • (x - c)) = r⁻¹ • (x - c) := by abel
-          rw [h1, smul_smul, mul_inv_cancel₀ hr.ne', one_smul]
-          abel
-        · rintro ⟨_, ⟨_, ⟨w, hw, rfl⟩, rfl⟩, rfl⟩
-          refine ⟨hpos, ?_⟩
-          have h1 : c + r • (-c + w) - c = r • (w - c) := by module
-          rw [h1, smul_smul, inv_mul_cancel₀ hr.ne', one_smul]
-          have h2 : c + (w - c) = w := by abel
-          change (sliceEquiv n k).symm (c + (w - c), z) ∈ U
-          rw [h2]
-          exact hw
+        simp only [sliceFiber, compressStep, (sliceEquiv n k).apply_symm_apply, Set.mem_ofPred_eq,
+          Set.mem_image, vadd_eq_add]
+        refine ⟨fun ⟨_, hx⟩ => ⟨_, ⟨_, ⟨_, hx, rfl⟩, rfl⟩, by
+            dsimp only [c]; rw [neg_add_cancel_left, smul_smul, mul_inv_cancel₀ hr.ne', one_smul]
+            abel⟩,
+          fun ⟨_, ⟨_, ⟨w, hw, rfl⟩, rfl⟩, h⟩ => ⟨pos_iff_ne_zero.mpr hz, h ▸ by
+            change (sliceEquiv n k).symm (c + r⁻¹ • (c + r • (-c + w) - c), z) ∈ U
+            rwa [add_sub_cancel_left, smul_smul, inv_mul_cancel₀ hr.ne', one_smul,
+              add_neg_cancel_left]⟩⟩
+      have hcard : Fintype.card {x : Fin n // x.val < k} = k := by
+        rw [Fintype.card_congr (⟨fun a => ⟨a.val.val, a.property⟩,
+          fun i => ⟨⟨i.val, i.isLt.trans_le hk⟩, i.isLt⟩, fun _ => rfl, fun _ => rfl⟩ :
+            {x : Fin n // x.val < k} ≃ Fin k), Fintype.card_fin]
       rw [hset, Set.image_vadd, measure_vadd, Set.image_smul, Measure.addHaar_smul,
-        Set.image_vadd, measure_vadd, Module.finrank_pi, Fintype.card_subtype]
-      have hcard : (Finset.univ.filter fun x : Fin n => x.val < k).card = k := by
-        have heq : {x : Fin n // x.val < k} ≃ Fin k :=
-          ⟨fun a => ⟨a.val.val, a.property⟩, fun i => ⟨⟨i.val, i.isLt.trans_le hk⟩, i.isLt⟩,
-            fun _ => rfl, fun _ => rfl⟩
-        rw [← Fintype.card_subtype, Fintype.card_congr heq, Fintype.card_fin]
-      rw [hcard, abs_of_pos (pow_pos hr k)]
+        Set.image_vadd, measure_vadd, Module.finrank_pi, hcard, abs_of_pos (pow_pos hr k)]
 
 private lemma compressStep_subset {n k : ℕ} {r : ℝ} (hr0 : 0 < r) (hr1 : r ≤ 1)
     {U : Set (Fin n → ℝ)} (hU_bdd : IsBounded U)
@@ -582,15 +474,8 @@ private lemma compressStep_convex_fiber {n k : ℕ} {r : ℝ} {U : Set (Fin n �
     ∀ z, Convex ℝ (sliceFiber n k (compressStep n k r U) z) := by
   intro z
   by_cases hz : volume (sliceFiber n k U z) = 0
-  · have hempty : sliceFiber n k (compressStep n k r U) z = ∅ := by
-      ext x
-      have hsimp : (sliceEquiv n k) ((sliceEquiv n k).symm (x, z)) = (x, z) :=
-        (sliceEquiv n k).apply_symm_apply (x, z)
-      simp only [sliceFiber, compressStep, hsimp, Set.mem_ofPred_eq, Set.mem_empty_iff_false,
-        iff_false, not_and]
-      intro hpos
-      exact (hz ▸ hpos).false.elim
-    rw [hempty]; exact convex_empty
+  · rw [sliceFiber_compressStep_eq_empty hz]
+    exact convex_empty
   · have hpos : 0 < volume (sliceFiber n k U z) := pos_iff_ne_zero.mpr hz
     intro x₁ hx₁ x₂ hx₂ a b ha hb hab
     have hsimp1 : (sliceEquiv n k) ((sliceEquiv n k).symm (x₁, z)) = (x₁, z) :=
@@ -654,28 +539,17 @@ private lemma compressStep_diff {n k : ℕ} {r : ℝ} (hr : r ≠ 0) {U : Set (F
     {y₁ y₂ : Fin n → ℝ} (hy₁ : y₁ ∈ compressStep n k r U) (hy₂ : y₂ ∈ compressStep n k r U)
     (hagree : ∀ j : Fin n, k ≤ j.val → y₁ j = y₂ j) :
     ∃ u₁ ∈ U, ∃ u₂ ∈ U, (∀ j : Fin n, k ≤ j.val → u₁ j = u₂ j) ∧ y₁ - y₂ = r • (u₁ - u₂) := by
-  have hz : (sliceEquiv n k y₁).2 = (sliceEquiv n k y₂).2 := by
-    ext j
-    exact hagree j.val (Nat.le_of_not_lt j.property)
-  set z := (sliceEquiv n k y₁).2
-  set c := sliceCentroid n k U z
-  let u₁ := (sliceEquiv n k).symm (c + r⁻¹ • ((sliceEquiv n k y₁).1 - c), z)
-  let u₂ := (sliceEquiv n k).symm (c + r⁻¹ • ((sliceEquiv n k y₂).1 - c), z)
-  refine ⟨u₁, hy₁.2, u₂, ?_, ?_, ?_⟩
-  · have h2 := hy₂.2
-    simpa only [z, ← hz] using h2
-  · intro j hj
-    have hnj : ¬ j.val < k := Nat.not_lt.mpr hj
-    simp [u₁, u₂, sliceEquiv_symm_apply, hnj]
-  · ext j
-    simp only [u₁, u₂, Pi.sub_apply, Pi.smul_apply, smul_eq_mul, sliceEquiv_symm_apply]
-    by_cases hj : j.val < k
-    · simp only [hj, dite_true, Pi.add_apply, Pi.smul_apply, Pi.sub_apply, smul_eq_mul,
-        sliceEquiv_fst_apply]
-      field_simp [hr]
-      ring
-    · have h0 : y₁ j - y₂ j = 0 := sub_eq_zero.mpr (hagree j (Nat.le_of_not_lt hj))
-      simp [hj, h0]
+  have hz : (sliceEquiv n k y₁).2 = (sliceEquiv n k y₂).2 :=
+    funext fun j => hagree j.val (Nat.le_of_not_lt j.property)
+  set c := sliceCentroid n k U (sliceEquiv n k y₁).2
+  refine ⟨_, hy₁.2, _, by simpa [c, ← hz] using hy₂.2,
+    fun j hj => by simp [sliceEquiv_symm_apply, Nat.not_lt.mpr hj], funext fun j => ?_⟩
+  by_cases hj : j.val < k
+  · simp only [sliceEquiv_symm_apply, sliceEquiv_fst_apply, hj, dite_true, Pi.add_apply,
+      Pi.smul_apply, Pi.sub_apply, smul_eq_mul]
+    field_simp [hr]
+    ring
+  · simp [sliceEquiv_symm_apply, hj, sub_eq_zero.mpr (hagree j (Nat.le_of_not_lt hj))]
 
 private noncomputable def compressChain (n : ℕ) (lam : Fin n → ℝ) (U₀ : Set (Fin n → ℝ)) :
     ℕ → Set (Fin n → ℝ)
@@ -704,7 +578,10 @@ private lemma compressChain_props {n : ℕ} (hn : 0 < n) {p' : Seminorm ℝ (Fin
     · intro z x₁ hx₁ x₂ hx₂ a b ha hb hab
       change (sliceEquiv n (n - 0)).symm (a • x₁ + b • x₂, z) ∈ U₀
       rw [sliceEquiv_symm_combine a b hab]
-      exact seminorm_lt_convex p' _ hx₁ hx₂ ha hb hab
+      have hconv : Convex ℝ {y : Fin n → ℝ | p' y < lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ / 2} := by
+        simpa only [Seminorm.ball, sub_zero] using
+          p'.convex_ball 0 (lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ / 2)
+      exact hconv hx₁ hx₂ ha hb hab
   | succ d ih =>
     obtain ⟨hm, hbdd, hconv⟩ := ih (Nat.lt_of_succ_lt hd)
     simp only [compressChain, hd, ↓reduceDIte]
@@ -755,28 +632,19 @@ private lemma compressChain_diff {n : ℕ} (hn : 0 < n) {p' : Seminorm ℝ (Fin 
   | zero =>
     intro y₁ y₂ hy₁ hy₂ _
     simp only [compressChain, U₀, Set.mem_ofPred_eq] at hy₁ hy₂
-    have htri : p' (y₁ - y₂) ≤ p' y₁ + p' y₂ := by
-      simpa only [sub_eq_add_neg, map_neg_eq_map] using map_add_le_add p' y₁ (-y₂)
-    calc p' (y₁ - y₂) ≤ p' y₁ + p' y₂ := htri
-      _ < lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ / 2 + lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ / 2 :=
-          add_lt_add hy₁ hy₂
-      _ = lam ⟨n - 0 - 1, by omega⟩ := by
-          have hidx : lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ = lam ⟨n - 0 - 1, by omega⟩ :=
-            congrArg lam (Fin.ext rfl)
-          rw [← hidx]; ring_nf
+    exact (map_sub_le_add p' y₁ y₂).trans_lt ((add_lt_add hy₁ hy₂).trans_eq (add_halves _))
   | succ d ih =>
     intro y₁ y₂ hy₁ hy₂ hagree
-    simp only [compressChain, hd, ↓reduceDIte] at hy₁ hy₂
-    set r := lam ⟨n - (d + 1) - 1, by omega⟩ / lam ⟨n - (d + 1), by omega⟩
-    have hr0 : 0 < r := div_pos (hlam_pos _) (hlam_pos _)
-    obtain ⟨u₁, hu₁, u₂, hu₂, huagree, hdiff⟩ := compressStep_diff hr0.ne' hy₁ hy₂ hagree
+    have hr0 : 0 < lam ⟨n - (d + 1) - 1, by omega⟩ / lam ⟨n - (d + 1), by omega⟩ :=
+      div_pos (hlam_pos _) (hlam_pos _)
+    obtain ⟨u₁, hu₁, u₂, hu₂, huagree, hdiff⟩ := compressStep_diff hr0.ne'
+      (by simpa only [compressChain, hd, ↓reduceDIte] using hy₁)
+      (by simpa only [compressChain, hd, ↓reduceDIte] using hy₂) hagree
     have hlt := ih (Nat.lt_of_succ_lt hd) hu₁ hu₂ fun j hj => huagree j (by omega)
-    have heq_idx : (⟨n - d - 1, by omega⟩ : Fin n) = ⟨n - (d + 1), by omega⟩ :=
-      Fin.ext (by dsimp; omega)
-    rw [heq_idx] at hlt
+    rw [show (⟨n - d - 1, by omega⟩ : Fin n) = ⟨n - (d + 1), by omega⟩ from
+      Fin.ext (by dsimp; omega)] at hlt
     rw [hdiff, map_smul_eq_mul, Real.norm_of_nonneg hr0.le]
-    calc r * p' (u₁ - u₂) < r * lam ⟨n - (d + 1), by omega⟩ := mul_lt_mul_of_pos_left hlt hr0
-      _ = lam ⟨n - (d + 1) - 1, by omega⟩ := div_mul_cancel₀ _ (hlam_pos _).ne'
+    exact (mul_lt_mul_of_pos_left hlt hr0).trans_eq (div_mul_cancel₀ _ (hlam_pos _).ne')
 
 private lemma compressChain_volume {n : ℕ} (hn : 0 < n) {p' : Seminorm ℝ (Fin n → ℝ)}
     (hp' : ∀ y, p' y = 0 → y = 0) {lam : Fin n → ℝ} (hlam_pos : ∀ i, 0 < lam i)
@@ -788,28 +656,22 @@ private lemma compressChain_volume {n : ℕ} (hn : 0 < n) {p' : Seminorm ℝ (Fi
   intro U₀
   induction d with
   | zero =>
-    have hU₀ : U₀ = (lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ / 2) • {y : Fin n → ℝ | p' y < 1} := by
+    set c := lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ / 2
+    have hc : 0 < c := half_pos (hlam_pos _)
+    have hU₀ : U₀ = c • {y : Fin n → ℝ | p' y < 1} := by
       ext y
-      have hc : 0 < lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ / 2 := half_pos (hlam_pos _)
-      simp only [U₀, Set.mem_smul_set, Set.mem_ofPred_eq]
-      constructor
-      · intro hy
-        refine ⟨(lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ / 2)⁻¹ • y, ?_, ?_⟩
-        · rw [map_smul_eq_mul, Real.norm_of_nonneg (inv_nonneg.mpr hc.le),
-            inv_mul_lt_one₀ hc]
-          exact hy
-        · rw [smul_smul, mul_inv_cancel₀ hc.ne', one_smul]
-      · rintro ⟨w, hw, rfl⟩
-        rw [map_smul_eq_mul, Real.norm_of_nonneg hc.le]
-        exact (mul_lt_mul_of_pos_left hw hc).trans_eq (mul_one _)
-    rw [compressChain, hU₀, Measure.addHaar_smul, Module.finrank_pi, Fintype.card_fin]
-    have hfilter : (Finset.univ.filter fun i : Fin n => n - 0 ≤ i.val) = ∅ := by
+      refine ⟨fun hy => ⟨c⁻¹ • y, ?_, smul_inv_smul₀ hc.ne' y⟩, fun ⟨w, hw, h⟩ => h ▸ ?_⟩
+      · rw [Set.mem_ofPred_eq, map_smul_eq_mul, Real.norm_of_nonneg (inv_nonneg.mpr hc.le),
+          inv_mul_lt_one₀ hc]
+        exact hy
+      · simpa [U₀, map_smul_eq_mul, Real.norm_of_nonneg hc.le] using mul_lt_mul_of_pos_left hw hc
+    have hfilt : (Finset.univ.filter fun i : Fin n => n - 0 ≤ i.val) = ∅ := by
       ext i; simp [i.isLt.not_ge]
-    rw [hfilter, Finset.prod_empty, mul_one]
-    have hpos : 0 < (lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ / 2) ^ n := pow_pos (half_pos (hlam_pos _)) n
-    have hidx : lam ⟨n - 0 - 1, by omega⟩ = lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ :=
-      congrArg lam (Fin.ext rfl)
-    rw [hidx, abs_of_pos hpos, div_eq_mul_inv, mul_comm _ (2 : ℝ)⁻¹, mul_pow, Nat.sub_zero]
+    rw [compressChain, hU₀, Measure.addHaar_smul, Module.finrank_pi, Fintype.card_fin, hfilt,
+      Finset.prod_empty, mul_one, abs_of_pos (pow_pos hc n),
+      show (⟨n - 0 - 1, by omega⟩ : Fin n) = ⟨n - 1, Nat.pred_lt hn.ne'⟩ from rfl,
+      Nat.sub_zero, show c = (2 : ℝ)⁻¹ * lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ from
+        div_eq_inv_mul _ _, mul_pow]
   | succ d ih =>
     have hm := (compressChain_props hn hp' hlam_pos hlam_mono d (Nat.lt_of_succ_lt hd)).1
     have hr : 0 < lam ⟨n - (d + 1) - 1, by omega⟩ / lam ⟨n - (d + 1), by omega⟩ :=
@@ -818,73 +680,107 @@ private lemma compressChain_volume {n : ℕ} (hn : 0 < n) {p' : Seminorm ℝ (Fi
     rw [compressStep_volume (Nat.sub_le n (d + 1)) hr hm, ih (Nat.lt_of_succ_lt hd),
       ← mul_assoc, ← ENNReal.ofReal_mul (pow_nonneg hr.le _)]
     congr 2
-    have hprod_split : (∏ i : Fin n with n - (d + 1) ≤ i.val, lam i) =
-        lam ⟨n - (d + 1), by omega⟩ * ∏ i : Fin n with n - d ≤ i.val, lam i := by
-      have hset : (Finset.univ.filter fun i : Fin n => n - (d + 1) ≤ i.val) =
-          insert ⟨n - (d + 1), by omega⟩ (Finset.univ.filter fun i : Fin n => n - d ≤ i.val) := by
-        ext i
-        simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert, Fin.ext_iff]
-        omega
-      have hnotmem : (⟨n - (d + 1), by omega⟩ : Fin n) ∉
-          (Finset.univ.filter fun i : Fin n => n - d ≤ i.val) := by
-        simp only [Finset.mem_filter, Finset.mem_univ, true_and]
-        omega
-      rw [hset, Finset.prod_insert hnotmem]
-    have hpow_sub : n - d = (n - (d + 1)) + 1 := by omega
-    have hlam_pow : lam ⟨n - d - 1, by omega⟩ = lam ⟨n - (d + 1), by omega⟩ :=
-      congrArg lam (Fin.ext (by dsimp; omega))
-    have heq_pow : lam ⟨n - d - 1, by omega⟩ ^ (n - d) =
-        lam ⟨n - (d + 1), by omega⟩ ^ (n - (d + 1) + 1) := by
-      rw [hlam_pow, hpow_sub]
-    rw [hprod_split, heq_pow]
-    have hne : lam ⟨n - (d + 1), by omega⟩ ≠ 0 := (hlam_pos _).ne'
-    calc (lam ⟨n - (d + 1) - 1, by omega⟩ / lam ⟨n - (d + 1), by omega⟩) ^ (n - (d + 1)) *
-          ((2 : ℝ)⁻¹ ^ n * lam ⟨n - (d + 1), by omega⟩ ^ (n - (d + 1) + 1) *
-            ∏ i : Fin n with n - d ≤ i.val, lam i)
-        = (2 : ℝ)⁻¹ ^ n * lam ⟨n - (d + 1) - 1, by omega⟩ ^ (n - (d + 1)) *
-            (lam ⟨n - (d + 1), by omega⟩ ^ (n - (d + 1)) *
-              (lam ⟨n - (d + 1), by omega⟩ ^ (n - (d + 1)))⁻¹ * lam ⟨n - (d + 1), by omega⟩) *
-            ∏ i : Fin n with n - d ≤ i.val, lam i := by
-          rw [div_pow, inv_pow, pow_succ]; ring
-      _ = (2 : ℝ)⁻¹ ^ n * lam ⟨n - (d + 1) - 1, by omega⟩ ^ (n - (d + 1)) *
-            (lam ⟨n - (d + 1), by omega⟩ * ∏ i : Fin n with n - d ≤ i.val, lam i) := by
-          rw [mul_inv_cancel₀ (pow_ne_zero _ hne), one_mul]; ring
+    rw [show (Finset.univ.filter fun i : Fin n => n - (d + 1) ≤ i.val) =
+        insert ⟨n - (d + 1), by omega⟩ (Finset.univ.filter fun i : Fin n => n - d ≤ i.val) by
+          ext i; simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert,
+            Fin.ext_iff]; omega,
+      Finset.prod_insert (by simp only [Finset.mem_filter, Finset.mem_univ, true_and]; omega),
+      show lam ⟨n - d - 1, by omega⟩ = lam ⟨n - (d + 1), by omega⟩ from
+        congrArg lam (Fin.ext (by dsimp; omega)),
+      show lam ⟨n - (d + 1), by omega⟩ ^ (n - d) =
+        lam ⟨n - (d + 1), by omega⟩ ^ (n - (d + 1)) * lam ⟨n - (d + 1), by omega⟩ from by
+          rw [show n - d = (n - (d + 1)) + 1 by omega, pow_succ], div_pow]
+    field_simp [(hlam_pos _).ne']
+
+private lemma prod_shift_last {n : ℕ} (hn : 0 < n) (f : Fin n → ℝ) :
+    f ⟨n - (n - 1) - 1, by omega⟩ ^ (n - (n - 1)) *
+      (∏ i : Fin n with n - (n - 1) ≤ i.val, f i) = ∏ i : Fin n, f i := by
+  have hfilt : (Finset.univ.filter fun i : Fin n => n - (n - 1) ≤ i.val) =
+      Finset.univ.erase ⟨0, hn⟩ := by
+    rw [Nat.sub_sub_self hn]
+    ext i
+    simp [Fin.ext_iff, Nat.succ_le_iff, Nat.pos_iff_ne_zero]
+  rw [hfilt, show (⟨n - (n - 1) - 1, by omega⟩ : Fin n) = ⟨0, hn⟩ from Fin.ext (by dsimp; omega),
+    Nat.sub_sub_self hn, pow_one, Finset.mul_prod_erase Finset.univ f (Finset.mem_univ ⟨0, hn⟩)]
+
+/-- Two points of the fully compressed body whose difference lies in `L` coincide: the filtration
+property of the basis forces their coordinates to agree one block at a time. -/
+private lemma eq_of_sub_mem_of_mem_compressChain {E : Type*} [NormedAddCommGroup E]
+    [NormedSpace ℝ E] {p : Seminorm ℝ E} {L : Submodule ℤ E} {n : ℕ} (hn : 0 < n)
+    (b : Module.Basis (Fin n) ℝ E) {v : Fin n → E} (hbv : ∀ i, v i = b i)
+    {p' : Seminorm ℝ (Fin n → ℝ)} (hp' : ∀ y, p' y = 0 → y = 0)
+    (hpe : ∀ x, p' (b.equivFun x) = p x) (hv_pos : ∀ i, 0 < p (v i))
+    (hv_mono : Monotone fun i => p (v i))
+    (hv_filt : ∀ (i : Fin n) (w : E), w ∈ L → p w < p (v i) →
+      w ∈ Submodule.span ℝ (Set.range fun j : Fin i.val => v ⟨j.val, j.isLt.trans i.isLt⟩))
+    {x₁ x₂ : E} (hx : x₁ - x₂ ∈ L)
+    (hx₁ : b.equivFun x₁ ∈ compressChain n (fun i => p (v i))
+      {y | p' y < p (v ⟨n - 1, Nat.pred_lt hn.ne'⟩) / 2} (n - 1))
+    (hx₂ : b.equivFun x₂ ∈ compressChain n (fun i => p (v i))
+      {y | p' y < p (v ⟨n - 1, Nat.pred_lt hn.ne'⟩) / 2} (n - 1)) :
+    x₁ = x₂ := by
+  refine b.equivFun.injective (funext fun j => ?_)
+  suffices h : ∀ d ≤ n, ∀ j : Fin n, n - d ≤ j.val → b.equivFun x₁ j = b.equivFun x₂ j from
+    h n le_rfl j (by simp)
+  intro d hd
+  induction d with
+  | zero => exact fun j hj => absurd hj (by omega)
+  | succ d ih =>
+    intro j hj
+    have hlt := compressChain_diff hn hv_pos d hd
+      (compressChain_mono hn hp' hv_pos hv_mono (Nat.le_sub_one_of_lt hd)
+        (Nat.pred_lt hn.ne') hx₁)
+      (compressChain_mono hn hp' hv_pos hv_mono (Nat.le_sub_one_of_lt hd)
+        (Nat.pred_lt hn.ne') hx₂) (ih (Nat.le_of_succ_le hd))
+    have hmem := hv_filt ⟨n - d - 1, by omega⟩ (x₁ - x₂) hx (by
+      rw [← hpe, map_sub]
+      exact hlt)
+    have hker : Submodule.span ℝ (Set.range fun t : Fin (n - d - 1) =>
+        v ⟨t.val, t.isLt.trans (by omega)⟩) ≤ LinearMap.ker (b.coord j) :=
+      Submodule.span_le.mpr fun _ ⟨t, ht⟩ => ht ▸ by
+        dsimp only
+        rw [SetLike.mem_coe, LinearMap.mem_ker, hbv, b.coord_apply, b.repr_self,
+          Finsupp.single_apply]
+        exact ite_eq_right_iff.mpr fun h => by
+          have hval := congrArg Fin.val h
+          dsimp at hval
+          omega
+    have he0 := hker hmem
+    rw [LinearMap.mem_ker, b.coord_apply, map_sub] at he0
+    exact sub_eq_zero.mp he0
 
 end Compression
 
 section MainTheorem
 
-private lemma seminorm_measure_le_eq_lt {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
-    [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] (μ : Measure E)
-    [μ.IsAddHaarMeasure] (p : Seminorm ℝ E) :
+/-- The closed and open unit balls of a seminorm in a finite-dimensional real normed space have
+equal additive Haar measure. -/
+public theorem Cslib.ForMathlib.Seminorm.measure_closedBall_zero_eq_ball {E : Type*}
+    [NormedAddCommGroup E] [NormedSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
+    [BorelSpace E] (μ : Measure E) [μ.IsAddHaarMeasure] (p : Seminorm ℝ E) :
     μ {x : E | p x ≤ 1} = μ {x : E | p x < 1} := by
-  have hsub : {x : E | p x < 1} ⊆ {x : E | p x ≤ 1} := fun _ (hx : p _ < 1) => le_of_lt hx
+  refine le_antisymm ?_ (measure_mono fun _ (hx : p _ < 1) => hx.le)
   have hdiff : {x : E | p x ≤ 1} \ {x : E | p x < 1} ⊆ frontier {x : E | p x ≤ 1} := by
     intro x ⟨hx_le, hx_nlt⟩
-    refine ⟨subset_closure hx_le, ?_⟩
-    rw [mem_interior_iff_mem_nhds]
-    intro hnhds
-    have hcont : Continuous (fun t : ℝ => t • x) := continuous_id.smul continuous_const
-    have h1 : (fun t : ℝ => t • x) 1 = x := one_smul ℝ x
-    have hmem : ∀ᶠ t in 𝓝 (1 : ℝ), (t • x) ∈ {y : E | p y ≤ 1} :=
-      hcont.continuousAt.tendsto (by simpa only [h1] using hnhds)
-    rw [Metric.eventually_nhds_iff] at hmem
-    obtain ⟨δ, hδ_pos, hδ⟩ := hmem
+    refine ⟨subset_closure hx_le, fun hnhds => ?_⟩
+    have hc : Continuous (fun t : ℝ => t • x) := continuous_id.smul continuous_const
+    have htend : Filter.Tendsto (fun t : ℝ => t • x) (𝓝 (1 : ℝ)) (𝓝 x) := by
+      simpa only [one_smul] using (hc.continuousAt (x := (1 : ℝ))).tendsto
+    obtain ⟨δ, hδ, hmem⟩ := Metric.eventually_nhds_iff.mp
+      (htend.eventually (mem_interior_iff_mem_nhds.mp hnhds))
+    have hm : p ((1 + δ / 2) • x) ≤ 1 := hmem (by
+      rw [Real.dist_eq, add_sub_cancel_left, abs_of_pos (half_pos hδ)]
+      exact half_lt_self hδ)
     have hpx1 : p x = 1 := le_antisymm hx_le (not_lt.mp hx_nlt)
-    have hmem_t : p ((1 + δ / 2) • x) ≤ 1 := by
-      apply hδ
-      rw [Real.dist_eq]
-      simp [abs_of_pos (half_pos hδ_pos), hδ_pos]
-    rw [map_smul_eq_mul, Real.norm_of_nonneg (by linarith), hpx1, mul_one] at hmem_t
+    rw [map_smul_eq_mul, Real.norm_of_nonneg (by linarith), hpx1, mul_one] at hm
     linarith
-  refine le_antisymm ?_ (measure_mono hsub)
-  calc μ {x : E | p x ≤ 1} ≤ μ ({x : E | p x < 1} ∪ frontier {x : E | p x ≤ 1}) :=
-        measure_mono fun x hx => by
-          by_cases h : p x < 1
-          · exact Or.inl h
-          · exact Or.inr (hdiff ⟨hx, h⟩)
+  have hconv : Convex ℝ {x : E | p x ≤ 1} := by
+    simpa only [Seminorm.closedBall, sub_zero] using p.convex_closedBall 0 1
+  calc μ {x : E | p x ≤ 1}
+      ≤ μ ({x : E | p x < 1} ∪ frontier {x : E | p x ≤ 1}) :=
+        measure_mono fun x hx => (lt_or_ge (p x) 1).imp id fun h => hdiff ⟨hx, h.not_gt⟩
     _ ≤ μ {x : E | p x < 1} + μ (frontier {x : E | p x ≤ 1}) := measure_union_le _ _
-    _ = μ {x : E | p x < 1} := by rw [(seminorm_le_convex p 1).addHaar_frontier μ, add_zero]
+    _ = μ {x : E | p x < 1} := by rw [hconv.addHaar_frontier μ, add_zero]
 
 /-- A full-rank discrete lattice in a finite-dimensional real normed space admits `finrank ℝ E`
 linearly independent lattice vectors attaining the seminorm successive minima. -/
@@ -906,38 +802,38 @@ private lemma map_linearEquiv_addHaar_eq_smul {E : Type*} [NormedAddCommGroup E]
       μ.real (e ⁻¹' s) = c * volume.real s := by
   let ec := e.toContinuousLinearEquiv
   let μ' : Measure (Fin n → ℝ) := Measure.map ec μ
-  have hμ'_haar : μ'.IsAddHaarMeasure := Measure.isAddHaarMeasure_map μ ec.toAddMonoidHom
+  have : μ'.IsAddHaarMeasure := Measure.isAddHaarMeasure_map μ ec.toAddMonoidHom
     ec.continuous ec.surjective (isProperMap_iff_tendsto_cocompact.mp ec.toHomeomorph.isProperMap).2
-  let K₀ : TopologicalSpace.PositiveCompacts (Fin n → ℝ) :=
-    ⟨⟨Metric.closedBall (0 : Fin n → ℝ) 1, isCompact_closedBall (0 : Fin n → ℝ) 1⟩, by
-      rw [interior_closedBall (0 : Fin n → ℝ) one_ne_zero]; exact ⟨0, mem_ball_self zero_lt_one⟩⟩
-  have hμ' := Measure.addHaarMeasure_unique μ' K₀
-  have hvol := Measure.addHaarMeasure_unique (volume : Measure (Fin n → ℝ)) K₀
-  have hμ'_pos : 0 < μ' K₀ :=
-    (IsOpen.measure_pos μ' isOpen_interior K₀.interior_nonempty).trans_le
-      (measure_mono interior_subset)
-  have hvol_pos : 0 < volume (K₀ : Set (Fin n → ℝ)) :=
-    (IsOpen.measure_pos volume isOpen_interior K₀.interior_nonempty).trans_le
-      (measure_mono interior_subset)
-  have hμ'_ne : μ' K₀ ≠ ∞ := K₀.isCompact.measure_lt_top.ne
-  have hvol_ne : volume (K₀ : Set (Fin n → ℝ)) ≠ ∞ := K₀.isCompact.measure_lt_top.ne
-  refine ⟨μ'.real K₀ / volume.real (K₀ : Set (Fin n → ℝ)),
-    div_pos (ENNReal.toReal_pos hμ'_pos.ne' hμ'_ne) (ENNReal.toReal_pos hvol_pos.ne' hvol_ne),
+  refine ⟨Measure.addHaarScalarFactor μ' volume,
+    NNReal.coe_pos.mpr (Measure.addHaarScalarFactor_pos_of_isAddHaarMeasure μ' volume),
     fun s hs => ?_⟩
-  have h1 : μ.real (e ⁻¹' s) = μ'.real s := by
-    change μ.real (ec ⁻¹' s) = (Measure.map ec μ).real s
-    rw [measureReal_def, measureReal_def, Measure.map_apply ec.continuous.measurable hs]
-  have h2 : μ'.real s = μ'.real K₀ * (Measure.addHaarMeasure K₀).real s := by
-    conv_lhs => rw [hμ']
-    simp [measureReal_def, ENNReal.toReal_mul]
-  have h3 : volume.real s =
-      volume.real (K₀ : Set (Fin n → ℝ)) * (Measure.addHaarMeasure K₀).real s := by
-    conv_lhs => rw [hvol]
-    simp [measureReal_def, ENNReal.toReal_mul]
-  rw [h1, h2, h3]
-  have hv_ne : volume.real (K₀ : Set (Fin n → ℝ)) ≠ 0 :=
-    (ENNReal.toReal_pos hvol_pos.ne' hvol_ne).ne'
-  field_simp [hv_ne]
+  rw [show μ.real (e ⁻¹' s) = μ'.real s from by
+      change μ.real (ec ⁻¹' s) = (Measure.map ec μ).real s
+      rw [measureReal_def, measureReal_def, Measure.map_apply ec.continuous.measurable hs]]
+  conv_lhs => rw [Measure.isAddLeftInvariant_eq_smul μ' (volume : Measure (Fin n → ℝ))]
+  simp only [measureReal_def, smul_apply, ENNReal.smul_def, smul_eq_mul, ENNReal.toReal_mul,
+    ENNReal.coe_toReal]
+
+/-- **Blichfeldt's packing principle**: any measurable set whose `L`-translates are pairwise
+disjoint has measure at most `ZLattice.covolume L μ`. -/
+public theorem Cslib.ForMathlib.ZLattice.measure_le_covolume_of_pairwise_disjoint_vadd
+    {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [FiniteDimensional ℝ E]
+    [MeasurableSpace E] [BorelSpace E] (L : Submodule ℤ E) [DiscreteTopology L]
+    [IsZLattice ℝ L] (μ : Measure E := by volume_tac) [μ.IsAddHaarMeasure]
+    {Ω : Set E} (hΩ : MeasurableSet Ω)
+    (hdisj : ∀ l₁ l₂ : L, l₁ ≠ l₂ → Disjoint ((l₁ : E) +ᵥ Ω) ((l₂ : E) +ᵥ Ω)) :
+    μ.real Ω ≤ ZLattice.covolume L μ := by
+  have : MeasurableVAdd L E := (inferInstance : MeasurableVAdd L.toAddSubgroup E)
+  have : VAddInvariantMeasure L E μ := (inferInstance : VAddInvariantMeasure L.toAddSubgroup E μ)
+  let b₀ := Module.Free.chooseBasis ℤ L
+  let F := ZSpan.fundamentalDomain (Module.Basis.ofZLatticeBasis ℝ L b₀)
+  have hdom := ZLattice.isAddFundamentalDomain b₀ μ
+  rw [ZLattice.covolume_eq_measure_fundamentalDomain L μ hdom]
+  refine ENNReal.toReal_mono (ZSpan.fundamentalDomain_isBounded _).measure_lt_top.ne
+    (le_of_not_gt fun hlt => ?_)
+  obtain ⟨l₁, l₂, hne, hnot⟩ :=
+    MeasureTheory.exists_pair_mem_lattice_not_disjoint_vadd hdom hΩ.nullMeasurableSet hlt
+  exact hnot (hdisj l₁ l₂ hne)
 
 /-- **Minkowski's Second Theorem** for a definite seminorm `p` on a finite-dimensional real normed
 space `E` and a full `ℤ`-lattice `L`:
@@ -953,168 +849,64 @@ public theorem Cslib.ForMathlib.Seminorm.prod_successiveMinimum_mul_volume_le {E
       μ.real {x : E | p x ≤ 1} ≤
       (2 : ℝ) ^ (Module.finrank ℝ E) * ZLattice.covolume L μ := by
   by_cases hn0 : Module.finrank ℝ E = 0
-  · rw [hn0, pow_zero, one_mul, Fin.prod_univ_zero, one_mul]
-    have : Subsingleton E := Module.finrank_zero_iff.mp hn0
+  · have : Subsingleton E := Module.finrank_zero_iff.mp hn0
     let b₀ := Module.Free.chooseBasis ℤ L
-    rw [ZLattice.covolume_eq_measure_fundamentalDomain L μ (ZLattice.isAddFundamentalDomain b₀ μ)]
-    have hball : {x : E | p x ≤ 1} = Set.univ := Set.eq_univ_iff_forall.mpr fun x => by
-      simp [Subsingleton.elim x 0]
-    have hdom : ZSpan.fundamentalDomain (Module.Basis.ofZLatticeBasis ℝ L b₀) = Set.univ :=
-      Set.eq_univ_iff_forall.mpr fun x => by
-        rw [Subsingleton.elim x 0, ZSpan.mem_fundamentalDomain]
-        intro i; simp
-    rw [hball, hdom]
+    have huniv : ∀ S : Set E, (0 : E) ∈ S → S = Set.univ := fun S h0 =>
+      Set.eq_univ_iff_forall.mpr fun x => Subsingleton.elim x 0 ▸ h0
+    rw [hn0, pow_zero, one_mul, Fin.prod_univ_zero, one_mul,
+      ZLattice.covolume_eq_measure_fundamentalDomain L μ (ZLattice.isAddFundamentalDomain b₀ μ),
+      huniv {x : E | p x ≤ 1} (by simp),
+      huniv (ZSpan.fundamentalDomain (Module.Basis.ofZLatticeBasis ℝ L b₀))
+        (by simp [ZSpan.mem_fundamentalDomain])]
   generalize hn_def : Module.finrank ℝ E = n at hn0 ⊢
   have hn : 0 < n := Nat.pos_of_ne_zero hn0
   obtain ⟨v, hv, hvL, hv_eq, hv_pos, hv_mono, hv_filt⟩ :=
     exists_filtrationBasis_aux hp L n hn_def.ge
-  have htop : ⊤ ≤ Submodule.span ℝ (Set.range v) := by
-    rw [top_le_iff]
-    refine Submodule.eq_top_of_finrank_eq ?_
-    rw [finrank_span_eq_card hv, Fintype.card_fin, hn_def]
+  have htop : ⊤ ≤ Submodule.span ℝ (Set.range v) := top_le_iff.mpr (Submodule.eq_top_of_finrank_eq
+    (by rw [finrank_span_eq_card hv, Fintype.card_fin, hn_def]))
   let b : Module.Basis (Fin n) ℝ E := Module.Basis.mk hv htop
-  let e : E ≃ₗ[ℝ] (Fin n → ℝ) := b.equivFun
-  let p' : Seminorm ℝ (Fin n → ℝ) := p.comp e.symm.toLinearMap
-  have hp' : ∀ y, p' y = 0 → y = 0 := fun y hy => by
-    have he := hp (e.symm y) hy
-    simpa only [LinearEquiv.symm_apply_eq, map_zero] using he
-  let lam : Fin n → ℝ := fun i => p (v i)
-  have hlam_eq :
-      (∏ i : Fin n, Cslib.ForMathlib.Seminorm.successiveMinimum p L (i.val + 1)) =
-        ∏ i : Fin n, lam i :=
-    Finset.prod_congr rfl fun i _ => (hv_eq i).symm
-  rw [hlam_eq]
-  let U₀ : Set (Fin n → ℝ) := {y | p' y < lam ⟨n - 1, Nat.pred_lt hn.ne'⟩ / 2}
-  let Ω' := compressChain n lam U₀ (n - 1)
-  have hΩ'_vol := compressChain_volume hn hp' hv_pos hv_mono (n - 1) (Nat.pred_lt hn.ne')
+  let p' : Seminorm ℝ (Fin n → ℝ) := p.comp b.equivFun.symm.toLinearMap
+  have hpe : ∀ x, p' (b.equivFun x) = p x := fun x => by simp [p']
+  have hp' : ∀ y, p' y = 0 → y = 0 := fun y hy =>
+    b.equivFun.symm.injective (by rw [hp (b.equivFun.symm y) hy, map_zero])
+  rw [Finset.prod_congr rfl fun i _ => (hv_eq i).symm]
+  let U₀ : Set (Fin n → ℝ) := {y | p' y < p (v ⟨n - 1, Nat.pred_lt hn.ne'⟩) / 2}
+  let Ω' := compressChain n (fun i => p (v i)) U₀ (n - 1)
   have hΩ'_meas := (compressChain_props hn hp' hv_pos hv_mono (n - 1) (Nat.pred_lt hn.ne')).1
-  have hB'_meas : MeasurableSet {y : Fin n → ℝ | p' y < 1} :=
-    (isOpen_lt (seminorm_continuous_of_finiteDimensional p') continuous_const).measurableSet
-  have hprod_fin : lam ⟨n - (n - 1) - 1, by have := Nat.sub_le n (n - 1); omega⟩ ^ (n - (n - 1)) *
-      (∏ i : Fin n with n - (n - 1) ≤ i.val, lam i) = ∏ i : Fin n, lam i := by
-    have hn1 : n - (n - 1) = 1 := Nat.sub_sub_self hn
-    have hsplit := Finset.mul_prod_erase Finset.univ lam (Finset.mem_univ (⟨0, hn⟩ : Fin n))
-    have hfilt : Finset.univ.erase (⟨0, hn⟩ : Fin n) =
-        Finset.univ.filter fun i : Fin n => 1 ≤ i.val := by
-      ext i; simp only [Finset.mem_erase, Finset.mem_univ, Finset.mem_filter, true_and, ne_eq,
-        Fin.ext_iff]
-      exact ⟨fun ⟨hne, _⟩ => Nat.pos_of_ne_zero hne, fun h => ⟨Nat.ne_of_gt h, trivial⟩⟩
-    have heq_lam : lam ⟨n - (n - 1) - 1, by have := Nat.sub_le n (n - 1); omega⟩ = lam ⟨0, hn⟩ :=
-      congrArg lam (Fin.ext (by dsimp; omega))
-    rw [heq_lam, hn1, pow_one]
-    change lam ⟨0, hn⟩ * ∏ i : Fin n with 1 ≤ i.val, lam i = ∏ i : Fin n, lam i
-    rw [← hfilt, hsplit]
   have hΩ'_vol_real : volume.real Ω' =
-      ((2 : ℝ)⁻¹ ^ n * ∏ i : Fin n, lam i) * volume.real {y : Fin n → ℝ | p' y < 1} := by
-    rw [measureReal_def, hΩ'_vol, mul_assoc, hprod_fin, ENNReal.toReal_mul, ENNReal.toReal_ofReal]
-    · rfl
-    · exact mul_nonneg (pow_nonneg (by norm_num) n) (Finset.prod_nonneg fun i _ => (hv_pos i).le)
-  let ec := e.toContinuousLinearEquiv
-  obtain ⟨c, hc_pos, hc_eq⟩ := map_linearEquiv_addHaar_eq_smul μ e
-  let Ω : Set E := e ⁻¹' Ω'
-  have hΩ_meas : MeasurableSet Ω := hΩ'_meas.preimage ec.continuous.measurable
-  have hΩ_vol : μ.real Ω = c * volume.real Ω' := hc_eq Ω' hΩ'_meas
-  have hB_pre : e ⁻¹' {y : Fin n → ℝ | p' y < 1} = {x : E | p x < 1} := by
-    ext x; simp [p']
+      ((2 : ℝ)⁻¹ ^ n * ∏ i : Fin n, p (v i)) * volume.real {y : Fin n → ℝ | p' y < 1} := by
+    rw [measureReal_def, compressChain_volume hn hp' hv_pos hv_mono (n - 1) (Nat.pred_lt hn.ne'),
+      mul_assoc, prod_shift_last hn fun i => p (v i), ENNReal.toReal_mul, ENNReal.toReal_ofReal
+      (mul_nonneg (pow_nonneg (by norm_num) n) (Finset.prod_nonneg fun i _ => (hv_pos i).le))]
+    rfl
+  obtain ⟨c, _, hc_eq⟩ := map_linearEquiv_addHaar_eq_smul μ b.equivFun
   have hB_vol : μ.real {x : E | p x < 1} = c * volume.real {y : Fin n → ℝ | p' y < 1} := by
-    rw [← hB_pre]; exact hc_eq _ hB'_meas
-  have hdisj : ∀ x y : L, x ≠ y → Disjoint ((x : E) +ᵥ Ω) ((y : E) +ᵥ Ω) := by
-    intro l₁ l₂ hne
-    rw [Set.disjoint_left]
-    rintro z ⟨x₁, hx₁, rfl⟩ ⟨x₂, hx₂, hz2⟩
-    simp only [vadd_eq_add] at hz2
-    have hdiff_in : x₁ - x₂ ∈ L := by
-      have heq : x₁ - x₂ = (l₂ : E) - (l₁ : E) := by
-        rw [sub_eq_sub_iff_add_eq_add, add_comm x₁ (l₁ : E), add_comm (l₂ : E) x₂] at *
-        exact hz2.symm
-      rw [heq]; exact L.sub_mem l₂.property l₁.property
-    have hy_diff : ∀ d : ℕ, d ≤ n → ∀ j : Fin n, n - d ≤ j.val → e x₁ j = e x₂ j := by
-      intro d hd
-      induction d with
-      | zero => intro j hj; exact False.elim (hj.not_gt (by omega))
-      | succ d ih =>
-        intro j hj
-        have hagree_d : ∀ m : Fin n, n - d ≤ m.val → e x₁ m = e x₂ m :=
-          ih (Nat.le_of_succ_le hd)
-        have hd_lt : d < n := hd
-        have hx₁_d : e x₁ ∈ compressChain n lam U₀ d :=
-          compressChain_mono hn hp' hv_pos hv_mono (Nat.le_sub_one_of_lt hd_lt)
-            (Nat.pred_lt hn.ne') hx₁
-        have hx₂_d : e x₂ ∈ compressChain n lam U₀ d :=
-          compressChain_mono hn hp' hv_pos hv_mono (Nat.le_sub_one_of_lt hd_lt)
-            (Nat.pred_lt hn.ne') hx₂
-        have hlt := compressChain_diff hn hv_pos d hd_lt hx₁_d hx₂_d hagree_d
-        have hpx : p (x₁ - x₂) < p (v ⟨n - d - 1, by omega⟩) := by
-          have hp_eq : p' (e x₁ - e x₂) = p (x₁ - x₂) := by simp [p', ← map_sub]
-          simpa only [hp_eq] using hlt
-        have hmem_span := hv_filt ⟨n - d - 1, by omega⟩ (x₁ - x₂) hdiff_in hpx
-        have hker : Submodule.span ℝ (Set.range fun t : Fin (n - d - 1) =>
-            v ⟨t.val, t.isLt.trans (by omega)⟩) ≤ LinearMap.ker (b.coord j) := by
-          rw [Submodule.span_le]
-          rintro _ ⟨t, rfl⟩
-          have hvt : v ⟨t.val, t.isLt.trans (by omega)⟩ = b ⟨t.val, t.isLt.trans (by omega)⟩ :=
-            (Module.Basis.mk_apply hv htop _).symm
-          dsimp only
-          rw [SetLike.mem_coe, LinearMap.mem_ker, hvt, b.coord_apply, b.repr_self,
-            Finsupp.single_apply]
-          have hne_idx : (⟨t.val, t.isLt.trans (by omega)⟩ : Fin n) ≠ j := by
-            intro heq; have : t.val = j.val := congrArg Fin.val heq; omega
-          simp [hne_idx.symm]
-        have he0 : e (x₁ - x₂) j = 0 := by simpa [e, b.equivFun_apply] using hker hmem_span
-        rw [map_sub, Pi.sub_apply, sub_eq_zero] at he0
-        exact he0
-    have hx_eq : x₁ = x₂ :=
-      e.injective (funext fun j => hy_diff n le_rfl j (by rw [Nat.sub_self]; exact Nat.zero_le _))
-    have hl_eq : (l₁ : E) = (l₂ : E) := by
-      rw [← hx_eq] at hz2
-      exact add_right_cancel hz2.symm
-    exact hne (Subtype.ext hl_eq)
-  have hcov_le : μ.real Ω ≤ ZLattice.covolume L μ := by
-    have : MeasurableVAdd L E := (inferInstance : MeasurableVAdd L.toAddSubgroup E)
-    have : VAddInvariantMeasure L E μ := (inferInstance : VAddInvariantMeasure L.toAddSubgroup E μ)
-    let b₀ := Module.Free.chooseBasis ℤ L
-    let F := ZSpan.fundamentalDomain (Module.Basis.ofZLatticeBasis ℝ L b₀)
-    have hdom := ZLattice.isAddFundamentalDomain b₀ μ
-    rw [ZLattice.covolume_eq_measure_fundamentalDomain L μ hdom]
-    have hnot_lt : ¬ μ F < μ Ω := by
-      intro hlt
-      obtain ⟨l₁, l₂, hne, hnot⟩ := MeasureTheory.exists_pair_mem_lattice_not_disjoint_vadd
-        hdom hΩ_meas.nullMeasurableSet hlt
-      exact hnot (hdisj l₁ l₂ hne)
-    have hF_fin : μ F ≠ ∞ := (ZSpan.fundamentalDomain_isBounded _).measure_lt_top.ne
-    exact ENNReal.toReal_mono hF_fin (le_of_not_gt hnot_lt)
-  have hmeas_eq : μ.real {x : E | p x ≤ 1} = μ.real {x : E | p x < 1} := by
-    rw [measureReal_def, measureReal_def, seminorm_measure_le_eq_lt μ p]
-  rw [hmeas_eq, hB_vol]
-  calc (∏ i : Fin n, lam i) * (c * volume.real {y : Fin n → ℝ | p' y < 1})
-      = (2 : ℝ) ^ n * (c * (((2 : ℝ)⁻¹ ^ n * ∏ i : Fin n, lam i) *
-          volume.real {y : Fin n → ℝ | p' y < 1})) := by
-        have h2 : (2 : ℝ) ^ n * (2 : ℝ)⁻¹ ^ n = 1 := by
-          rw [← mul_pow, mul_inv_cancel₀ two_ne_zero, one_pow]
-        calc (∏ i : Fin n, lam i) * (c * volume.real {y : Fin n → ℝ | p' y < 1})
-            = 1 * ((∏ i : Fin n, lam i) * (c * volume.real {y : Fin n → ℝ | p' y < 1})) :=
-              (one_mul _).symm
-          _ = ((2 : ℝ) ^ n * (2 : ℝ)⁻¹ ^ n) *
-                ((∏ i : Fin n, lam i) * (c * volume.real {y : Fin n → ℝ | p' y < 1})) := by
-              rw [h2]
-          _ = (2 : ℝ) ^ n * (c * (((2 : ℝ)⁻¹ ^ n * ∏ i : Fin n, lam i) *
-                volume.real {y : Fin n → ℝ | p' y < 1})) := by ring
-    _ = (2 : ℝ) ^ n * μ.real Ω := by rw [← hΩ'_vol_real, ← hΩ_vol]
+    rw [show {x : E | p x < 1} = b.equivFun ⁻¹' {y | p' y < 1} from
+      Set.ext fun x => show p x < 1 ↔ p' (b.equivFun x) < 1 by rw [hpe]]
+    exact hc_eq _ (isOpen_lt (seminorm_continuous_of_finiteDimensional p')
+      continuous_const).measurableSet
+  have hdisj : ∀ l₁ l₂ : L, l₁ ≠ l₂ →
+      Disjoint ((l₁ : E) +ᵥ (b.equivFun ⁻¹' Ω')) ((l₂ : E) +ᵥ (b.equivFun ⁻¹' Ω')) := by
+    rintro l₁ l₂ hne
+    refine Set.disjoint_left.mpr ?_
+    rintro _ ⟨x₁, hx₁, rfl⟩ ⟨x₂, hx₂, hz2⟩
+    have hx : x₁ - x₂ ∈ L := (show x₁ - x₂ = (l₂ : E) - (l₁ : E) from
+      sub_eq_sub_iff_add_eq_add.mpr (by simpa only [vadd_eq_add, add_comm x₁] using hz2.symm)) ▸
+      L.sub_mem l₂.property l₁.property
+    exact hne (Subtype.ext (add_right_cancel ((eq_of_sub_mem_of_mem_compressChain hn b
+      (fun i => (Module.Basis.mk_apply hv htop i).symm) hp' hpe hv_pos hv_mono hv_filt hx hx₁
+      hx₂) ▸ hz2.symm)))
+  have hcov_le := Cslib.ForMathlib.ZLattice.measure_le_covolume_of_pairwise_disjoint_vadd L μ
+    (hΩ'_meas.preimage b.equivFun.toContinuousLinearEquiv.continuous.measurable) hdisj
+  calc (∏ i : Fin n, p (v i)) * μ.real {x : E | p x ≤ 1}
+      = (∏ i : Fin n, p (v i)) * (c * volume.real {y : Fin n → ℝ | p' y < 1}) := by
+        rw [measureReal_def, Cslib.ForMathlib.Seminorm.measure_closedBall_zero_eq_ball μ p,
+          ← measureReal_def, hB_vol]
+    _ = (2 : ℝ) ^ n * μ.real (b.equivFun ⁻¹' Ω') := by
+        rw [hc_eq Ω' hΩ'_meas, hΩ'_vol_real, inv_pow]
+        field_simp
     _ ≤ (2 : ℝ) ^ n * ZLattice.covolume L μ :=
         mul_le_mul_of_nonneg_left hcov_le (pow_nonneg zero_le_two n)
-
-private lemma prod_le_prod_of_nonneg {ι : Type*} {s : Finset ι} {f g : ι → ℝ}
-    (hf : ∀ i ∈ s, 0 ≤ f i) (hfg : ∀ i ∈ s, f i ≤ g i) : ∏ i ∈ s, f i ≤ ∏ i ∈ s, g i := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simp
-  | @insert a s ha ih =>
-    rw [Finset.prod_insert ha, Finset.prod_insert ha]
-    exact mul_le_mul (hfg a (Finset.mem_insert_self a s))
-      (ih (fun i hi => hf i (Finset.mem_insert_of_mem hi))
-        (fun i hi => hfg i (Finset.mem_insert_of_mem hi)))
-      (Finset.prod_nonneg fun i hi => hf i (Finset.mem_insert_of_mem hi))
-      ((hf a (Finset.mem_insert_self a s)).trans (hfg a (Finset.mem_insert_self a s)))
 
 /-- **Minkowski's Second Theorem** for the norm closed unit ball and `ZLattice.successiveMinimum`.
 -/
@@ -1128,60 +920,48 @@ public theorem Cslib.ForMathlib.ZLattice.prod_successiveMinimum_mul_volume_close
   have hp : ∀ x : E, (normSeminorm ℝ E) x = 0 → x = 0 := fun x hx => norm_eq_zero.mp hx
   have hmain :=
     Cslib.ForMathlib.Seminorm.prod_successiveMinimum_mul_volume_le (normSeminorm ℝ E) hp L μ
-  have hball : {x : E | (normSeminorm ℝ E) x ≤ 1} = Metric.closedBall (0 : E) 1 := by
-    ext x; simp [Metric.mem_closedBall, dist_zero_right]
-  rw [hball] at hmain
+  rw [show {x : E | (normSeminorm ℝ E) x ≤ 1} = Metric.closedBall (0 : E) 1 from by
+    ext x
+    simp [Metric.mem_closedBall, dist_zero_right]] at hmain
   obtain ⟨v, hv, hvL, hv_eq, _, hv_mono, _⟩ :=
     exists_filtrationBasis_aux hp L (Module.finrank ℝ E) le_rfl
-  have hle : ∀ i : Fin (Module.finrank ℝ E),
-      ZLattice.successiveMinimum L (i.val + 1) ≤
-        Cslib.ForMathlib.Seminorm.successiveMinimum (normSeminorm ℝ E) L (i.val + 1) := by
-    intro i
-    let v' : Fin (i.val + 1) → E := fun j => v ⟨j.val, by omega⟩
-    have hv' : LinearIndependent ℝ v' := hv.comp _ fun a b hab => Fin.ext (by
-      have := congrArg Fin.val hab; omega)
-    have hnorm : ∀ j : Fin (i.val + 1),
-        ‖v' j‖ ≤
-          Cslib.ForMathlib.Seminorm.successiveMinimum (normSeminorm ℝ E) L (i.val + 1) := by
-      intro j
-      rw [← hv_eq i]
-      exact hv_mono (Fin.mk_le_mk.mpr (by omega))
-    exact ZLattice.successiveMinimum_le_of_linearIndependent hv' (fun j => hvL _)
-      (Real.sInf_nonneg fun _ ⟨hr, _⟩ => hr) hnorm
-  have hnonneg : ∀ i : Fin (Module.finrank ℝ E), 0 ≤ ZLattice.successiveMinimum L (i.val + 1) := by
-    intro i
-    obtain ⟨w, _, _, hw⟩ := ZLattice.exists_linearIndependent_norm_le_successiveMinimum L i.isLt
-    exact (norm_nonneg (w ⟨0, Nat.zero_lt_succ _⟩)).trans (hw ⟨0, Nat.zero_lt_succ _⟩)
-  have hprod_le : (∏ i : Fin (Module.finrank ℝ E), ZLattice.successiveMinimum L (i.val + 1)) ≤
+  have hle : ∀ i : Fin (Module.finrank ℝ E), ZLattice.successiveMinimum L (i.val + 1) ≤
+      Cslib.ForMathlib.Seminorm.successiveMinimum (normSeminorm ℝ E) L (i.val + 1) := fun i =>
+    ZLattice.successiveMinimum_le_of_linearIndependent
+      (hv.comp (fun j : Fin (i.val + 1) => (⟨j.val, by omega⟩ : Fin (Module.finrank ℝ E)))
+        fun a b h => Fin.ext (by simpa using congrArg Fin.val h))
+      (fun j => hvL _) (Real.sInf_nonneg fun _ h => h.1) fun j =>
+      (hv_mono (Fin.mk_le_mk.mpr (by omega) :
+        (⟨j.val, by omega⟩ : Fin (Module.finrank ℝ E)) ≤ i)).trans (hv_eq i).le
+  have hprod : (∏ i : Fin (Module.finrank ℝ E), ZLattice.successiveMinimum L (i.val + 1)) ≤
       ∏ i : Fin (Module.finrank ℝ E),
         Cslib.ForMathlib.Seminorm.successiveMinimum (normSeminorm ℝ E) L (i.val + 1) :=
-    prod_le_prod_of_nonneg (fun i _ => hnonneg i) (fun i _ => hle i)
-  exact (mul_le_mul_of_nonneg_right hprod_le ENNReal.toReal_nonneg).trans hmain
-
-/-- **Minkowski's Second Theorem** for the norm open unit ball and `ZLattice.successiveMinimum`. -/
-public theorem Cslib.ForMathlib.ZLattice.prod_successiveMinimum_mul_volume_ball_le {E : Type*}
-    [NormedAddCommGroup E] [NormedSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E]
-    [BorelSpace E] (L : Submodule ℤ E) [DiscreteTopology L] [IsZLattice ℝ L]
-    (μ : Measure E := by volume_tac) [μ.IsAddHaarMeasure] :
-    (∏ i : Fin (Module.finrank ℝ E), ZLattice.successiveMinimum L (i.val + 1)) *
-        μ.real (Metric.ball (0 : E) 1) ≤
-      (2 : ℝ) ^ (Module.finrank ℝ E) * ZLattice.covolume L μ := by
-  refine (mul_le_mul_of_nonneg_left ?_ (Finset.prod_nonneg fun i _ => ?_)).trans
-    (Cslib.ForMathlib.ZLattice.prod_successiveMinimum_mul_volume_closedBall_le L μ)
-  · exact ENNReal.toReal_mono isBounded_closedBall.measure_lt_top.ne
-      (measure_mono Metric.ball_subset_closedBall)
-  · obtain ⟨w, _, _, hw⟩ := ZLattice.exists_linearIndependent_norm_le_successiveMinimum L i.isLt
-    exact (norm_nonneg (w ⟨0, Nat.zero_lt_succ _⟩)).trans (hw ⟨0, Nat.zero_lt_succ _⟩)
+    Finset.prod_le_prod₀ (fun i _ => ZLattice.successiveMinimum_nonneg L _) (fun i _ => hle i)
+  exact (mul_le_mul_of_nonneg_right hprod ENNReal.toReal_nonneg).trans hmain
 
 end MainTheorem
 
--- Boundary sanity check: `ℤ² ⊆ ℝ²` with `sup` norm (`λ₁ = λ₂ = 1`, `vol([-1,1]²) = 4`).
+-- Boundary witness: `ℤ² ⊆ ℝ²` with `sup` norm (`covolume = 1`, `vol([-1, 1]²) = 4`, `λ₁ = λ₂ = 1`).
 private example :
     (∏ i : Fin (Module.finrank ℝ (Fin 2 → ℝ)),
         ZLattice.successiveMinimum (Submodule.span ℤ (Set.range (Pi.basisFun ℝ (Fin 2))))
           (i.val + 1)) *
-      (volume : Measure (Fin 2 → ℝ)).real (Metric.closedBall (0 : Fin 2 → ℝ) 1) ≤
-    (2 : ℝ) ^ (Module.finrank ℝ (Fin 2 → ℝ)) *
-      ZLattice.covolume (Submodule.span ℤ (Set.range (Pi.basisFun ℝ (Fin 2)))) volume :=
-  Cslib.ForMathlib.ZLattice.prod_successiveMinimum_mul_volume_closedBall_le
-    (Submodule.span ℤ (Set.range (Pi.basisFun ℝ (Fin 2)))) volume
+        (volume : Measure (Fin 2 → ℝ)).real (Metric.closedBall (0 : Fin 2 → ℝ) 1) ≤
+      (2 : ℝ) ^ (Module.finrank ℝ (Fin 2 → ℝ)) *
+        ZLattice.covolume (Submodule.span ℤ (Set.range (Pi.basisFun ℝ (Fin 2)))) volume ∧
+      (volume : Measure (Fin 2 → ℝ)).real (Metric.closedBall (0 : Fin 2 → ℝ) 1) = 4 ∧
+      ZLattice.covolume (Submodule.span ℤ (Set.range (Pi.basisFun ℝ (Fin 2)))) volume = 1 := by
+  let L : Submodule ℤ (Fin 2 → ℝ) := Submodule.span ℤ (Set.range (Pi.basisFun ℝ (Fin 2)))
+  refine ⟨Cslib.ForMathlib.ZLattice.prod_successiveMinimum_mul_volume_closedBall_le L volume,
+    ?_, ?_⟩
+  · rw [measureReal_def, Real.volume_pi_closedBall _ zero_le_one]
+    norm_num
+  · let bℤ : Module.Basis (Fin 2) ℤ L :=
+      Module.Basis.span ((Pi.basisFun ℝ (Fin 2)).linearIndependent.restrict_scalars' ℤ)
+    rw [ZLattice.covolume_eq_det L bℤ]
+    have hmat : Matrix.of (Subtype.val ∘ ⇑bℤ) = 1 := by
+      ext i j
+      dsimp only [bℤ, Matrix.of_apply, Function.comp_apply]
+      rw [Module.Basis.coe_span_apply, Pi.basisFun_apply, Matrix.one_apply]
+      simp [Pi.single_apply, eq_comm]
+    rw [hmat, Matrix.det_one, abs_one]

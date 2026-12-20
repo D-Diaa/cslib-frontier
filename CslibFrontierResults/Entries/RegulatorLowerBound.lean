@@ -9,6 +9,8 @@ module
 
 import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound
+import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.ArakelovDiscriminant
+import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.DobrowolskiVoutier
 
 /-! # Collected results: Number-field regulator lower bounds in terms of the discriminant -/
 
@@ -19,8 +21,9 @@ register_result "number-field-regulator-lower-bound" where
   sources := [
     { paper := AkhtariVaaler2022,
       theorem := "Theorem 1.1 (eq. (1.6)), eq. (1.2), eqs. (1.3)–(1.4), and real quadratic bound",
-      locator := "arXiv:2112.15268v2, Section 1, pp. 1–2 (using eqs. (3.2), (5.7), (5.13), \
-        (5.15), (5.17), (6.1), and (6.14))" }
+      locator := "arXiv:2112.15268v2, Section 1, pp. 1–2; §3 p. 5; §4 Prop. 4.1 (4.12) p. 8; \
+        §5 Lemma 5.1 (5.1) p. 10, Lemma 5.2 (5.7) p. 11, Lemma 5.3 (5.12)–(5.13) p. 12, \
+        (5.17) p. 13; §6 (6.1) p. 13, (6.5) p. 14, (6.12) and (6.14) pp. 15–16" }
   ]
   theorems := [
     RegulatorLowerBound.akhtariVaaler_regulator_lower_bound,
@@ -37,11 +40,13 @@ register_result "number-field-regulator-lower-bound" where
     RegulatorLowerBound.absLogHeight₁_ge_voutier
   ]
   review := .recorded
-  reviewNote := "Verified firsthand on 2026-12-20 UTC against the rendered 16-page arXiv \
-    preprint AkhtariVaaler2022 (arXiv:2112.15268v2, Section 1 pp. 1–2 for eq. (1.2), Silverman \
-    eqs. (1.3)–(1.4), Theorem 1.1 eq. (1.6), and the real quadratic bound; eqs. (3.2), (5.7), \
-    (5.13), (5.15), (5.17), (6.1), and (6.14)); awaits independent non-author/human six-point \
-    audit."
+  reviewNote := "Verified firsthand on 2026-12-20 UTC against the rendered 20-page arXiv \
+    preprint AkhtariVaaler2022 (arXiv:2112.15268v2, no appendix: Section 1 pp. 1–2 for eq. (1.2), \
+    Silverman eqs. (1.3)–(1.4) p. 1 with CM remark p. 2, Theorem 1.1 eq. (1.6), and the real \
+    quadratic bound; CM unit-rank characterization §1 p. 2, §3 p. 5, §6 pp. 13–14; Prop. 4.1 \
+    eq. (4.12) p. 8; Lemma 5.1 eq. (5.1) p. 10; Lemma 5.2 eq. (5.7) p. 11; Lemma 5.3 eqs. \
+    (5.12)–(5.13) p. 12; eq. (5.17) p. 13; eq. (6.1) p. 13; eq. (6.5) p. 14; eqs. (6.12) and \
+    (6.14) pp. 15–16)."
   scope := "Formalizes unconditionally: (1) Akhtari–Vaaler Theorem 1.1 (eq. (1.6)) for all \
     non-CM number fields K of degree d ≥ 3 with γ_d |discr K| > 1 (γ_d = d^(-d)), bounding \
     Reg(K) from below by ((2r)!/(r!)^3) (log log d / (2 log d))^(3 ρ(K)) \

@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 D-Diaa. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: D-Diaa
+Authors: Abdulrahman Diaa
 -/
 
 module
@@ -52,7 +52,7 @@ the Akhtari–Vaaler and Silverman lower bounds on number-field regulators ([Akh
   (5.12)–(5.13), and (5.17).
 - `unitHeightSeminorm`, `volume_unitHeightBall`, `prod_successiveMinimum_unitLattice_le`, and
   `exists_units_prod_finrank_mul_absLogHeight₁_le`: Minkowski's Second Theorem on the unit lattice,
-  eqs. (3.2) and (6.1).
+  eq. (6.1).
 -/
 
 open scoped BigOperators Matrix
@@ -82,30 +82,30 @@ variable {K : Type*} [Field K] [NumberField K] {ι : Type*} [Fintype ι] [Nonemp
   (Module.finrank ℚ K : ℝ)⁻¹ * Real.log (arakelovMulHeightPow β)
 
 omit [NumberField K] [Nonempty ι] in
-lemma arakelovInfNorm_nonneg (v : InfinitePlace K) (β : ι → K) : 0 ≤ arakelovInfNorm v β :=
+private lemma arakelovInfNorm_nonneg (v : InfinitePlace K) (β : ι → K) : 0 ≤ arakelovInfNorm v β :=
   Real.sqrt_nonneg _
 
 omit [NumberField K] [Nonempty ι] in
-lemma arakelovInfNorm_pos (v : InfinitePlace K) {β : ι → K} (hβ : ∃ i, β i ≠ 0) :
+private lemma arakelovInfNorm_pos (v : InfinitePlace K) {β : ι → K} (hβ : ∃ i, β i ≠ 0) :
     0 < arakelovInfNorm v β := by
   obtain ⟨i, hi⟩ := hβ
   have hpos : 0 < v (β i) := InfinitePlace.pos_iff.mpr hi
   refine Real.sqrt_pos.mpr (lt_of_lt_of_le (sq_pos_of_pos hpos) ?_)
   exact Finset.single_le_sum (fun j _ => sq_nonneg (v (β j))) (Finset.mem_univ i)
 
-lemma arakelovFiniteNorm_pos (w : FinitePlace K) {β : ι → K} (hβ : ∃ i, β i ≠ 0) :
+private lemma arakelovFiniteNorm_pos (w : FinitePlace K) {β : ι → K} (hβ : ∃ i, β i ≠ 0) :
     0 < arakelovFiniteNorm w β := by
   obtain ⟨i, hi⟩ := hβ
   exact lt_of_lt_of_le (FinitePlace.pos_iff.mpr hi)
     (Finset.le_sup' (fun j => w (β j)) (Finset.mem_univ i))
 
-lemma arakelovFiniteNorm_eq_iSup (w : FinitePlace K) (β : ι → K) :
+private lemma arakelovFiniteNorm_eq_iSup (w : FinitePlace K) (β : ι → K) :
     arakelovFiniteNorm w β = ⨆ i : ι, w (β i) := by
   refine le_antisymm ?_ (ciSup_le fun i => Finset.le_sup' (fun j => w (β j)) (Finset.mem_univ i))
   exact Finset.sup'_le _ _ fun i _ =>
     le_ciSup (f := fun j => w (β j)) (Set.Finite.bddAbove (Set.finite_range _)) i
 
-lemma arakelovFiniteNorm_hasFiniteMulSupport {β : ι → K} (hβ : ∃ i, β i ≠ 0) :
+private lemma arakelovFiniteNorm_hasFiniteMulSupport {β : ι → K} (hβ : ∃ i, β i ≠ 0) :
     (fun w : FinitePlace K => arakelovFiniteNorm w β).HasFiniteMulSupport := by
   classical
   have hfin : (⋃ i ∈ Finset.univ.filter (fun i => β i ≠ 0),
@@ -125,7 +125,7 @@ lemma arakelovFiniteNorm_hasFiniteMulSupport {β : ι → K} (hβ : ∃ i, β i 
   rw [Function.mem_mulSupport, ← hi₀]
   exact hw
 
-lemma arakelovMulHeightPow_pos {β : ι → K} (hβ : ∃ i, β i ≠ 0) :
+private lemma arakelovMulHeightPow_pos {β : ι → K} (hβ : ∃ i, β i ≠ 0) :
     0 < arakelovMulHeightPow β := by
   have hinf : 0 < ∏ v : InfinitePlace K, arakelovInfNorm v β ^ v.mult :=
     Finset.prod_pos fun v _ => pow_pos (arakelovInfNorm_pos v hβ) _
@@ -136,12 +136,12 @@ lemma arakelovMulHeightPow_pos {β : ι → K} (hβ : ∃ i, β i ≠ 0) :
   exact mul_pos hinf hfin
 
 omit [NumberField K] [Nonempty ι] in
-lemma arakelovInfNorm_smul (v : InfinitePlace K) (c : K) (β : ι → K) :
+private lemma arakelovInfNorm_smul (v : InfinitePlace K) (c : K) (β : ι → K) :
     arakelovInfNorm v (fun i => c * β i) = v c * arakelovInfNorm v β := by
   simp only [arakelovInfNorm, map_mul, mul_pow, ← Finset.mul_sum,
     Real.sqrt_mul (sq_nonneg (v c)), Real.sqrt_sq (apply_nonneg v c)]
 
-lemma arakelovFiniteNorm_smul (w : FinitePlace K) (c : K) (β : ι → K) :
+private lemma arakelovFiniteNorm_smul (w : FinitePlace K) (c : K) (β : ι → K) :
     arakelovFiniteNorm w (fun i => c * β i) = w c * arakelovFiniteNorm w β := by
   simp only [arakelovFiniteNorm]
   refine le_antisymm ?_ ?_
@@ -538,7 +538,7 @@ monomials `∏ m, α m ^ (f m : ℕ)` (`0 ≤ f m < N m`) form a `ℚ`-basis of 
 with `∏ m, N m = [ℚ(α₀, ..., α_{M-1}) : ℚ]`. -/
 public theorem towerBasis :
     ∀ (M : ℕ) (α : Fin M → K),
-      ∃ (N : Fin M → ℕ) (_hN : ∀ m, 1 ≤ N m)
+      ∃ (N : Fin M → ℕ), (∀ m, 1 ≤ N m) ∧ ∃
         (b : Module.Basis (∀ m : Fin M, Fin (N m)) ℚ
           ↥(IntermediateField.adjoin ℚ (Set.range α))),
         (∀ f, ((b f : ↥(IntermediateField.adjoin ℚ (Set.range α))) : K) =
@@ -853,7 +853,7 @@ open Classical in
       simp only [Pi.smul_apply, smul_eq_mul, h1, h2]
       ring }
 
-lemma unitHeightSeminorm_eq_zero (K : Type*) [Field K] [NumberField K]
+private lemma unitHeightSeminorm_eq_zero (K : Type*) [Field K] [NumberField K]
     {y : logSpace K} (hy : unitHeightSeminorm K y = 0) : y = 0 := by
   classical
   have hsum0 : ∑ w, |y w| = 0 := by
@@ -1168,37 +1168,32 @@ private lemma volume_subtype_simplex (γ : Type*) [Fintype γ] :
   rw [← hm.measure_preimage hA_meas.nullMeasurableSet, hm_pre,
     volume_simplexSet _ zero_le_one, one_pow, one_div]
 
+private lemma isClosed_nonneg_pi {ι : Type*} : IsClosed {x : ι → ℝ | ∀ i, 0 ≤ x i} := by
+  rw [show {x : ι → ℝ | ∀ i, 0 ≤ x i} = ⋂ i : ι, {x | 0 ≤ x i} by ext; simp]
+  exact isClosed_iInter fun i => isClosed_le continuous_const (continuous_apply i)
+
 private lemma volume_unitOrthant (r : ℕ) (s : Finset (Fin r)) :
     (volume : Measure (Fin r → ℝ)) (unitOrthant r s) =
       ENNReal.ofReal ((s.card.factorial : ℝ) * ((r - s.card).factorial : ℝ))⁻¹ := by
   let P : Set (Fin r → ℝ) := {y | (∀ i, 0 ≤ y i) ∧ ∑ i ∈ s, y i ≤ 1 ∧ ∑ i ∈ sᶜ, y i ≤ 1}
   have hP_meas : MeasurableSet P := by
-    have h1 : IsClosed {y : Fin r → ℝ | ∀ i, 0 ≤ y i} := by
-      rw [show {y : Fin r → ℝ | ∀ i, 0 ≤ y i} = ⋂ i : Fin r, {y | 0 ≤ y i} by ext; simp]
-      exact isClosed_iInter fun i => isClosed_le continuous_const (continuous_apply i)
     have h2 : IsClosed {y : Fin r → ℝ | ∑ i ∈ s, y i ≤ 1} :=
       isClosed_le (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const
     have h3 : IsClosed {y : Fin r → ℝ | ∑ i ∈ sᶜ, y i ≤ 1} :=
       isClosed_le (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const
-    exact (h1.inter (h2.inter h3)).measurableSet
+    exact (isClosed_nonneg_pi.inter (h2.inter h3)).measurableSet
   rw [← simplexFlip_preimage_unitOrthant r s,
     (measurePreserving_simplexFlip r s).measure_preimage hP_meas.nullMeasurableSet]
   let e_sub := MeasurableEquiv.piEquivPiSubtypeProd (fun _ : Fin r => ℝ) (· ∈ s)
   have hmp_sub := volume_preserving_piEquivPiSubtypeProd (fun _ : Fin r => ℝ) (· ∈ s)
   let A : Set ({i : Fin r // i ∈ s} → ℝ) := {u | (∀ i, 0 ≤ u i) ∧ ∑ i, u i ≤ 1}
   let B : Set ({i : Fin r // ¬ i ∈ s} → ℝ) := {v | (∀ i, 0 ≤ v i) ∧ ∑ i, v i ≤ 1}
-  have hA_meas : MeasurableSet A := by
-    have h1 : IsClosed {u : {i : Fin r // i ∈ s} → ℝ | ∀ i, 0 ≤ u i} := by
-      rw [show {u : {i : Fin r // i ∈ s} → ℝ | ∀ i, 0 ≤ u i} = ⋂ i, {u | 0 ≤ u i} by ext; simp]
-      exact isClosed_iInter fun i => isClosed_le continuous_const (continuous_apply i)
-    exact (h1.inter (isClosed_le (continuous_finsetSum _ fun i _ => continuous_apply i)
-      continuous_const)).measurableSet
-  have hB_meas : MeasurableSet B := by
-    have h1 : IsClosed {v : {i : Fin r // ¬ i ∈ s} → ℝ | ∀ i, 0 ≤ v i} := by
-      rw [show {v : {i : Fin r // ¬ i ∈ s} → ℝ | ∀ i, 0 ≤ v i} = ⋂ i, {v | 0 ≤ v i} by ext; simp]
-      exact isClosed_iInter fun i => isClosed_le continuous_const (continuous_apply i)
-    exact (h1.inter (isClosed_le (continuous_finsetSum _ fun i _ => continuous_apply i)
-      continuous_const)).measurableSet
+  have hA_meas : MeasurableSet A :=
+    (isClosed_nonneg_pi.inter (isClosed_le
+      (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const)).measurableSet
+  have hB_meas : MeasurableSet B :=
+    (isClosed_nonneg_pi.inter (isClosed_le
+      (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const)).measurableSet
   let e_c : {i : Fin r // i ∈ sᶜ} ≃ {i : Fin r // ¬ i ∈ s} :=
     Equiv.subtypeEquivRight fun _ => Finset.mem_compl
   have hsum_c : ∀ y : Fin r → ℝ,
@@ -1323,7 +1318,7 @@ public theorem volume_unitHeightBall (K : Type*) [Field K] [NumberField K] :
   exact sum_finset_factorial_inv (Units.rank K)
 
 /-- Minkowski's Second Theorem applied to `unitHeightSeminorm K` on `unitLattice K`
-([AkhtariVaaler2022], eq. (3.2)). -/
+([AkhtariVaaler2022], eq. (6.1)). -/
 public theorem prod_successiveMinimum_unitLattice_le (K : Type*) [Field K] [NumberField K] :
     open Classical in
     (∏ i : Fin (Module.finrank ℝ (logSpace K)),

@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 D-Diaa. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: D-Diaa
+Authors: Abdulrahman Diaa
 -/
 
 module
@@ -15,19 +15,16 @@ import CslibFrontier.Foundations.AlgebraicGeometry.WeilHeightAndMahlerMeasure
 import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.CantorStraus
 import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.DobrowolskiVoutierFinite
 import CslibFrontier.Foundations.NumberTheory.RosserSchoenfeld
-import Mathlib.Analysis.Calculus.MeanValue
-import Mathlib.Analysis.Polynomial.MahlerMeasure
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
-import Mathlib.NumberTheory.AbelSummation
-import Mathlib.NumberTheory.Chebyshev
 
 /-!
 # Dobrowolski–Voutier Lower Bound on the Weil Height
 
 This file establishes Voutier's explicit lower bound on the absolute logarithmic Weil height
-`NumberField.absLogHeight₁` of non-torsion, nonzero algebraic numbers ([Voutier1996],
-Theorem 1, eq. (6.14) in [AkhtariVaaler2022]).
+`NumberField.absLogHeight₁` of non-torsion, nonzero algebraic numbers: for such `α` of degree
+`d ≥ 2`, `d h(α) ≥ (1/4) (log log d / log d) ^ 3`. This is the unnumbered `THEOREM` of
+[Voutier1996] (p. 83, stated there with a strict inequality), in the non-strict form quoted as
+eqs. (6.12) and (6.14) of [AkhtariVaaler2022].
 -/
 
 open scoped BigOperators Polynomial
@@ -80,7 +77,8 @@ private lemma antitoneOn_polyLog_div {a b c : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b)
     have ht0 : t ≠ 0 := by linarith
     have hlog2 : 2 < Real.log t := by
       have h8 : Real.log 8 = 3 * Real.log 2 := by
-        rw [show (8 : ℝ) = 2 ^ (3 : ℕ) by norm_num, Real.log_pow]; norm_num
+        rw [show (8 : ℝ) = 2 ^ (3 : ℕ) by norm_num, Real.log_pow]
+        norm_num
       linarith [Real.log_lt_log (by norm_num) ht8, Real.log_two_gt_d9]
     rw [(hasDerivAt_polyLog_div ht0).deriv]
     refine div_nonpos_of_nonpos_of_nonneg ?_ (sq_nonneg t)
@@ -103,7 +101,8 @@ private lemma psi_div_le_of_ge {c0 x : ℝ} (hc0 : 8 ≤ c0) (hx : c0 ≤ x) :
     rwa [← div_le_iff₀ (by linarith)]
   have hpsi' : Chebyshev.psi x ≤ 6 / 5 * chebyshevA * x +
       (3 / 4 * Real.log x ^ 2 + 5 / 2 * Real.log x + 3) := by
-    unfold chebyshevA; linarith
+    unfold chebyshevA
+    linarith
   nlinarith
 
 private lemma psi_pow_div_le {α : ℝ} (hα0 : 0 ≤ α) (hα1 : α ≤ 1)
@@ -127,14 +126,16 @@ private lemma psi_pow_div_le {α : ℝ} (hα0 : 0 ≤ α) (hα1 : α ≤ 1)
     simpa only [mul_pow, mul_assoc] using hanti
   have hpsi' : Chebyshev.psi (x ^ α) ≤ 6 / 5 * chebyshevA * x ^ α +
       (3 / 4 * (α * Real.log x) ^ 2 + 5 / 2 * (α * Real.log x) + 3) := by
-    unfold chebyshevA; linarith
+    unfold chebyshevA
+    linarith
   rw [div_le_iff₀ hx_pos] at herr ⊢
   calc Chebyshev.psi (x ^ α) ≤
       6 / 5 * chebyshevA * x ^ α +
         (3 / 4 * (α * Real.log x) ^ 2 + 5 / 2 * (α * Real.log x) + 3) := hpsi'
     _ ≤ 6 / 5 * chebyshevA * (c0 ^ (α - 1) * x) +
         (3 / 4 * α ^ 2 * Real.log c0 ^ 2 + 5 / 2 * α * Real.log c0 + 3) / c0 * x := by
-          gcongr; rwa [← div_le_iff₀ hx_pos]
+          gcongr
+          rwa [← div_le_iff₀ hx_pos]
     _ = _ := by ring
 
 private lemma theta_div_ge_of_ge {c0 x : ℝ} (hc0 : 64 ≤ c0) (hx : c0 ≤ x) :
@@ -161,7 +162,8 @@ private lemma theta_div_ge_of_ge {c0 x : ℝ} (hc0 : 64 ≤ c0) (hx : c0 ≤ x) 
   have hxpos : 0 < x := by linarith
   rw [div_le_iff₀ hxpos] at hlin h2 h3
   have hpsi_x : chebyshevA * x - (5 / 2 * Real.log x + 3) ≤ Chebyshev.psi x := by
-    unfold chebyshevA; linarith
+    unfold chebyshevA
+    linarith
   norm_num at h2 h3
   exact (le_div_iff₀ hxpos).mpr (by linarith)
 
@@ -177,53 +179,59 @@ private lemma rpow_neg_two_thirds_le {c0 m : ℝ} (hm : 0 < m) (hc0pos : 0 < c0)
     Real.rpow_mul hc0pos.le, Real.rpow_two]
   have hle : m ≤ (c0 ^ 2) ^ (3 : ℝ)⁻¹ := by
     calc m = (m ^ (3 : ℕ)) ^ (3 : ℝ)⁻¹ := by
-          rw [← Real.rpow_natCast, ← Real.rpow_mul hm.le]; norm_num
+          rw [← Real.rpow_natCast, ← Real.rpow_mul hm.le]
+          norm_num
       _ ≤ (c0 ^ 2) ^ (3 : ℝ)⁻¹ := Real.rpow_le_rpow (by positivity) hc0 (by norm_num)
   exact inv_anti₀ hm hle
 
-private lemma theta_ge_1000 {x : ℝ} (hx : 1000 ≤ x) :
-    (795 / 1000 : ℝ) * x ≤ Chebyshev.theta x := by
-  have hdiv := theta_div_ge_of_ge (c0 := 1000) (by norm_num) hx
-  have hlog := log_two_pow_five_pow_bounds (m := 1000) (a := 3) (b := 3) (by norm_num)
-    (lo := 6.90775) (hi := 6.90776) (by norm_num) (by norm_num)
-  have h1 : (1000 : ℝ) ^ (-(1 / 2 : ℝ)) ≤ 31⁻¹ := rpow_neg_half_le (by norm_num) (by norm_num)
-  have h2 : (1000 : ℝ) ^ (-(2 / 3 : ℝ)) ≤ 100⁻¹ :=
-    rpow_neg_two_thirds_le (by norm_num) (by norm_num) (by norm_num)
+private lemma theta_ge_of_const {c0 x κ hi s q : ℝ} {a b : ℕ} (hc0 : 64 ≤ c0) (hx : c0 ≤ x)
+    (hm : c0 = (2 : ℝ) ^ a * 5 ^ b) (hhi : a * 0.6931471808 + b * 1.6094379126 < hi)
+    (hs : 0 < s) (hs2 : s ^ 2 ≤ c0) (hq : 0 < q) (hq3 : q ^ 3 ≤ c0 ^ 2)
+    (hκ : κ ≤ 92129 / 100000 - ((5 / 2 * hi + 3) / c0 + 6 / 5 * (92130 / 100000) * s⁻¹ +
+      2 * (6 / 5 * (92130 / 100000) * q⁻¹) + (3 / 16 * hi ^ 2 + 5 / 4 * hi + 3) / c0 +
+      2 * ((1 / 12 * hi ^ 2 + 5 / 6 * hi + 3) / c0))) :
+    κ * x ≤ Chebyshev.theta x := by
+  have hdiv := theta_div_ge_of_ge hc0 hx
+  have hL : Real.log c0 < hi := by
+    rw [hm, Real.log_mul (by positivity) (by positivity), Real.log_pow, Real.log_pow]
+    nlinarith [Real.log_two_lt_d9, Real.log_five_lt_d9]
+  have hL0 : 0 ≤ Real.log c0 := Real.log_nonneg (by linarith)
+  have h1 := rpow_neg_half_le hs hs2
+  have h2 := rpow_neg_two_thirds_le hq (by linarith) hq3
   have hA := chebyshevA_bounds
-  exact (le_div_iff₀ (by linarith)).mp (by nlinarith)
+  have hE : (5 / 2 * Real.log c0 + 3) / c0 + 6 / 5 * chebyshevA * c0 ^ (-(1 / 2 : ℝ)) +
+      2 * (6 / 5 * chebyshevA * c0 ^ (-(2 / 3 : ℝ))) +
+      (3 / 16 * Real.log c0 ^ 2 + 5 / 4 * Real.log c0 + 3) / c0 +
+      2 * ((1 / 12 * Real.log c0 ^ 2 + 5 / 6 * Real.log c0 + 3) / c0) ≤
+      (5 / 2 * hi + 3) / c0 + 6 / 5 * (92130 / 100000) * s⁻¹ +
+      2 * (6 / 5 * (92130 / 100000) * q⁻¹) + (3 / 16 * hi ^ 2 + 5 / 4 * hi + 3) / c0 +
+      2 * ((1 / 12 * hi ^ 2 + 5 / 6 * hi + 3) / c0) := by
+    gcongr <;> linarith [hA.1, hA.2]
+  exact (le_div_iff₀ (by linarith)).mp (by linarith [hA.1])
+
+private lemma theta_ge_1000 {x : ℝ} (hx : 1000 ≤ x) :
+    (795 / 1000 : ℝ) * x ≤ Chebyshev.theta x :=
+  theta_ge_of_const (a := 3) (b := 3) (hi := 6.90776) (s := 31) (q := 100) (by norm_num) hx
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    (by norm_num)
 
 private lemma theta_ge_2500 {x : ℝ} (hx : 2500 ≤ x) :
-    (855 / 1000 : ℝ) * x ≤ Chebyshev.theta x := by
-  have hdiv := theta_div_ge_of_ge (c0 := 2500) (by norm_num) hx
-  have hlog := log_two_pow_five_pow_bounds (m := 2500) (a := 2) (b := 4) (by norm_num)
-    (lo := 7.82404) (hi := 7.82405) (by norm_num) (by norm_num)
-  have h1 : (2500 : ℝ) ^ (-(1 / 2 : ℝ)) ≤ 50⁻¹ := rpow_neg_half_le (by norm_num) (by norm_num)
-  have h2 : (2500 : ℝ) ^ (-(2 / 3 : ℝ)) ≤ 184⁻¹ :=
-    rpow_neg_two_thirds_le (by norm_num) (by norm_num) (by norm_num)
-  have hA := chebyshevA_bounds
-  exact (le_div_iff₀ (by linarith)).mp (by nlinarith)
+    (855 / 1000 : ℝ) * x ≤ Chebyshev.theta x :=
+  theta_ge_of_const (a := 2) (b := 4) (hi := 7.82405) (s := 50) (q := 184) (by norm_num) hx
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    (by norm_num)
 
 private lemma theta_ge_5000 {x : ℝ} (hx : 5000 ≤ x) :
-    (880 / 1000 : ℝ) * x ≤ Chebyshev.theta x := by
-  have hdiv := theta_div_ge_of_ge (c0 := 5000) (by norm_num) hx
-  have hlog := log_two_pow_five_pow_bounds (m := 5000) (a := 3) (b := 4) (by norm_num)
-    (lo := 8.51719) (hi := 8.51720) (by norm_num) (by norm_num)
-  have h1 : (5000 : ℝ) ^ (-(1 / 2 : ℝ)) ≤ 70⁻¹ := rpow_neg_half_le (by norm_num) (by norm_num)
-  have h2 : (5000 : ℝ) ^ (-(2 / 3 : ℝ)) ≤ 292⁻¹ :=
-    rpow_neg_two_thirds_le (by norm_num) (by norm_num) (by norm_num)
-  have hA := chebyshevA_bounds
-  exact (le_div_iff₀ (by linarith)).mp (by nlinarith)
+    (880 / 1000 : ℝ) * x ≤ Chebyshev.theta x :=
+  theta_ge_of_const (a := 3) (b := 4) (hi := 8.51720) (s := 70) (q := 292) (by norm_num) hx
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    (by norm_num)
 
 private lemma theta_ge_8000 {x : ℝ} (hx : 8000 ≤ x) :
-    (892 / 1000 : ℝ) * x ≤ Chebyshev.theta x := by
-  have hdiv := theta_div_ge_of_ge (c0 := 8000) (by norm_num) hx
-  have hlog := log_two_pow_five_pow_bounds (m := 8000) (a := 6) (b := 3) (by norm_num)
-    (lo := 8.98719) (hi := 8.98720) (by norm_num) (by norm_num)
-  have h1 : (8000 : ℝ) ^ (-(1 / 2 : ℝ)) ≤ 89⁻¹ := rpow_neg_half_le (by norm_num) (by norm_num)
-  have h2 : (8000 : ℝ) ^ (-(2 / 3 : ℝ)) ≤ 400⁻¹ :=
-    rpow_neg_two_thirds_le (by norm_num) (by norm_num) (by norm_num)
-  have hA := chebyshevA_bounds
-  exact (le_div_iff₀ (by linarith)).mp (by nlinarith)
+    (892 / 1000 : ℝ) * x ≤ Chebyshev.theta x :=
+  theta_ge_of_const (a := 6) (b := 3) (hi := 8.98720) (s := 89) (q := 400) (by norm_num) hx
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    (by norm_num)
 
 private lemma integral_one_div_log_sq_le {a b : ℝ} (ha : 10 ≤ a) (hab : a ≤ b) :
     ∫ t in a..b, 1 / Real.log t ^ 2 ≤
@@ -231,12 +239,14 @@ private lemma integral_one_div_log_sq_le {a b : ℝ} (ha : 10 ≤ a) (hab : a �
   have hlog_ge2 : ∀ t ∈ Set.Icc a b, 2 < Real.log t := fun t ht => by
     have h8 : (8 : ℝ) < t := by linarith [ht.1]
     have hl8 : Real.log 8 = 3 * Real.log 2 := by
-      rw [show (8 : ℝ) = 2 ^ (3 : ℕ) by norm_num, Real.log_pow]; norm_num
+      rw [show (8 : ℝ) = 2 ^ (3 : ℕ) by norm_num, Real.log_pow]
+      norm_num
     linarith [Real.log_lt_log (by norm_num) h8, Real.log_two_gt_d9]
   have ha_pos : 0 < a := by linarith
   have hloga : 2 < Real.log a := hlog_ge2 a ⟨le_rfl, hab⟩
   have hden_pos : 0 < 1 - 2 / Real.log a := by
-    rw [sub_pos, div_lt_one (by linarith)]; exact hloga
+    rw [sub_pos, div_lt_one (by linarith)]
+    exact hloga
   let F : ℝ → ℝ := fun t => (1 / (1 - 2 / Real.log a)) * (t / Real.log t ^ 2)
   have hF : ∀ t ∈ Set.uIcc a b, HasDerivAt F
       ((1 / (1 - 2 / Real.log a)) * ((1 - 2 / Real.log t) / Real.log t ^ 2)) t := by
@@ -265,7 +275,9 @@ private lemma integral_one_div_log_sq_le {a b : ℝ} (ha : 10 ≤ a) (hab : a �
       ∫ t in a..b, (1 / (1 - 2 / Real.log a)) * ((1 - 2 / Real.log t) / Real.log t ^ 2) := by
     refine intervalIntegral.integral_mono_on hab hint1 hint2 fun t ht => ?_
     have hl_t := hlog_ge2 t ht
-    have hmono_log : 1 - 2 / Real.log a ≤ 1 - 2 / Real.log t := by gcongr; exact ht.1
+    have hmono_log : 1 - 2 / Real.log a ≤ 1 - 2 / Real.log t := by
+      gcongr
+      exact ht.1
     calc 1 / Real.log t ^ 2 =
         (1 / (1 - 2 / Real.log a)) * ((1 - 2 / Real.log a) / Real.log t ^ 2) := by
           field_simp [hden_pos.ne']
@@ -290,11 +302,14 @@ private lemma integral_theta_div_le_of_le {a b C : ℝ} (ha : 10 ≤ a) (hab : a
         refine intervalIntegral.integral_mono_on hab hint_l hint_r fun t ht => ?_
         have htpos : 0 < t := by linarith [ht.1]
         calc Chebyshev.theta t / (t * Real.log t ^ 2)
-            ≤ (C * t) / (t * Real.log t ^ 2) := by gcongr; exact hθ t ht
+            ≤ (C * t) / (t * Real.log t ^ 2) := by
+              gcongr
+              exact hθ t ht
           _ = C * (1 / Real.log t ^ 2) := by field_simp [htpos.ne']
     _ = C * ∫ t in a..b, 1 / Real.log t ^ 2 := intervalIntegral.integral_const_mul C _
     _ ≤ C * ((1 / (1 - 2 / Real.log a)) * (b / Real.log b ^ 2 - a / Real.log a ^ 2)) := by
-        gcongr; exact integral_one_div_log_sq_le ha hab
+        gcongr
+        exact integral_one_div_log_sq_le ha hab
     _ = _ := by ring
 
 private lemma theta_le_of_ge {c0 C t : ℝ} (hc0 : 8 ≤ c0) (ht : c0 ≤ t)
@@ -320,7 +335,9 @@ private lemma integral_theta_div_seg_bd {a b C la_lo la_hi lb_lo hi : ℝ}
     ∫ t in a..b, Chebyshev.theta t / (t * Real.log t ^ 2) ≤ hi := by
   have h1 := integral_theta_div_le_of_le ha hab hC hθ
   have ha0 : 0 < a := by linarith
-  have hden : 0 < 1 - 2 / la_lo := by rw [sub_pos, div_lt_one (by linarith)]; exact hla0
+  have hden : 0 < 1 - 2 / la_lo := by
+    rw [sub_pos, div_lt_one (by linarith)]
+    exact hla0
   have hinv : 1 / (1 - 2 / Real.log a) ≤ 1 / (1 - 2 / la_lo) := by
     refine one_div_le_one_div_of_le hden ?_
     gcongr
@@ -336,7 +353,8 @@ private lemma integral_theta_div_seg_bd {a b C la_lo la_hi lb_lo hi : ℝ}
   have hI_nn : 0 ≤ ∫ t in a..b, 1 / Real.log t ^ 2 :=
     intervalIntegral.integral_nonneg hab fun _ _ => by positivity
   have hden_pos : 0 < 1 - 2 / Real.log a := by
-    rw [sub_pos, div_lt_one (by linarith [hla0, hla.1])]; linarith [hla0, hla.1]
+    rw [sub_pos, div_lt_one (by linarith [hla0, hla.1])]
+    linarith [hla0, hla.1]
   have hbr_nn : 0 ≤ b / Real.log b ^ 2 - a / Real.log a ^ 2 := by
     have hI_le := integral_one_div_log_sq_le ha hab
     nlinarith [div_pos zero_lt_one hden_pos, hI_nn.trans hI_le]
@@ -394,7 +412,8 @@ private lemma integral_theta_div_2_3000_le :
     (by norm_num) (by norm_num) (by norm_num)
     (fun t ht => (Chebyshev.theta_le_log4_mul_x (by linarith [ht.1])).trans (by
       have hl4 : Real.log 4 < 139 / 100 := by
-        rw [Real.log_four_eq]; linarith [Real.log_two_lt_d9]
+        rw [Real.log_four_eq]
+        linarith [Real.log_two_lt_d9]
       nlinarith [ht.1]))
     (by norm_num) ⟨hl20.1.le, hl20.2.le⟩ (by norm_num) hl100.1.le (by norm_num)
   have hI_100 :=
@@ -410,7 +429,8 @@ private lemma integral_theta_div_2_3000_le :
   have hb3 : (70 : ℝ) ≤ (1130 / 1000 : ℝ) * (1 / (1 - 2 / Real.log 3000)) *
       (3000 / Real.log 3000 ^ 2) := by
     have hden0 : 0 < 1 - 2 / Real.log 3000 := by
-      rw [sub_pos, div_lt_one (by linarith [hl3000.1])]; linarith [hl3000.1]
+      rw [sub_pos, div_lt_one (by linarith [hl3000.1])]
+      linarith [hl3000.1]
     have hinv : 1 / (1 - 2 / 8.00637) ≤ 1 / (1 - 2 / Real.log 3000) :=
       one_div_le_one_div_of_le hden0 (by gcongr; linarith [hl3000.2])
     have hd : (3000 : ℝ) / 8.00637 ^ 2 ≤ 3000 / Real.log 3000 ^ 2 :=
@@ -483,10 +503,12 @@ private lemma primeCounting_le_1327 {x : ℝ} (hx : 8000 ≤ x) :
     field_simp [hlx_pos.ne']
   have h2 : Real.log x ≤ 89872 / 10000 / 8000 * x := by
     have htmp := (div_le_iff₀ (by linarith : 0 < x)).mp hlogx_div
-    norm_num at htmp ⊢; exact htmp
+    norm_num at htmp ⊢
+    exact htmp
   have h3 : x / Real.log x ≤ x / (898719 / 100000) := by
     refine div_le_div_of_nonneg_left (by linarith) (by norm_num) ?_
-    norm_num at hlx ⊢; exact hlx
+    norm_num at hlx ⊢
+    exact hlx
   have h4 : (Nat.primeCounting ⌊x⌋₊ : ℝ) * Real.log x ≤
       1117 / 1000 * x + 315 / 10 * Real.log x + 1507 / 1000 * (x / Real.log x) :=
     (mul_le_mul_of_nonneg_right hbase hlx_pos.le).trans_eq h1
@@ -501,7 +523,8 @@ private lemma integral_sub_log_one_div_log_sq_ge {a b : ℝ} (ha : 10 ≤ a) (ha
     rw [Set.uIcc_of_le hab] at ht
     have h8 : (8 : ℝ) < t := by linarith [ht.1]
     have hl8 : Real.log 8 = 3 * Real.log 2 := by
-      rw [show (8 : ℝ) = 2 ^ (3 : ℕ) by norm_num, Real.log_pow]; norm_num
+      rw [show (8 : ℝ) = 2 ^ (3 : ℕ) by norm_num, Real.log_pow]
+      norm_num
     linarith [Real.log_lt_log (by norm_num) h8, Real.log_two_gt_d9]
   let g : ℝ → ℝ := fun t =>
     t * (Real.log t - 1) / Real.log t ^ 2 - t * (Real.log t - 2) / (2 * Real.log t ^ 3)
@@ -563,7 +586,8 @@ private lemma setIntegral_abel_piece_ge {a b B : ℝ} (ha : 10 ≤ a) (hab : a �
   have hlog1 : ∀ t ∈ Set.Icc a b, 1 ≤ Real.log t := fun t ht => by
     have h8 : (8 : ℝ) < t := by linarith [ht.1]
     have hl8 : Real.log 8 = 3 * Real.log 2 := by
-      rw [show (8 : ℝ) = 2 ^ (3 : ℕ) by norm_num, Real.log_pow]; norm_num
+      rw [show (8 : ℝ) = 2 ^ (3 : ℕ) by norm_num, Real.log_pow]
+      norm_num
     linarith [Real.log_lt_log (by norm_num) h8, Real.log_two_gt_d9]
   have hint_l : MeasureTheory.IntegrableOn (fun t => B * ((Real.log t - 1) / Real.log t ^ 2 * t))
       (Set.Ioc a b) := by
@@ -665,7 +689,9 @@ private lemma sum_abel_coeff_eq_theta {t : ℝ} (ht : 3 ≤ t) :
   refine Finset.sum_congr rfl fun k hk => ?_
   have hne2 := (Finset.mem_erase.mp hk).1
   by_cases hkp : k.Prime
-  · have hk3 : 3 ≤ k := by have := hkp.two_le; omega
+  · have hk3 : 3 ≤ k := by
+      have := hkp.two_le
+      omega
     simp [hk3, hkp]
   · simp [hkp]
 
@@ -689,7 +715,10 @@ private lemma sum_abel_primesLE_eq {x : ℝ} (hx : 3 ≤ x) :
   · intro p hp _
     have hpe := Finset.mem_erase.mp hp
     have hp_mem := Nat.mem_primesLE.mp hpe.2
-    have hp3 : 3 ≤ p := by have := hp_mem.2.two_le; have := hpe.1; omega
+    have hp3 : 3 ≤ p := by
+      have := hp_mem.2.two_le
+      have := hpe.1
+      omega
     have hlp : Real.log p ≠ 0 := (Real.log_pos (by exact_mod_cast (by omega : 1 < p))).ne'
     simp [hp3, hp_mem.2, div_mul_cancel₀ _ hlp]
 
@@ -707,7 +736,8 @@ private lemma abel_sum_primesLE_ge_1000 {x : ℝ} (hx : 8000 ≤ x) :
     have hl0 : Real.log t ≠ 0 := (Real.log_pos (by linarith [ht.1])).ne'
     have hd : HasDerivAt f ((1 * Real.log t - t * t⁻¹) / Real.log t ^ 2) t :=
       (hasDerivAt_id t).div (Real.hasDerivAt_log ht0) hl0
-    rw [hd.deriv]; field_simp
+    rw [hd.deriv]
+    field_simp
   have hf_int : MeasureTheory.IntegrableOn (deriv f) (Set.Icc 2 x) := by
     refine (ContinuousOn.integrableOn_Icc fun t ht => ?_).congr_fun
       (fun t ht => (hderiv_eq t ht).symm) measurableSet_Icc
@@ -720,9 +750,11 @@ private lemma abel_sum_primesLE_ge_1000 {x : ℝ} (hx : 8000 ≤ x) :
   have hsum_lhs : ∑ p ∈ Nat.primesLE ⌊x⌋₊, (p : ℝ) =
       2 + ∑ k ∈ Finset.Icc 0 ⌊x⌋₊, f k * c k := sum_abel_primesLE_eq (by linarith)
   have hsum_c_x : ∑ k ∈ Finset.Icc 0 ⌊x⌋₊, c k ≤ Chebyshev.theta x := by
-    rw [sum_abel_coeff_eq_theta (by linarith)]; linarith [Real.log_two_gt_d9]
+    rw [sum_abel_coeff_eq_theta (by linarith)]
+    linarith [Real.log_two_gt_d9]
   have hc_nn : ∀ k, 0 ≤ c k := fun k => by
-    dsimp only [c]; split_ifs with h
+    dsimp only [c]
+    split_ifs with h
     · exact Real.log_nonneg (by exact_mod_cast h.1.trans' (by norm_num))
     · exact le_rfl
   have hmono_sum : Monotone (fun t : ℝ => ∑ k ∈ Finset.Icc 0 ⌊t⌋₊, c k) := fun a b hab =>
@@ -812,7 +844,9 @@ private lemma sum_primesLE_le_741 {x : ℝ} (hx : 8000 ≤ x) :
   have h_alg : (1117 / 1000 * (x ^ 2 / Real.log x) - 879 / 1000 * abelH x + 102602) * Real.log x =
       1117 / 1000 * x ^ 2 - 879 / 2000 * x ^ 2 + 879 / 2000 * (x ^ 2 / Real.log x) +
         102602 * Real.log x := by
-    unfold abelH; field_simp [hlx_pos.ne']; ring
+    unfold abelH
+    field_simp [hlx_pos.ne']
+    ring
   linarith
 
 end Chebyshev30Estimates
@@ -868,7 +902,8 @@ private lemma dobBound_of_non_unit {K : Type*} [Field K] [CharZero K]
     · exact le_trans (by exact_mod_cast hge) h1
     · exact le_trans (by exact_mod_cast hge) h2
   have hlog2_le : Real.log 2 ≤ (minpoly ℚ α).natDegree * NumberField.absLogHeight₁ α := by
-    rw [hlogM]; exact Real.log_le_log (by norm_num) h2_le_M
+    rw [hlogM]
+    exact Real.log_le_log (by norm_num) h2_le_M
   have hdob2 : dobBound 2 ≤ Real.log 2 := by
     have hdob : dobBound 2 = 1 / (4 * Real.exp 3) := by simp [dobBound]
     rw [hdob]
@@ -877,7 +912,9 @@ private lemma dobBound_of_non_unit {K : Type*} [Field K] [CharZero K]
       have he3 : (8 : ℝ) ≤ Real.exp 3 := by
         calc (8 : ℝ) = 2 ^ 3 := by norm_num
           _ ≤ (Real.exp 1) ^ 3 := pow_le_pow_left₀ (by norm_num) he 3
-          _ = Real.exp 3 := by rw [← Real.exp_natCast_mul]; norm_num
+          _ = Real.exp 3 := by
+            rw [← Real.exp_natCast_mul]
+            norm_num
       linarith
     have hdiv : 1 / (4 * Real.exp 3) ≤ 1 / 16 := one_div_le_one_div_of_le (by norm_num) hexp3
     linarith [Real.log_two_gt_d9]
@@ -897,14 +934,18 @@ private lemma asymptotic_logP_ge {m : ℕ} (hm : 2 ^ 188 ≤ m) :
   have hm_r : ((2 ^ 188 : ℕ) : ℝ) ≤ m := by exact_mod_cast hm
   have hL_ge : (1303 / 10 : ℝ) ≤ L := by
     have hpow : Real.log ((2 ^ 188 : ℕ) : ℝ) = 188 * Real.log 2 := by
-      rw [Nat.cast_pow, Nat.cast_ofNat, Real.log_pow]; norm_num
+      rw [Nat.cast_pow, Nat.cast_ofNat, Real.log_pow]
+      norm_num
     have h1 := Real.log_le_log (by positivity) hm_r
     rw [hpow] at h1
     linarith [Real.log_two_gt_d9]
   have hLL_ge : (485 / 100 : ℝ) ≤ LL := by
-    have h128 : ((2 ^ 7 : ℕ) : ℝ) ≤ L := by norm_num; linarith
+    have h128 : ((2 ^ 7 : ℕ) : ℝ) ≤ L := by
+      norm_num
+      linarith
     have hpow : Real.log ((2 ^ 7 : ℕ) : ℝ) = 7 * Real.log 2 := by
-      rw [Nat.cast_pow, Nat.cast_ofNat, Real.log_pow]; norm_num
+      rw [Nat.cast_pow, Nat.cast_ofNat, Real.log_pow]
+      norm_num
     have h1 := Real.log_le_log (by positivity) h128
     rw [hpow] at h1
     linarith [Real.log_two_gt_d9]
@@ -922,10 +963,13 @@ private lemma asymptotic_logP_ge {m : ℕ} (hm : 2 ^ 188 ≤ m) :
     have hL_div : (265 / 10 : ℝ) ≤ L / LL := (le_div_iff₀ (by linarith)).mpr h265
     have hmul : (5 / 2 : ℝ) * (1303 / 10) * (265 / 10) ≤ (5 / 2 : ℝ) * L * (L / LL) := by
       nlinarith
-    have hP_eq : P = (5 / 2 : ℝ) * L * (L / LL) := by simp [P]; ring
+    have hP_eq : P = (5 / 2 : ℝ) * L * (L / LL) := by
+      simp [P]
+      ring
     linarith
   have h2L_ge : (53 : ℝ) ≤ 2 * L / LL := by
-    rw [le_div_iff₀ (by linarith)]; linarith
+    rw [le_div_iff₀ (by linarith)]
+    linarith
   have hlogP_ge : (11 / 6 : ℝ) * LL ≤ Real.log P := by
     have hP_eq : Real.log P = Real.log 5 - Real.log 2 + 2 * LL - LL.log := by
       have h52 : Real.log (5 / 2 : ℝ) = Real.log 5 - Real.log 2 :=
@@ -959,8 +1003,24 @@ private lemma asymptotic_P_div_logP_le {L LL A C : ℝ} (k : ℕ) (hL_pos : 0 < 
     field_simp [hLL_pos.ne']
   exact h1.trans (h2 ▸ mul_le_mul_of_nonneg_right hC (by positivity))
 
+private lemma asymptotic_K_bounds {L LL K : ℝ} (hLL1 : 1 ≤ LL) (h25 : 25 * LL ≤ L)
+    (hK_le : K ≤ 2 * L / LL) (hK0 : 0 ≤ K) :
+    K ^ 2 ≤ 4 * (L ^ 2 / LL ^ 2) ∧ K ≤ (2 / 25 : ℝ) * (L ^ 2 / LL ^ 2) ∧
+      K ≤ (5 / 10000 : ℝ) * (L ^ 4 / LL ^ 3) := by
+  have hLL_pos : 0 < LL := by linarith
+  have hL_pos : 0 < L := by linarith
+  refine ⟨?_, hK_le.trans ?_, hK_le.trans ?_⟩
+  · nlinarith [pow_le_pow_left₀ hK0 hK_le 2, show (2 * L / LL) ^ 2 = 4 * (L ^ 2 / LL ^ 2) by ring]
+  · rw [mul_div_assoc', div_le_div_iff₀ hLL_pos (pow_pos hLL_pos 2)]
+    nlinarith [show 0 ≤ L * LL by positivity]
+  · have h_pow : (25 : ℝ) ^ 3 * LL ^ 3 ≤ L ^ 3 := by
+      simpa [mul_pow] using pow_le_pow_left₀ (by positivity) h25 3
+    have hL4 : (2 : ℝ) * L * LL ^ 3 ≤ (5 / 10000 : ℝ) * L ^ 4 := by
+      nlinarith [mul_le_mul_of_nonneg_left h_pow hL_pos.le, pow_nonneg hL_pos.le 4]
+    rw [mul_div_assoc', div_le_div_iff₀ hLL_pos (pow_pos hLL_pos 3)]
+    nlinarith [hL4, hLL1, pow_nonneg hL_pos.le 4]
+
 private lemma asymptotic_voutier_of_cantorStraus {m : ℕ} {h : ℝ} (hm : 2 ^ 188 ≤ m)
-    (_hh : 0 ≤ h)
     (hCS : ∀ (K : ℕ) (ps : Finset ℕ), 1 ≤ K → ps.Nonempty → (∀ p ∈ ps, p.Prime) →
       (K : ℝ) * ∑ p ∈ ps, Real.log p + ∑ t ∈ Finset.range K, Real.log (Nat.factorial t : ℝ) -
         (1 / 2 : ℝ) * ((K : ℝ) ^ 2 + ps.card) * Real.log (m * ((K : ℝ) + ps.card)) ≤
@@ -990,13 +1050,8 @@ private lemma asymptotic_voutier_of_cantorStraus {m : ℕ} {h : ℝ} (hm : 2 ^ 1
     have h0 : (ps.card : ℝ) ≤ (1327 / 1000 : ℝ) * P ^ 1 / Real.log P := by
       simpa [ps, Nat.primesLE_card_eq_primeCounting] using primeCounting_le_1327 hP_ge
     exact h0.trans (asymptotic_P_div_logP_le 1 hL_pos hLL_pos hlogP_ge (by norm_num) (by norm_num))
-  have hK_sq : (K : ℝ) ^ 2 ≤ 4 * (L ^ 2 / LL ^ 2) := by
-    have h1 := pow_le_pow_left₀ (Nat.cast_nonneg _) hK_le 2
-    nlinarith [show (2 * L / LL) ^ 2 = 4 * (L ^ 2 / LL ^ 2) by ring]
-  have hK_in_L2 : (K : ℝ) ≤ (2 / 25 : ℝ) * (L ^ 2 / LL ^ 2) := by
-    refine hK_le.trans ?_
-    rw [mul_div_assoc', div_le_div_iff₀ hLL_pos (pow_pos hLL_pos 2)]
-    nlinarith [show 0 ≤ L * LL by positivity]
+  obtain ⟨hK_sq, hK_in_L2, hK_in_L4⟩ :=
+    asymptotic_K_bounds (by linarith) h25 hK_le (Nat.cast_nonneg K)
   have hKr_rat : (K : ℝ) + (ps.card : ℝ) ≤ (189 / 100 : ℝ) * (L ^ 2 / LL ^ 2) := by linarith
   have hlogN : Real.log ((m : ℝ) * ((K : ℝ) + ps.card)) ≤ (108 / 100 : ℝ) * L := by
     have hpos_Kr : 0 < (K : ℝ) + ps.card := by positivity
@@ -1012,15 +1067,6 @@ private lemma asymptotic_voutier_of_cantorStraus {m : ℕ} {h : ℝ} (hm : 2 ^ 1
   have hS_rat : ∑ p ∈ ps, (p : ℝ) ≤ (25265 / 10000 : ℝ) * (L ^ 4 / LL ^ 3) :=
     (sum_primesLE_le_741 hP_ge).trans
       (asymptotic_P_div_logP_le 2 hL_pos hLL_pos hlogP_ge (by norm_num) (by norm_num))
-  have hK_in_L4 : (K : ℝ) ≤ (5 / 10000 : ℝ) * (L ^ 4 / LL ^ 3) := by
-    have hLL1 : 1 ≤ LL := by linarith
-    have h_pow : (25 : ℝ) ^ 3 * LL ^ 3 ≤ L ^ 3 := by
-      simpa [mul_pow] using pow_le_pow_left₀ (by positivity) h25 3
-    have hL4 : (2 : ℝ) * L * LL ^ 3 ≤ (5 / 10000 : ℝ) * L ^ 4 := by
-      nlinarith [mul_le_mul_of_nonneg_left h_pow hL_pos.le]
-    refine hK_le.trans ?_
-    rw [mul_div_assoc', div_le_div_iff₀ hLL_pos (pow_pos hLL_pos 3)]
-    nlinarith [hL4, hLL1, pow_nonneg hL_pos.le 4]
   have hKS_rat : (K : ℝ) + ∑ p ∈ ps, (p : ℝ) ≤ (2527 / 1000 : ℝ) * (L ^ 4 / LL ^ 3) := by
     linarith
   have h_lhs_bd : (1238 / 1000 : ℝ) * (L ^ 3 / LL ^ 2) ≤
@@ -1082,7 +1128,9 @@ private lemma primitiveMinPoly_monic_of_abs_lc_one {K : Type*} [Field K] [CharZe
       |P₀.coeff 0| = |(WeilHeightAndMahlerMeasure.primitiveMinPoly α).coeff 0| := by
   let P := WeilHeightAndMahlerMeasure.primitiveMinPoly α
   have hsq : P.leadingCoeff * P.leadingCoeff = 1 := by
-    have h1 : P.leadingCoeff ^ 2 = 1 := by rw [← sq_abs, hlc]; norm_num
+    have h1 : P.leadingCoeff ^ 2 = 1 := by
+      rw [← sq_abs, hlc]
+      norm_num
     linarith [sq P.leadingCoeff]
   refine ⟨Polynomial.C P.leadingCoeff * P, ?_, ?_, ?_, ?_⟩
   · rw [Polynomial.Monic, Polynomial.leadingCoeff_mul' (by
@@ -1144,13 +1192,13 @@ private lemma dobBound_le_mul_absLogHeight₁ :
             IntermediateField.adjoin ℚ ({α} : Set K)
       · obtain ⟨p, hp, hp_ne⟩ := hcoll
         obtain ⟨c, hc0, hc_int, hc_nt, hdc_pos, hdc_lt, hmul_le⟩ :=
-          degree_collapse_of_adjoin_ne hα_int hα0 hnt hp hp_ne
+          degree_collapse_of_adjoin_ne hα_int hnt hp.pos hp_ne
         have hih := ih (minpoly ℚ c).natDegree (hm_eq ▸ hdc_lt) hc_int hc0 hc_nt rfl
         have hanti : dobBound m ≤ dobBound (max 2 (minpoly ℚ c).natDegree) :=
           dobBound_antitone (le_max_left _ _) (max_le hm2 (hm_eq ▸ hdc_lt.le))
         exact hanti.trans (hih.trans (hm_eq ▸ hmul_le))
       · push Not at hcoll
-        obtain ⟨P₀, hP₀_mon, hP₀_rat, hmah_H, _⟩ :=
+        obtain ⟨P₀, hP₀_mon, hP₀_rat, -, -⟩ :=
           primitiveMinPoly_monic_of_abs_lc_one hα_int hunit.1
         have hCS : ∀ (Kmul : ℕ) (ps : Finset ℕ),
             1 ≤ Kmul → ps.Nonempty → (∀ p ∈ ps, p.Prime) →
@@ -1161,15 +1209,17 @@ private lemma dobBound_le_mul_absLogHeight₁ :
               (m : ℝ) * ((Kmul : ℝ) + ps.card) * ((Kmul : ℝ) + ∑ p ∈ ps, (p : ℝ)) *
                 NumberField.absLogHeight₁ α := fun Kmul ps hK hne hp => by
           rw [← hm_eq]
-          exact cantorStraus_ineq hα_int hα0 hnt hP₀_mon hP₀_rat hmah_H (hm_eq ▸ hm2) hK hne hp
+          exact cantorStraus_ineq hα_int hα0 hnt hP₀_mon hP₀_rat hK hne hp
             fun p hmem => hcoll p (hp p hmem)
         by_cases hm_le : m ≤ 2 ^ 188
         · exact finite_voutier_of_cantorStraus hm2 hm_le hCS
-        · exact asymptotic_voutier_of_cantorStraus (by omega)
-            (Cslib.ForMathlib.AlgebraicGeometry.WeilHeightAndMahlerMeasure.absLogHeight₁_nonneg α)
-            hCS
+        · exact asymptotic_voutier_of_cantorStraus (by omega) hCS
     · exact hm_eq ▸ dobBound_of_non_unit hα_int hα0 hunit
 
+/-- **Voutier's lower bound** ([Voutier1996], unnumbered `THEOREM`, p. 83): every nonzero
+non-torsion algebraic number `α` of degree at most `d` (with `d ≥ 2`) satisfies
+`(1/4) (log log d / log d) ^ 3 ≤ d h(α)`. Voutier states the bound with a strict inequality;
+the non-strict form here is the one quoted in eqs. (6.12) and (6.14) of [AkhtariVaaler2022]. -/
 public theorem absLogHeight₁_ge_voutier {K : Type*} [Field K] [CharZero K]
     {α : K} (hα_int : IsIntegral ℚ α) (hα0 : α ≠ 0)
     (hnt : ∀ n : ℕ, 0 < n → α ^ n ≠ 1) {d : ℕ}

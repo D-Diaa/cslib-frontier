@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 D-Diaa. All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: D-Diaa
+Authors: Abdulrahman Diaa
 -/
 
 module
@@ -11,9 +11,9 @@ public import CslibFrontier.Init
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.Data.Nat.Prime.Defs
 
-import Mathlib.Analysis.Calculus.MeanValue
+import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Data.Nat.Prime.Basic
+import Mathlib.Analysis.SpecialFunctions.Log.Monotone
 
 /-!
 # Dobrowolski–Voutier Finite Range Verification
@@ -39,25 +39,14 @@ and `voutierExpr m` for `16 ≤ m`. -/
 @[expose] noncomputable def dobBound (m : ℕ) : ℝ :=
   if m ≤ 15 then 1 / (4 * Real.exp 3) else voutierExpr m
 
-theorem dobBound_pos (m : ℕ) : 0 < dobBound m := by
-  unfold dobBound voutierExpr
-  split_ifs with hm
-  · positivity
-  · have hm16 : 16 ≤ m := by omega
-    have hlog2 : 2 < Real.log m := by
-      have h8 : Real.log 8 = 3 * Real.log 2 := by
-        rw [show (8 : ℝ) = 2 ^ (3 : ℕ) by norm_num, Real.log_pow]; norm_num
-      have h16 : (8 : ℝ) < m := by exact_mod_cast (by omega : 8 < m)
-      linarith [Real.log_lt_log (by norm_num) h16, Real.log_two_gt_d9]
-    have hll : 0 < Real.log (Real.log m) := Real.log_pos (by linarith)
-    positivity
-
 private lemma voutierExpr_le_exp_bound (d : ℕ) (hd : 2 ≤ d) :
     voutierExpr d ≤ 1 / (4 * Real.exp 3) := by
   unfold voutierExpr
   by_cases hd2 : d = 2
   · subst hd2
-    have hl2 : Real.log (2 : ℕ) < 1 := by norm_num; linarith [Real.log_two_lt_d9]
+    have hl2 : Real.log (2 : ℕ) < 1 := by
+      norm_num
+      linarith [Real.log_two_lt_d9]
     have hl2pos : 0 < Real.log (2 : ℕ) := Real.log_pos (by norm_num)
     have hll : Real.log (Real.log (2 : ℕ)) < 0 := Real.log_neg hl2pos hl2
     have hdiv : Real.log (Real.log (2 : ℕ)) / Real.log (2 : ℕ) ≤ 0 :=
@@ -82,28 +71,10 @@ private lemma voutierExpr_le_exp_bound (d : ℕ) (hd : 2 ≤ d) :
     calc (1 / 4 : ℝ) * (Real.log (Real.log d) / Real.log d) ^ 3
         ≤ 1 / 4 * ((Real.exp 1)⁻¹) ^ 3 := mul_le_mul_of_nonneg_left hpow (by norm_num)
       _ = 1 / (4 * Real.exp 3) := by
-          rw [inv_pow, ← Real.exp_natCast_mul]; ring_nf
+          rw [inv_pow, ← Real.exp_natCast_mul]
+          ring_nf
 
-private lemma antitoneOn_log_div_exp :
-    AntitoneOn (fun u : ℝ => Real.log u / u) (Set.Ici (Real.exp 1)) := by
-  refine antitoneOn_of_deriv_nonpos (convex_Ici (Real.exp 1)) ?_ ?_ ?_
-  · intro u hu
-    have hu0 : u ≠ 0 := (lt_of_lt_of_le (Real.exp_pos 1) hu).ne'
-    exact ((Real.hasDerivAt_log hu0).div (hasDerivAt_id u) hu0).continuousAt.continuousWithinAt
-  · intro u hu
-    have hu0 : u ≠ 0 := (lt_of_lt_of_le (Real.exp_pos 1) (interior_subset hu)).ne'
-    exact ((Real.hasDerivAt_log hu0).div (hasDerivAt_id u)
-      hu0).differentiableAt.differentiableWithinAt
-  · intro u hu
-    have hu_gt : Real.exp 1 < u := by simpa [interior_Ici] using hu
-    have hu0 : u ≠ 0 := (lt_trans (Real.exp_pos 1) hu_gt).ne'
-    have hd : HasDerivAt (fun x : ℝ => Real.log x / x) ((1 - Real.log u) / u ^ 2) u := by
-      refine ((Real.hasDerivAt_log hu0).div (hasDerivAt_id u) hu0).congr_deriv ?_
-      dsimp only [id_eq]; field_simp
-    rw [hd.deriv]
-    have hl : 1 < Real.log u := by simpa [Real.log_exp] using Real.log_lt_log (Real.exp_pos 1) hu_gt
-    exact div_nonpos_of_nonpos_of_nonneg (by linarith) (sq_nonneg u)
-
+/-- For `d ≥ 2`, `voutierExpr d` is bounded by the piecewise target `dobBound d`. -/
 theorem voutierExpr_le_dobBound {d : ℕ} (hd : 2 ≤ d) :
     voutierExpr d ≤ dobBound d := by
   unfold dobBound
@@ -111,6 +82,7 @@ theorem voutierExpr_le_dobBound {d : ℕ} (hd : 2 ≤ d) :
   · exact voutierExpr_le_exp_bound d hd
   · exact le_rfl
 
+/-- `dobBound` is antitone on `[2, ∞)`. -/
 theorem dobBound_antitone {a b : ℕ} (ha : 2 ≤ a) (hab : a ≤ b) :
     dobBound b ≤ dobBound a := by
   by_cases ha15 : a ≤ 15 <;> by_cases hb15 : b ≤ 15 <;>
@@ -124,12 +96,13 @@ theorem dobBound_antitone {a b : ℕ} (ha : 2 ≤ a) (hab : a ≤ b) :
       have hm16 : (16 : ℝ) ≤ m := by exact_mod_cast hm
       have h16 : Real.exp 1 < Real.log (16 : ℝ) := by
         have hl16 : Real.log 16 = 4 * Real.log 2 := by
-          rw [show (16 : ℝ) = 2 ^ (4 : ℕ) by norm_num, Real.log_pow]; norm_num
+          rw [show (16 : ℝ) = 2 ^ (4 : ℕ) by norm_num, Real.log_pow]
+          norm_num
         linarith [Real.exp_one_lt_d9, Real.log_two_gt_d9]
       exact h16.le.trans (Real.log_le_log (by norm_num) hm16)
     have hlog_le : Real.log (a : ℝ) ≤ Real.log (b : ℝ) :=
       Real.log_le_log (by exact_mod_cast (by omega : 0 < a)) (by exact_mod_cast hab)
-    have hanti := antitoneOn_log_div_exp (he16 a ha16) (he16 b hb16) hlog_le
+    have hanti := Real.log_div_self_antitoneOn (he16 a ha16) (he16 b hb16) hlog_le
     have hnn : 0 ≤ Real.log (Real.log (b : ℝ)) / Real.log (b : ℝ) :=
       div_nonneg (Real.log_nonneg (le_trans (by linarith [Real.exp_one_gt_d9]) (he16 b hb16)))
         (le_trans (Real.exp_pos 1).le (he16 b hb16))
@@ -317,7 +290,8 @@ private lemma isChain_flatten_buckets :
           simp only [hb1, List.getLast?_concat, Option.mem_def, Option.some.injEq] at hx
           simp only [hb2, List.cons_append, List.head?_cons, Option.mem_def,
             Option.some.injEq] at hy
-          subst hx; subst hy
+          subst hx
+          subst hy
           simpa [hb1, hb2] using h2.1
 
 private def bucketsList (nb : ℕ) : List (List ℕ × ℕ × ℕ) := primeBuckets.take nb
@@ -396,7 +370,8 @@ private lemma bucketsPrimes_nodup_primes {nb : ℕ}
     exact isPrimeFast_sound hpf.2 hpf.1
   have hne : (bucketsPrimes nb).Nonempty := by
     have hb0 : 0 < (bucketsList nb).length := by
-      simp only [bucketsList, List.length_take]; omega
+      simp only [bucketsList, List.length_take]
+      omega
     have hmem0 : (bucketsList nb)[0] ∈ bucketsList nb := List.getElem_mem hb0
     have hcb0 := List.all_eq_true.mp htake_all _ hmem0
     simp only [checkBucket, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hcb0
@@ -491,14 +466,14 @@ private lemma factBounds_sum_log_ge :
     have htake : factBounds.take (k + 1) = factBounds.take k ++ [factBounds.getD k (0, 0)] := by
       have hget : factBounds.getD k (0, 0) = factBounds[k]'hk := by
         simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk]
-      rw [hget, List.take_add_one, List.getElem?_eq_getElem hk]; rfl
+      rw [hget, List.take_add_one, List.getElem?_eq_getElem hk]
+      rfl
     have hA : factA2 (k + 1) = factA2 k + (factBounds.getD k (0, 0)).1 := by
       simp [factA2, htake]
     have hB : factB5 (k + 1) = factB5 k + (factBounds.getD k (0, 0)).2 := by
       simp [factB5, htake]
     rw [hA, hB, Finset.sum_range_succ]
-    push_cast
-    linarith [ih (by omega)]
+    cast_linarith [ih (by omega)]
 
 end PrimeBuckets
 
@@ -599,28 +574,18 @@ private def dy5LogHi (x : QPos) (a1 b1 a2 b2 : ℕ) : QPos :=
       (pow_pos (by decide) _))⟩
   scale.add (dy5LinHi ((a1 : ℤ) - a2) ((b1 : ℤ) - b2))
 
+private lemma int_mul_le_signed {x : ℝ} {lo hi : ℤ} (hx : (lo : ℝ) / d10 < x ∧ x < (hi : ℝ) / d10)
+    (d : ℤ) : (d : ℝ) * x ≤ ((if 0 ≤ d then d * hi else d * lo : ℤ) : ℝ) / d10 := by
+  split_ifs with h
+  · rw [Int.cast_mul, mul_div_assoc]
+    exact mul_le_mul_of_nonneg_left hx.2.le (by exact_mod_cast h)
+  · rw [Int.cast_mul, mul_div_assoc]
+    exact mul_le_mul_of_nonpos_left hx.1.le (by exact_mod_cast (not_le.mp h).le)
+
 private lemma dy5LinHi_ge (da db : ℤ) :
     (da : ℝ) * Real.log 2 + (db : ℝ) * Real.log 5 ≤ (dy5LinHi da db).val := by
-  have hl2 := l2_bounds
-  have hl5 := l5_bounds
-  have h1 : (da : ℝ) * Real.log 2 ≤
-      ((if 0 ≤ da then da * l2Hi else da * l2Lo : ℤ) : ℝ) / d10 := by
-    split_ifs with h
-    · have h0 : (0 : ℝ) ≤ da := by exact_mod_cast h
-      rw [Int.cast_mul, mul_div_assoc]
-      exact mul_le_mul_of_nonneg_left hl2.2.le h0
-    · have h0 : (da : ℝ) ≤ 0 := by exact_mod_cast (not_le.mp h).le
-      rw [Int.cast_mul, mul_div_assoc]
-      exact mul_le_mul_of_nonpos_left hl2.1.le h0
-  have h2 : (db : ℝ) * Real.log 5 ≤
-      ((if 0 ≤ db then db * l5Hi else db * l5Lo : ℤ) : ℝ) / d10 := by
-    split_ifs with h
-    · have h0 : (0 : ℝ) ≤ db := by exact_mod_cast h
-      rw [Int.cast_mul, mul_div_assoc]
-      exact mul_le_mul_of_nonneg_left hl5.2.le h0
-    · have h0 : (db : ℝ) ≤ 0 := by exact_mod_cast (not_le.mp h).le
-      rw [Int.cast_mul, mul_div_assoc]
-      exact mul_le_mul_of_nonpos_left hl5.1.le h0
+  have h1 := int_mul_le_signed l2_bounds da
+  have h2 := int_mul_le_signed l5_bounds db
   simp only [QPos.val, dy5LinHi, Int.cast_add, add_div]
   linarith
 
@@ -643,8 +608,12 @@ private lemma dy5LogHi_ge {x : ℝ} {qx : QPos} (hx : 0 < x) (hqx : x ≤ qx.val
   have h1 := Real.log_le_log hx hqx
   have h2 := log_le_dyadic5 hqx_pos a1 b1 a2 b2
   have h3 := dy5LinHi_ge ((a1 : ℤ) - a2) ((b1 : ℤ) - b2)
-  have hlin : (a1 : ℝ) - a2 = ((a1 : ℤ) - a2 : ℤ) := by push_cast; ring
-  have hlin2 : (b1 : ℝ) - b2 = ((b1 : ℤ) - b2 : ℤ) := by push_cast; ring
+  have hlin : (a1 : ℝ) - a2 = ((a1 : ℤ) - a2 : ℤ) := by
+    push_cast
+    ring
+  have hlin2 : (b1 : ℝ) - b2 = ((b1 : ℤ) - b2 : ℤ) := by
+    push_cast
+    ring
   have hxd : (qx.den : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr qx.hden.ne'
   have hpow_ne : (2 : ℝ) ^ a1 * 5 ^ b1 ≠ 0 := by positivity
   have hscale : (⟨(qx.num * (2 ^ a2 * 5 ^ b2 : ℕ) - qx.den * (2 ^ a1 * 5 ^ b1 : ℕ)),
@@ -790,7 +759,8 @@ private lemma interval_log_lo_bounds {s : IntervalSpec}
     (hlo_pow : 2 ^ s.ua ≤ s.ab ^ s.qlo * 5 ^ s.va)
     (hhi_pow : s.ab ^ s.qhi * 5 ^ s.vb ≤ 2 ^ s.ub) :
     s.laLo.val ≤ Real.log (s.lo : ℝ) ∧ Real.log (s.lo : ℝ) ≤ s.laHi.val := by
-  have h2 := l2_bounds; have h5 := l5_bounds
+  have h2 := l2_bounds
+  have h5 := l5_bounds
   have hlog_s : Real.log (s.lo : ℝ) = (s.ea : ℝ) * Real.log 2 + Real.log (s.ab : ℝ) := by
     simp only [IntervalSpec.lo, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat]
     rw [Real.log_mul (by exact_mod_cast hab.ne') (by positivity), Real.log_pow]
@@ -804,7 +774,9 @@ private lemma interval_log_lo_bounds {s : IntervalSpec}
       Real.log_pow] at hlpow
     have hqlo_pos : (0 : ℝ) < s.qlo := by exact_mod_cast hqlo
     have hdiv : ((s.ua : ℝ) * Real.log 2 - (s.va : ℝ) * Real.log 5) / s.qlo ≤
-        Real.log (s.ab : ℝ) := by rw [div_le_iff₀ hqlo_pos]; linarith
+        Real.log (s.ab : ℝ) := by
+          rw [div_le_iff₀ hqlo_pos]
+          linarith
     have hdiv_rat : ((s.ua : ℝ) * ((l2Lo : ℝ) / d10) - (s.va : ℝ) * ((l5Hi : ℝ) / d10)) /
         (s.qlo : ℝ) ≤ Real.log (s.ab : ℝ) :=
       le_trans (div_le_div_of_nonneg_right (by nlinarith) hqlo_pos.le) hdiv
@@ -827,7 +799,8 @@ private lemma interval_log_lo_bounds {s : IntervalSpec}
     have hqhi_pos : (0 : ℝ) < s.qhi := by exact_mod_cast hqhi
     have hdiv : Real.log (s.ab : ℝ) ≤
         ((s.ub : ℝ) * Real.log 2 - (s.vb : ℝ) * Real.log 5) / s.qhi := by
-      rw [le_div_iff₀ hqhi_pos]; linarith
+      rw [le_div_iff₀ hqhi_pos]
+      linarith
     have hdiv_rat : Real.log (s.ab : ℝ) ≤
         ((s.ub : ℝ) * ((l2Hi : ℝ) / d10) - (s.vb : ℝ) * ((l5Lo : ℝ) / d10)) / (s.qhi : ℝ) :=
       le_trans hdiv (div_le_div_of_nonneg_right (by nlinarith) hqhi_pos.le)
@@ -876,7 +849,8 @@ private lemma interval_tgt_le {s : IntervalSpec} {m : ℕ} (hs : s.check = true)
     obtain ⟨hlog_lo, hlog_hi⟩ := interval_log_lo_bounds hab hqlo hqhi hlo_pow hhi_pow
     have hs_log1 : 1 < Real.log (s.lo : ℝ) := by
       have h8 : Real.log 8 = 3 * Real.log 2 := by
-        rw [show (8 : ℝ) = 2 ^ (3 : ℕ) by norm_num, Real.log_pow]; norm_num
+        rw [show (8 : ℝ) = 2 ^ (3 : ℕ) by norm_num, Real.log_pow]
+        norm_num
       have h16 : (8 : ℝ) < s.lo := by exact_mod_cast (by omega : 8 < s.lo)
       linarith [Real.log_lt_log (by norm_num) h16, Real.log_two_gt_d9]
     have hll_pos : 0 < Real.log (Real.log (s.lo : ℝ)) := Real.log_pos hs_log1
@@ -910,12 +884,14 @@ private lemma interval_lhs_ge {s : IntervalSpec} {m : ℕ} (hs : s.check = true)
   rcases hs with ⟨⟨hab, hbb, hK1, hK2, hnb1, hnb2, _⟩, _⟩
   obtain ⟨_, _, hcard, _, hlog_p⟩ := bucketsPrimes_props hnb1 hnb2
   have hlog_f := factBounds_sum_log_ge s.K hK2
-  have h2 := l2_bounds; have h5 := l5_bounds
+  have h2 := l2_bounds
+  have h5 := l5_bounds
   have hm_pos : (0 : ℝ) < m := by
     have : 0 < s.lo := Nat.mul_pos hab (pow_pos (by decide) _)
     exact_mod_cast (lt_of_lt_of_le this hm_lo)
   have hKr_pos : (0 : ℝ) < (s.K : ℝ) + s.rVal := by
-    have : 0 < s.K := hK1; positivity
+    have : 0 < s.K := hK1
+    positivity
   have hlog_m : Real.log (m : ℝ) ≤ s.logbHi.val := by
     have hm_le : (m : ℝ) ≤ (s.hi : ℝ) := by exact_mod_cast hm_hi
     have h1 := Real.log_le_log hm_pos hm_le
@@ -923,22 +899,19 @@ private lemma interval_lhs_ge {s : IntervalSpec} {m : ℕ} (hs : s.check = true)
       simp only [IntervalSpec.hi, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat]
       rw [Real.log_mul (by exact_mod_cast hbb.ne') (by positivity), Real.log_pow]
       ring
+    have heb_eq : (⟨s.eb * l2Hi, d10, by decide⟩ : QPos).val =
+        (s.eb : ℝ) * ((l2Hi : ℝ) / d10) := by
+      simp only [QPos.val, Int.cast_mul, Int.cast_natCast]
+      ring
     simp only [IntervalSpec.logbHi]
     split_ifs with hbb1
     · rw [hbb1, Nat.cast_one, Real.log_one, add_zero] at hhi_eq
-      have heb_eq : (⟨s.eb * l2Hi, d10, by decide⟩ : QPos).val =
-          (s.eb : ℝ) * ((l2Hi : ℝ) / d10) := by
-        simp only [QPos.val, Int.cast_mul, Int.cast_natCast]; ring
       rw [heb_eq]
       nlinarith
-    · have hbb_pos : (0 : ℝ) < (s.bb : ℝ) := by exact_mod_cast hbb
-      have hqb : (s.bb : ℝ) ≤ (⟨s.bb, 1, by decide⟩ : QPos).val := by simp [QPos.val]
-      have hd := dy5LogHi_ge hbb_pos hqb s.ba1 s.bb1 s.ba2 s.bb2
-      rw [QPos.val_add]
-      have heb_eq : (⟨s.eb * l2Hi, d10, by decide⟩ : QPos).val =
-          (s.eb : ℝ) * ((l2Hi : ℝ) / d10) := by
-        simp only [QPos.val, Int.cast_mul, Int.cast_natCast]; ring
-      rw [heb_eq]
+    · have hd := dy5LogHi_ge (by exact_mod_cast hbb : (0 : ℝ) < (s.bb : ℝ))
+        (by simp [QPos.val] : (s.bb : ℝ) ≤ (⟨s.bb, 1, by decide⟩ : QPos).val)
+        s.ba1 s.bb1 s.ba2 s.bb2
+      rw [QPos.val_add, heb_eq]
       nlinarith
   have hlog_Kr : Real.log ((s.K : ℝ) + s.rVal) ≤ s.logKrHi.val := by
     have hqkr : (s.K : ℝ) + s.rVal ≤ (⟨s.K + s.rVal, 1, by decide⟩ : QPos).val := by
@@ -946,7 +919,9 @@ private lemma interval_lhs_ge {s : IntervalSpec} {m : ℕ} (hs : s.check = true)
     exact dy5LogHi_ge hKr_pos hqkr s.ka1 s.kb1 s.ka2 s.kb2
   have hlog_prod : Real.log ((m : ℝ) * ((s.K : ℝ) + (bucketsPrimes s.nb).card)) ≤
       s.logbHi.val + s.logKrHi.val := by
-    have hr_eq : ((bucketsPrimes s.nb).card : ℝ) = s.rVal := by rw [hcard]; rfl
+    have hr_eq : ((bucketsPrimes s.nb).card : ℝ) = s.rVal := by
+      rw [hcard]
+      rfl
     rw [hr_eq, Real.log_mul hm_pos.ne' hKr_pos.ne']
     linarith
   have hpos_val : (⟨(s.K : ℤ) * ((bucketsA2 s.nb : ℤ) * l2Lo + (bucketsB5 s.nb : ℤ) * l5Lo) +
@@ -959,7 +934,8 @@ private lemma interval_lhs_ge {s : IntervalSpec} {m : ℕ} (hs : s.check = true)
   have hneg_val : (⟨s.K ^ 2 + s.rVal, 2, by decide⟩ : QPos).val =
       (1 / 2 : ℝ) * ((s.K : ℝ) ^ 2 + s.rVal) := by
     simp only [QPos.val, Nat.cast_ofNat]
-    push_cast; ring
+    push_cast
+    ring
   simp only [IntervalSpec.lhsLo, QPos.val_sub, QPos.val_mul, QPos.val_add]
   rw [hpos_val, hneg_val]
   have hKr_nn : (0 : ℝ) ≤ (1 / 2 : ℝ) * ((s.K : ℝ) ^ 2 + (bucketsCard s.nb : ℝ)) := by positivity
@@ -996,10 +972,12 @@ private lemma intervalSpec_sound {s : IntervalSpec} {m : ℕ} {h : ℝ}
     rw [hcard, hsum_p]
     simp only [IntervalSpec.denom, IntervalSpec.rVal, IntervalSpec.sVal, QPos.val, Nat.cast_one,
       div_one]
-    push_cast; rfl
+    push_cast
+    rfl
   have hden_pos : (0 : ℝ) < s.denom.val := by
     have hK_pos : (0 : ℝ) < (s.K : ℝ) := by exact_mod_cast hK1
-    rw [← hden_eq]; positivity
+    rw [← hden_eq]
+    positivity
   have hmain_r : s.tgtHi.val * s.denom.val ≤ s.lhsLo.val := by
     simpa [QPos.val_mul] using QPos.le_sound hmain
   have hstep : dobBound m * s.denom.val ≤ (m : ℝ) * h * s.denom.val := by
@@ -1008,7 +986,9 @@ private lemma intervalSpec_sound {s : IntervalSpec} {m : ℕ} {h : ℝ}
       _ ≤ s.lhsLo.val := hmain_r
       _ ≤ (m : ℝ) * ((s.K : ℝ) + (bucketsPrimes s.nb).card) *
             ((s.K : ℝ) + ∑ p ∈ bucketsPrimes s.nb, (p : ℝ)) * h := hlhs.trans hcs_s
-      _ = (m : ℝ) * h * s.denom.val := by rw [← hden_eq]; ring
+      _ = (m : ℝ) * h * s.denom.val := by
+        rw [← hden_eq]
+        ring
   exact le_of_mul_le_mul_right hstep hden_pos
 
 end IntervalVerification
