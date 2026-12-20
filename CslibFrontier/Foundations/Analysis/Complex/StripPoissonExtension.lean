@@ -113,13 +113,6 @@ private lemma tendsto_tanh_atTop : Tendsto Real.tanh atTop (𝓝 1) := by
   rw [Real.exp_neg]
   field_simp [hexp.ne']
 
-private lemma tendsto_tanh_atBot : Tendsto Real.tanh atBot (𝓝 (-1)) := by
-  have h : (fun x : ℝ => -Real.tanh (-x)) = Real.tanh := by
-    ext x
-    simp [Real.tanh_neg]
-  rw [← h, show (𝓝 (-1 : ℝ)) = 𝓝 (-(1 : ℝ)) by rfl]
-  exact (tendsto_tanh_atTop.comp tendsto_neg_atBot_atTop).neg
-
 private lemma integrable_exp_neg_pi_abs : Integrable (fun y : ℝ => Real.exp (-π * |y|)) := by
   have hIic : IntegrableOn (fun y : ℝ => Real.exp (-π * |y|)) (Iic 0) :=
     (integrableOn_exp_mul_Iic Real.pi_pos 0).congr_fun
