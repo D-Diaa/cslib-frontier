@@ -20,7 +20,6 @@ import CslibFrontier.Foundations.NumberTheory.DirichletL.StripBounds
 import CslibFrontier.Foundations.NumberTheory.DirichletL.TrigonometricPositivity
 import CslibFrontier.Foundations.NumberTheory.PolyaVinogradov
 import Mathlib.Analysis.Calculus.Deriv.Star
-import Mathlib.NumberTheory.LSeries.Dirichlet
 import Mathlib.NumberTheory.LSeries.Nonvanishing
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
