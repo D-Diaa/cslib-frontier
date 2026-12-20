@@ -741,7 +741,9 @@ private lemma riemannZeta_triv_three_four_one_contra {β t : ℝ}
       riemannZeta ((σ : ℂ) + ((2 * t : ℝ) : ℂ) * I)).re ≤ 1 / (37 * δ) + 3104 * L := by
     have hlog2t : Real.log (((1 : ℕ) : ℝ) * (|2 * t| + 2)) ≤ 2 * L := by
       simpa using log_mod_mul_add_le_two_mul 1 (t := t) (u := 2 * t)
-        (by rw [abs_mul, abs_of_pos zero_lt_two]; linarith [abs_nonneg t])
+        (by
+          rw [abs_mul, abs_of_pos zero_lt_two]
+          linarith [abs_nonneg t])
     simpa [DirichletCharacter.LFunction_modOne_eq, σ] using
       three_four_one_triv_bound 1 hδ hδ2 ht6 hlog2t
   exact three_four_one_contra_of_bounds hL_half h341 hb1 hb2 hb3 (by norm_num)
