@@ -397,6 +397,7 @@ public import CslibFrontier.Algorithms.WordRAM.MatrixMultiplication.Schonhage.Bo
 public import CslibFrontier.Computability.Circuit.Boolean.CopyChain.GateRows
 public import CslibFrontier.Foundations.Logic.Function.Iterate
 public import CslibFrontier.Computability.Complexity.FineGrained.ReplacementParams
+public import CslibFrontier.Foundations.NumberTheory.DedekindZeta.LogDerivAndNonvanishing
 public import CslibFrontier.Crypto.Protocols.AEAD.Committing.AESGCMSIV
 public import CslibFrontier.Algorithms.Lean.HousingMarket.GroupIncentives
 public import CslibFrontier.Computability.Circuit.Boolean.Inversion.Basic

@@ -7143,6 +7143,15 @@ Tarik Kaced and Andrei Romashchenko.
 Checked firsthand on 2026-12-07 UTC against arXiv:1207.5742v4 (23 pages, 479,721 bytes, SHA-256 `3f5baa370a0ad441c2d6e010a3afbfbed0a277d24733c6fecc45cf04a55135f8`): Section III-B, Corollary 1, `(I5')` (p. 8: if $I(C;D|A) = I(A;C|D) = 0$ then Ingleton's inequality $I(A;B) \le I(A;B|C) + I(A;B|D) + I(C;D)$ holds for all almost-entropic points) and Section IV-A, Theorem 3 & Claim 5, eq. (9) (pp. 9, 11: `(I5')` is essentially conditional — no linear combination $l_1 I(C;D|A) + l_2 I(A;C|D)$ with any real multipliers $l_1, l_2 \in \mathbb{R}$ makes Ingleton valid on all entropic tuples).
 Cited in [EntropicConeNonClosure.lean](../CslibFrontier/Probability/EntropicConeNonClosure.lean).
 
+<a id="kadiri2012"></a>
+## kadiri2012
+
+Habiba Kadiri.
+"Explicit zero-free regions for Dedekind zeta functions."
+*International Journal of Number Theory* 8(1), 125–147, 2012. https://doi.org/10.1142/S1793042112500078 ; arXiv:1106.1868, https://arxiv.org/abs/1106.1868 . Journal metadata verified against the Crossref DOI record.
+Checked firsthand against the arXiv:1106.1868v1 PDF (19 pages, dated March 26, 2022, SHA-256 `8c20f3fc7b27d080e97b1304bcf95f54cbf905fba59fbf1a3f0dc4d3e78d368`): §2, eqs. (2.3)–(2.4) (p. 4 / PDF p. 4) record the ideal Euler product for `zeta_K(s)` and expand `-Re(zeta_K'/zeta_K(s) - kappa * zeta_K'/zeta_K(s_1))` via the ideal von Mangoldt weight `Lambda_K(a) = log(N p)` for `a = p^m`; §2.1.1, eqs. (2.5)–(2.6) (p. 5 / PDF p. 5) derive trigonometric positivity `sum_{k=0}^n a_k f(sigma, kt) >= 0` for any nonnegative cosine polynomial `P(theta) = sum_{k=0}^n a_k cos(k theta) >= 0`, noting `2(1 + cos theta)^2 = 3 + 4 cos theta + cos(2 theta)`.
+Cited in [LogDerivAndNonvanishing.lean](../CslibFrontier/Foundations/NumberTheory/DedekindZeta/LogDerivAndNonvanishing.lean) (`re_neg_logDeriv_dedekindZeta_trigPoly_nonneg` and `re_neg_logDeriv_dedekindZeta_three_four_one_nonneg`, specialized to `kappa = 0`).
+
 <a id="kaibelweltge15"></a>
 ## kaibelweltge15
 
@@ -8147,7 +8156,8 @@ Edmund Landau.
 *Mathematische Annalen* 56, 645–670, 1903 (bibliography key `Landau1903`).
 GDZ digitized copy: http://resolver.sub.uni-goettingen.de/purl?PID=PPN235181684_0056|LOG_0045 (SHA-256 `d893fa8837a60f9409293cc28372d6e255417ed82e23c5541fd736c2cd7b618d`).
 Checked firsthand on 2026-12-18 UTC against the GDZ PDF: Part II ("Beweis des Primidealsatzes"), Introduction, eqs. (46)–(48) (p. 665 / PDF p. 22), defining `zeta_K(s)` for `Re(s) > 1` by the ideal sum `sum 1 / N(n)^s`, the rational Dirichlet series `sum F(n) / n^s`, and the prime-ideal Euler product `prod (1 - 1 / N(p)^s)^(-1)`.
-Cited in [IdealNormSeries.lean](../CslibFrontier/Foundations/NumberTheory/DedekindZeta/IdealNormSeries.lean) (`lSeriesSummable_dedekindZeta`, `dedekindZeta_hasSum_ideals`, `dedekindZeta_hasSum_nonzeroIdeals`) and [WeightedIdealEulerProducts.lean](../CslibFrontier/Foundations/NumberTheory/DedekindZeta/WeightedIdealEulerProducts.lean) (`dedekindZeta_idealEulerProduct_hasProd`).
+Also checked Part I §1 eq. (9) and footnote `*` (pp. 648–649 / PDF pp. 5–6: `log zeta(s)` and `4(1 + cos alpha) >= 1 - cos(2 alpha)` / `3-4-1` yielding `zeta(1 + ti) != 0`), Part II Introduction fact 2 (p. 666 / PDF p. 23: non-vanishing on `Re(s) = 1`), Part II §1 eq. (53) (p. 667 / PDF p. 24: `|zeta_K'(sigma + ti)/zeta_K(sigma + ti)| <= -zeta_K'(sigma)/zeta_K(sigma)`), and Part II §2 (p. 668 / PDF p. 25: `-zeta_K'(s)/zeta_K(s) = sum_p sum_{m=1}^infinity (log Np)/Np^(ms) = sum L_K(n)/n^s`).
+Cited in [IdealNormSeries.lean](../CslibFrontier/Foundations/NumberTheory/DedekindZeta/IdealNormSeries.lean) (`lSeriesSummable_dedekindZeta`, `dedekindZeta_hasSum_ideals`, `dedekindZeta_hasSum_nonzeroIdeals`), [WeightedIdealEulerProducts.lean](../CslibFrontier/Foundations/NumberTheory/DedekindZeta/WeightedIdealEulerProducts.lean) (`dedekindZeta_idealEulerProduct_hasProd`), and [LogDerivAndNonvanishing.lean](../CslibFrontier/Foundations/NumberTheory/DedekindZeta/LogDerivAndNonvanishing.lean) (`logDeriv_dedekindZeta_eq_neg_tsum_vonMangoldtIdeal`, `logDeriv_dedekindZeta_eq_neg_tsum_primePow`, `norm_logDeriv_dedekindZeta_le_re`, `norm_dedekindZeta_three_four_one`, `dedekindZeta_extension_ne_zero_of_re_eq_one`).
 
 <a id="landau1928"></a>
 ## landau1928
