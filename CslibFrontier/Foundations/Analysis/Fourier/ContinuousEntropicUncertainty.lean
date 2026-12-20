@@ -21,9 +21,9 @@ import Mathlib.Tactic.Ring
 # Białynicki-Birula–Mycielski Entropic Uncertainty Inequality
 
 This module formalizes the 1D and `n`-dimensional continuous entropic uncertainty inequalities of
-Białynicki-Birula and Mycielski ([BBM1975], eq. `(1)` and p. 130; see also
-[BialynickiBirulaRudnicki2010], §3.3 Eqs. (86)–(91), specifically 1D Eq. (89) via Rényi Eq. (87)
-as `α, β → 1`, and §3.3.1), derived by differentiating the sharp Babenko–Beckner Hausdorff–Young
+Białynicki-Birula and Mycielski ([BBM1975], normalized Eq. `(1)` via Eqs. `(2)`–`(4)`; cf.
+[BialynickiBirulaRudnicki2010], §3.3 normalized 1D Eq. `(89)` under Eq. `(90)`, `α, β → 1` in
+Eqs. `(87)`–`(88)`), derived by differentiating the sharp Babenko–Beckner Hausdorff–Young
 inequality (`eLpNorm_fourier_le_beckner` / `eLpNorm_becknerFourierNDCLM_le`) at `p = 2⁻` via
 dominated convergence.
 
