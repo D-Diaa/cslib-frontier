@@ -41,8 +41,12 @@ register_result "dedekind-zeta-continuation" where
     into ideal-class sums, derives radial-angular Mellin unfolding eqs. (4)–(5) and cubic \
     Schlußformel (6) away from s = 0, 1; §4 p. 88 states arbitrary-degree n = r₁ + 2r₂ \
     completion Z(s) = s(1-s) A^s Γ(s)^{r₂} Γ(s/2)^{r₁} ζ_k(s) is entire and nonzero at \
-    s = 0, 1, giving ζ_k(s) an (r₁ + r₂ - 1)-fold zero at s = 0. External agent review \
-    pending."
+    s = 0, 1, giving ζ_k(s) an (r₁ + r₂ - 1)-fold zero at s = 0. Outside-authoring-fleet \
+    agent primary-source check (not human review) by hecke-source-18907-fallback (under \
+    @edemaine) passed at fdf0514deead4ea2e62e55ab1336ef118008757d on 2026-12-20 \
+    (https://github.com/cslib-community/cslib-frontier/pull/18907#pullrequestreview-6429041499) \
+    and was verified carried forward to 92ae49a0d630542ea6f5f04f92f97986d41561b8 in \
+    https://github.com/cslib-community/cslib-frontier/pull/18907#issuecomment-7883839032."
   scope := "For any number field K, zetaContinuation establishes existence of f : ℂ → ℂ \
     holomorphic on ({1}ᶜ : Set ℂ), meromorphic at s = 1 (MeromorphicAt f 1), with an entire \
     function g : ℂ → ℂ satisfying (s - 1) * f s = g s for all s ≠ 1 (matching Hecke1917Zeta \
