@@ -43,10 +43,14 @@ explicit closed form
 and the logarithmic-derivative series away from zeros of `riemannXi`.
 
 In [Hadamard1893] Part III §§34–38 (pp. 210–215; citing Part II §33 p. 209), Riemann's `ξ(x)`
-(`s = 1 / 2 + I * x`) is treated as a function of `x ^ 2` of order `≤ 1 / 2`, yielding genus `0`
-without an exponential factor (§38); working directly in `s` yields `EntireOfOrderAtMost 1` and
+(`s = 1 / 2 + I * x`) is expanded in `x ^ 2` (§§34–35), bounded by §36 eq. (51) (p. 213,
+implying inverse-square zero summability; §37 eq. (53) only gives the approximate counting
+formula), and proved in §38 (p. 215) via the §33 coefficient-decay criterion to have genus `0` in
+`x ^ 2` without an exponential factor. Working directly in `s` yields `EntireOfOrderAtMost 1` and
 the genus-`1` canonical product over `DivisorZeroIndex₀` with explicit exponential factor
-`Complex.exp (-completedRiemannZeta₀ 0 * z)`.
+`Complex.exp (-completedRiemannZeta₀ 0 * z)` (connecting back to `x ^ 2` by pairing symmetric
+zeros `ρ` and `1 - ρ` with `ξ`-symmetry cancellation), alongside the companion genus-`1`
+factorization `completedRiemannZeta₀_hadamard_factorization` for Mathlib's `Λ₀`.
 
 Adapted from `AlexKontorovich/PrimeNumberTheoremAnd` (commit
 `471f10c8164d59ed782680c5cd5d884e632e43c9`, Apache-2.0; source modules
@@ -171,7 +175,7 @@ theorem riemannXi_entireOfOrderAtMost_one : EntireOfOrderAtMost 1 riemannXi := b
     _ ≤ Real.exp ((C + 2 / b) * R ^ b) := by linarith
 
 /-- The nonzero zeros of `riemannXi` satisfy the genus-one inverse-square summability condition
-([Hadamard1893], Part III, §§35–38, pp. 211–215). -/
+([Hadamard1893], Part III, §36, eq. (51), p. 213; context §§34–38, pp. 210–215). -/
 theorem summable_riemannXi_divisorZeroIndex₀_norm_inv_sq :
     Summable (fun p : DivisorZeroIndex₀ riemannXi Set.univ => ‖p.val‖⁻¹ ^ (2 : ℕ)) := by
   simpa using riemannXi_entireOfOrderAtMost_one.summable_norm_inv_pow_divisorZeroIndex₀
@@ -262,7 +266,8 @@ private lemma logDeriv_order_one_of_ne_zero {f : ℂ → ℂ}
 /-! ### Hadamard factorizations of `riemannXi` and `completedRiemannZeta₀` -/
 
 /-- **Hadamard factorization for Riemann's entire `ξ`** (in the `s`-variable at genus `1`, after
-[Hadamard1893] Part III §§34–38, pp. 210–215):
+[Hadamard1893], Part III, §38, p. 215, citing Part II, §33, p. 209; context Part III, §§34–38,
+pp. 210–215):
 `ξ(z) = (1 / 2) * exp (-Λ₀(0) * z) * ∏' p, E₁(z / p.val)`. -/
 theorem riemannXi_hadamard_factorization (z : ℂ) :
     riemannXi z = (1 / 2 : ℂ) * Complex.exp (-completedRiemannZeta₀ 0 * z) *
@@ -271,7 +276,8 @@ theorem riemannXi_hadamard_factorization (z : ℂ) :
     hadamard_factorization_order_one_of_ne_zero riemannXi_entireOfOrderAtMost_one (by simp) z
 
 /-- **Hadamard factorization for the completed zeta function `Λ₀`** (at genus `1`, companion to
-`riemannXi_hadamard_factorization`):
+`riemannXi_hadamard_factorization` via the general finite-order factorization method and
+`AlexKontorovich/PrimeNumberTheoremAnd`):
 `Λ₀(z) = Λ₀(0) * exp (logDeriv Λ₀ 0 * z) * ∏' p, E₁(z / p.val)`. -/
 theorem completedRiemannZeta₀_hadamard_factorization (z : ℂ) :
     completedRiemannZeta₀ z =
