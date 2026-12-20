@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.Probability.Gaussian.Discrete
 public import CslibFrontier.Foundations.Probability.Gaussian.Wishart
 
 import CslibFrontier.Foundations.MeasureTheory.Integral.Pi
+import CslibFrontier.Foundations.MeasureTheory.Measure.ProdMap
 import CslibFrontier.Foundations.Probability.Gaussian.PeikertCoupling
 import CslibFrontier.Foundations.Probability.Gaussian.Periodization
 import CslibFrontier.Foundations.Probability.Gaussian.Standard
@@ -107,20 +108,8 @@ theorem bind_prod_discreteGaussian_map_eq {α β E : Type*} [MeasurableSpace α]
       (μ.prod ν).bind fun p =>
         ((ZLattice.discreteGaussian L s hs p.snd).toMeasure).map fun y => F (p.fst, y) := by
   have _ : Countable ↥L := TopologicalSpace.separableSpace_iff_countable.mp inferInstance
-  have hmG := ZLattice.measurable_discreteGaussian_toMeasure L s hs
-  have hmK := measurable_discreteGaussian_map_const L s hs F
-  have _ : IsProbabilityMeasure
-      (ν.bind fun x => (ZLattice.discreteGaussian L s hs x).toMeasure) :=
-    isProbabilityMeasure_bind hmG.aemeasurable (.of_forall fun _ => inferInstance)
-  ext S hS
-  rw [Measure.map_apply (measurable_of_countable F) hS, Measure.bind_apply hS hmK.aemeasurable,
-    Measure.prod_apply ((measurable_of_countable F) hS),
-    lintegral_prod (fun p => ((ZLattice.discreteGaussian L s hs p.snd).toMeasure.map
-      fun y => F (p.fst, y)) S) ((Measure.measurable_coe hS).comp hmK).aemeasurable]
-  refine lintegral_congr fun a => ?_
-  rw [Measure.bind_apply (((measurable_of_countable F) hS).preimage measurable_prodMk_left)
-    hmG.aemeasurable]
-  exact lintegral_congr fun x => by rw [Measure.map_apply (measurable_of_countable _) hS]; rfl
+  exact Measure.prod_bind_map μ ν _ (ZLattice.measurable_discreteGaussian_toMeasure L s hs) F
+    (measurable_of_countable F) (measurable_discreteGaussian_map_const L s hs F)
 
 end Cslib.ForMathlib.ZLattice
 

@@ -127,10 +127,8 @@ noncomputable def multiExtLWEAdaptiveAdvantage (t n m q : ℕ) [NeZero q] {Γ : 
 
 instance instIsProbabilityMeasure_extLWERealSample {n m q : ℕ} [NeZero q] (s : Fin n → ZMod q)
     {t : ℝ} (ht : 0 < t) (z : Fin m → ℤ) :
-    IsProbabilityMeasure (extLWERealSample m q s ht z) := by
-  have _ : Countable (gridLattice m q) :=
-    TopologicalSpace.separableSpace_iff_countable.mp inferInstance
-  exact (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr
+    IsProbabilityMeasure (extLWERealSample m q s ht z) :=
+  (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr
     inferInstance
 
 instance instIsProbabilityMeasure_extLWERealAvg {n m q : ℕ} [NeZero q]
@@ -142,26 +140,20 @@ instance instIsProbabilityMeasure_extLWERealAvg {n m q : ℕ} [NeZero q]
 
 instance instIsProbabilityMeasure_extLWEUnifSample (n m q : ℕ) [NeZero q] {t : ℝ} (ht : 0 < t)
     (z : Fin m → ℤ) :
-    IsProbabilityMeasure (extLWEUnifSample n m q ht z) := by
-  have _ : Countable (gridLattice m q) :=
-    TopologicalSpace.separableSpace_iff_countable.mp inferInstance
-  exact (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr
+    IsProbabilityMeasure (extLWEUnifSample n m q ht z) :=
+  (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr
     inferInstance
 
 instance instIsProbabilityMeasure_multiExtLWERealSample (t n m q : ℕ) [NeZero q]
     (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r) (z : Fin m → ℤ) :
-    IsProbabilityMeasure (multiExtLWERealSample t n m q s_dist hr z) := by
-  have _ : Countable (gridLattice m q) :=
-    TopologicalSpace.separableSpace_iff_countable.mp inferInstance
-  exact (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr
+    IsProbabilityMeasure (multiExtLWERealSample t n m q s_dist hr z) :=
+  (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr
     inferInstance
 
 instance instIsProbabilityMeasure_multiExtLWEUnifSample (t n m q : ℕ) [NeZero q]
     {r : ℝ} (hr : 0 < r) (z : Fin m → ℤ) :
-    IsProbabilityMeasure (multiExtLWEUnifSample t n m q hr z) := by
-  have _ : Countable (gridLattice m q) :=
-    TopologicalSpace.separableSpace_iff_countable.mp inferInstance
-  exact (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr
+    IsProbabilityMeasure (multiExtLWEUnifSample t n m q hr z) :=
+  (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr
     inferInstance
 
 end

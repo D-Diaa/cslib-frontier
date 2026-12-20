@@ -10,9 +10,10 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Defs
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.FirstErrorless
+public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Kernel
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Quality
-public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.ReductionHelpers
 
+import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.ReductionHelpers
 import CslibFrontier.Foundations.MeasureTheory.Measure.ProdMap
 import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Map
 import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Prod

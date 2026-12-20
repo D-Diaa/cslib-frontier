@@ -1397,6 +1397,7 @@ public import CslibFrontier.Computability.TreeEval.Ary.Packed.Constant
 public import CslibFrontier.Computability.QueryComplexity.Quantum.BitQuery
 public import CslibFrontier.Algorithms.ExactTriangle.Weights
 public import CslibFrontier.Algorithms.LinearAlgebra.DescriptorCertificate
+public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Kernel
 public import CslibFrontier.Computability.Kolmogorov.ChaitinOmega.Randomness
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.VOPRF
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.ConcreteNorm

@@ -10,14 +10,14 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Defs
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.FirstErrorless
+public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Kernel
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Quality
-public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.ReductionHelpers
 
 import CslibFrontier.Crypto.Computational.LWE.CompositeNormalForm
 import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.RealReduction
 import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.UnifReduction
+import CslibFrontier.Foundations.MeasureTheory.Measure.ProdMap
 import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Integral
-import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
 import Mathlib.Probability.Kernel.Composition.IntegralCompProd
@@ -45,16 +45,18 @@ PPT runtime bounds or constructive wrappers for `extLWEReduceDist` / `multiExtLW
 
 ## Main results
 
-* `Cslib.Crypto.LWE.ExtendedLWE.measurable_extLWEReduceDist`, `extLWEReduceDist_mem_Icc`:
-  measurability and `[0, 1]`-boundedness of `extLWEReduceDist`.
-* `Cslib.Crypto.LWE.ExtendedLWE.measurable_firstErrorlessReduceDist`:
-  measurability of `firstErrorlessReduceDist`.
+* `Cslib.Crypto.LWE.ExtendedLWE.measurable_extLWEReduceDist`, `extLWEReduceDist_mem_Icc`,
+  `multiExtLWEHybDist_mem_Icc`: measurability and `[0, 1]`-boundedness of `extLWEReduceDist` and
+  `multiExtLWEHybDist`.
 * `Cslib.Crypto.LWE.ExtendedLWE.firstErrorlessToExtLWE`, `firstErrorlessToExtLWE_avg`,
   `firstErrorlessToExtLWE_adaptive`: fixed-secret, averaged-secret, and two-stage adaptive exact
   distributional / TV-distance inequalities toward Lemma 4.7 of
   [BrakerskiLangloisPeikertRegevStehle2013] (pp. 15–16).
 * `Cslib.Crypto.LWE.ExtendedLWE.firstErrorlessToExtLWE_of_log_le`,
-  `firstErrorlessToExtLWE_binary`: Lemma 2.5 (p. 7) and Claim 4.6 (p. 15) corollaries.
+  `firstErrorlessToExtLWE_binary`: corollaries combining
+  `CompositeNormalForm.smoothingParameter_gridLattice_le` (proved via [MicciancioRegev2007]
+  Lemma 3.3 / `λ_m(ℤ^m) ≤ 1`, matching the BLPRS13 Lemma 2.5 `gridLattice` formula) and
+  Claim 4.6 (p. 15).
 * `Cslib.Crypto.LWE.ExtendedLWE.extLWEHyb`, `extLWEHyb_le_mul`, `extLWEHyb_adaptive`,
   `extLWEHyb_adaptive_le_mul`: exact explicit-distinguisher and `t * δ` multi-secret (`t ≥ 0`)
   hybrid bounds toward Lemma 4.8 of [BrakerskiLangloisPeikertRegevStehle2013] (pp. 16–17).
@@ -125,61 +127,6 @@ private lemma integral_bind_eq_of_bound {α β : Type*} [MeasurableSpace α] [Me
 
 /-! ## Lemma 4.7: First-Errorless to Extended LWE -/
 
-/-- Exact distributional / total-variation step toward Lemma 4.7 (fixed secret & fixed `z`,
-[BrakerskiLangloisPeikertRegevStehle2013], pp. 15–16) without modeling PPT runtime bounds:
-`FirstErrorless` with `torusGaussian α` reduces to `extLWE` with `discreteGaussian (gridLattice m q)
-t 0` for `t = √((ξ * α) ^ 2 + s_p ^ 2)` within full-`L¹` `tvDist ≤ 2 * ε` per side (total loss
-at most `4 * ε`). -/
-theorem firstErrorlessToExtLWE {n m q : ℕ} [NeZero q] [NeZero m] (s : Fin n → ZMod q)
-    {z : Fin m → ℤ} {ξ α s_p ε : ℝ} (hξ : 0 < ξ) (hα : 0 < α) (hs_p : 0 < s_p)
-    (hε : 0 < ε) (hη_s : ZLattice.smoothingParameter (gridLattice m q) ε ≤ s_p)
-    (hη_α : ZLattice.smoothingParameter (gridLattice (m - 1) q) ε ≤ α)
-    (U : Matrix (Fin m) (Fin m) ℤ) (hU : IsQualityBasis z ξ U)
-    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
-    (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
-    let t := √((ξ * α) ^ 2 + s_p ^ 2)
-    have ht : 0 < t := Real.sqrt_pos.mpr (by positivity)
-    |∫ y, D y ∂extLWERealSample m q s ht z - ∫ y, D y ∂extLWEUnifSample n m q ht z| ≤
-      |∫ x, extLWEReduceDist q z ξ α U hs_p D x
-          ∂firstErrorlessRealVec m q s (torusGaussian α) -
-        ∫ x, extLWEReduceDist q z ξ α U hs_p D x
-          ∂firstErrorlessUnifVec n m q| + 4 * ε := by
-  intro t ht
-  have hD_meas : Measurable D := measurable_of_countable D
-  let K := extLWERedKernel (n := n) q z ξ α U hs_p
-  let μ_r := K ∘ₘ (firstErrorlessRealVec m q s (torusGaussian α))
-  let μ_u := K ∘ₘ (firstErrorlessUnifVec n m q)
-  have hmK : Measurable K := measurable_extLWERedKernel q z ξ α U hs_p
-  have _ : IsProbabilityMeasure μ_r :=
-    isProbabilityMeasure_bind hmK.aemeasurable (.of_forall fun _ => inferInstance)
-  have _ : IsProbabilityMeasure μ_u :=
-    isProbabilityMeasure_bind hmK.aemeasurable (.of_forall fun _ => inferInstance)
-  have h1 : |∫ y, D y ∂extLWERealSample m q s ht z - ∫ y, D y ∂μ_r| ≤ 2 * ε := by
-    have htv := tvDist_extLWERedKernel_real_le s hξ hα hs_p hε hη_s U hU
-    dsimp only at htv
-    rw [MeasureTheory.tvDist_comm] at htv
-    linarith [Cslib.ForMathlib.MeasureTheory.abs_integral_sub_le_tvDist_div_two
-      (extLWERealSample m q s ht z) μ_r hD_meas hD_bd]
-  have h2 : |∫ y, D y ∂μ_u - ∫ y, D y ∂extLWEUnifSample n m q ht z| ≤ 2 * ε := by
-    have htv := tvDist_extLWERedKernel_unif_le (n := n) hξ hα hs_p hε hη_s hη_α U hU
-    linarith [Cslib.ForMathlib.MeasureTheory.abs_integral_sub_le_tvDist_div_two
-      μ_u (extLWEUnifSample n m q ht z) hD_meas hD_bd]
-  rw [integral_bind_eq_of_bound (firstErrorlessRealVec m q s (torusGaussian α)) K hmK hD_meas hD_bd]
-    at h1
-  rw [integral_bind_eq_of_bound (firstErrorlessUnifVec n m q) K hmK hD_meas hD_bd] at h2
-  change |∫ y, D y ∂extLWERealSample m q s ht z -
-      ∫ x, extLWEReduceDist q z ξ α U hs_p D x ∂firstErrorlessRealVec m q s (torusGaussian α)| ≤
-    2 * ε at h1
-  change |∫ x, extLWEReduceDist q z ξ α U hs_p D x ∂firstErrorlessUnifVec n m q -
-      ∫ y, D y ∂extLWEUnifSample n m q ht z| ≤ 2 * ε at h2
-  linarith [abs_sub_le (∫ y, D y ∂extLWERealSample m q s ht z)
-      (∫ x, extLWEReduceDist q z ξ α U hs_p D x ∂firstErrorlessRealVec m q s (torusGaussian α))
-      (∫ y, D y ∂extLWEUnifSample n m q ht z),
-    abs_sub_le
-      (∫ x, extLWEReduceDist q z ξ α U hs_p D x ∂firstErrorlessRealVec m q s (torusGaussian α))
-      (∫ x, extLWEReduceDist q z ξ α U hs_p D x ∂firstErrorlessUnifVec n m q)
-      (∫ y, D y ∂extLWEUnifSample n m q ht z)]
-
 private lemma firstErrorlessToExtLWE_kernel_bounds {n m q : ℕ} [NeZero q] [NeZero m]
     (s_dist : PMF (Fin n → ZMod q)) {z : Fin m → ℤ} {ξ α s_p ε : ℝ} (hξ : 0 < ξ) (hα : 0 < α)
     (hs_p : 0 < s_p) (hε : 0 < ε) (hη_s : ZLattice.smoothingParameter (gridLattice m q) ε ≤ s_p)
@@ -203,11 +150,7 @@ private lemma firstErrorlessToExtLWE_kernel_bounds {n m q : ℕ} [NeZero q] [NeZ
   have _ : IsProbabilityMeasure μ_fe_real :=
     isProbabilityMeasure_bind (measurable_of_countable _).aemeasurable
       (.of_forall fun _ => inferInstance)
-  have _ : IsProbabilityMeasure (K ∘ₘ (firstErrorlessUnifVec n m q)) :=
-    isProbabilityMeasure_bind hmK.aemeasurable (.of_forall fun _ => inferInstance)
   have h1 : |∫ y, D y ∂extLWERealAvg m q s_dist ht z - ∫ y, D y ∂(K ∘ₘ μ_fe_real)| ≤ 2 * ε := by
-    have _ : ∀ s, IsProbabilityMeasure (κ₁ s) := fun s =>
-      isProbabilityMeasure_bind hmK.aemeasurable (.of_forall fun _ => inferInstance)
     have hk_eq (κ : (Fin n → ZMod q) → Measure ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ))
         [∀ s, IsProbabilityMeasure (κ s)] :
         ∫ y, D y ∂(κ ∘ₘ s_dist.toMeasure) =
@@ -218,10 +161,6 @@ private lemma firstErrorlessToExtLWE_kernel_bounds {n m q : ℕ} [NeZero q] [NeZ
     rw [Measure.bind_bind (measurable_of_countable _).aemeasurable hmK.aemeasurable,
       hk_eq κ₁, show extLWERealAvg m q s_dist ht z = κ₂ ∘ₘ s_dist.toMeasure from rfl, hk_eq κ₂,
       ← Finset.sum_sub_distrib]
-    have hsum_w : ∑ s : Fin n → ZMod q, (s_dist s).toReal = 1 := by
-      have hcoe := s_dist.tsum_coe
-      rw [tsum_fintype] at hcoe
-      ennreal_to_real using hcoe
     calc |∑ s, ((s_dist s).toReal * ∫ y, D y ∂κ₂ s - (s_dist s).toReal * ∫ y, D y ∂κ₁ s)|
         ≤ ∑ s, |(s_dist s).toReal * ∫ y, D y ∂κ₂ s - (s_dist s).toReal * ∫ y, D y ∂κ₁ s| :=
           Finset.abs_sum_le_sum_abs _ _
@@ -235,7 +174,7 @@ private lemma firstErrorlessToExtLWE_kernel_bounds {n m q : ℕ} [NeZero q] [NeZ
           exact mul_le_mul_of_nonneg_left (by
             linarith [Cslib.ForMathlib.MeasureTheory.abs_integral_sub_le_tvDist_div_two
               (κ₂ s) (κ₁ s) hD_meas hD_bd]) ENNReal.toReal_nonneg
-      _ = 2 * ε := by rw [← Finset.sum_mul, hsum_w, one_mul]
+      _ = 2 * ε := by rw [← Finset.sum_mul, Cslib.Probability.PMF.sum_toReal s_dist, one_mul]
   have h2 : |∫ y, D y ∂(K ∘ₘ (firstErrorlessUnifVec n m q)) -
       ∫ y, D y ∂extLWEUnifSample n m q ht z| ≤ 2 * ε := by
     have htv_u := tvDist_extLWERedKernel_unif_le (n := n) hξ hα hs_p hε hη_s hη_α U hU
@@ -271,11 +210,34 @@ private lemma firstErrorlessToExtLWE_avg_witness {n m q : ℕ} [NeZero q] [NeZer
     abs_sub_le (∫ x, B x ∂μ_fe_real) (∫ x, B x ∂firstErrorlessUnifVec n m q)
       (∫ y, D y ∂extLWEUnifSample n m q ht z)]
 
-/-- Exact distributional step toward Lemma 4.7 (averaged over arbitrary `s_dist`,
-[BrakerskiLangloisPeikertRegevStehle2013], pp. 15–16) without modeling PPT runtime bounds: for
-any `s_dist : PMF (Fin n → ZMod q)` and `HasBasisQuality z ξ`, there exists a measurable
-`[0, 1]`-valued distinguisher `B` whose first-is-errorless advantage bounds `extLWEAdvantage` up
-to `4 * ε`. -/
+/-- Exact distributional / total-variation step toward `#16720` (fixed secret & fixed `z`,
+[BrakerskiLangloisPeikertRegevStehle2013], Lemma 4.7, pp. 15–16) without modeling PPT runtime
+bounds: `FirstErrorless` with `torusGaussian α` reduces to `extLWE` with
+`discreteGaussian (gridLattice m q) t 0` for `t = √((ξ * α) ^ 2 + s_p ^ 2)` within full-`L¹`
+`tvDist ≤ 2 * ε` per side (total loss at most `4 * ε`). -/
+theorem firstErrorlessToExtLWE {n m q : ℕ} [NeZero q] [NeZero m] (s : Fin n → ZMod q)
+    {z : Fin m → ℤ} {ξ α s_p ε : ℝ} (hξ : 0 < ξ) (hα : 0 < α) (hs_p : 0 < s_p)
+    (hε : 0 < ε) (hη_s : ZLattice.smoothingParameter (gridLattice m q) ε ≤ s_p)
+    (hη_α : ZLattice.smoothingParameter (gridLattice (m - 1) q) ε ≤ α)
+    (U : Matrix (Fin m) (Fin m) ℤ) (hU : IsQualityBasis z ξ U)
+    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
+    (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
+    let t := √((ξ * α) ^ 2 + s_p ^ 2)
+    have ht : 0 < t := Real.sqrt_pos.mpr (by positivity)
+    |∫ y, D y ∂extLWERealSample m q s ht z - ∫ y, D y ∂extLWEUnifSample n m q ht z| ≤
+      |∫ x, extLWEReduceDist q z ξ α U hs_p D x
+          ∂firstErrorlessRealVec m q s (torusGaussian α) -
+        ∫ x, extLWEReduceDist q z ξ α U hs_p D x
+          ∂firstErrorlessUnifVec n m q| + 4 * ε := by
+  simpa [extLWEAdvantage, extLWERealAvg, PMF.toMeasure_pure,
+    Measure.dirac_bind (measurable_of_countable _)] using
+    firstErrorlessToExtLWE_avg_witness (PMF.pure s) hξ hα hs_p hε hη_s hη_α U hU hD_bd
+
+/-- Exact distributional step toward `#16720` (averaged over arbitrary `s_dist`,
+[BrakerskiLangloisPeikertRegevStehle2013], Lemma 4.7, pp. 15–16) without modeling PPT runtime
+bounds: for any `s_dist : PMF (Fin n → ZMod q)` and `HasBasisQuality z ξ`, there exists a
+measurable `[0, 1]`-valued distinguisher `B` whose first-is-errorless advantage bounds
+`extLWEAdvantage` up to `4 * ε`. -/
 theorem firstErrorlessToExtLWE_avg {n m q : ℕ} [NeZero q] [NeZero m]
     (s_dist : PMF (Fin n → ZMod q)) {z : Fin m → ℤ} {ξ α s_p ε : ℝ} (hξ : 0 < ξ) (hα : 0 < α)
     (hε : 0 < ε) (hη_s : ZLattice.smoothingParameter (gridLattice m q) ε ≤ s_p)
@@ -346,8 +308,8 @@ private lemma integrable_eval_countable {Γ α β : Type*} [MeasurableSpace Γ]
       @Cslib.ForMathlib.MeasureTheory.integral_mem_Icc _ _ (ρ_of p.fst) (hρ p.fst) _
         (h2_bd p.snd))
 
-/-- Exact two-stage adaptive distributional step toward Lemma 4.7
-([BrakerskiLangloisPeikertRegevStehle2013], pp. 15–16) without modeling PPT runtime bounds: if
+/-- Exact two-stage adaptive distributional step toward `#16720` (BLPRS13 Lemma 4.7,
+[BrakerskiLangloisPeikertRegevStehle2013], pp. 15–16) without modeling PPT runtime bounds: if
 stage 1 outputs `(z, st)` satisfying `HasBasisQuality z ξ` almost surely, there exists a measurable
 `[0, 1]`-valued distinguisher `B` whose first-is-errorless advantage bounds
 `extLWEAdaptiveAdvantage` up to `4 * ε`. -/
@@ -438,9 +400,11 @@ private lemma log_thresh_pos (m q : ℕ) [NeZero m] [NeZero q] {ε : ℝ} (hε :
   have hq_pos : (0 : ℝ) < (q : ℝ) := Nat.cast_pos.mpr (NeZero.pos q)
   positivity
 
-/-- Log-threshold corollary toward Lemma 4.7 (combining the `gridLattice` smoothing bound from
-`CompositeNormalForm` with [BrakerskiLangloisPeikertRegevStehle2013], pp. 15–16) without
-modeling PPT runtime bounds: replaces the lattice smoothing parameter assumptions with
+/-- Log-threshold distributional step toward `#16720` (combining
+`CompositeNormalForm.smoothingParameter_gridLattice_le`, proved via [MicciancioRegev2007]
+Lemma 3.3 / `λ_m(ℤ^m) ≤ 1` and matching the BLPRS13 Lemma 2.5 `gridLattice` formula, with
+[BrakerskiLangloisPeikertRegevStehle2013], Lemma 4.7, pp. 15–16) without modeling PPT runtime
+bounds: replaces the lattice smoothing parameter assumptions with
 `√(log (2 * m * (1 + 1 / ε)) / π) / q ≤ min α s_p`. -/
 theorem firstErrorlessToExtLWE_of_log_le {n m q : ℕ} [NeZero q] [NeZero m]
     (s_dist : PMF (Fin n → ZMod q)) {z : Fin m → ℤ} {ξ α s_p ε : ℝ} (hξ : 0 < ξ)
@@ -479,9 +443,9 @@ theorem firstErrorlessToExtLWE_of_log_le {n m q : ℕ} [NeZero q] [NeZero m]
       exact hα.le
   exact firstErrorlessToExtLWE_avg s_dist hξ hα hε hη_s hη_α hz hD_bd
 
-/-- Binary hint corollary toward Lemma 4.7 (`z ∈ {0, 1}^m`, Claim 4.6 p. 15 and Lemma 4.7
-pp. 15–16 of [BrakerskiLangloisPeikertRegevStehle2013]): binary `z` automatically enjoys basis
-quality `ξ = 2`. -/
+/-- Exact binary-hint distributional step toward `#16720` (`z ∈ {0, 1}^m`, Claim 4.6 p. 15 and
+Lemma 4.7 pp. 15–16 of [BrakerskiLangloisPeikertRegevStehle2013]) without modeling PPT runtime
+bounds: binary `z` automatically enjoys basis quality `ξ = 2`. -/
 theorem firstErrorlessToExtLWE_binary {n m q : ℕ} [NeZero q] [NeZero m]
     (s_dist : PMF (Fin n → ZMod q)) {z : Fin m → ℤ} (hz : ∀ i : Fin m, z i ∈ ({0, 1} : Set ℤ))
     {α s_p ε : ℝ} (hε : 0 < ε)
@@ -519,8 +483,6 @@ instance instIsProbabilityMeasure_extColReal {n m q : ℕ} [NeZero q]
     (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r) (z : Fin m → ℤ)
     (A : Fin m → Fin n → ZMod q) :
     IsProbabilityMeasure (extColReal s_dist hr z A) := by
-  have _ : Countable (gridLattice m q) :=
-    TopologicalSpace.separableSpace_iff_countable.mp inferInstance
   unfold extColReal
   exact (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr
     inferInstance
@@ -528,8 +490,6 @@ instance instIsProbabilityMeasure_extColReal {n m q : ℕ} [NeZero q]
 instance instIsProbabilityMeasure_extColUnif (m q : ℕ) [NeZero q] {r : ℝ} (hr : 0 < r)
     (z : Fin m → ℤ) :
     IsProbabilityMeasure (extColUnif m q hr z) := by
-  have _ : Countable (gridLattice m q) :=
-    TopologicalSpace.separableSpace_iff_countable.mp inferInstance
   unfold extColUnif
   exact (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr
     inferInstance
@@ -641,11 +601,13 @@ private lemma singleExt_eq_bind_col (isUnif : Bool) {n m q : ℕ} [NeZero q]
     · simp only [Bool.false_eq_true, ↓reduceIte, extLWERealAvg, extLWERealSample, extColReal]
       rw [Measure.bind_apply ((measurable_of_countable _) (measurableSet_singleton _))
           (measurable_of_countable _).aemeasurable, lintegral_fintype,
-        map_prod_fintype_apply _ _ _ (measurableSet_singleton _), Finset.sum_mul]
+        Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply _ _ (measurable_of_countable _)
+          (measurableSet_singleton _), Finset.sum_mul]
       refine Finset.sum_congr rfl fun s _ => ?_
       rw [PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _),
-        map_prod_fintype_apply_eq_single _ _ _
-          ((measurable_of_countable _) (measurableSet_singleton _)) A0]
+        Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply_eq_single _ _
+          (measurable_of_countable _)
+          ((measurableSet_singleton _).preimage (measurable_of_countable _)) A0]
       · let S : Set ↥(gridLattice m q) :=
           {g | (fun i => A0 i ⬝ᵥ s + gridMod q g.val i) = b0 ∧ extHint q z g.val = h0}
         rw [PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _),
@@ -658,9 +620,12 @@ private lemma singleExt_eq_bind_col (isUnif : Bool) {n m q : ℕ} [NeZero q]
           Prod.ext_iff, funext_iff]
         exact fun h => hA (funext fun i => funext (h.1 i))
     · simp only [↓reduceIte, extLWEUnifSample, extColUnif]
-      rw [map_prod_fintype_apply_eq_single _ _ _
-          ((measurable_of_countable _) (measurableSet_singleton _)) (fun i => (A0 i, b0 i)),
-        map_prod_fintype_apply_eq_single _ _ _ (measurableSet_singleton _) b0]
+      rw [Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply_eq_single _ _
+          (measurable_of_countable _)
+          ((measurableSet_singleton _).preimage (measurable_of_countable _))
+          (fun i => (A0 i, b0 i)),
+        Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply_eq_single _ _
+          (measurable_of_countable _) (measurableSet_singleton _) b0]
       · let S : Set ↥(gridLattice m q) := {g | extHint q z g.val = h0}
         rw [show Prod.mk (fun i => (A0 i, b0 i)) ⁻¹' _ = S from Set.ext fun g => by simp [S],
           show Prod.mk b0 ⁻¹' _ = S from Set.ext fun g => by simp [S],
@@ -781,8 +746,8 @@ private lemma multiExtLWEHyb_step (t n m q : ℕ) [NeZero q]
     obtain ⟨hL, hR⟩ := multiExtLWEHybrid_step_integrals s_dist hr z hD_bd j
     rw [hL, hR, extLWEAdvantage]
 
-/-- Exact multi-secret hybrid inequality toward Lemma 4.8
-([BrakerskiLangloisPeikertRegevStehle2013], pp. 16–17) without modeling PPT runtime bounds: for
+/-- Exact multi-secret hybrid step toward `#16720` (BLPRS13 Lemma 4.8,
+[BrakerskiLangloisPeikertRegevStehle2013], pp. 16–17) without modeling PPT runtime bounds: for
 any `t ≥ 0` and any secret distribution `s_dist : PMF (Fin n → ZMod q)`, the multi-secret
 `extLWE` advantage of `D` is bounded by the sum of `t` single-secret `extLWE` advantages of
 `multiExtLWEHybDist`. -/
@@ -809,8 +774,8 @@ theorem extLWEHyb (t n m q : ℕ) [NeZero q] (s_dist : PMF (Fin n → ZMod q))
           (multiExtLWEHybDist t n m q s_dist hr z D j) :=
         Finset.sum_congr rfl fun j _ => multiExtLWEHyb_step t n m q s_dist hr z hD_bd j
 
-/-- Multi-secret `t * δ` advantage step toward Lemma 4.8
-([BrakerskiLangloisPeikertRegevStehle2013], pp. 16–17) without modeling PPT runtime bounds: if
+/-- Multi-secret `t * δ` advantage step toward `#16720` (BLPRS13 Lemma 4.8,
+[BrakerskiLangloisPeikertRegevStehle2013], pp. 16–17) without modeling PPT runtime bounds: if
 every `[0, 1]`-bounded single-secret distinguisher has advantage at most `δ`, any `[0, 1]`-bounded
 `t`-secret distinguisher has advantage at most `t * δ`. -/
 theorem extLWEHyb_le_mul (t n m q : ℕ) [NeZero q] (s_dist : PMF (Fin n → ZMod q))
@@ -906,8 +871,8 @@ private lemma extLWEHyb_adaptive_step (t n m q : ℕ) [NeZero q] {Γ : Type*} [M
       hmap_int (fun z => extLWERealAvg m q s_dist hr z) (fun _ => inferInstance),
       hmap_int (fun z => extLWEUnifSample n m q hr z) (fun _ => inferInstance)]
 
-/-- Two-stage adaptive multi-secret hybrid inequality toward Lemma 4.8
-([BrakerskiLangloisPeikertRegevStehle2013], pp. 16–17) without modeling PPT runtime bounds: for
+/-- Two-stage adaptive multi-secret hybrid step toward `#16720` (BLPRS13 Lemma 4.8,
+[BrakerskiLangloisPeikertRegevStehle2013], pp. 16–17) without modeling PPT runtime bounds: for
 any measure `stage1` producing `(z, st)` and `[0, 1]`-bounded stage-2 distinguisher `stage2`, the
 multi-secret adaptive distinguishing advantage is at most the sum over `j : Fin t` of the
 single-secret adaptive advantages of
@@ -936,8 +901,8 @@ theorem extLWEHyb_adaptive (t n m q : ℕ) [NeZero q] {Γ : Type*} [MeasurableSp
         Finset.sum_congr rfl fun j _ =>
           extLWEHyb_adaptive_step t n m q s_dist hr stage1 stage2 h2_meas h2_bd j
 
-/-- Two-stage adaptive multi-secret `t * δ` step toward Lemma 4.8
-([BrakerskiLangloisPeikertRegevStehle2013], pp. 16–17) without modeling PPT runtime bounds: if
+/-- Two-stage adaptive multi-secret `t * δ` step toward `#16720` (BLPRS13 Lemma 4.8,
+[BrakerskiLangloisPeikertRegevStehle2013], pp. 16–17) without modeling PPT runtime bounds: if
 every `[0, 1]`-bounded measurable single-secret stage-2 distinguisher against
 `stage1.map (fun p => (p.fst, p))` has advantage at most `δ`, then
 `multiExtLWEAdaptiveAdvantage ≤ t * δ`. -/
