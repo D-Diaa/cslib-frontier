@@ -19488,6 +19488,7 @@ public import CslibFrontier.Crypto.Computational.CollisionResistant.Birthday
 public import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.Plesnik.GridBounds
 public import CslibFrontier.Foundations.MeasureTheory.Integral.ConvolutionWindow
 public import CslibFrontier.Computability.Complexity.Problems.CSP.Horn
+public import CslibFrontier.Foundations.LinearAlgebra.HermiteNormalForm.RelationsLattice
 public import CslibFrontier.Algorithms.Lean.Karger.MinCutCount
 public import CslibFrontier.Probability.PMF.UniformSubset
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.AnonymousCreditTokenConcrete
@@ -19902,6 +19903,7 @@ public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.
 public import CslibFrontier.MachineLearning.PACLearning.OneInclusionGraph
 public import CslibFrontier.GameTheory.Evolutionary.GraphESS
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.BinaryLaneSplit
+public import CslibFrontier.Foundations.LinearAlgebra.HermiteNormalForm.RowLattice
 public import CslibFrontier.Computability.MCSP.FullBinaryLowerBound
 public import CslibFrontier.Crypto.Computational.Nonuniform.RandomToRandom
 public import CslibFrontier.Foundations.LinearAlgebra.Interpolation
