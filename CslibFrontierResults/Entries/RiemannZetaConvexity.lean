@@ -1,8 +1,7 @@
 /-
-Copyright (c) 2026 Preston Walker, PrimeNumberTheoremAnd contributors, Abdulrahman Diaa.
-All rights reserved.
+Copyright (c) 2026 Abdulrahman Diaa. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Preston Walker, PrimeNumberTheoremAnd contributors, Abdulrahman Diaa
+Authors: Abdulrahman Diaa
 -/
 
 module
@@ -28,8 +27,7 @@ register_result "phragmen-lindelof-convexity" where
     Cslib.ForMathlib.Complex.rademacher_strip_interpolant,
     Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow,
     Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_of_quadratic_exp_growth,
-    Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_lt,
-    Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_lt_of_quadratic_exp_growth
+    Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_lt
   ]
   review := .recorded
   reviewNote := "Locators inspected visually against the GDZ PDF (PDF pp. 2–7 = printed \
@@ -37,8 +35,8 @@ register_result "phragmen-lindelof-convexity" where
   scope := "Formalizes Theorem 1 (analytic strip interpolant φ for γ ≤ δ with |φ(a+it)| = \
     |Q+a+it|^γ, |φ(b+it)| = |Q+b+it|^δ, |Q+s|^L(σ) ≤ |φ(s)|, and logarithmic exponent growth), \
     Theorem 2 (β ≤ α convexity bound for shifted power boundary bounds under Mathlib's \
-    c < π / (b - a) double-exponential growth or quadratic-exponential growth), and Theorem 2a \
-    (α < β with explicit factor \
+    c < π / (b - a) double-exponential growth or its quadratic-exponential growth wrapper), \
+    and Theorem 2a (α < β with explicit factor \
     M_Q^2 = (max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)) ^ 2, eq. (4.3)). \
     Uses the one-sided zero-right-boundary helper `exists_strip_harmonic_holomorphic_extension` \
     in StripPoissonExtension.lean (eqs. (2.4)–(2.7) and (2.51)–(2.53) specialized to zero on \
@@ -73,33 +71,22 @@ register_result "riemann-zeta-convexity" where
       locator := "Math. Z. 72 (1959), pp. 199–200 (PDF pp. 9–10)" }
   ]
   theorems := [
+    Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_LFunctionTrivChar₁_le_rademacher,
     Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_sub_one_mul_riemannZeta_le_rademacher,
-    Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_rademacher,
-    Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_convex_log,
-    Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_of_strip_eps,
-    Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_lt_linear_im_on_strip,
-    Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_ratio_le_on_verticalLine
+    Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_rademacher
   ]
   corollaries := [
-    Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_real_of_one_lt_re,
-    Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_eq_mul_gamma_ratio
+    Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_convex_log,
+    Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_of_strip_eps
   ]
   review := .recorded
   reviewNote := "Locators inspected visually against the GDZ PDF (PDF pp. 9–10 = printed \
-    pp. 199–200); norm_riemannZeta_ratio_le_on_verticalLine adapts ZetaFixedLowerBound from \
-    AlexKontorovich/PrimeNumberTheoremAnd (StrongPNT.lean, commit \
-    471f10c8164d59ed782680c5cd5d884e632e43c9, Apache-2.0, Preston Walker); awaits \
-    outside-authoring-fleet review."
+    pp. 199–200); awaits outside-authoring-fleet review."
   scope := "Specializes Rademacher (1959) §7 Theorem 4 to K = ℚ (n = 1, r₁ = 1, r₂ = 0, d = 1) on \
-    -η ≤ s.re ≤ 1 + η for 0 < η ≤ 1 / 2. norm_sub_one_mul_riemannZeta_le_rademacher and \
-    norm_riemannZeta_le_rademacher match the Theorem 4 exponent (1 + η - s.re) / 2 from eq. (7.4) \
-    and retain the sharper pre-rounded factor \
-    ((1 + η) / (1 - η)) ^ ((1 + η - s.re) / (1 + 2 * η)) \
-    (which is ≤ 3 on the strip) prior to the final step to eq. (7.4). Also derives critical-strip \
-    bounds norm_riemannZeta_le_convex_log (72 * log |t| * |t|^((1-σ)/2)), \
-    norm_riemannZeta_le_of_strip_eps ((27/ε) * |t|^((1-σ)/2 + ε)), and \
-    norm_riemannZeta_lt_linear_im_on_strip (‖ζ s‖ < |s.im| for 2^28 ≤ |s.im|), plus the \
-    auxiliary functional-equation modulus identity norm_riemannZeta_eq_mul_gamma_ratio \
-    (requiring Complex.Gamma (s / 2) ≠ 0, s ≠ 0, s.re < 1) and the vertical-line \
-    Euler-product lower bound norm_riemannZeta_ratio_le_on_verticalLine (not in Rademacher 1959; \
-    adapted from PrimeNumberTheoremAnd)."
+    -η ≤ s.re ≤ 1 + η for 0 < η ≤ 1 / 2. norm_LFunctionTrivChar₁_le_rademacher, \
+    norm_sub_one_mul_riemannZeta_le_rademacher, and norm_riemannZeta_le_rademacher match the \
+    Theorem 4 exponent (1 + η - s.re) / 2 from eq. (7.4) and retain the sharper pre-rounded \
+    factor ((1 + η) / (1 - η)) ^ ((1 + η - s.re) / (1 + 2 * η)) (which is ≤ 3 on the strip) \
+    prior to the final step to eq. (7.4). Corollaries derive critical-strip bounds \
+    norm_riemannZeta_le_convex_log (72 * log |t| * |t|^((1-σ)/2)) and \
+    norm_riemannZeta_le_of_strip_eps ((27/ε) * |t|^((1-σ)/2 + ε))."

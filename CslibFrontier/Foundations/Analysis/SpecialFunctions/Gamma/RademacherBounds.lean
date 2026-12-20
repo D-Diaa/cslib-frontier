@@ -43,21 +43,13 @@ open Complex Real
 
 namespace Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma
 
-private lemma norm_sin_le_two_exp (z : ℂ) : ‖Complex.sin z‖ ≤ 2 * Real.exp |z.im| := by
-  have hp := Real.exp_le_exp.mpr (le_abs_self z.im)
-  have hn := Real.exp_le_exp.mpr (neg_le_abs z.im)
-  have h1 : ‖Complex.sin ↑z.re * Complex.cosh ↑z.im‖ ≤ Real.exp |z.im| := by
-    simpa [← Complex.ofReal_sin, ← Complex.ofReal_cosh, abs_of_pos (Real.cosh_pos z.im)] using
-      mul_le_mul (Real.abs_sin_le_one z.re) (by rw [Real.cosh_eq]; linarith)
-        (Real.cosh_pos z.im).le zero_le_one
-  have h2 : ‖Complex.cos ↑z.re * Complex.sinh ↑z.im * I‖ ≤ Real.exp |z.im| := by
-    have hsinh : |Real.sinh z.im| ≤ Real.exp |z.im| := by
-      rw [Real.sinh_eq, abs_le]
-      constructor <;> linarith [Real.exp_pos z.im, Real.exp_pos (-z.im)]
-    simpa [← Complex.ofReal_cos, ← Complex.ofReal_sinh, mul_assoc] using
-      mul_le_mul (Real.abs_cos_le_one z.re) hsinh (abs_nonneg _) zero_le_one
-  rw [Complex.sin_eq]
-  exact (norm_add_le _ _).trans (by linarith)
+private lemma norm_sin_le_exp (z : ℂ) : ‖Complex.sin z‖ ≤ Real.exp |z.im| := by
+  have h1 : ‖Complex.exp (-z * I)‖ ≤ Real.exp |z.im| := by
+    simpa [Complex.norm_exp] using Real.exp_le_exp.mpr (le_abs_self z.im)
+  have h2 : ‖Complex.exp (z * I)‖ ≤ Real.exp |z.im| := by
+    simpa [Complex.norm_exp] using Real.exp_le_exp.mpr (neg_le_abs z.im)
+  rw [Complex.sin, norm_div, norm_mul, Complex.norm_I, mul_one, Complex.norm_ofNat]
+  linarith [norm_sub_le (Complex.exp (-z * I)) (Complex.exp (z * I))]
 
 private lemma gamma_add_nat_eq_prod (w : ℂ) (hw : ∀ j : ℕ, w + j ≠ 0) (k : ℕ) :
     Complex.Gamma (w + k) = (∏ j ∈ Finset.range k, (w + j)) * Complex.Gamma w := by
@@ -130,43 +122,23 @@ private lemma gamma_inv_reflection_eq {b c : ℝ} (hc : 0 < c) {s : ℂ}
       (∏ j ∈ Finset.range k, (w + j))⁻¹ * (Complex.sin (Real.pi * w) / Real.pi) *
         Complex.Gamma (1 - w) := by
   intro k w
-  have hw_im : w.im ≠ 0 := by simpa [w] using mul_ne_zero hc.ne' him
   have hwj : ∀ j : ℕ, w + j ≠ 0 := fun j h =>
-    hw_im (by simpa using congr_arg Complex.im h)
+    mul_ne_zero hc.ne' him (by simpa [w] using congr_arg Complex.im h)
   have h1w_re : 1 ≤ (1 - w).re := by
-    have hk : b + c / 2 ≤ k := Nat.le_ceil _
-    have hre : w.re ≤ 0 := by
-      have : w.re = b + c * s.re - k := by simp [w]
-      linarith [mul_le_mul_of_nonneg_left hs hc.le]
-    simp only [Complex.sub_re, Complex.one_re]
-    linarith
-  have hsin_ne : Complex.sin (Real.pi * w) ≠ 0 := by
-    rw [ne_eq, Complex.sin_eq_zero_iff]
-    rintro ⟨m, hm⟩
-    have hm' : w = m := mul_left_cancel₀ (Complex.ofReal_ne_zero.mpr Real.pi_ne_zero)
-      (by simpa [mul_comm] using hm)
-    exact hw_im (by simp [hm'])
-  have hg1w_ne : Complex.Gamma (1 - w) ≠ 0 := Complex.Gamma_ne_zero_of_re_pos (by linarith)
-  have hpi_ne : (Real.pi : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr Real.pi_ne_zero
-  have hprod : Complex.Gamma ((b : ℂ) + (c : ℂ) * s) =
-      (∏ j ∈ Finset.range k, (w + j)) * Complex.Gamma w := by
-    simpa [w] using gamma_add_nat_eq_prod w hwj k
-  have hw_inv : (Complex.Gamma w)⁻¹ =
-      Complex.sin (Real.pi * w) / Real.pi * Complex.Gamma (1 - w) := by
-    calc (Complex.Gamma w)⁻¹
-        = Complex.Gamma (1 - w) * (Complex.Gamma w * Complex.Gamma (1 - w))⁻¹ := by
-            field_simp [hg1w_ne]
-      _ = Complex.Gamma (1 - w) * (Real.pi / Complex.sin (Real.pi * w))⁻¹ := by
-            rw [Complex.Gamma_mul_Gamma_one_sub w]
-      _ = Complex.sin (Real.pi * w) / Real.pi * Complex.Gamma (1 - w) := by
-            field_simp [hsin_ne, hpi_ne]
-  rw [hprod, mul_inv, hw_inv]
+    simp only [w, Complex.sub_re, Complex.one_re, Complex.add_re, Complex.ofReal_re,
+      Complex.mul_re, Complex.ofReal_im, zero_mul, sub_zero, Complex.natCast_re]
+    linarith [Nat.le_ceil (b + c / 2), mul_le_mul_of_nonneg_left hs hc.le]
+  have href := congrArg (· * Complex.Gamma (1 - w))
+    (congrArg (·⁻¹) (Complex.Gamma_mul_Gamma_one_sub w))
+  rw [inv_div, mul_inv_rev, mul_comm (Complex.Gamma (1 - w))⁻¹, mul_assoc,
+    inv_mul_cancel₀ (Complex.Gamma_ne_zero_of_re_pos (by linarith)), mul_one] at href
+  rw [show Complex.Gamma ((b : ℂ) + (c : ℂ) * s) = (∏ j ∈ Finset.range k, (w + j)) *
+      Complex.Gamma w by simpa [w] using gamma_add_nat_eq_prod w hwj k, mul_inv, href]
   ring
 
 private lemma norm_inv_Gamma_linear_shift_quadratic_exp (b c : ℝ) (hc : 0 < c) :
     ∃ M B₀ : ℝ, 0 ≤ M ∧ 0 ≤ B₀ ∧ ∀ s : ℂ, -1 / 2 ≤ s.re → s.re ≤ 1 / 2 →
       ‖(Complex.Gamma ((b : ℂ) + (c : ℂ) * s))⁻¹‖ ≤ M * Real.exp (B₀ * (1 + |s.im|) ^ 2) := by
-  let K : Set ℂ := Set.Icc (-1 / 2 : ℝ) (1 / 2) ×ℂ Set.Icc (-1 : ℝ) 1
   have hcont : Continuous fun s : ℂ => (Complex.Gamma ((b : ℂ) + (c : ℂ) * s))⁻¹ :=
     Complex.differentiable_one_div_Gamma.continuous.comp
       (continuous_const.add (continuous_const.mul continuous_id))
@@ -174,60 +146,49 @@ private lemma norm_inv_Gamma_linear_shift_quadratic_exp (b c : ℝ) (hc : 0 < c)
     hcont.continuousOn
   let k := Nat.ceil (b + c / 2)
   let D : ℝ := max (1 + |1 + k - b| + |-c| / 2) |-c| + 1
-  let M₁ : ℝ := (c⁻¹) ^ k * (2 / Real.pi) * (1 + Real.exp (-1) + 1)
-  let B₀ : ℝ := Real.pi * c + D ^ 2
-  refine ⟨max M₀ M₁ + 1, B₀, by positivity, by positivity, fun s hlo hhi => ?_⟩
+  let M₁ : ℝ := (c⁻¹) ^ k * (1 / Real.pi) * (1 + Real.exp (-1) + 1)
+  refine ⟨max M₀ M₁ + 1, Real.pi * c + D ^ 2, by positivity, by positivity, fun s hlo hhi => ?_⟩
   by_cases him : |s.im| ≤ 1
-  · calc ‖(Complex.Gamma ((b : ℂ) + (c : ℂ) * s))⁻¹‖ ≤ M₀ :=
-          hM₀ s ⟨⟨hlo, hhi⟩, abs_le.mp him⟩
-      _ ≤ (max M₀ M₁ + 1) * Real.exp (B₀ * (1 + |s.im|) ^ 2) := by
-          have h1 : M₀ ≤ max M₀ M₁ + 1 := by linarith [le_max_left M₀ M₁]
-          exact h1.trans (le_mul_of_one_le_right (by positivity) (Real.one_le_exp (by positivity)))
+  · exact (hM₀ s ⟨⟨hlo, hhi⟩, abs_le.mp him⟩).trans
+      ((le_trans (le_max_left M₀ M₁) (by linarith)).trans
+        (le_mul_of_one_le_right (by positivity) (Real.one_le_exp (by positivity))))
   · push Not at him
     let w : ℂ := (b : ℂ) + (c : ℂ) * s - k
-    have hrefl := gamma_inv_reflection_eq (b := b) hc hhi
-      (fun h => by simp [h] at him; linarith)
-    dsimp only at hrefl
-    have hprod_bound : ‖(∏ j ∈ Finset.range k, (w + j))⁻¹‖ ≤ (c⁻¹) ^ k := by
-      refine norm_inv_prod_range_le hc w k ?_ (fun j => by simp)
-      have hwim : |w.im| = c * |s.im| := by simp [w, abs_mul, abs_of_pos hc]
-      rwa [hwim, mul_div_cancel_left₀ _ hc.ne']
+    have hprod_bound : ‖(∏ j ∈ Finset.range k, (w + j))⁻¹‖ ≤ (c⁻¹) ^ k :=
+      norm_inv_prod_range_le hc w k
+        (by simpa [w, abs_mul, abs_of_pos hc, mul_div_cancel_left₀ _ hc.ne'] using him)
+        (fun j => by simp)
     have hsin_bound : ‖Complex.sin (Real.pi * w) / Real.pi‖ ≤
-        (2 / Real.pi) * Real.exp (Real.pi * c * |s.im|) := by
-      have hwim : |(Real.pi * w).im| = Real.pi * c * |s.im| := by
-        simp [w, abs_mul, abs_of_pos Real.pi_pos, abs_of_pos hc, mul_assoc]
-      rw [norm_div, Complex.norm_real, Real.norm_eq_abs, abs_of_pos Real.pi_pos, div_eq_mul_inv]
-      calc ‖Complex.sin (Real.pi * w)‖ * Real.pi⁻¹
-          ≤ (2 * Real.exp |(Real.pi * w).im|) * Real.pi⁻¹ :=
-              mul_le_mul_of_nonneg_right (norm_sin_le_two_exp _) (inv_nonneg.mpr Real.pi_pos.le)
-        _ = (2 / Real.pi) * Real.exp (Real.pi * c * |s.im|) := by rw [hwim]; ring
+        (1 / Real.pi) * Real.exp (Real.pi * c * |s.im|) := by
+      rw [norm_div, Complex.norm_real, Real.norm_of_nonneg Real.pi_pos.le, one_div, div_eq_mul_inv,
+        mul_comm _ (Real.pi⁻¹)]
+      exact mul_le_mul_of_nonneg_left ((norm_sin_le_exp _).trans_eq (by
+        simp [w, abs_mul, abs_of_pos Real.pi_pos, abs_of_pos hc, mul_assoc])) (by positivity)
+    have harg : (1 - w) = ((1 + k - b : ℝ) : ℂ) + ((-c : ℝ) : ℂ) * s := by
+      dsimp [w]; push_cast; ring
+    have h1w_re : 1 ≤ (((1 + k - b : ℝ) : ℂ) + ((-c : ℝ) : ℂ) * s).re := by
+      simp only [Complex.add_re, Complex.ofReal_re, Complex.mul_re, Complex.ofReal_im, zero_mul,
+        sub_zero]
+      linarith [Nat.le_ceil (b + c / 2), mul_le_mul_of_nonneg_left hhi hc.le]
     have hg_bound : ‖Complex.Gamma (1 - w)‖ ≤
         (1 + Real.exp (-1) + 1) * Real.exp (D ^ 2 * (1 + |s.im|) ^ 2) := by
-      have harg : (1 - w) = ((1 + k - b : ℝ) : ℂ) + ((-c : ℝ) : ℂ) * s := by
-        dsimp [w]; push_cast; ring
-      have h1w_re : 1 ≤ (((1 + k - b : ℝ) : ℂ) + ((-c : ℝ) : ℂ) * s).re := by
-        have hk : b + c / 2 ≤ k := Nat.le_ceil _
-        simp only [Complex.add_re, Complex.ofReal_re, Complex.mul_re, Complex.ofReal_im, zero_mul,
-          sub_zero]
-        linarith [mul_le_mul_of_nonneg_left hhi hc.le]
       simpa only [← harg, div_one] using
         norm_Gamma_affine_le_quadratic_exp (a₀ := 1 + k - b) (c₀ := -c) zero_lt_one hlo hhi h1w_re
-    have hexp_im : Real.pi * c * |s.im| ≤ Real.pi * c * (1 + |s.im|) ^ 2 :=
-      mul_le_mul_of_nonneg_left (by nlinarith [abs_nonneg s.im]) (by positivity)
-    rw [hrefl, norm_mul, norm_mul]
-    calc ‖(∏ j ∈ Finset.range k, (w + j))⁻¹‖ * ‖Complex.sin (Real.pi * w) / Real.pi‖ *
-          ‖Complex.Gamma (1 - w)‖
-        ≤ (c⁻¹) ^ k * ((2 / Real.pi) * Real.exp (Real.pi * c * |s.im|)) *
-            ((1 + Real.exp (-1) + 1) * Real.exp (D ^ 2 * (1 + |s.im|) ^ 2)) := by gcongr
-      _ = M₁ * Real.exp (Real.pi * c * |s.im| + D ^ 2 * (1 + |s.im|) ^ 2) := by
-            dsimp [M₁]; rw [Real.exp_add]; ring
-      _ ≤ (max M₀ M₁ + 1) * Real.exp (B₀ * (1 + |s.im|) ^ 2) :=
-            mul_le_mul (by linarith [le_max_right M₀ M₁])
-              (Real.exp_le_exp.mpr (by dsimp [B₀]; linarith)) (Real.exp_pos _).le (by positivity)
+    rw [gamma_inv_reflection_eq (b := b) hc hhi (fun h => by simp [h] at him; linarith),
+      norm_mul, norm_mul]
+    have hmul : ‖(∏ j ∈ Finset.range k, (w + j))⁻¹‖ * ‖Complex.sin (Real.pi * w) / Real.pi‖ *
+          ‖Complex.Gamma (1 - w)‖ ≤
+        M₁ * Real.exp (Real.pi * c * |s.im| + D ^ 2 * (1 + |s.im|) ^ 2) :=
+      (mul_le_mul (mul_le_mul hprod_bound hsin_bound (norm_nonneg _) (by positivity))
+        hg_bound (norm_nonneg _) (by positivity)).trans_eq (by dsimp [M₁]; rw [Real.exp_add]; ring)
+    exact hmul.trans (mul_le_mul (by linarith [le_max_right M₀ M₁]) (Real.exp_le_exp.mpr (by
+        linarith [mul_le_mul_of_nonneg_left (by nlinarith [abs_nonneg s.im] :
+          |s.im| ≤ (1 + |s.im|) ^ 2) (by positivity : 0 ≤ Real.pi * c)]))
+      (by positivity) (by positivity))
 
 private lemma gamma_ratio_convex_bound
     {b₁ b₂ c Q' α A : ℝ} (hc : 0 < c) (hb₁ : 0 < b₁ - c / 2) (hbc : b₁ - b₂ = c)
-    (hQ' : 0 < Q' - 1 / 2) (hα : 0 ≤ α) (hA : 0 ≤ A)
+    (hQ' : 0 < Q' - 1 / 2) (hα : 0 ≤ α)
     (hleft : ∀ s : ℂ, s.re = -1 / 2 →
       ‖Complex.Gamma ((b₁ : ℂ) - (c : ℂ) * s) /
           Complex.Gamma ((b₂ : ℂ) + (c : ℂ) * s)‖ ≤ A * ‖(Q' : ℂ) + s‖ ^ α)
@@ -236,8 +197,6 @@ private lemma gamma_ratio_convex_bound
       A ^ (1 / 2 - s.re) * ‖(Q' : ℂ) + s‖ ^ (α * (1 / 2 - s.re)) := by
   let f : ℂ → ℂ := fun z =>
     Complex.Gamma ((b₁ : ℂ) - (c : ℂ) * z) / Complex.Gamma ((b₂ : ℂ) + (c : ℂ) * z)
-  let U : Set ℂ := {z : ℂ | -1 / 2 < z.re ∧ z.re < 1 / 2}
-  let V : Set ℂ := {z : ℂ | -1 / 2 ≤ z.re ∧ z.re ≤ 1 / 2}
   have hdiff_all : ∀ z : ℂ, z.re ≤ 1 / 2 → DifferentiableAt ℂ f z := fun z hz => by
     have hg1 : DifferentiableAt ℂ (fun w : ℂ => Complex.Gamma ((b₁ : ℂ) - (c : ℂ) * w)) z :=
       DifferentiableAt.comp z (Complex.differentiableAt_Gamma _ fun m hm => by
@@ -246,48 +205,43 @@ private lemma gamma_ratio_convex_bound
             zero_mul, sub_zero, Complex.neg_re, Complex.natCast_re] at hmre
           linarith [mul_le_mul_of_nonneg_left hz hc.le, Nat.cast_nonneg (α := ℝ) m])
         (differentiableAt_const _ |>.sub (differentiableAt_const _ |>.mul differentiableAt_id))
-    have hg2 : DifferentiableAt ℂ (fun w : ℂ => (Complex.Gamma ((b₂ : ℂ) + (c : ℂ) * w))⁻¹) z :=
-      Complex.differentiable_one_div_Gamma.differentiableAt.comp z
-        (differentiableAt_const _ |>.add (differentiableAt_const _ |>.mul differentiableAt_id))
+    have hg2 : DifferentiableAt ℂ (fun w : ℂ => (Complex.Gamma ((b₂ : ℂ) + (c : ℂ) * w))⁻¹) z := by
+      change DifferentiableAt ℂ
+        ((fun s : ℂ => (Complex.Gamma s)⁻¹) ∘ (fun w : ℂ => (b₂ : ℂ) + (c : ℂ) * w)) z
+      exact (Complex.differentiable_one_div_Gamma _).comp z
+        ((differentiableAt_const _).add ((differentiableAt_const _).mul differentiableAt_id))
     simpa only [f, div_eq_mul_inv] using hg1.fun_mul hg2
-  have hhol : DiffContOnCl ℂ f U := by
-    have hcl : closure U ⊆ V := ((isClosed_le continuous_const Complex.continuous_re).inter
-      (isClosed_le Complex.continuous_re continuous_const)).closure_subset_iff.mpr
-      fun z hz => ⟨hz.1.le, hz.2.le⟩
-    have hcontV : ContinuousOn f V := fun z hz =>
-      (hdiff_all z hz.2).continuousAt.continuousWithinAt
-    exact ⟨fun z hz => (hdiff_all z hz.2.le).differentiableWithinAt, hcontV.mono hcl⟩
+  have hhol : DiffContOnCl ℂ f {z : ℂ | -1 / 2 < z.re ∧ z.re < 1 / 2} :=
+    ⟨fun z hz => (hdiff_all z hz.2.le).differentiableWithinAt,
+      ContinuousOn.mono (s := {z : ℂ | -1 / 2 ≤ z.re ∧ z.re ≤ 1 / 2})
+        (fun z hz => (hdiff_all z hz.2).continuousAt.continuousWithinAt)
+        (((isClosed_le continuous_const Complex.continuous_re).inter
+          (isClosed_le Complex.continuous_re continuous_const)).closure_subset_iff.mpr
+          fun z hz => ⟨hz.1.le, hz.2.le⟩)⟩
   have hgrowth : ∃ M B₀ : ℝ, ∀ z : ℂ, -1 / 2 < z.re ∧ z.re < 1 / 2 →
       ‖f z‖ ≤ M * Real.exp (B₀ * (1 + |z.im|) ^ 2) := by
     obtain ⟨M₂, B₂, hM₂, hB₂, hinv⟩ := norm_inv_Gamma_linear_shift_quadratic_exp b₂ c hc
     let D₁ : ℝ := max (1 + |b₁| + |-c| / 2) |-c| + 1
     let M₁ : ℝ := 1 / (b₁ - c / 2) + Real.exp (-1) + 1
     refine ⟨M₁ * M₂, D₁ ^ 2 + B₂, fun z hz => ?_⟩
-    have harg : (b₁ : ℂ) - (c : ℂ) * z = (b₁ : ℂ) + ((-c : ℝ) : ℂ) * z := by push_cast; ring
     have hzre : b₁ - c / 2 ≤ ((b₁ : ℂ) + ((-c : ℝ) : ℂ) * z).re := by
-      have : ((b₁ : ℂ) + ((-c : ℝ) : ℂ) * z).re = b₁ - c * z.re := by simp [sub_eq_add_neg]
+      simp only [Complex.add_re, Complex.ofReal_re, Complex.mul_re, Complex.ofReal_im, zero_mul,
+        sub_zero]
       linarith [mul_le_mul_of_nonneg_left hz.2.le hc.le]
-    calc ‖f z‖ = ‖Complex.Gamma ((b₁ : ℂ) - (c : ℂ) * z)‖ *
-            ‖(Complex.Gamma ((b₂ : ℂ) + (c : ℂ) * z))⁻¹‖ := by simp [f, div_eq_mul_inv]
-      _ ≤ (M₁ * Real.exp (D₁ ^ 2 * (1 + |z.im|) ^ 2)) * (M₂ * Real.exp (B₂ * (1 + |z.im|) ^ 2)) :=
-          mul_le_mul (by simpa only [← harg] using
-              norm_Gamma_affine_le_quadratic_exp hb₁ hz.1.le hz.2.le hzre)
-            (hinv z hz.1.le hz.2.le) (norm_nonneg _) (by positivity)
-      _ = M₁ * M₂ * Real.exp ((D₁ ^ 2 + B₂) * (1 + |z.im|) ^ 2) := by
-          rw [mul_mul_mul_comm, ← Real.exp_add]; ring_nf
+    have hmul := mul_le_mul (by simpa only [Complex.ofReal_neg, neg_mul, ← sub_eq_add_neg] using
+        norm_Gamma_affine_le_quadratic_exp hb₁ hz.1.le hz.2.le hzre)
+      (hinv z hz.1.le hz.2.le) (norm_nonneg _) (by positivity)
+    rw [← norm_mul, ← div_eq_mul_inv] at hmul
+    exact hmul.trans_eq (by dsimp [M₁, D₁]; rw [mul_mul_mul_comm, ← Real.exp_add, ← add_mul])
   have hright : ∀ z : ℂ, z.re = 1 / 2 → ‖f z‖ ≤ 1 * ‖(Q' : ℂ) + z‖ ^ (0 : ℝ) := fun z hz => by
-    have hconj : starRingEnd ℂ ((b₁ : ℂ) - (c : ℂ) * z) = (b₂ : ℂ) + (c : ℂ) * z := by
-      apply Complex.ext
-      · simp [hz]; linarith
-      · simp
+    have hconj : starRingEnd ℂ ((b₁ : ℂ) - (c : ℂ) * z) = (b₂ : ℂ) + (c : ℂ) * z :=
+      Complex.ext (by simp [hz]; linarith) (by simp)
     simp only [f, norm_div, Real.rpow_zero, mul_one]
     rw [← Complex.norm_conj, ← Complex.Gamma_conj, hconj]
-    by_cases hzero : ‖Complex.Gamma ((b₂ : ℂ) + (c : ℂ) * z)‖ = 0
-    · simp [hzero]
-    · rw [div_self hzero]
+    exact div_le_one_of_le₀ le_rfl (norm_nonneg _)
   have hmain :=
     Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_of_quadratic_exp_growth
-      (by norm_num : (-1 / 2 : ℝ) < 1 / 2) (by linarith : 0 < Q' + (-1 / 2)) hα hA zero_le_one
+      (by norm_num : (-1 / 2 : ℝ) < 1 / 2) (by linarith : 0 < Q' + (-1 / 2)) hα
       hhol hgrowth hleft hright s hlo hhi
   simpa only [f, show ((1 / 2 - s.re) / (1 / 2 - -1 / 2) : ℝ) = 1 / 2 - s.re by ring,
     Real.one_rpow, mul_one, zero_mul, add_zero] using hmain
@@ -344,7 +298,7 @@ theorem norm_gamma_one_sub_div_two_le {Q : ℝ} (hQ : 0 ≤ Q) {s : ℂ}
           rw [Real.rpow_one]; gcongr
   have hmain := gamma_ratio_convex_bound (b₁ := (Q + 1) / 2) (b₂ := Q / 2) (c := 1 / 2)
     (Q' := Q + 1) (α := 1) (A := 1 / 2) (by norm_num) (by linarith) (by ring) (by linarith)
-    zero_le_one (by norm_num) hleft hlo hhi
+    zero_le_one hleft hlo hhi
   have harg1 : (((Q : ℂ) + 1 - s) / 2) = (((Q + 1) / 2 : ℝ) : ℂ) - ((1 / 2 : ℝ) : ℂ) * s := by
     push_cast; ring
   have harg2 : (((Q : ℂ) + s) / 2) = ((Q / 2 : ℝ) : ℂ) + ((1 / 2 : ℝ) : ℂ) * s := by
@@ -374,7 +328,7 @@ theorem norm_gamma_one_sub_div_two_le_of_half_le {Q : ℝ} (hQ : 1 / 2 ≤ Q) {s
       simpa only [Real.rpow_one] using norm_gamma_half_ratio_left_bound Q₀ hz
     have hmain := gamma_ratio_convex_bound (b₁ := (Q₀ + 1) / 2) (b₂ := Q₀ / 2) (c := 1 / 2)
       (Q' := Q₀) (α := 1) (A := 1 / 2) (by norm_num) (by linarith) (by ring) (by linarith)
-      zero_le_one (by norm_num) hleft hlo hhi
+      zero_le_one hleft hlo hhi
     have harg1 : (((Q₀ : ℂ) + 1 - s) / 2) =
         (((Q₀ + 1) / 2 : ℝ) : ℂ) - ((1 / 2 : ℝ) : ℂ) * s := by push_cast; ring
     have harg2 : (((Q₀ : ℂ) + s) / 2) = ((Q₀ / 2 : ℝ) : ℂ) + ((1 / 2 : ℝ) : ℂ) * s := by
@@ -464,28 +418,11 @@ theorem norm_gamma_one_sub_div_le {Q : ℝ} (hQ : 0 ≤ Q) {s : ℂ}
           rw [one_mul, ← sq, ← Real.rpow_natCast]; norm_num
   have hmain := gamma_ratio_convex_bound (b₁ := Q + 1) (b₂ := Q) (c := 1) (Q' := Q + 1)
     (α := 2) (A := 1) zero_lt_one (by linarith) (by ring) (by linarith) (by norm_num)
-    zero_le_one hleft hlo hhi
+    hleft hlo hhi
   have harg1 : (Q : ℂ) + 1 - s = ((Q + 1 : ℝ) : ℂ) - ((1 : ℝ) : ℂ) * s := by push_cast; ring
   have harg2 : (Q : ℂ) + s = (Q : ℂ) + ((1 : ℝ) : ℂ) * s := by push_cast; ring
   have hexp : 2 * (1 / 2 - s.re) = 1 - 2 * s.re := by ring
   rw [harg1, harg2]
   simpa only [Real.one_rpow, one_mul, hexp, Complex.ofReal_add, Complex.ofReal_one] using hmain
-
-private example :
-    ‖Complex.Gamma (((0 : ℂ) + 1 - (-1 / 2 : ℂ)) / 2) /
-        Complex.Gamma (((0 : ℂ) + (-1 / 2 : ℂ)) / 2)‖ ≤
-      ((1 / 2 : ℝ) * ‖(0 : ℂ) + 1 + (-1 / 2 : ℂ)‖) ^ (1 / 2 - (-1 / 2 : ℂ).re) :=
-  norm_gamma_one_sub_div_two_le (le_refl 0) (by norm_num) (by norm_num)
-
-private example :
-    ‖Complex.Gamma (((1 / 2 : ℝ) + 1 - (-1 / 2 : ℂ)) / 2) /
-        Complex.Gamma (((1 / 2 : ℝ) + (-1 / 2 : ℂ)) / 2)‖ ≤
-      ((1 / 2 : ℝ) * ‖((1 / 2 : ℝ) : ℂ) + (-1 / 2 : ℂ)‖) ^ (1 / 2 - (-1 / 2 : ℂ).re) :=
-  norm_gamma_one_sub_div_two_le_of_half_le (le_refl _) (by norm_num) (by norm_num)
-
-private example :
-    ‖Complex.Gamma ((0 : ℂ) + 1 - (1 / 2 : ℂ)) / Complex.Gamma ((0 : ℂ) + (1 / 2 : ℂ))‖ ≤
-      ‖(0 : ℂ) + 1 + (1 / 2 : ℂ)‖ ^ (1 - 2 * (1 / 2 : ℂ).re) :=
-  norm_gamma_one_sub_div_le (le_refl 0) (by norm_num) (by norm_num)
 
 end Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma

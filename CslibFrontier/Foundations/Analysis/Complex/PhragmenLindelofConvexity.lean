@@ -8,7 +8,8 @@ module
 -- upstream: candidate (Mathlib, `Mathlib.Analysis.Complex.PhragmenLindelof`)
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.Analysis.Complex.PhragmenLindelofStrip
+import CslibFrontier.Foundations.Analysis.Complex.PhragmenLindelofStrip
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.Hyperbolic
 public import Mathlib.Analysis.Asymptotics.Defs
 public import Mathlib.Analysis.Calculus.DiffContOnCl
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
@@ -51,8 +52,6 @@ powers `‖Q + s‖ ^ α` ([Rademacher1959], §§2–4, pp. 192–197):
 * `Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_lt`: Theorem 2a of
   [Rademacher1959] (§4, pp. 196–197, eqs. (4.1)–(4.7)) when `α < β`, with explicit constant
   factor `M_Q ^ 2 = (max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)) ^ 2`.
-* `Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_lt_of_quadratic_exp_growth`:
-  quadratic-exponential growth wrapper for Theorem 2a.
 
 ## References
 
@@ -168,49 +167,25 @@ private lemma laplacian_linear_mul_log_contradiction {Q lam mu : ℝ} {H : ℂ �
     (hmax : IsLocalMax (fun s : ℂ =>
       (lam * s.re + mu) * (Complex.log ((Q : ℂ) + s)).re - (H s).re) s₀) : False := by
   let Lf : ℂ → ℂ := fun s => Complex.log ((Q : ℂ) + s)
-  have hdL : DifferentiableOn ℂ Lf U := fun _ hs => ((differentiableAt_id.const_add (Q : ℂ)).clog
-    (Or.inl (by simpa using hU_Q _ hs))).differentiableWithinAt
-  obtain ⟨Lu, hux1, hux2, huy1, huy2⟩ := laplacian_re_holom_zero hU hs₀ hdL
+  obtain ⟨Lu, hux1, hux2, huy1, huy2⟩ := laplacian_re_holom_zero (h := Lf) hU hs₀ fun _ hs =>
+    ((differentiableAt_id.const_add (Q : ℂ)).clog
+      (Or.inl (by simpa using hU_Q _ hs))).differentiableWithinAt
   obtain ⟨LH, hHx1, hHx2, hHy1, hHy2⟩ := laplacian_re_holom_zero hU hs₀ hdH
-  let φ : ℂ → ℝ := fun s => (lam * s.re + mu) * (Lf s).re - (H s).re
-  have hx_max : IsLocalMax (fun x : ℝ => (lam * x + mu) *
-      (Lf ((x : ℂ) + (s₀.im : ℂ) * I)).re - (H ((x : ℂ) + (s₀.im : ℂ) * I)).re) s₀.re := by
-    simpa only [φ, Complex.add_re, Complex.ofReal_re, Complex.mul_re, Complex.I_re,
-      Complex.ofReal_im, Complex.I_im, mul_zero, sub_zero, zero_mul, add_zero] using
-      slice_isLocalMax hmax (by fun_prop : Continuous fun x : ℝ => (x : ℂ) + (s₀.im : ℂ) * I)
-        (Complex.re_add_im s₀)
-  have hy_max : IsLocalMax (fun y : ℝ => (lam * s₀.re + mu) *
-      (Lf ((s₀.re : ℂ) + (y : ℂ) * I)).re - (H ((s₀.re : ℂ) + (y : ℂ) * I)).re) s₀.im := by
-    simpa only [φ, Complex.add_re, Complex.ofReal_re, Complex.mul_re, Complex.I_re,
-      Complex.ofReal_im, Complex.I_im, mul_zero, sub_zero, zero_mul, add_zero] using
-      slice_isLocalMax hmax (by fun_prop : Continuous fun y : ℝ => (s₀.re : ℂ) + (y : ℂ) * I)
-        (Complex.re_add_im s₀)
-  have hx1 : ∀ᶠ (σ : ℝ) in 𝓝 s₀.re, HasDerivAt
-      (fun x : ℝ => (lam * x + mu) * (Lf ((x : ℂ) + s₀.im * I)).re - (H ((x : ℂ) + s₀.im * I)).re)
-      (lam * (Lf ((σ : ℂ) + s₀.im * I)).re + (lam * σ + mu) *
-        (deriv Lf ((σ : ℂ) + s₀.im * I)).re - (deriv H ((σ : ℂ) + s₀.im * I)).re) σ := by
-    filter_upwards [hux1, hHx1] with σ hu hH
-    exact (((hasDerivAt_linear_real lam mu σ).mul hu).sub hH).congr_deriv (by ring)
-  have hx2 : HasDerivAt (fun σ : ℝ => lam * (Lf ((σ : ℂ) + s₀.im * I)).re +
-        (lam * σ + mu) * (deriv Lf ((σ : ℂ) + s₀.im * I)).re - (deriv H ((σ : ℂ) + s₀.im * I)).re)
-      (2 * lam * (deriv Lf s₀).re + (lam * s₀.re + mu) * Lu - LH) s₀.re :=
-    ((((hux1.self_of_nhds).const_mul lam).add
-      ((hasDerivAt_linear_real lam mu s₀.re).mul hux2)).sub hHx2).congr_deriv
-      (by rw [Complex.re_add_im]; ring)
-  have hy1 : ∀ᶠ (τ : ℝ) in 𝓝 s₀.im, HasDerivAt
-      (fun y : ℝ => (lam * s₀.re + mu) * (Lf ((s₀.re : ℂ) + (y : ℂ) * I)).re -
-        (H ((s₀.re : ℂ) + (y : ℂ) * I)).re)
-      ((lam * s₀.re + mu) * (I * deriv Lf ((s₀.re : ℂ) + (τ : ℂ) * I)).re -
-        (I * deriv H ((s₀.re : ℂ) + (τ : ℂ) * I)).re) τ := by
-    filter_upwards [huy1, hHy1] with τ hu hH
-    exact (hu.const_mul (lam * s₀.re + mu)).sub hH
-  have hcx := second_deriv_nonpos_of_isLocalMax hx_max hx1 hx2
-  have hcy := second_deriv_nonpos_of_isLocalMax hy_max hy1 ((huy2.const_mul _).sub hHy2)
+  have hx_max := slice_isLocalMax hmax
+    (by fun_prop : Continuous fun x : ℝ => (x : ℂ) + s₀.im * I) (Complex.re_add_im s₀)
+  have hy_max := slice_isLocalMax hmax
+    (by fun_prop : Continuous fun y : ℝ => (s₀.re : ℂ) + y * I) (Complex.re_add_im s₀)
+  simp only [Complex.add_re, Complex.ofReal_re, Complex.mul_re, Complex.I_re, Complex.ofReal_im,
+    Complex.I_im, mul_zero, sub_zero, zero_mul, add_zero] at hx_max hy_max
+  have hcx := second_deriv_nonpos_of_isLocalMax hx_max ((hux1.and hHx1).mono fun σ h =>
+      (((hasDerivAt_linear_real lam mu σ).mul h.1).sub h.2).congr_deriv (by simp))
+    ((((hux1.self_of_nhds).const_mul lam).add ((hasDerivAt_linear_real lam mu s₀.re).mul
+      hux2)).sub hHx2 |>.congr_deriv (by rw [Complex.re_add_im]))
+  have hcy := second_deriv_nonpos_of_isLocalMax hy_max ((huy1.and hHy1).mono fun τ h =>
+    (h.1.const_mul (lam * s₀.re + mu)).sub h.2) ((huy2.const_mul _).sub hHy2)
+  have hre : 0 < ((Q : ℂ) + s₀).re := by simpa using hU_Q s₀ hs₀
   have hder_pos : 0 < (deriv Lf s₀).re := by
-    have hre : 0 < ((Q : ℂ) + s₀).re := by simpa using hU_Q s₀ hs₀
-    rw [((by simpa using (((hasDerivAt_id s₀).const_add (Q : ℂ)).clog
-      (Or.inl (by simpa using hU_Q s₀ hs₀))) : HasDerivAt Lf ((Q : ℂ) + s₀)⁻¹ s₀).deriv),
-      Complex.inv_re]
+    rw [(((hasDerivAt_id' s₀).const_add _).clog (Or.inl hre)).deriv, one_div, Complex.inv_re]
     exact div_pos hre (Complex.normSq_pos.mpr fun h => by simp [h] at hre)
   nlinarith
 
@@ -334,19 +309,8 @@ private lemma strip_cos_barrier_ge {a b : ℝ} (hab : a < b)
     have hsq2 : (1 : ℝ) < Real.sqrt 2 := (Real.lt_sqrt (by norm_num)).mpr (by norm_num)
     linarith [Real.cos_pi_div_four]
   have hcosh_lb : Real.exp (κ * |s.im|) / 2 ≤ Real.cosh (κ * s.im) := by
-    rw [← Real.cosh_abs, Real.cosh_eq, abs_mul, abs_of_pos hκ]
-    linarith [Real.exp_pos (-(κ * |s.im|))]
+    simpa [abs_mul, abs_of_pos hκ] using Real.exp_abs_div_two_le_cosh (κ * s.im)
   nlinarith [Real.exp_pos (κ * |s.im|)]
-
-private lemma strip_box_isCompact (a b T : ℝ) :
-    IsCompact {z : ℂ | a ≤ z.re ∧ z.re ≤ b ∧ |z.im| ≤ T} := by
-  have hS_eq : {z : ℂ | a ≤ z.re ∧ z.re ≤ b ∧ |z.im| ≤ T} =
-      (fun p : ℝ × ℝ => (p.1 : ℂ) + (p.2 : ℂ) * I) '' (Icc a b ×ˢ Icc (-T) T) := by
-    ext z; constructor
-    · intro hz; exact ⟨(z.re, z.im), ⟨⟨hz.1, hz.2.1⟩, abs_le.mp hz.2.2⟩, Complex.re_add_im z⟩
-    · rintro ⟨⟨x, y⟩, ⟨⟨hx1, hx2⟩, hy⟩, rfl⟩
-      exact ⟨by simpa using hx1, by simpa using hx2, abs_le.mpr (by simpa using hy)⟩
-  exact hS_eq ▸ (isCompact_Icc.prod isCompact_Icc).image (by fun_prop)
 
 private lemma stripBoundary_half (α₀ : ℝ) {q₀ L : ℝ} (hq : 0 < q₀) (hL : 0 < L) :
     ∃ h : ℂ → ℂ, Continuous h ∧ DifferentiableOn ℂ h {z : ℂ | 0 < z.re ∧ z.re < 1} ∧
@@ -358,7 +322,7 @@ private lemma stripBoundary_half (α₀ : ℝ) {q₀ L : ℝ} (hq : 0 < q₀) (h
   let M := (|α₀| / 2) * (max |Real.log (q₀ ^ 2)| |Real.log (q₀ ^ 2 + L ^ 2)| + 2)
   have hf'_cont : Continuous f' :=
     Continuous.div (by fun_prop) (by fun_prop) fun _ => by positivity
-  exact exists_strip_harmonic_holomorphic_extension (C := M) (by positivity)
+  exact exists_strip_harmonic_holomorphic_extension (C := M)
     (hasDerivAt_stripBoundaryBase hq) hf'_cont (abs_stripBoundaryBase_le hq)
     (abs_deriv_stripBoundaryBase_le hq hL.le)
 
@@ -380,10 +344,16 @@ private lemma strip_extension_pullback_bound {L K y₀ t : ℝ} (hL : 0 < L) (hK
 
 private lemma norm_add_line_sq {Q x L : ℝ} (hL : L ≠ 0) {s : ℂ} (hs : s.re = x) (sgn : ℝ)
     (hsgn : sgn ^ 2 = 1) :
-    ‖(Q : ℂ) + s‖ ^ 2 = (Q + x) ^ 2 + (L * (sgn * s.im / L)) ^ 2 := by
+    (Q + x) ^ 2 + (L * (sgn * s.im / L)) ^ 2 = ‖(Q : ℂ) + s‖ ^ 2 := by
   rw [← Complex.normSq_eq_norm_sq, Complex.normSq_apply]
   simp only [Complex.add_re, Complex.ofReal_re, Complex.add_im, Complex.ofReal_im, zero_add, hs]
   rw [mul_div_cancel₀ _ hL, mul_pow, hsgn, one_mul, sq, sq]
+
+private lemma stripBoundaryBase_eq_log {α₀ Q x L : ℝ} (hL : L ≠ 0) {s : ℂ} (hs : s.re = x)
+    (sgn : ℝ) (hsgn : sgn ^ 2 = 1) :
+    stripBoundaryBase α₀ (Q + x) L (sgn * s.im / L) = α₀ * Real.log ‖(Q : ℂ) + s‖ := by
+  rw [stripBoundaryBase, norm_add_line_sq hL hs sgn hsgn, Real.log_pow]
+  ring
 
 private lemma rademacher_interpolant_core {a b Q γ δ : ℝ} (hab : a < b) (hQ : 0 < Q + a) :
     ∃ H : ℂ → ℂ, Continuous H ∧ DifferentiableOn ℂ H {s : ℂ | a < s.re ∧ s.re < b} ∧
@@ -391,53 +361,41 @@ private lemma rademacher_interpolant_core {a b Q γ δ : ℝ} (hab : a < b) (hQ 
       (∀ s : ℂ, s.re = b → (H s).re = δ * Real.log ‖(Q : ℂ) + s‖) ∧
       ∃ K : ℝ, 0 ≤ K ∧ ∀ s : ℂ, a ≤ s.re → s.re ≤ b →
         |(H s).re| ≤ K * (1 + Real.log (1 + |s.im|)) := by
-  let L : ℝ := b - a; have hL : 0 < L := sub_pos.mpr hab
+  let L := b - a
+  have hL : 0 < L := sub_pos.mpr hab
   obtain ⟨h₁, h₁_cont, h₁_hol, h₁_0, h₁_1, K₁, hK₁, hK₁_bd⟩ := stripBoundary_half γ hQ hL
-  obtain ⟨h₂, h₂_cont, h₂_hol, h₂_0, h₂_1, K₂, hK₂, hK₂_bd⟩ :=
-    stripBoundary_half δ (by linarith : 0 < Q + b) hL
+  obtain ⟨h₂, hc₂, hh₂, h₂₀, h₂₁, K₂, hK₂, hb₂⟩ := stripBoundary_half δ (by linarith : 0 < Q + b) hL
   let τ : ℂ → ℂ := fun s => (s - (a : ℂ)) / (L : ℂ)
-  have hopen : IsOpen {z : ℂ | 0 < z.re ∧ z.re < 1} :=
-    (isOpen_lt continuous_const Complex.continuous_re).inter
-      (isOpen_lt Complex.continuous_re continuous_const)
-  have hτ_re : ∀ s : ℂ, (τ s).re = (s.re - a) / L := fun s => by simp [τ]
+  have hopen : IsOpen {z : ℂ | 0 < z.re ∧ z.re < 1} := isOpen_Ioo.preimage Complex.continuous_re
   refine ⟨fun s => h₁ (τ s) + h₂ (1 - τ s), (h₁_cont.comp (by fun_prop)).add
-    (h₂_cont.comp (by fun_prop)), fun s hs => ?_, fun s hs => ?_, fun s hs => ?_, ?_⟩
+    (hc₂.comp (by fun_prop)), fun s hs => ?_, fun s hs => ?_, fun s hs => ?_, ?_⟩
   · have hτd : DifferentiableAt ℂ τ s := (differentiableAt_id.sub_const _).div_const _
-    have hτ_bd : 0 < (τ s).re ∧ (τ s).re < 1 := by
-      rw [hτ_re]; exact ⟨div_pos (by linarith [hs.1]) hL, (div_lt_one hL).mpr (by linarith [hs.2])⟩
+    have hτ_bd : 0 < (τ s).re ∧ (τ s).re < 1 := (show (τ s).re = (s.re - a) / L by simp [τ]) ▸
+      ⟨div_pos (by linarith [hs.1]) hL, (div_lt_one hL).mpr (by linarith [hs.2])⟩
     exact (((h₁_hol.differentiableAt (hopen.mem_nhds hτ_bd)).comp s hτd).add
-      ((h₂_hol.differentiableAt (hopen.mem_nhds
+      ((hh₂.differentiableAt (hopen.mem_nhds
           ⟨by simp; linarith [hτ_bd.2], by simp; linarith [hτ_bd.1]⟩)).comp s
         (differentiableAt_const 1 |>.sub hτd))).differentiableWithinAt
-  · rw [Complex.add_re, show τ s = ((s.im / L : ℝ) : ℂ) * I by
-        rw [show τ s = (s - (a : ℂ)) / (L : ℂ) from rfl, (by apply Complex.ext <;> simp [hs] :
-          s - (a : ℂ) = (s.im : ℂ) * I), mul_div_right_comm, Complex.ofReal_div],
-      show 1 - ((s.im / L : ℝ) : ℂ) * I = 1 + ((-s.im / L : ℝ) : ℂ) * I by
-        apply Complex.ext <;> simp [neg_div],
-      h₁_0 (s.im / L), h₂_1 (-s.im / L), add_zero, stripBoundaryBase,
-      ← (by simpa using norm_add_line_sq hL.ne' hs 1 (one_pow 2) :
-        ‖(Q : ℂ) + s‖ ^ 2 = (Q + a) ^ 2 + (L * (s.im / L)) ^ 2), Real.log_pow]; ring
-  · rw [Complex.add_re, show τ s = 1 + ((s.im / L : ℝ) : ℂ) * I by
-        rw [show τ s = (s - (a : ℂ)) / (L : ℂ) from rfl, (by apply Complex.ext <;> simp [L, hs] :
-          s - (a : ℂ) = (L : ℂ) + (s.im : ℂ) * I), add_div, div_self
-          (Complex.ofReal_ne_zero.mpr hL.ne'), mul_div_right_comm, Complex.ofReal_div],
-      show 1 - (1 + ((s.im / L : ℝ) : ℂ) * I) = ((-s.im / L : ℝ) : ℂ) * I by
-        apply Complex.ext <;> simp [neg_div],
-      h₁_1 (s.im / L), h₂_0 (-s.im / L), zero_add, stripBoundaryBase,
-      ← (by simpa [neg_div] using norm_add_line_sq hL.ne' hs (-1) (by norm_num) :
-        ‖(Q : ℂ) + s‖ ^ 2 = (Q + b) ^ 2 + (L * (-s.im / L)) ^ 2), Real.log_pow]; ring
+  · rw [Complex.add_re, show τ s = ((1 * s.im / L : ℝ) : ℂ) * I from Complex.ext (by simp [τ, hs])
+        (by simp [τ]), show 1 - ((1 * s.im / L : ℝ) : ℂ) * I = 1 + ((-s.im / L : ℝ) : ℂ) * I from
+        Complex.ext (by simp) (by simp [neg_div]), h₁_0 _, h₂₁ _, add_zero,
+      stripBoundaryBase_eq_log hL.ne' hs 1 (one_pow 2)]
+  · rw [Complex.add_re, show τ s = 1 + ((s.im / L : ℝ) : ℂ) * I from Complex.ext (by
+        simp [τ, hs, show (b - a) / L = 1 from div_self hL.ne']) (by simp [τ]),
+      show 1 - (1 + ((s.im / L : ℝ) : ℂ) * I) = ((-1 * s.im / L : ℝ) : ℂ) * I from
+        Complex.ext (by simp) (by simp [neg_div]), h₁_1 _, h₂₀ _, zero_add,
+      stripBoundaryBase_eq_log hL.ne' hs (-1) (by norm_num)]
   · refine ⟨(K₁ + K₂) * (1 + Real.log (max 1 L⁻¹)), mul_nonneg (add_nonneg hK₁ hK₂)
         (add_nonneg zero_le_one (Real.log_nonneg (le_max_left 1 L⁻¹))), fun s hsa hsb => ?_⟩
     have him : |(τ s).im| = |s.im| / L := by simp [τ, abs_div, abs_of_pos hL]
-    have hre2 : (1 - τ s).re = 1 - (s.re - a) / L := by rw [Complex.sub_re, Complex.one_re, hτ_re]
-    have hb1 := strip_extension_pullback_bound hL hK₁ (le_max_left 1 L⁻¹) (le_max_right 1 L⁻¹)
-      (him ▸ hK₁_bd (τ s) (by rw [hτ_re]; exact div_nonneg (by linarith) hL.le)
-        (by rw [hτ_re]; exact (div_le_one hL).mpr (by linarith)))
-    have hb2 := strip_extension_pullback_bound hL hK₂ (le_max_left 1 L⁻¹) (le_max_right 1 L⁻¹)
+    have hre1 : 0 ≤ (τ s).re ∧ (τ s).re ≤ 1 := (show (τ s).re = (s.re - a) / L by simp [τ]) ▸
+      ⟨div_nonneg (by linarith) hL.le, (div_le_one hL).mpr (by linarith)⟩
+    have hb₁ := strip_extension_pullback_bound hL hK₁ (le_max_left 1 L⁻¹) (le_max_right 1 L⁻¹)
+      (him ▸ hK₁_bd _ hre1.1 hre1.2)
+    have hb₂ := strip_extension_pullback_bound hL hK₂ (le_max_left 1 L⁻¹) (le_max_right 1 L⁻¹)
       ((by simp [Complex.sub_im, him] : |(1 - τ s).im| = |s.im| / L) ▸
-        hK₂_bd (1 - τ s) (by linarith [hre2, (div_le_one hL).mpr (by linarith : s.re - a ≤ L)])
-          (by linarith [hre2, div_nonneg (by linarith : 0 ≤ s.re - a) hL.le]))
-    exact (abs_add_le _ _).trans ((add_le_add hb1 hb2).trans_eq (by ring))
+        hb₂ _ (by simp; linarith [hre1.2]) (by simp; linarith [hre1.1]))
+    exact (abs_add_le _ _).trans ((add_le_add hb₁ hb₂).trans_eq (by ring))
 
 private lemma abs_strip_affine_le {a b γ δ lam mu : ℝ} (hab : a < b)
     (hlin : ∀ σ : ℝ, lam * σ + mu = γ * ((b - σ) / (b - a)) + δ * ((σ - a) / (b - a)))
@@ -483,21 +441,23 @@ private lemma diffContOnCl_add_cpow_const {a b Q : ℝ} (c : ℂ) (_hab : a < b)
     fun _ hs => ((continuousAt_cpow_const (Or.inl (by simp; linarith [(hcl hs).1]))).comp
       (continuousAt_const.add continuousAt_id)).continuousWithinAt⟩
 
-private lemma strip_max_interior_mem {a b T : ℝ} {g : ℂ → ℝ} {s₀ : ℂ}
-    (hS : a ≤ s₀.re ∧ s₀.re ≤ b ∧ |s₀.im| ≤ T)
-    (hmax : IsMaxOn g {z : ℂ | a ≤ z.re ∧ z.re ≤ b ∧ |z.im| ≤ T} s₀) (hpos : 0 < g s₀)
+private lemma strip_exists_localMax {a b T : ℝ} {g : ℂ → ℝ} {s : ℂ} (hsa : a ≤ s.re)
+    (hsb : s.re ≤ b) (hgs : 0 < g s) (hcont : ContinuousOn g (Icc a b ×ℂ Icc (-T) T))
     (hout : ∀ z : ℂ, a ≤ z.re → z.re ≤ b → T < |z.im| → g z ≤ 0)
     (hbd : ∀ z : ℂ, z.re = a ∨ z.re = b → g z ≤ 0) :
-    (a < s₀.re ∧ s₀.re < b) ∧ IsLocalMax g s₀ := by
+    ∃ s₀ : ℂ, (a < s₀.re ∧ s₀.re < b) ∧ IsLocalMax g s₀ := by
+  have hs_S : s ∈ Icc a b ×ℂ Icc (-T) T :=
+    ⟨⟨hsa, hsb⟩, abs_le.mp (not_lt.mp fun h => by linarith [hout s hsa hsb h, hgs])⟩
+  obtain ⟨s₀, hs₀, hmax⟩ := (isCompact_Icc.reProdIm isCompact_Icc).exists_isMaxOn ⟨s, hs_S⟩ hcont
+  have hpos : 0 < g s₀ := lt_of_lt_of_le hgs (hmax hs_S)
   have hint : a < s₀.re ∧ s₀.re < b :=
-    ⟨lt_of_le_of_ne hS.1 fun h => by linarith [hbd s₀ (Or.inl h.symm)],
-     lt_of_le_of_ne hS.2.1 fun h => by linarith [hbd s₀ (Or.inr h)]⟩
-  refine ⟨hint, ?_⟩
+    ⟨lt_of_le_of_ne hs₀.1.1 fun h => by linarith [hbd s₀ (Or.inl h.symm)],
+     lt_of_le_of_ne hs₀.1.2 fun h => by linarith [hbd s₀ (Or.inr h)]⟩
+  refine ⟨s₀, hint, ?_⟩
   filter_upwards [((isOpen_lt continuous_const Complex.continuous_re).inter
     (isOpen_lt Complex.continuous_re continuous_const)).mem_nhds hint] with z hz
-  by_cases hzt : |z.im| ≤ T
-  · exact hmax ⟨hz.1.le, hz.2.le, hzt⟩
-  · exact (hout z hz.1.le hz.2.le (not_le.mp hzt)).trans hpos.le
+  exact if hzt : |z.im| ≤ T then hmax ⟨⟨hz.1.le, hz.2.le⟩, abs_le.mp hzt⟩
+    else (hout z hz.1.le hz.2.le (not_le.mp hzt)).trans hpos.le
 
 private lemma norm_add_cpow_exp_log_bound {a b Q : ℝ} (c : ℝ) (hab : a < b) (hQ : 0 < Q + a)
     {s : ℂ} (hsa : a ≤ s.re) (hsb : s.re ≤ b) :
@@ -551,9 +511,9 @@ private lemma continuousOn_strip_cos_sub {a b Q lam mu ε κ xm T : ℝ} {H : �
     (hQ : 0 < Q + a) (hH_cont : Continuous H) :
     ContinuousOn (fun z : ℂ => (lam * z.re + mu) * (Complex.log ((Q : ℂ) + z)).re -
       (H z).re - ε * (Complex.cos ((κ : ℂ) * (z - (xm : ℂ)))).re)
-      {z : ℂ | a ≤ z.re ∧ z.re ≤ b ∧ |z.im| ≤ T} := fun z hz =>
+      (Icc a b ×ℂ Icc (-T) T) := fun z hz =>
   ((Continuous.continuousAt (by fun_prop) |>.mul (Complex.continuous_re.continuousAt.comp
-    ((continuousAt_clog (Or.inl (by simp; linarith [hz.1]))).comp
+    ((continuousAt_clog (Or.inl (by simp; linarith [hz.1.1]))).comp
       (continuousAt_const.add continuousAt_id))) |>.sub
     (Complex.continuous_re.comp hH_cont).continuousAt).sub
       (Continuous.continuousAt (by fun_prop))).continuousWithinAt
@@ -598,63 +558,46 @@ public theorem rademacher_strip_interpolant {a b Q γ δ : ℝ}
         ‖φ s‖ ≤ Real.exp (K * (1 + Real.log (1 + |s.im|))) := by
   rcases hγδ.eq_or_lt with rfl | hlt
   · exact rademacher_strip_interpolant_eq hab hQ
-  · obtain ⟨H, hH_cont, hH_hol, hH_a, hH_b, K, hK, hK_bd⟩ :=
-      rademacher_interpolant_core (γ := γ) (δ := δ) hab hQ
-    refine ⟨fun s => Complex.exp (H s),
-      ⟨fun s hs => (hH_hol s hs).cexp, (Complex.continuous_exp.comp hH_cont).continuousOn⟩,
-      fun _ _ _ => Complex.exp_ne_zero _,
-      fun s hs => by
-        have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hs.symm.le (hs ▸ hab.le)).1
-        rw [Complex.norm_exp, hH_a s hs, mul_comm, ← Real.rpow_def_of_pos hpos],
-      fun s hs => by
-        have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ (hs ▸ hab.le) hs.le).1
-        rw [Complex.norm_exp, hH_b s hs, mul_comm, ← Real.rpow_def_of_pos hpos],
-      fun s hsa hsb => ?_, K, hK, fun s hsa hsb => by
-        rw [Complex.norm_exp]; exact Real.exp_le_exp.mpr ((le_abs_self _).trans (hK_bd s hsa hsb))⟩
-    by_contra hbad; push Not at hbad
-    let lam := (δ - γ) / (b - a); let mu := γ - lam * a
-    let u₀ : ℂ → ℝ := fun z => (lam * z.re + mu) * (Complex.log ((Q : ℂ) + z)).re - (H z).re
-    have hlin : ∀ σ : ℝ, lam * σ + mu = γ * ((b - σ) / (b - a)) + δ * ((σ - a) / (b - a)) :=
-      fun σ => by dsimp [lam, mu]; field_simp [(sub_pos.mpr hab).ne']; ring
-    have hu₀ : 0 < u₀ s := by
-      have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hsa hsb).1
-      rw [Complex.norm_exp, Real.rpow_def_of_pos hpos] at hbad
-      have := Real.exp_lt_exp.mp hbad; dsimp [u₀]; rw [Complex.log_re, hlin]; linarith
-    let κ := π / (2 * (b - a)); let xm := (a + b) / 2
-    let ψ : ℂ → ℝ := fun z => (Complex.cos ((κ : ℂ) * (z - (xm : ℂ)))).re
-    let ε := u₀ s / (2 * max (ψ s) 1); let g : ℂ → ℝ := fun z => u₀ z - ε * ψ z
-    have hε : 0 < ε := by positivity
-    have hg_pos : 0 < g s := by
-      have hψ_le : ε * ψ s ≤ u₀ s / 2 := ((mul_le_mul_of_nonneg_left ((div_le_one (lt_of_lt_of_le
-        zero_lt_one (le_max_right (ψ s) 1))).mpr (le_max_left (ψ s) 1)) (by linarith)).trans_eq
-        (mul_one _)).trans_eq' (by dsimp [ε]; ring)
-      dsimp [g]; linarith
-    let C₀ := max |γ| |δ| * (max |Real.log (Q + a)| |Real.log (Q + b + 1)| + 1) + K
-    let T := 1 + 16 * C₀ / (ε * κ ^ 2)
-    have hg_out : ∀ z, a ≤ z.re → z.re ≤ b → T < |z.im| → g z ≤ 0 := fun z hza hzb hzt =>
-      strip_out_neg_of_cos hab (by positivity) hε (strip_affine_mul_log_sub_le hab hQ hlin hK_bd)
-        hza hzb hzt
-    have hs_S : s ∈ {z : ℂ | a ≤ z.re ∧ z.re ≤ b ∧ |z.im| ≤ T} :=
-      ⟨hsa, hsb, not_lt.mp fun hlt => by linarith [hg_out s hsa hsb hlt]⟩
-    obtain ⟨s₀, hs₀, hmax_S⟩ := (strip_box_isCompact a b T).exists_isMaxOn ⟨s, hs_S⟩
-      (continuousOn_strip_cos_sub hQ hH_cont)
-    obtain ⟨hs₀_int, hg_max_loc⟩ := strip_max_interior_mem hs₀ hmax_S
-      (lt_of_lt_of_le hg_pos (hmax_S hs_S)) hg_out
-      (fun z hz => strip_cos_sub_boundary_nonpos hab hε hlin hH_a hH_b hz)
-    have hg_eq : (fun z : ℂ => (lam * z.re + mu) * (Complex.log ((Q : ℂ) + z)).re - (H z).re -
-        ε * (Complex.cos ((κ : ℂ) * (z - (xm : ℂ)))).re) = fun z => (lam * z.re + mu) *
-        (Complex.log ((Q : ℂ) + z)).re -
-          (H z + (ε : ℂ) * Complex.cos ((κ : ℂ) * (z - (xm : ℂ)))).re := by
-      ext z; simp only [Complex.add_re, Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im,
-        zero_mul, sub_zero]; ring
-    exact laplacian_linear_mul_log_contradiction (Q := Q) (lam := lam) (mu := mu)
-      ((isOpen_lt continuous_const Complex.continuous_re).inter
-        (isOpen_lt Complex.continuous_re continuous_const)) hs₀_int
-      (fun z hz => by have ha : a < z.re := hz.1; linarith)
-      (div_pos (sub_pos.mpr hlt) (sub_pos.mpr hab))
-      (hH_hol.add ((Differentiable.const_mul (Complex.differentiable_cos.comp
-        ((differentiable_id.sub_const _).const_mul _)) _).differentiableOn))
-      (hg_eq ▸ hg_max_loc)
+  obtain ⟨H, hc, hh, ha, hb, K, hK, hbd⟩ := rademacher_interpolant_core (γ := γ) (δ := δ) hab hQ
+  have hpos_edge : ∀ {z : ℂ}, a ≤ z.re → z.re ≤ b → 0 < ‖(Q : ℂ) + z‖ := fun hza hzb =>
+    lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hza hzb).1
+  refine ⟨fun s => Complex.exp (H s), ⟨fun s hs => (hh s hs).cexp,
+    (Complex.continuous_exp.comp hc).continuousOn⟩, fun _ _ _ => Complex.exp_ne_zero _,
+    fun s hs => by rw [Complex.norm_exp, ha s hs, mul_comm, ← Real.rpow_def_of_pos
+      (hpos_edge hs.symm.le (hs ▸ hab.le))],
+    fun s hs => by rw [Complex.norm_exp, hb s hs, mul_comm, ← Real.rpow_def_of_pos
+      (hpos_edge (hs ▸ hab.le) hs.le)],
+    fun s hsa hsb => ?_, K, hK, fun s hsa hsb => (Complex.norm_exp _).trans_le
+      (Real.exp_le_exp.mpr ((le_abs_self _).trans (hbd s hsa hsb)))⟩
+  by_contra hbad
+  push Not at hbad
+  let lam := (δ - γ) / (b - a)
+  let mu := γ - lam * a
+  let κ := π / (2 * (b - a))
+  let xm := (a + b) / 2
+  have hlin : ∀ σ : ℝ, lam * σ + mu = γ * ((b - σ) / (b - a)) + δ * ((σ - a) / (b - a)) :=
+    fun σ => by dsimp [lam, mu]; field_simp [(sub_pos.mpr hab).ne']; ring
+  let u₀ : ℂ → ℝ := fun z => (lam * z.re + mu) * (Complex.log ((Q : ℂ) + z)).re - (H z).re
+  let ψ : ℂ → ℝ := fun z => (Complex.cos ((κ : ℂ) * (z - (xm : ℂ)))).re
+  have hu₀ : 0 < u₀ s := by
+    rw [Complex.norm_exp, Real.rpow_def_of_pos (hpos_edge hsa hsb), Real.exp_lt_exp] at hbad
+    dsimp [u₀]; rw [Complex.log_re, hlin]; linarith
+  let ε := u₀ s / (2 * max (ψ s) 1)
+  have hε : 0 < ε := by positivity
+  have hεψ : ε * ψ s ≤ u₀ s / 2 := (mul_le_mul_of_nonneg_left
+    (le_max_left _ _) hε.le).trans_eq (by dsimp [ε]; field_simp)
+  obtain ⟨s₀, hs₀_int, hg_max_loc⟩ := strip_exists_localMax hsa hsb
+    (by dsimp [u₀, ψ] at hu₀ hεψ; linarith) (continuousOn_strip_cos_sub hQ hc)
+    (fun z hza hzb hzt => strip_out_neg_of_cos hab (by positivity) hε
+      (strip_affine_mul_log_sub_le hab hQ hlin hbd) hza hzb hzt)
+    (fun z hz => strip_cos_sub_boundary_nonpos hab hε hlin ha hb hz)
+  exact laplacian_linear_mul_log_contradiction (Q := Q) (lam := lam) (mu := mu)
+    (H := fun z => H z + (ε : ℂ) * Complex.cos ((κ : ℂ) * (z - (xm : ℂ))))
+    (isOpen_Ioo.preimage Complex.continuous_re) hs₀_int
+    (fun _ hz => by linarith [(hz.1 : a < _)]) (div_pos (sub_pos.mpr hlt) (sub_pos.mpr hab))
+    (hh.add (Differentiable.differentiableOn (by fun_prop)))
+    (by simpa only [u₀, ψ, Complex.add_re, Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im,
+      zero_mul, sub_zero, sub_add_eq_sub_sub] using hg_max_loc)
 
 /-! ### Rademacher Theorem 2 and Theorem 2a -/
 
@@ -671,11 +614,10 @@ private lemma isBigO_exp_exp_mul_log_growth {E F : Type*}
       h =O[comap (_root_.abs ∘ Complex.im) atTop ⊓ 𝓟 {s : ℂ | a < s.re ∧ s.re < b}]
         fun z => Real.exp (D' * Real.exp (c' * |z.im|)) := by
   let c' : ℝ := (max c 0 + π / (b - a)) / 2
-  have hpi : 0 < π / (b - a) := div_pos Real.pi_pos (sub_pos.mpr hab)
-  have hm : max c 0 < π / (b - a) := max_lt hc hpi
-  have hc' : c' < π / (b - a) := by dsimp [c']; linarith
-  have hc'_pos : 0 < c' := by dsimp [c']; linarith [le_max_right c 0]
-  have hc_le : c ≤ c' := by dsimp [c']; linarith [le_max_left c 0]
+  have hc' : c' < π / (b - a) := by
+    dsimp [c']; linarith [max_lt hc (div_pos Real.pi_pos (sub_pos.mpr hab))]
+  have hc'_pos : 0 < c' := by
+    dsimp [c']; linarith [le_max_right c 0, div_pos Real.pi_pos (sub_pos.mpr hab)]
   obtain ⟨M, hM⟩ := hf.bound
   let M' := max M 1
   let D' := max D 0 + K * max 1 c'⁻¹ + max C₀ 0 + max (Real.log M') 0
@@ -688,36 +630,28 @@ private lemma isBigO_exp_exp_mul_log_growth {E F : Type*}
     rw [Real.exp_add, Real.exp_log (by positivity)]
     exact hfz.trans (mul_le_mul_of_nonneg_right (le_max_left _ _) (Real.exp_pos _).le)
   have h2 : 1 + Real.log (1 + |z.im|) ≤ max 1 c'⁻¹ * Real.exp (c' * |z.im|) := by
-    have hl : 1 + Real.log (1 + |z.im|) ≤ 1 + |z.im| := by
-      linarith [Real.log_le_sub_one_of_pos (by positivity : 0 < 1 + |z.im|)]
-    have hm1 : 1 ≤ max 1 c'⁻¹ := le_max_left _ _
-    have hm2 : 1 ≤ max 1 c'⁻¹ * c' := by
-      rw [← mul_inv_cancel₀ hc'_pos.ne']
-      exact mul_le_mul_of_nonneg_left (le_max_right _ _) hc'_pos.le |>.trans_eq (mul_comm _ _)
-    have hm3 : 1 + |z.im| ≤ max 1 c'⁻¹ * (1 + c' * |z.im|) := by nlinarith [abs_nonneg z.im]
-    exact (hl.trans hm3).trans (mul_le_mul_of_nonneg_left
+    have hm2 : 1 ≤ max 1 c'⁻¹ * c' := (inv_mul_cancel₀ hc'_pos.ne').symm.trans_le
+      (mul_le_mul_of_nonneg_right (le_max_right (1 : ℝ) c'⁻¹) hc'_pos.le)
+    have hl : 1 + Real.log (1 + |z.im|) ≤ max 1 c'⁻¹ * (1 + c' * |z.im|) := by
+      nlinarith [Real.log_le_sub_one_of_pos (by positivity : 0 < 1 + |z.im|),
+        le_max_left (1 : ℝ) c'⁻¹, abs_nonneg z.im]
+    exact hl.trans (mul_le_mul_of_nonneg_left
       (by linarith [Real.add_one_le_exp (c' * |z.im|)]) (by positivity))
-  have hexp_ge1 : 1 ≤ Real.exp (c' * |z.im|) :=
-    Real.one_le_exp (mul_nonneg hc'_pos.le (abs_nonneg _))
-  have hexp_c : Real.exp (c * |z.im|) ≤ Real.exp (c' * |z.im|) :=
-    Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_right hc_le (abs_nonneg _))
+  have hexp1 : 1 ≤ Real.exp (c' * |z.im|) := Real.one_le_exp (by positivity)
   have hbd_D : D * Real.exp (c * |z.im|) ≤ max D 0 * Real.exp (c' * |z.im|) :=
-    (mul_le_mul_of_nonneg_right (le_max_left _ _) (Real.exp_pos _).le).trans
-      (mul_le_mul_of_nonneg_left hexp_c (le_max_right _ _))
-  have hbd_C₀ : C₀ ≤ max C₀ 0 * Real.exp (c' * |z.im|) :=
-    (le_max_left _ _).trans (le_mul_of_one_le_right (le_max_right _ _) hexp_ge1)
-  have hbd_M : Real.log M' ≤ max (Real.log M') 0 * Real.exp (c' * |z.im|) :=
-    (le_max_left _ _).trans (le_mul_of_one_le_right (le_max_right _ _) hexp_ge1)
-  have hbd_K := mul_le_mul_of_nonneg_left h2 hK
+    mul_le_mul (le_max_left _ _) (Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_right
+      (by dsimp [c']; linarith [le_max_left c 0, hc'_pos]) (abs_nonneg z.im)))
+      (Real.exp_pos _).le (le_max_right _ _)
   calc ‖h z‖ ≤ ‖g z‖ * ‖f z‖ := hh z
-    _ ≤ Real.exp (K * (1 + Real.log (1 + |z.im|)) + C₀) *
-          Real.exp (Real.log M' + D * Real.exp (c * |z.im|)) :=
-        mul_le_mul (hg z hz.1.le hz.2.le) h1 (norm_nonneg _) (Real.exp_pos _).le
-    _ = Real.exp (K * (1 + Real.log (1 + |z.im|)) + C₀ + Real.log M' +
-          D * Real.exp (c * |z.im|)) := by
-        rw [← Real.exp_add]; ring_nf
-    _ ≤ Real.exp (D' * Real.exp (c' * |z.im|)) :=
-        Real.exp_le_exp.mpr (by dsimp [D']; linarith)
+    _ ≤ Real.exp ((K * (1 + Real.log (1 + |z.im|)) + C₀) +
+          (Real.log M' + D * Real.exp (c * |z.im|))) :=
+        Real.exp_add _ _ ▸ mul_le_mul (hg z hz.1.le hz.2.le) h1 (norm_nonneg _) (Real.exp_pos _).le
+    _ ≤ Real.exp (D' * Real.exp (c' * |z.im|)) := Real.exp_le_exp.mpr (by
+        have hK2 := mul_le_mul_of_nonneg_left h2 hK
+        dsimp [D']
+        linarith [(le_max_left C₀ 0).trans (le_mul_of_one_le_right (le_max_right C₀ 0) hexp1),
+          (le_max_left (Real.log M') 0).trans
+            (le_mul_of_one_le_right (le_max_right (Real.log M') 0) hexp1)])
 
 private lemma exp_strip_interp_eq {a b A' B' x : ℝ} (hab : a ≠ b) :
     (Real.exp ((b * Real.log A' - a * Real.log B') / (b - a)))⁻¹ *
@@ -767,31 +701,33 @@ private lemma tendsto_max_rpow_mul_le {A B θa θb C R : ℝ} (hA : 0 ≤ A) (hB
     (hθa : 0 ≤ θa) (hθb : 0 ≤ θb)
     (hε : ∀ ε : ℝ, 0 < ε → C ≤ (max A ε) ^ θa * (max B ε) ^ θb * R) :
     C ≤ A ^ θa * B ^ θb * R := by
-  have htA : Tendsto (fun ε : ℝ => (max A ε) ^ θa) (𝓝[>] 0) (𝓝 (A ^ θa)) := by
-    simpa [Function.comp_def, max_eq_left hA] using
-      ((Real.continuous_rpow_const hθa).tendsto (max A 0)).comp
-        ((continuous_const.max continuous_id : Continuous fun ε : ℝ => max A ε).tendsto 0
-          |>.mono_left nhdsWithin_le_nhds)
-  have htB : Tendsto (fun ε : ℝ => (max B ε) ^ θb) (𝓝[>] 0) (𝓝 (B ^ θb)) := by
-    simpa [Function.comp_def, max_eq_left hB] using
-      ((Real.continuous_rpow_const hθb).tendsto (max B 0)).comp
-        ((continuous_const.max continuous_id : Continuous fun ε : ℝ => max B ε).tendsto 0
-          |>.mono_left nhdsWithin_le_nhds)
-  exact ge_of_tendsto ((htA.mul htB).mul_const R)
+  have ht : ∀ {X θ : ℝ}, 0 ≤ X → 0 ≤ θ →
+      Tendsto (fun ε : ℝ => (max X ε) ^ θ) (𝓝[>] 0) (𝓝 (X ^ θ)) := fun {X θ} hX hθ => by
+    simpa [Function.comp_def, max_eq_left hX] using
+      ((Real.continuous_rpow_const hθ).tendsto (max X 0)).comp
+        ((continuous_const.max continuous_id).tendsto 0 |>.mono_left nhdsWithin_le_nhds)
+  exact ge_of_tendsto (((ht hA hθa).mul (ht hB hθb)).mul_const R)
     (eventually_nhdsWithin_of_forall fun ε hε_pos => hε ε hε_pos)
+
+private lemma nonneg_of_strip_edge_bound {E : Type*} [NormedAddCommGroup E]
+    {a Q α A : ℝ} (hQ : 0 < Q + a) {f : ℂ → E}
+    (hf : ∀ s : ℂ, s.re = a → ‖f s‖ ≤ A * ‖(Q : ℂ) + s‖ ^ α) : 0 ≤ A := by
+  have hpos : 0 < ‖(Q : ℂ) + (a : ℂ)‖ ^ α := Real.rpow_pos_of_pos
+    (lt_of_lt_of_le (by simpa [Complex.add_re] using hQ) (Complex.re_le_norm _)) α
+  exact nonneg_of_mul_nonneg_left ((norm_nonneg _).trans (hf a (Complex.ofReal_re a))) hpos
 
 /-- **Rademacher Strip Convexity** ([Rademacher1959], Theorem 2, p. 195, eqs. (3.1)–(3.4)).
 
-Suppose `a < b`, `0 < Q + a`, `β ≤ α`, `0 ≤ A`, and `0 ≤ B`. If `f : ℂ → E` is analytic on
-`{a < s.re ∧ s.re < b}`, continuous on its closure `{a ≤ s.re ∧ s.re ≤ b}`, satisfies Mathlib's
-Phragmén–Lindelöf double-exponential growth condition with exponent `c < π / (b - a)`, and
-satisfies `‖f s‖ ≤ A * ‖Q + s‖ ^ α` on `s.re = a` and `‖f s‖ ≤ B * ‖Q + s‖ ^ β` on `s.re = b`,
-then on the closed strip `a ≤ s.re ≤ b`,
+Suppose `a < b`, `0 < Q + a`, and `β ≤ α`. If `f : ℂ → E` is analytic on `{a < s.re ∧ s.re < b}`,
+continuous on its closure `{a ≤ s.re ∧ s.re ≤ b}`, satisfies Mathlib's Phragmén–Lindelöf
+double-exponential growth condition with exponent `c < π / (b - a)`, and satisfies
+`‖f s‖ ≤ A * ‖Q + s‖ ^ α` on `s.re = a` and `‖f s‖ ≤ B * ‖Q + s‖ ^ β` on `s.re = b`, then on the
+closed strip `a ≤ s.re ≤ b`,
 `‖f s‖ ≤ A ^ ((b - s.re) / (b - a)) * B ^ ((s.re - a) / (b - a)) *`
 `‖Q + s‖ ^ (α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a)))`. -/
 public theorem norm_le_on_closed_strip_of_convex_rpow {E : Type*}
     [NormedAddCommGroup E] [NormedSpace ℂ E]
-    {a b Q α β A B : ℝ} (hab : a < b) (hQ : 0 < Q + a) (hβα : β ≤ α) (hA : 0 ≤ A) (hB : 0 ≤ B)
+    {a b Q α β A B : ℝ} (hab : a < b) (hQ : 0 < Q + a) (hβα : β ≤ α)
     {f : ℂ → E} (hhol : DiffContOnCl ℂ f {s : ℂ | a < s.re ∧ s.re < b})
     (hgrowth : ∃ c < π / (b - a), ∃ D,
       f =O[comap (_root_.abs ∘ Complex.im) atTop ⊓ 𝓟 {s : ℂ | a < s.re ∧ s.re < b}]
@@ -801,47 +737,46 @@ public theorem norm_le_on_closed_strip_of_convex_rpow {E : Type*}
     ∀ s : ℂ, a ≤ s.re → s.re ≤ b →
       ‖f s‖ ≤ A ^ ((b - s.re) / (b - a)) * B ^ ((s.re - a) / (b - a)) *
         ‖(Q : ℂ) + s‖ ^ (α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a))) := by
+  have hA := nonneg_of_strip_edge_bound hQ hleft
+  have hB := nonneg_of_strip_edge_bound (by linarith : 0 < Q + b) hright
   obtain ⟨φ, hφ_dc, hφ_nz, hφ_a, hφ_b, hφ_lb, K, hK, hφ_ub⟩ :=
     rademacher_strip_interpolant hab hQ (neg_le_neg hβα)
   obtain ⟨c, hc, D, hfO⟩ := hgrowth
   intro s hsa hsb
-  have hθa : 0 ≤ (b - s.re) / (b - a) := div_nonneg (by linarith) (by linarith)
-  have hθb : 0 ≤ (s.re - a) / (b - a) := div_nonneg (by linarith) (by linarith)
-  refine tendsto_max_rpow_mul_le hA hB hθa hθb fun ε hε_pos => ?_
-  let A' := max A ε; let B' := max B ε
-  have hA' : 0 < A' := lt_of_lt_of_le hε_pos (le_max_right _ _)
-  have hB' : 0 < B' := lt_of_lt_of_le hε_pos (le_max_right _ _)
-  let ν := (Real.log B' - Real.log A') / (b - a)
-  let E₀ := Real.exp ((b * Real.log A' - a * Real.log B') / (b - a))
+  refine tendsto_max_rpow_mul_le hA hB (div_nonneg (by linarith) (by linarith))
+    (div_nonneg (by linarith) (by linarith)) fun ε hε_pos => ?_
+  have hA' : 0 < max A ε := lt_of_lt_of_le hε_pos (le_max_right _ _)
+  have hB' : 0 < max B ε := lt_of_lt_of_le hε_pos (le_max_right _ _)
+  let ν := (Real.log (max B ε) - Real.log (max A ε)) / (b - a)
+  let E₀ := Real.exp ((b * Real.log (max A ε) - a * Real.log (max B ε)) / (b - a))
   have hE₀ : 0 < E₀ := Real.exp_pos _
   let w : ℂ → ℂ := fun z => ((E₀⁻¹ : ℝ) : ℂ) * Complex.exp (-((ν : ℂ) * z)) * φ z
   obtain ⟨hw_dc, hw_bd⟩ := strip_exp_weight_props (ν := ν) hE₀ hφ_dc hφ_ub
-  have hg_O := isBigO_exp_exp_mul_log_growth hab hc hK hfO hw_bd fun z => norm_smul_le (w z) (f z)
   have hba_ne : b - a ≠ 0 := (sub_pos.mpr hab).ne'
-  have hle_a : ∀ z : ℂ, z.re = a → ‖w z • f z‖ ≤ 1 := fun z hz =>
-    have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hz.symm.le (hz ▸ hab.le)).1
-    strip_edge_weight_le hE₀ hA' hpos (by
-        rw [hz]; dsimp [E₀, ν]; rw [exp_strip_interp_eq hab.ne]
-        simp [hba_ne, Real.exp_neg, Real.exp_log hA'])
-      (hφ_a z hz) ((hleft z hz).trans
-        (mul_le_mul_of_nonneg_right (le_max_left _ _) (Real.rpow_nonneg hpos.le _)))
-  have hle_b : ∀ z : ℂ, z.re = b → ‖w z • f z‖ ≤ 1 := fun z hz =>
-    have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ (hz ▸ hab.le) hz.le).1
-    strip_edge_weight_le hE₀ hB' hpos (by
-        rw [hz]; dsimp [E₀, ν]; rw [exp_strip_interp_eq hab.ne]
-        simp [hba_ne, Real.exp_neg, Real.exp_log hB'])
-      (hφ_b z hz) ((hright z hz).trans
-        (mul_le_mul_of_nonneg_right (le_max_left _ _) (Real.rpow_nonneg hpos.le _)))
-  have hg_strip := PhragmenLindelof.vertical_strip (hw_dc.smul hhol) hg_O hle_a hle_b hsa hsb
+  have hg_strip := PhragmenLindelof.vertical_strip (hw_dc.smul hhol)
+    (isBigO_exp_exp_mul_log_growth hab hc hK hfO hw_bd fun z => norm_smul_le (w z) (f z))
+    (fun z hz =>
+      have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hz.symm.le (hz ▸ hab.le)).1
+      strip_edge_weight_le hE₀ hA' hpos (by dsimp [E₀, ν]; rw [hz, exp_strip_interp_eq hab.ne,
+          sub_self, zero_div, zero_mul, add_zero, div_self hba_ne, one_mul, Real.exp_neg,
+          Real.exp_log hA']) (hφ_a z hz) ((hleft z hz).trans
+          (mul_le_mul_of_nonneg_right (le_max_left _ _) (Real.rpow_nonneg hpos.le _))))
+    (fun z hz =>
+      have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ (hz ▸ hab.le) hz.le).1
+      strip_edge_weight_le hE₀ hB' hpos (by dsimp [E₀, ν]; rw [hz, exp_strip_interp_eq hab.ne,
+          sub_self, div_self hba_ne, one_mul, zero_div, zero_mul, zero_add, Real.exp_neg,
+          Real.exp_log hB']) (hφ_b z hz) ((hright z hz).trans
+          (mul_le_mul_of_nonneg_right (le_max_left _ _) (Real.rpow_nonneg hpos.le _))))
+    hsa hsb
   have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hsa hsb).1
   have hE_eq : E₀ * Real.exp (ν * s.re) =
-      A' ^ ((b - s.re) / (b - a)) * B' ^ ((s.re - a) / (b - a)) := by
-    have h_inv : E₀ * Real.exp (ν * s.re) = (E₀⁻¹ * Real.exp (-ν * s.re))⁻¹ := by
-      rw [mul_inv, inv_inv, neg_mul, Real.exp_neg, inv_inv]
-    dsimp [E₀, ν] at h_inv ⊢
-    rw [h_inv, exp_strip_interp_eq hab.ne, Real.exp_neg, inv_inv, Real.exp_add,
-      Real.rpow_def_of_pos hA', Real.rpow_def_of_pos hB', mul_comm _ (Real.log A'),
-      mul_comm _ (Real.log B')]
+      (max A ε) ^ ((b - s.re) / (b - a)) * (max B ε) ^ ((s.re - a) / (b - a)) := by
+    rw [show E₀ * Real.exp (ν * s.re) = (E₀⁻¹ * Real.exp (-ν * s.re))⁻¹ by
+      rw [mul_inv, inv_inv, neg_mul, Real.exp_neg, inv_inv]]
+    dsimp [E₀, ν]
+    rw [exp_strip_interp_eq hab.ne, Real.exp_neg, Real.exp_add, Real.rpow_def_of_pos hA',
+      Real.rpow_def_of_pos hB', mul_comm _ (Real.log (max A ε)), mul_comm _ (Real.log (max B ε)),
+      inv_inv]
   have hφ_inv : ‖φ s‖⁻¹ ≤
       ‖(Q : ℂ) + s‖ ^ (α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a))) := by
     rw [show α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a)) =
@@ -850,19 +785,19 @@ public theorem norm_le_on_closed_strip_of_convex_rpow {E : Type*}
     exact inv_anti₀ (Real.rpow_pos_of_pos hpos _) (hφ_lb s hsa hsb)
   rw [norm_smul, norm_mul, norm_mul, Complex.norm_real, Real.norm_of_nonneg (inv_pos.mpr hE₀).le,
     Complex.norm_exp, show (-((ν : ℂ) * s)).re = -ν * s.re by simp] at hg_strip
-  have hpos_w := mul_pos (mul_pos (inv_pos.mpr hE₀) (Real.exp_pos (-ν * s.re)))
-    (norm_pos_iff.mpr (hφ_nz s hsa hsb))
   have hmul : ‖f s‖ ≤ E₀ * Real.exp (ν * s.re) * ‖φ s‖⁻¹ :=
-    ((le_div_iff₀' hpos_w).mpr (by simpa [mul_assoc] using hg_strip)).trans_eq (by
-      rw [neg_mul, Real.exp_neg]
-      field_simp [hE₀.ne', (Real.exp_pos (ν * s.re)).ne', norm_ne_zero_iff.mpr (hφ_nz s hsa hsb)])
-  exact hmul.trans (by rw [hE_eq]; exact mul_le_mul_of_nonneg_left hφ_inv (by positivity))
+    ((le_div_iff₀' (mul_pos (mul_pos (inv_pos.mpr hE₀) (Real.exp_pos (-ν * s.re)))
+      (norm_pos_iff.mpr (hφ_nz s hsa hsb)))).mpr hg_strip).trans_eq (by
+        rw [neg_mul, Real.exp_neg]
+        field_simp [hE₀.ne', (Real.exp_pos (ν * s.re)).ne', norm_ne_zero_iff.mpr (hφ_nz s hsa hsb)])
+  rw [← hE_eq]
+  exact hmul.trans (mul_le_mul_of_nonneg_left hφ_inv (by positivity))
 
 /-- Quadratic-exponential growth wrapper for `norm_le_on_closed_strip_of_convex_rpow`
 ([Rademacher1959], Theorem 2). -/
 public theorem norm_le_on_closed_strip_of_convex_rpow_of_quadratic_exp_growth {E : Type*}
     [NormedAddCommGroup E] [NormedSpace ℂ E]
-    {a b Q α β A B : ℝ} (hab : a < b) (hQ : 0 < Q + a) (hβα : β ≤ α) (hA : 0 ≤ A) (hB : 0 ≤ B)
+    {a b Q α β A B : ℝ} (hab : a < b) (hQ : 0 < Q + a) (hβα : β ≤ α)
     {f : ℂ → E} (hhol : DiffContOnCl ℂ f {s : ℂ | a < s.re ∧ s.re < b})
     (hgrowth : ∃ M B₀ : ℝ, ∀ s : ℂ, a < s.re ∧ s.re < b →
       ‖f s‖ ≤ M * Real.exp (B₀ * (1 + |s.im|) ^ 2))
@@ -871,7 +806,7 @@ public theorem norm_le_on_closed_strip_of_convex_rpow_of_quadratic_exp_growth {E
     ∀ s : ℂ, a ≤ s.re → s.re ≤ b →
       ‖f s‖ ≤ A ^ ((b - s.re) / (b - a)) * B ^ ((s.re - a) / (b - a)) *
         ‖(Q : ℂ) + s‖ ^ (α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a))) :=
-  norm_le_on_closed_strip_of_convex_rpow hab hQ hβα hA hB hhol
+  norm_le_on_closed_strip_of_convex_rpow hab hQ hβα hhol
     (isBigO_exp_exp_of_quadratic_exp_growth hab hgrowth) hleft hright
 
 private lemma norm_add_reflect_le_ratio {a b Q : ℝ} (hab : a < b) (hQ : 0 < Q + a)
@@ -965,7 +900,7 @@ When `α < β`, the convexity interpolation still holds across the strip up to t
 `(max (r ^ (-α)) (r ^ β)) ^ 2` where `r = (Q + b) / (Q + a)`). -/
 public theorem norm_le_on_closed_strip_of_convex_rpow_lt {E : Type*}
     [NormedAddCommGroup E] [NormedSpace ℂ E]
-    {a b Q α β A B : ℝ} (hab : a < b) (hQ : 0 < Q + a) (hαβ : α < β) (hA : 0 ≤ A) (hB : 0 ≤ B)
+    {a b Q α β A B : ℝ} (hab : a < b) (hQ : 0 < Q + a) (hαβ : α < β)
     {f : ℂ → E} (hhol : DiffContOnCl ℂ f {s : ℂ | a < s.re ∧ s.re < b})
     (hgrowth : ∃ c < π / (b - a), ∃ D,
       f =O[comap (_root_.abs ∘ Complex.im) atTop ⊓ 𝓟 {s : ℂ | a < s.re ∧ s.re < b}]
@@ -976,6 +911,8 @@ public theorem norm_le_on_closed_strip_of_convex_rpow_lt {E : Type*}
       ‖f s‖ ≤ (max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)) ^ 2 *
         A ^ ((b - s.re) / (b - a)) * B ^ ((s.re - a) / (b - a)) *
         ‖(Q : ℂ) + s‖ ^ (α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a))) := by
+  have hA := nonneg_of_strip_edge_bound hQ hleft
+  have hB := nonneg_of_strip_edge_bound (by linarith : 0 < Q + b) hright
   let M_Q := max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)
   let refl : ℂ → ℂ := fun z => ((a + b : ℝ) : ℂ) - z
   let g : ℂ → E := fun z => f (refl z)
@@ -996,62 +933,38 @@ public theorem norm_le_on_closed_strip_of_convex_rpow_lt {E : Type*}
       (hz ▸ hab.le) hz.le
     exact (hleft (refl z) (by simp [refl, hz])).trans
       ((mul_le_mul_of_nonneg_left hpow hA).trans_eq (by ring))
-  have hg_strip := norm_le_on_closed_strip_of_convex_rpow hab hQ hαβ.le
-    (mul_nonneg hM_pos.le hB) (mul_nonneg hM_pos.le hA) hg_dc
+  have hg_strip := norm_le_on_closed_strip_of_convex_rpow hab hQ hαβ.le hg_dc
     ⟨c, hc, D, isBigO_reflect_exp_exp hfO⟩ hg_left hg_right
   intro s hsa hsb
   let θa := (b - s.re) / (b - a)
   let θb := (s.re - a) / (b - a)
   let e := α * θa + β * θb
   have hθ_sum : θa + θb = 1 := by
-    dsimp [θa, θb]; rw [← add_div, sub_add_sub_cancel, div_self (sub_pos.mpr hab).ne']
-  have hθa_nn : 0 ≤ θa := div_nonneg (sub_nonneg.mpr hsb) (sub_pos.mpr hab).le
-  have hθb_nn : 0 ≤ θb := div_nonneg (sub_nonneg.mpr hsa) (sub_pos.mpr hab).le
-  have hbd := hg_strip (refl s) (by simp [refl]; linarith) (by simp [refl]; linarith)
-  have hre1 : (b - (refl s).re) / (b - a) = θb := by
-    simp [refl, θb]; field_simp [(sub_pos.mpr hab).ne']; ring
-  have hre2 : ((refl s).re - a) / (b - a) = θa := by
-    simp [refl, θa]; field_simp [(sub_pos.mpr hab).ne']; ring
-  rw [hre1, hre2, show g (refl s) = f s by simp [g, refl],
-    show β * θb + α * θa = e by ring] at hbd
+    dsimp [θa, θb]
+    rw [← add_div, sub_add_sub_cancel, div_self (sub_pos.mpr hab).ne']
+  have hrefl_re : ∀ w : ℂ, (refl w).re = a + b - w.re := fun w => by simp [refl]
+  have hbd := hg_strip (refl s) (by rw [hrefl_re]; linarith) (by rw [hrefl_re]; linarith)
+  rw [show (b - (refl s).re) / (b - a) = θb by rw [hrefl_re]; dsimp [θb]; ring,
+    show ((refl s).re - a) / (b - a) = θa by rw [hrefl_re]; dsimp [θa]; ring,
+    show g (refl s) = f s by simp [g, refl], show β * θb + α * θa = e by ring] at hbd
   have hM_mul : (M_Q * B) ^ θb * (M_Q * A) ^ θa = M_Q * A ^ θa * B ^ θb := by
     rw [Real.mul_rpow hM_pos.le hB, Real.mul_rpow hM_pos.le hA,
       show M_Q ^ θb * B ^ θb * (M_Q ^ θa * A ^ θa) =
         (M_Q ^ θa * M_Q ^ θb) * A ^ θa * B ^ θb by ring,
       ← Real.rpow_add hM_pos, hθ_sum, Real.rpow_one]
-  have hαe : α ≤ e := by dsimp [e]; linarith [mul_le_mul_of_nonneg_right hαβ.le hθb_nn,
-    show α * θa + α * θb = α by rw [← mul_add, hθ_sum, mul_one]]
-  have heβ : e ≤ β := by dsimp [e]; linarith [mul_le_mul_of_nonneg_right hαβ.le hθa_nn,
-    show β * θa + β * θb = β by rw [← mul_add, hθ_sum, mul_one]]
+  have hαe : α ≤ e := by
+    have hθb_nn : 0 ≤ θb := div_nonneg (sub_nonneg.mpr hsa) (sub_pos.mpr hab).le
+    dsimp [e]
+    linarith [mul_le_mul_of_nonneg_right hαβ.le hθb_nn,
+      show α * θa + α * θb = α by rw [← mul_add, hθ_sum, mul_one]]
+  have heβ : e ≤ β := by
+    have hθa_nn : 0 ≤ θa := div_nonneg (sub_nonneg.mpr hsb) (sub_pos.mpr hab).le
+    dsimp [e]
+    linarith [mul_le_mul_of_nonneg_right hαβ.le hθa_nn,
+      show β * θa + β * θb = β by rw [← mul_add, hθ_sum, mul_one]]
   have hrpow := norm_add_reflect_rpow_le (a := a) (b := b) (Q := Q) (α := α) (β := β) (e := e)
     hab hQ hαe heβ hsa hsb
   rw [hM_mul] at hbd
   exact hbd.trans ((mul_le_mul_of_nonneg_left hrpow (by positivity)).trans_eq (by ring))
-
-/-- Quadratic-exponential growth wrapper for `norm_le_on_closed_strip_of_convex_rpow_lt`
-([Rademacher1959], Theorem 2a, pp. 196–197). -/
-public theorem norm_le_on_closed_strip_of_convex_rpow_lt_of_quadratic_exp_growth {E : Type*}
-    [NormedAddCommGroup E] [NormedSpace ℂ E]
-    {a b Q α β A B : ℝ} (hab : a < b) (hQ : 0 < Q + a) (hαβ : α < β) (hA : 0 ≤ A) (hB : 0 ≤ B)
-    {f : ℂ → E} (hhol : DiffContOnCl ℂ f {s : ℂ | a < s.re ∧ s.re < b})
-    (hgrowth : ∃ M B₀ : ℝ, ∀ s : ℂ, a < s.re ∧ s.re < b →
-      ‖f s‖ ≤ M * Real.exp (B₀ * (1 + |s.im|) ^ 2))
-    (hleft : ∀ s : ℂ, s.re = a → ‖f s‖ ≤ A * ‖(Q : ℂ) + s‖ ^ α)
-    (hright : ∀ s : ℂ, s.re = b → ‖f s‖ ≤ B * ‖(Q : ℂ) + s‖ ^ β) :
-    ∀ s : ℂ, a ≤ s.re → s.re ≤ b →
-      ‖f s‖ ≤ (max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)) ^ 2 *
-        A ^ ((b - s.re) / (b - a)) * B ^ ((s.re - a) / (b - a)) *
-        ‖(Q : ℂ) + s‖ ^ (α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a))) :=
-  norm_le_on_closed_strip_of_convex_rpow_lt hab hQ hαβ hA hB hhol
-    (isBigO_exp_exp_of_quadratic_exp_growth hab hgrowth) hleft hright
-
-/-! ### Sanity checks -/
-
-private example : ∀ s : ℂ, 0 ≤ s.re → s.re ≤ 1 →
-    ‖((1 : ℂ) + s)‖ ^ ((1 : ℝ) * ((1 - s.re) / 1) + 0 * (s.re / 1)) =
-      ‖(1 : ℂ) + s‖ ^ (1 - s.re) := fun s _ _ => by simp
-
-private example :
-    ((2 : ℝ) + 1) / (2 + 0) = 3 / 2 := by norm_num
 
 end Cslib.ForMathlib.Complex
