@@ -17509,6 +17509,7 @@ public import CslibFrontier.Computability.Complexity.FineGrained.PPSZ.Frozen
 public import CslibFrontier.Crypto.Protocols.OPRF.Scheme
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.FlatSecurity
 public import CslibFrontier.Foundations.Combinatorics.StirlingBellTouchardBernoulliAndVonStaudtClausen.KummerVoronoi
+public import CslibFrontier.Foundations.MeasureTheory.Group.UnitAddCircle
 public import CslibFrontier.Computability.Complexity.Classes.TimeSpace.QuasilinearSAT
 public import CslibFrontier.Computability.GenericRAM.Simulation.Degree
 public import CslibFrontier.Logics.Propositional.Algebraic.PolynomialCalculus.BlockExclusion.LOPDynamicDegree

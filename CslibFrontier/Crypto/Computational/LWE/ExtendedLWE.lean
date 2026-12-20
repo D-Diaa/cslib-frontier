@@ -64,7 +64,7 @@ PPT runtime bounds or constructive wrappers for `extLWEReduceDist` / `multiExtLW
 * [Z. Brakerski, A. Langlois, C. Peikert, O. Regev, and D. Stehlé, *Classical Hardness of
   Learning with Errors*][BrakerskiLangloisPeikertRegevStehle2013], Section 2 (Lemma 2.5, p. 7),
   Section 4.1 (Definition 4.2, p. 13; Lemma 4.3, pp. 13–14), and Section 4.2 (Definitions 4.4–4.5,
-  p. 15; Claim 4.6, p. 15; Lemma 4.7, pp. 15–16; Lemma 4.8, pp. 16–17 of ePrint 2013/069).
+  p. 15; Claim 4.6, p. 15; Lemma 4.7, pp. 15–16; Lemma 4.8, pp. 16–17 of arXiv:1306.0281v1).
 -/
 
 open scoped BigOperators
@@ -107,7 +107,7 @@ lemma extLWEReduceDist_mem_Icc {m n : ℕ} (q : ℕ) [NeZero q] (z : Fin m → �
     {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
     (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) (x_fe : Fin m → (Fin n → ZMod q) × UnitAddCircle) :
     extLWEReduceDist q z ξ α U hs_p D x_fe ∈ Set.Icc 0 1 :=
-  integral_mem_Icc _ hD_bd
+  Cslib.ForMathlib.MeasureTheory.integral_mem_Icc _ hD_bd
 
 private lemma integral_bind_eq_of_bound {α β : Type*} [MeasurableSpace α] [MeasurableSpace β]
     (ρ : Measure α) [IsProbabilityMeasure ρ] (κ : α → Measure β) (hmκ : Measurable κ)
@@ -342,7 +342,9 @@ private lemma integrable_eval_countable {Γ α β : Type*} [MeasurableSpace Γ]
     (ρ_of : α → Measure β) (hρ : ∀ a, IsProbabilityMeasure (ρ_of a)) :
     Integrable (fun p : α × Γ => ∫ y, stage2 p.snd y ∂ρ_of p.fst) μ :=
   Integrable.of_mem_Icc 0 1 (measurable_eval_countable stage2 h2_meas h2_bd ρ_of hρ).aemeasurable
-    (.of_forall fun p => @integral_mem_Icc _ _ (ρ_of p.fst) (hρ p.fst) _ (h2_bd p.snd))
+    (.of_forall fun p =>
+      @Cslib.ForMathlib.MeasureTheory.integral_mem_Icc _ _ (ρ_of p.fst) (hρ p.fst) _
+        (h2_bd p.snd))
 
 /-- Exact two-stage adaptive distributional step toward Lemma 4.7
 ([BrakerskiLangloisPeikertRegevStehle2013], pp. 15–16) without modeling PPT runtime bounds: if
@@ -384,10 +386,10 @@ theorem firstErrorlessToExtLWE_adaptive {n m q : ℕ} [NeZero q] [NeZero m] {Γ 
         · simp [K_of, h])
       fun z _ => by dsimp only [K_of]; split_ifs <;> infer_instance
   have hB_pos_bd (p x) : B_pos p x ∈ Set.Icc 0 1 := if h : HasBasisQuality p.fst ξ then by
-      simpa [B_pos, K_of, h] using integral_mem_Icc _ (h2_bd p.snd)
+      simpa [B_pos, K_of, h] using Cslib.ForMathlib.MeasureTheory.integral_mem_Icc _ (h2_bd p.snd)
     else by simp [B_pos, K_of, h]
   refine ⟨B_avg, hm_joint.stronglyMeasurable.integral_prod_left.measurable,
-    fun x => integral_mem_Icc stage1 fun p => hB_pos_bd p x, ?_⟩
+    fun x => Cslib.ForMathlib.MeasureTheory.integral_mem_Icc stage1 fun p => hB_pos_bd p x, ?_⟩
   let μ_fe_real := (fun s => firstErrorlessRealVec m q s (torusGaussian α)) ∘ₘ s_dist.toMeasure
   have _ : IsProbabilityMeasure μ_fe_real := isProbabilityMeasure_bind
     (measurable_of_countable _).aemeasurable (.of_forall fun _ => inferInstance)
@@ -402,7 +404,7 @@ theorem firstErrorlessToExtLWE_adaptive {n m q : ℕ} [NeZero q] [NeZero m] {Γ 
   have hg_int (ρ : _) [IsProbabilityMeasure ρ] : Integrable (g ρ) stage1 :=
     Integrable.of_mem_Icc 0 1
       hm_joint.stronglyMeasurable.integral_prod_right.measurable.aemeasurable
-      (.of_forall fun p => integral_mem_Icc _ (hB_pos_bd p))
+      (.of_forall fun p => Cslib.ForMathlib.MeasureTheory.integral_mem_Icc _ (hB_pos_bd p))
   have hswap (ρ : _) [IsProbabilityMeasure ρ] : ∫ p, g ρ p ∂stage1 = ∫ x, B_avg x ∂ρ :=
     MeasureTheory.integral_integral_swap
       (Integrable.of_mem_Icc 0 1 hm_joint.aemeasurable (.of_forall fun ⟨p, x⟩ => hB_pos_bd p x))
@@ -619,7 +621,7 @@ lemma multiExtLWEHybDist_mem_Icc (t n m q : ℕ) [NeZero q]
     multiExtLWEHybDist t n m q s_dist hr z D j y ∈ Set.Icc 0 1 :=
   match t, j with
   | 0, j0 => Fin.elim0 j0
-  | _ + 1, _ => integral_mem_Icc _ fun _ => hD_bd _
+  | _ + 1, _ => Cslib.ForMathlib.MeasureTheory.integral_mem_Icc _ fun _ => hD_bd _
 
 private lemma singleExt_eq_bind_col (isUnif : Bool) {n m q : ℕ} [NeZero q]
     (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r) (z : Fin m → ℤ) :

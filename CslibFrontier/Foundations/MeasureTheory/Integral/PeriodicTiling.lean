@@ -31,19 +31,20 @@ open scoped ENNReal
 
 namespace Cslib.ForMathlib.MeasureTheory
 
-/-- Multi-dimensional torus tiling identity over `(0, 1]^d`: summing translates `k + a - u`
-for `k : Fin d → ℤ` over `u ∈ (0, 1]^d` recovers the full integral over `Fin d → ℝ`. -/
-theorem torus_tiling_pi {d : ℕ} (G : (Fin d → ℝ) → ENNReal) (hG : Measurable G) (a : Fin d → ℝ) :
-    ∫⁻ u : Fin d → ℝ, (∑' k : Fin d → ℤ, G fun j => (k j : ℝ) + a j - u j)
+/-- Multi-dimensional torus tiling identity over `(0, 1]^ι`: summing translates `k + a - u`
+for `k : ι → ℤ` over `u ∈ (0, 1]^ι` recovers the full integral over `ι → ℝ`. -/
+theorem torus_tiling_pi {ι : Type*} [Fintype ι] (G : (ι → ℝ) → ENNReal) (hG : Measurable G)
+    (a : ι → ℝ) :
+    ∫⁻ u : ι → ℝ, (∑' k : ι → ℤ, G fun j => (k j : ℝ) + a j - u j)
         ∂(Measure.pi fun _ => volume.restrict (Set.Ioc (0 : ℝ) 1)) =
-      ∫⁻ w : Fin d → ℝ, G w ∂volume := by
-  let s : Set (Fin d → ℝ) := Set.univ.pi fun _ => Set.Ioc (0 : ℝ) 1
-  let S (k : Fin d → ℤ) : Set (Fin d → ℝ) :=
+      ∫⁻ w : ι → ℝ, G w ∂volume := by
+  let s : Set (ι → ℝ) := Set.univ.pi fun _ => Set.Ioc (0 : ℝ) 1
+  let S (k : ι → ℤ) : Set (ι → ℝ) :=
     Set.univ.pi fun j => Set.Ico ((k j : ℝ) + a j - 1) ((k j : ℝ) + a j)
-  have hs_eq : (Measure.pi fun _ : Fin d => volume.restrict (Set.Ioc (0 : ℝ) 1)) =
-      (volume : Measure (Fin d → ℝ)).restrict s := by
+  have hs_eq : (Measure.pi fun _ : ι => volume.restrict (Set.Ioc (0 : ℝ) 1)) =
+      (volume : Measure (ι → ℝ)).restrict s := by
     rw [MeasureTheory.volume_pi, ← Measure.restrict_pi_pi]
-  have hS_meas (k : Fin d → ℤ) : MeasurableSet (S k) :=
+  have hS_meas (k : ι → ℤ) : MeasurableSet (S k) :=
     MeasurableSet.univ_pi fun _ => measurableSet_Ico
   have hdisj : Pairwise (Function.onFun Disjoint S) := fun k₁ k₂ hne => by
     rw [Function.onFun, Set.disjoint_left]
@@ -57,17 +58,17 @@ theorem torus_tiling_pi {d : ℕ} (G : (Fin d → ℝ) → ENNReal) (hG : Measur
       linarith [h1.2, h2.1]
     · have hle' : (k₂ j : ℝ) + 1 ≤ k₁ j := by simpa using (Int.cast_le (R := ℝ)).mpr hle
       linarith [h2.2, h1.1]
-  have huniv : (⋃ k : Fin d → ℤ, S k) = Set.univ := by
+  have huniv : (⋃ k : ι → ℤ, S k) = Set.univ := by
     ext w
     simp only [Set.mem_iUnion, Set.mem_univ, Set.mem_univ_pi, S, Set.mem_Ico, iff_true]
     refine ⟨fun j => ⌊w j - a j⌋ + 1, fun j => ?_⟩
     push_cast
     exact ⟨by linarith [Int.floor_le (w j - a j)], by linarith [Int.lt_floor_add_one (w j - a j)]⟩
-  have htile (k : Fin d → ℤ) :
-      ∫⁻ u : Fin d → ℝ, G (fun j => (k j : ℝ) + a j - u j) ∂((volume : Measure _).restrict s) =
-        ∫⁻ w : Fin d → ℝ in S k, G w ∂volume := by
-    let φ : (Fin d → ℝ) → (Fin d → ℝ) := fun u j => (k j : ℝ) + a j - u j
-    have hmp : MeasurePreserving φ (volume : Measure (Fin d → ℝ)) volume := by
+  have htile (k : ι → ℤ) :
+      ∫⁻ u : ι → ℝ, G (fun j => (k j : ℝ) + a j - u j) ∂((volume : Measure _).restrict s) =
+        ∫⁻ w : ι → ℝ in S k, G w ∂volume := by
+    let φ : (ι → ℝ) → (ι → ℝ) := fun u j => (k j : ℝ) + a j - u j
+    have hmp : MeasurePreserving φ (volume : Measure (ι → ℝ)) volume := by
       have hneg : MeasurePreserving Neg.neg (volume : Measure ℝ) volume :=
         ⟨measurable_neg, by
           simpa using Real.smul_map_volume_mul_left (show (-1 : ℝ) ≠ 0 by norm_num)⟩
@@ -83,7 +84,7 @@ theorem torus_tiling_pi {d : ℕ} (G : (Fin d → ℝ) → ENNReal) (hG : Measur
       exact forall_congr' fun j => ⟨fun h => ⟨by linarith, by linarith⟩,
         fun h => ⟨by linarith, by linarith⟩⟩
     rw [← hmp.setLIntegral_comp_preimage (hS_meas k) hG, hpre]
-  have hm (k : Fin d → ℤ) : Measurable fun u : Fin d → ℝ => G fun j => (k j : ℝ) + a j - u j :=
+  have hm (k : ι → ℤ) : Measurable fun u : ι → ℝ => G fun j => (k j : ℝ) + a j - u j :=
     hG.comp (measurable_pi_iff.mpr fun j => measurable_const.sub (measurable_pi_apply j))
   rw [hs_eq, lintegral_tsum fun k => (hm k).aemeasurable, tsum_congr htile,
     ← lintegral_iUnion hS_meas hdisj, huniv, Measure.restrict_univ]

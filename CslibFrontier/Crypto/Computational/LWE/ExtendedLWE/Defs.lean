@@ -21,7 +21,7 @@ public import Mathlib.MeasureTheory.Measure.Prod
 
 This module defines the single-secret and multi-secret `extLWE` distributions and distinguishing
 advantages from Section 4.2 (Definition 4.4, p. 15) of Brakerski, Langlois, Peikert, Regev, and
-Stehlé (STOC 2013 / ePrint 2013/069, [BrakerskiLangloisPeikertRegevStehle2013]).
+Stehlé (STOC 2013 / arXiv:1306.0281v1, [BrakerskiLangloisPeikertRegevStehle2013]).
 -/
 
 open scoped Matrix BigOperators

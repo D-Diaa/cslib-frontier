@@ -34,6 +34,7 @@ open scoped Matrix Matrix.Norms.L2Operator BigOperators
 open ProbabilityTheory MeasureTheory
 open Cslib.Crypto.LWE.ModulusSwitch
 open Cslib.Crypto.SIS.MR07
+open Cslib.ForMathlib.MeasureTheory
 open Cslib.ForMathlib.ProbabilityTheory
 open Cslib.ForMathlib.ZLattice
 
@@ -305,7 +306,7 @@ private lemma extLWERedKernel_comp_unif_mid {n m q : ℕ} [NeZero q] [NeZero m]
       (μ_a.prod (μ_u0.prod (μ_ioc.prod ν_cont))).bind (unifMidOutKernel q z U hU hs_p) := by
   intro μ_a μ_u0 μ_ioc ν_cont
   have _ := isProbabilityMeasure_restrict_Ioc_zero_one
-  have _ := ModulusSwitch.isProbabilityMeasure_volume_unitAddCircle
+  have _ := isProbabilityMeasure_volume_unitAddCircle
   let U' := (dropFirstCol U).map (Int.cast : ℤ → ℝ)
   let Fmid := Prod.map (fun (a' : Fin m → Fin n → ZMod q) i => ∑ j, (U i j : ZMod q) • a' j)
     (Prod.map (@id (ZMod q)) (Prod.map

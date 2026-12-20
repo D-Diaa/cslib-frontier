@@ -41,7 +41,7 @@ Stehlé ([BrakerskiLangloisPeikertRegevStehle2013]), adapted from `anthropics/fo
 
 * [Z. Brakerski, A. Langlois, C. Peikert, O. Regev, and D. Stehlé, *Classical Hardness of
   Learning with Errors*][BrakerskiLangloisPeikertRegevStehle2013], Section 4.2 (Definition 4.5,
-  Claim 4.6, p. 15 of ePrint 2013/069).
+  Claim 4.6, p. 15 of arXiv:1306.0281v1).
 -/
 
 open scoped BigOperators Matrix
@@ -73,16 +73,20 @@ has quality `ξ` if there exists `U : Matrix (Fin m) (Fin m) ℤ` satisfying
 def HasBasisQuality {m : ℕ} (z : Fin m → ℤ) (ξ : ℝ) : Prop :=
   ∃ U : Matrix (Fin m) (Fin m) ℤ, IsQualityBasis z ξ U
 
+private noncomputable def binaryPivotEquiv1 {m : ℕ} (s : Finset (Fin m))
+    (hcard : s.card + sᶜ.card = m) : ↥s ⊕ ↥sᶜ ≃ Fin m :=
+  (s.equivFin.sumCongr sᶜ.equivFin).trans
+    (finSumFinEquiv.trans (Fin.castOrderIso hcard).toEquiv)
+
+private noncomputable def binaryPivotEquiv2 {m : ℕ} (s : Finset (Fin m)) :
+    ↥s ⊕ ↥sᶜ ≃ Fin m :=
+  ((Equiv.subtypeEquivRight fun _ => Iff.rfl).sumCongr
+    (Equiv.subtypeEquivRight fun x => by simp)).trans (Equiv.Set.sumCompl (s : Set (Fin m)))
+
 private noncomputable def binaryPivotPerm {m : ℕ} (z : Fin m → ℤ) : Equiv.Perm (Fin m) :=
   let s : Finset (Fin m) := Finset.univ.filter fun i => z i = 1
   have hcard : s.card + sᶜ.card = m := by rw [Finset.card_add_card_compl, Fintype.card_fin]
-  let e1 : ↥s ⊕ ↥sᶜ ≃ Fin m :=
-    (s.equivFin.sumCongr sᶜ.equivFin).trans
-      (finSumFinEquiv.trans (Fin.castOrderIso hcard).toEquiv)
-  let e2 : ↥s ⊕ ↥sᶜ ≃ Fin m :=
-    ((Equiv.subtypeEquivRight fun _ => Iff.rfl).sumCongr
-      (Equiv.subtypeEquivRight fun x => by simp)).trans (Equiv.Set.sumCompl (s : Set (Fin m)))
-  e1.symm.trans e2
+  (binaryPivotEquiv1 s hcard).symm.trans (binaryPivotEquiv2 s)
 
 private theorem binaryPivotPerm_mem {m : ℕ} (z : Fin m → ℤ) (j : Fin m) :
     binaryPivotPerm z j ∈ (Finset.univ.filter fun i : Fin m => z i = 1) ↔
@@ -90,12 +94,8 @@ private theorem binaryPivotPerm_mem {m : ℕ} (z : Fin m → ℤ) (j : Fin m) :
   classical
   let s : Finset (Fin m) := Finset.univ.filter fun i => z i = 1
   have hcard : s.card + sᶜ.card = m := by rw [Finset.card_add_card_compl, Fintype.card_fin]
-  let e1 : ↥s ⊕ ↥sᶜ ≃ Fin m :=
-    (s.equivFin.sumCongr sᶜ.equivFin).trans
-      (finSumFinEquiv.trans (Fin.castOrderIso hcard).toEquiv)
-  let e2 : ↥s ⊕ ↥sᶜ ≃ Fin m :=
-    ((Equiv.subtypeEquivRight fun _ => Iff.rfl).sumCongr
-      (Equiv.subtypeEquivRight fun x => by simp)).trans (Equiv.Set.sumCompl (s : Set (Fin m)))
+  let e1 := binaryPivotEquiv1 s hcard
+  let e2 := binaryPivotEquiv2 s
   change e2 (e1.symm j) ∈ s ↔ j.val < s.card
   rcases h : e1.symm j with a | b
   · have hj : j = e1 (Sum.inl a) := by rw [← h, Equiv.apply_symm_apply]

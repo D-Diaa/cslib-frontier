@@ -446,21 +446,9 @@ positive. -/
 theorem eigenvalues_conjTranspose_mul_self_pos (A : Matrix m n 𝕜)
     (hinj : ∀ v : n → 𝕜, A *ᵥ v = 0 → v = 0) (k : n) :
     0 < (isHermitian_conjTranspose_mul_self A).eigenvalues k := by
-  let hG := isHermitian_conjTranspose_mul_self A
-  let u := hG.eigenvectorBasis k
-  have hu_norm : ‖u‖ = 1 := hG.eigenvectorBasis.orthonormal.1 k
-  have hu_ne : u.ofLp ≠ 0 := fun h0 => by
-    have h0' : u = 0 := PiLp.ext (congrFun h0)
-    simp [h0'] at hu_norm
-  have hAu_ne : toEuclideanLin A u ≠ 0 := fun h0 => hu_ne (hinj u.ofLp (by
-    simpa [toEuclideanLin, Matrix.toLpLin_apply] using congrArg WithLp.ofLp h0))
-  have hmul : toEuclideanLin (Aᴴ * A) u = (hG.eigenvalues k : 𝕜) • u := by
-    ext i
-    simpa [toEuclideanLin, Matrix.toLpLin_apply] using congrFun (hG.mulVec_eigenvectorBasis k) i
-  have heig : hG.eigenvalues k = ‖toEuclideanLin A u‖ ^ 2 := by
-    rw [norm_sq_toEuclideanLin_eq, hmul, inner_smul_right, inner_self_eq_norm_sq_to_K, hu_norm]
-    simp
-  exact heig ▸ sq_pos_of_ne_zero (norm_ne_zero_iff.mpr hAu_ne)
+  have hinj' : Function.Injective A.mulVec := fun u v huv =>
+    sub_eq_zero.mp (hinj (u - v) (by simp [Matrix.mulVec_sub, huv]))
+  exact (Matrix.PosDef.conjTranspose_mul_self A hinj').eigenvalues_pos k
 
 end Perturbation
 

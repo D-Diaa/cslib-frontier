@@ -31,6 +31,7 @@ open scoped Matrix Matrix.Norms.L2Operator BigOperators
 open ProbabilityTheory MeasureTheory
 open Cslib.Crypto.LWE.ModulusSwitch
 open Cslib.Crypto.SIS.MR07
+open Cslib.ForMathlib.MeasureTheory
 open Cslib.ForMathlib.ProbabilityTheory
 open Cslib.ForMathlib.ZLattice
 

@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Defs
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.FirstErrorless
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Quality
+public import CslibFrontier.Foundations.MeasureTheory.Group.UnitAddCircle
 public import CslibFrontier.Foundations.Probability.Gaussian.Wishart
 
 import CslibFrontier.Foundations.MeasureTheory.Function.Round
@@ -31,6 +32,7 @@ open scoped Matrix Matrix.Norms.L2Operator BigOperators
 open ProbabilityTheory MeasureTheory
 open Cslib.Crypto.LWE.ModulusSwitch
 open Cslib.Crypto.SIS.MR07
+open Cslib.ForMathlib.MeasureTheory
 
 namespace Cslib.Crypto.LWE.ExtendedLWE
 
@@ -213,7 +215,7 @@ lemma firstErrorlessUnifVec_eq_map (n m q : ℕ) [NeZero q] [NeZero m] :
           (Measure.pi fun _ : Fin (m - 1) => (volume : Measure UnitAddCircle)))).map
         fun ⟨a, u0, rest⟩ j =>
           (a j, if hj : j.val = 0 then ZMod.toAddCircle u0 else rest ⟨j.val - 1, by omega⟩) := by
-  have _ := ModulusSwitch.isProbabilityMeasure_volume_unitAddCircle
+  have _ := isProbabilityMeasure_volume_unitAddCircle
   let μ_a0 := (Cslib.Probability.PMF.uniformOfFintype (Fin n → ZMod q)).toMeasure
   let μ_u0 := (Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toMeasure
   let μ_a_rest := Measure.pi fun _ : Fin (m - 1) => μ_a0
@@ -271,7 +273,7 @@ lemma firstErrorlessUnifVec_prod_eq {n m q : ℕ} [NeZero q] [NeZero m] (α : �
         (fun j : Fin m => (a j, if hj : j.val = 0 then ZMod.toAddCircle u0
           else h ⟨j.val - 1, by omega⟩ + ((g ⟨j.val - 1, by omega⟩ : ℝ) : UnitAddCircle)), f) := by
   intro μ_a μ_u0 μ_h μ_g
-  have _ := ModulusSwitch.isProbabilityMeasure_volume_unitAddCircle
+  have _ := isProbabilityMeasure_volume_unitAddCircle
   let Φ_h : (Fin (m - 1) → UnitAddCircle) × (Fin (m - 1) → ℝ) → Fin (m - 1) → UnitAddCircle :=
     fun p j => p.fst j + (p.snd j : UnitAddCircle)
   have hhaar : (μ_h.prod μ_g).map Φ_h = μ_h :=
