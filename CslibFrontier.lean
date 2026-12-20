@@ -13856,6 +13856,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.WeightedThreshold.Half
 public import CslibFrontier.Computability.Communication.TopDown.Rectangle
 public import CslibFrontier.Crypto.Protocols.MPC.Yao.Family
 public import CslibFrontier.Crypto.Protocols.FNPPSI.Concrete
+public import CslibFrontier.Foundations.Analysis.Convex.LogconcaveConcentration
 public import CslibFrontier.Computability.Complexity.Problems.CSP.RotationSystem.DiskContacts
 public import CslibFrontier.Foundations.Combinatorics.SetFamily.KruskalKatonaAndHarperIsoperimetry.LYMSperner
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.SupplierConsolidation
@@ -17561,6 +17562,7 @@ public import CslibFrontier.Crypto.Protocols.HMQV
 public import CslibFrontier.Computability.Complexity.FineGrained.Padding
 public import CslibFrontier.Crypto.Computational.Homomorphic.KeyChain.CoinTape
 public import CslibFrontier.Foundations.Algebra.AperiodicMonoid
+public import CslibFrontier.Foundations.Analysis.Convex.LogconcaveMoments
 public import CslibFrontier.Foundations.Data.Code.ProximityGap.Capacity.MDSThreshold
 public import CslibFrontier.Computability.Languages.ContextSensitive.LBAToGrammar.Completeness
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.FiniteCases
