@@ -13172,6 +13172,7 @@ public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDra
 public import CslibFrontier.Computability.DecisionTree.RandomRestriction
 public import CslibFrontier.Crypto.Computational.PostQuantum.CodeAndMQ
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.PosDef
+public import CslibFrontier.Algorithms.Quantum.GentleShadowTomography
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.DoubleCounting
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.NativeCompiler.Nat
 public import CslibFrontier.Computability.WordRAM.Multiword.Exact.AddSub
@@ -15670,6 +15671,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.Smolensky.MajorityCorr
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.BlockComputation.GateInterpolationCorrect
 public import CslibFrontier.Algorithms.WordRAM.VariableElimination
 public import CslibFrontier.Computability.Circuit.Frontier.Basis.U2.BranchingProgram
+public import CslibFrontier.Foundations.Quantum.ClassicalShadows.General
 public import CslibFrontier.Foundations.Combinatorics.Convexity.OrderedFieldTverbergAndZonotopeEhrhart.EhrhartReciprocityAndPick
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.PerronFrobenius
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Measure
@@ -16729,6 +16731,7 @@ public import CslibFrontier.Algorithms.WordRAM.LinearProgramming.CircuitImbalanc
 public import CslibFrontier.Computability.Circuit.Arithmetic.MatrixMultiplication.StrassenRank
 public import CslibFrontier.Crypto.Computational.InaccessibleEntropy.Amplify
 public import CslibFrontier.Computability.Complexity.FineGrained.CountingNativeModelCount
+public import CslibFrontier.Foundations.Quantum.ClassicalShadows.Stabilizer
 public import CslibFrontier.Computability.PCP.TwoProverGame.MagicSquare
 public import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.Edwards
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.DoubleCounting.MembershipTally
