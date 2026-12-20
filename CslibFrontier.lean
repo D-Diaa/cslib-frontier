@@ -6064,6 +6064,7 @@ public import CslibFrontier.DataStructure.StateTransition.ClientSimps.Init
 public import CslibFrontier.Foundations.Analysis.ODE.PulseContamination
 public import CslibFrontier.Crypto.Computational.LWE.Module.Nonuniform
 public import CslibFrontier.Algorithms.Matching.Edmonds
+public import CslibFrontier.Foundations.Analysis.Complex.StripPoissonExtension
 public import CslibFrontier.Computability.Circuit.Boolean.NoisyUniversalRelationAndEIRS
 public import CslibFrontier.Foundations.Quantum.Clifford
 public import CslibFrontier.Computability.Circuit.Boolean.Threshold.LocalGoldreichLevinAndNWCSD
@@ -6722,6 +6723,7 @@ public import CslibFrontier.MachineLearning.StatisticalQuery.DistributionalLower
 public import CslibFrontier.DataStructure.Dictionary.UniformProbing
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.ParityWires
 public import CslibFrontier.Crypto.Protocols.SecretSharing.RampScheme.NestedCode
+public import CslibFrontier.Foundations.Analysis.Complex.PhragmenLindelofConvexity
 public import CslibFrontier.Computability.QueryComplexity.DirectSum.Deterministic
 public import CslibFrontier.Crypto.Computational.Homomorphic.BitEncryption.Time
 public import CslibFrontier.Computability.LogSpaceDerandomization.ConditionalProductMean

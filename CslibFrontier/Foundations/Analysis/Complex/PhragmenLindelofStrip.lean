@@ -124,7 +124,7 @@ theorem norm_le_on_closed_strip_of_quadratic_exp_growth {E : Type*}
     (isBigO_exp_exp_of_quadratic_exp_growth hab hgrowth) hleft hright hs.1 hs.2
 
 /-- Lower bound `a + Q ≤ ‖s + (Q : ℂ)‖` on the half-plane `a ≤ s.re`. -/
-private theorem add_re_le_norm_add_ofReal {a Q : ℝ} {s : ℂ} (hs : a ≤ s.re) :
+theorem add_re_le_norm_add_ofReal {a Q : ℝ} {s : ℂ} (hs : a ≤ s.re) :
     a + Q ≤ ‖s + (Q : ℂ)‖ := by
   have hre : a + Q ≤ (s + (Q : ℂ)).re := by simp [hs]
   exact hre.trans (Complex.re_le_norm _)
