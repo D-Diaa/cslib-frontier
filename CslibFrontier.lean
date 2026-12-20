@@ -13185,6 +13185,7 @@ public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.PortRef
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.ChebotarevDFTAndUncertaintyPincer
 public import CslibFrontier.Computability.Circuit.Frontier.TensorNetwork.SpectralPorts
 public import CslibFrontier.Computability.Circuit.Boolean.RegularSyndrome
+public import CslibFrontier.Foundations.NumberTheory.DirichletL.LandauLowerBound
 public import CslibFrontier.Crypto.Computational.Pseudoentropy.Basic
 public import CslibFrontier.Computability.Complexity.Classes.Immune
 public import CslibFrontier.Foundations.Data.Nat.OfDigits
