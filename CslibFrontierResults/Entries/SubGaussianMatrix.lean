@@ -20,8 +20,10 @@ register_result "subgaussian-matrix-bounds" where
   topic := "probability"
   sources := [
     { paper := Vershynin2012,
-      theorem := "Lemmas 5.2–5.5, 5.15, 5.24, 5.36, Example 5.21(3), Corollary 5.17, \
-Theorem 5.39, Remark 5.40, Section 5.4.3 / fn. 20, Corollary 5.50, Remark 5.51",
+      theorem := "Lemmas 5.2–5.4 (with ε < 1/2 in Lemma 5.4), Lemma 5.5 ((1)↔(3) and (3)↔(4) \
+with zero mean in (3)⇒(4)), centered-square (ψ₂²) special cases of Lemma 5.15 and Corollary 5.17, \
+Example 5.21(3), Lemma 5.24, Lemma 5.36, Theorem 5.39, Remark 5.40, Section 5.4.3 / fn. 20, \
+Corollary 5.50, and the multiplicative sample-size consequence of Remark 5.51",
       locator := "arXiv:1011.3027v7, Sections 5.2–5.4, pp. 8–31" }
   ]
   theorems := [
@@ -33,6 +35,7 @@ Theorem 5.39, Remark 5.40, Section 5.4.3 / fn. 20, Corollary 5.50, Remark 5.51",
     RandomMatrix.subgaussianMatrix_covariance_mul_sample_complexity
   ]
   corollaries := [
+    Cslib.ForMathlib.NormedSpace.exists_sphereNet,
     opNorm_le_of_sphere_net,
     opNorm_sphere_net_bounds,
     opNorm_le_of_quadratic_sphere_net,
@@ -41,14 +44,16 @@ Theorem 5.39, Remark 5.40, Section 5.4.3 / fn. 20, Corollary 5.50, Remark 5.51",
     HasSubgaussianPsi2.tail_le,
     hasSubgaussianPsi2_of_tail,
     HasSubgaussianPsi2.hasSubgaussianMGF_of_integral_eq_zero,
+    hasSubgaussianPsi2_of_hasSubgaussianMGF,
     HasSubgaussianPsi2.mgf_sq_sub_integral_le,
     measureReal_abs_sum_sq_sub_integral_ge_le,
     isIsotropicVec_of_iIndepFun_coords,
     hasSubgaussianVecPsi2_of_iIndepFun_coords
   ]
   review := .recorded
-  scope := "Formalizes Vershynin's epsilon-net operator-norm discretization (Lemmas 5.2-5.4, \
-with eps < 1/2 in Lemma 5.4), psi_2 sub-Gaussian equivalences (1)<->(3) and (3)<->(4) with zero \
+  scope := "Formalizes Vershynin's sphere epsilon-net existence bound (Lemma 5.2, size \
+<= (1 + 2/eps)^n), epsilon-net operator-norm discretization (Lemmas 5.3-5.4, with eps < 1/2 in \
+Lemma 5.4), psi_2 sub-Gaussian equivalences (1)<->(3) and (3)<->(4) with zero mean in (3)=>(4) \
 mean in (3)=>(4) (Lemma 5.5; moment-growth item (2) equivalence open), centered-square (psi_2^2) \
 special cases of Lemma 5.15 and Cor 5.17 for HasSubgaussianPsi2 variables (general centered \
 psi_1 sub-exponential variables open), isotropy and sub-Gaussianity of independent-coordinate \

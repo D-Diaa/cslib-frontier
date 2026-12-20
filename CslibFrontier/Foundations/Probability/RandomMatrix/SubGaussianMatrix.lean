@@ -18,7 +18,6 @@ import CslibFrontier.Foundations.LinearAlgebra.Matrix.ApproximateIsometry
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.EuclideanOpNorm
 import CslibFrontier.Foundations.MeasureTheory.Measure.FiniteNet
 import CslibFrontier.Foundations.Probability.Gaussian.ExpSq
-import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
@@ -83,7 +82,7 @@ open Matrix MeasureTheory ProbabilityTheory Real Cslib.ForMathlib.Probability
 namespace Cslib.ForMathlib.Probability.RandomMatrix
 
 private lemma isIsotropicVec_one_le_two_mul_sq {Ω n : Type*} [MeasurableSpace Ω] [Fintype n]
-    [DecidableEq n] [Nonempty n] {μ : Measure Ω} [IsProbabilityMeasure μ]
+    [DecidableEq n] [Nonempty n] {μ : Measure Ω}
     {X : Ω → n → ℝ} {K : ℝ} (hiso : IsIsotropicVec X μ) (hsub : HasSubgaussianVecPsi2 X K μ) :
     1 ≤ 2 * K ^ 2 := by
   obtain ⟨i₀⟩ := ‹Nonempty n›
@@ -91,12 +90,22 @@ private lemma isIsotropicVec_one_le_two_mul_sq {Ω n : Type*} [MeasurableSpace �
   have he : e ⬝ᵥ e = 1 := by simp [e]
   have hq := hiso.quad_eq e
   simp only [Matrix.one_mulVec, he] at hq
-  have hdiv : ∫ ω, ((e ⬝ᵥ X ω) / K) ^ 2 ∂μ = 1 / K ^ 2 := by
-    rw [show (fun ω => ((e ⬝ᵥ X ω) / K) ^ 2) = fun ω => (1 / K ^ 2) * (e ⬝ᵥ X ω) ^ 2 by
-      ext ω; ring, integral_const_mul, hq, mul_one]
-  have hle2 : 1 / K ^ 2 ≤ 2 := by
-    linarith [(hsub.2 e he).integral_div_sq_le, Real.exp_one_lt_d9]
-  exact (div_le_iff₀ (sq_pos_of_pos hsub.1)).mp hle2
+  have hpsi := hsub.2 e he
+  have hle : Real.exp 1 * (1 / K ^ 2) ≤ Real.exp 1 := by
+    calc
+      Real.exp 1 * (1 / K ^ 2) = ∫ ω, Real.exp 1 * ((1 / K ^ 2) * (e ⬝ᵥ X ω) ^ 2) ∂μ := by
+        rw [integral_const_mul, integral_const_mul, hq, mul_one]
+      _ ≤ ∫ ω, Real.exp (((e ⬝ᵥ X ω) / K) ^ 2) ∂μ := by
+        refine integral_mono ((hpsi.integrable_sq.const_mul _).const_mul _)
+          hpsi.integrable_exp_sq fun ω => ?_
+        have h1 := Real.add_one_le_exp (((e ⬝ᵥ X ω) / K) ^ 2 - 1)
+        rw [Real.exp_sub, le_div_iff₀ (Real.exp_pos 1), sub_add_cancel, mul_comm] at h1
+        have heq : (1 / K ^ 2) * (e ⬝ᵥ X ω) ^ 2 = ((e ⬝ᵥ X ω) / K) ^ 2 := by ring
+        rwa [heq]
+      _ ≤ Real.exp 1 := hpsi.integral_exp_sq_le
+  have hK2 : 1 ≤ K ^ 2 :=
+    (div_le_one (sq_pos_of_pos hsub.1)).mp ((mul_le_iff_le_one_right (Real.exp_pos 1)).mp hle)
+  nlinarith
 
 private lemma exp_bound_nine_pow (n : ℕ) : (9 : ℝ) ^ n ≤ Real.exp ((45 / 16 : ℝ) * n) := by
   have h9 : (9 : ℝ) ≤ Real.exp (45 / 16 : ℝ) := by
@@ -143,44 +152,39 @@ private lemma cov_tail_exponent_bound {N d K t : ℝ} (hNpos : 0 < N) (hd : 0 �
       N * min (η ^ 2 / (20 * K ^ 4)) (η / (4 * K ^ 2)) := by
   intro δ η
   have hδ : 0 ≤ δ := by positivity
+  have hmax1 : δ ≤ 2 * η := by dsimp only [η]; linarith [le_max_left δ (δ ^ 2)]
+  have hmax2 : δ ^ 2 ≤ 2 * η := by dsimp only [η]; linarith [le_max_right δ (δ ^ 2)]
   have hmin_ge : δ ^ 2 / (80 * K ^ 4) ≤ min (η ^ 2 / (20 * K ^ 4)) (η / (4 * K ^ 2)) := by
-    have hδ_le_max : δ ≤ max δ (δ ^ 2) := le_max_left _ _
-    have hsq_le_max : δ ^ 2 ≤ max δ (δ ^ 2) := le_max_right _ _
     refine le_min ?_ ?_
-    · have h4 : δ ^ 2 ≤ 4 * η ^ 2 := by
-        have h2 : δ ^ 2 ≤ (2 * η) ^ 2 :=
-          (sq_le_sq₀ hδ (by positivity)).mpr (by dsimp only [η]; linarith)
-        linarith [h2]
-      rw [div_le_div_iff₀ (by positivity) (by positivity)]
-      calc
-        δ ^ 2 * (20 * K ^ 4) ≤ (4 * η ^ 2) * (20 * K ^ 4) :=
-          mul_le_mul_of_nonneg_right h4 (by positivity)
-        _ = η ^ 2 * (80 * K ^ 4) := by ring
     · rw [div_le_div_iff₀ (by positivity) (by positivity)]
-      have hsq2 : δ ^ 2 ≤ 2 * η := by dsimp only [η]; linarith
-      have hK4 : 8 * K ^ 2 ≤ 80 * K ^ 4 := by nlinarith [sq_pos_of_pos hKpos, hK1]
-      nlinarith [sq_pos_of_pos hKpos]
+      have h4 : δ ^ 2 ≤ 4 * η ^ 2 := by nlinarith
+      rw [show η ^ 2 * (80 * K ^ 4) = (4 * η ^ 2) * (20 * K ^ 4) by ring]
+      gcongr
+    · rw [div_le_div_iff₀ (by positivity) (by positivity),
+        show η * (80 * K ^ 4) = (2 * η) * (40 * K ^ 4) by ring]
+      refine mul_le_mul hmax2 ?_ (by positivity) (by positivity)
+      have hK24 : K ^ 2 ≤ 2 * K ^ 4 := by
+        simpa only [mul_one, show K ^ 2 * (2 * K ^ 2) = 2 * K ^ 4 by ring] using
+          mul_le_mul_of_nonneg_left hK1 (sq_nonneg K)
+      nlinarith [sq_nonneg K]
   have hmul_sqrt : √N * δ = 15 * K ^ 2 * √d + t := by
-    calc
-      √N * δ = 15 * K ^ 2 * (√N * √(d / N)) + √N * (t / √N) := by simp only [δ]; ring
-      _ = 15 * K ^ 2 * √d + t := by
-        rw [← Real.sqrt_mul hNpos.le, mul_div_cancel₀ _ hNpos.ne',
-          mul_div_cancel₀ _ (Real.sqrt_ne_zero'.mpr hNpos)]
+    rw [show √N * δ = 15 * K ^ 2 * (√N * √(d / N)) + √N * (t / √N) by simp only [δ]; ring,
+      ← Real.sqrt_mul hNpos.le, mul_div_cancel₀ _ hNpos.ne',
+      mul_div_cancel₀ _ (Real.sqrt_ne_zero'.mpr hNpos)]
   have hNδ2 : 225 * K ^ 4 * d + t ^ 2 ≤ N * δ ^ 2 := by
-    have hsq : N * δ ^ 2 = (√N * δ) ^ 2 := by rw [mul_pow, Real.sq_sqrt hNpos.le]
-    rw [hsq, hmul_sqrt]
-    calc
-      225 * K ^ 4 * d + t ^ 2 ≤ 225 * K ^ 4 * d + t ^ 2 + 30 * (K ^ 2 * √d * t) :=
-        le_add_of_nonneg_right (by positivity)
-      _ = 225 * K ^ 4 * √d ^ 2 + 30 * (K ^ 2 * √d * t) + t ^ 2 := by
-        rw [Real.sq_sqrt hd]; ring
-      _ = (15 * K ^ 2 * √d + t) ^ 2 := by ring
-  have hNδ : (45 / 16 : ℝ) * d + t ^ 2 / (80 * K ^ 4) ≤ N * (δ ^ 2 / (80 * K ^ 4)) := by
-    rw [show (45 / 16 : ℝ) * d + t ^ 2 / (80 * K ^ 4) =
-        (225 * K ^ 4 * d + t ^ 2) / (80 * K ^ 4) by field_simp [hKpos.ne']; ring,
-      ← mul_div_assoc]
-    exact div_le_div_of_nonneg_right hNδ2 (by positivity)
-  exact hNδ.trans (mul_le_mul_of_nonneg_left hmin_ge hNpos.le)
+    have hsq : N * δ ^ 2 = (15 * K ^ 2 * √d + t) ^ 2 := by
+      rw [← hmul_sqrt, mul_pow, Real.sq_sqrt hNpos.le]
+    have hcross : 0 ≤ 30 * (K ^ 2 * √d * t) := by positivity
+    rw [hsq]
+    nlinarith [Real.sq_sqrt hd, show (K ^ 2) ^ 2 = K ^ 4 by ring]
+  calc
+    (45 / 16 : ℝ) * d + t ^ 2 / (80 * K ^ 4) =
+        (225 * K ^ 4 * d + t ^ 2) / (80 * K ^ 4) := by field_simp [hKpos.ne']; ring
+    _ ≤ N * (δ ^ 2 / (80 * K ^ 4)) := by
+      rw [← mul_div_assoc]
+      exact div_le_div_of_nonneg_right hNδ2 (by positivity)
+    _ ≤ N * min (η ^ 2 / (20 * K ^ 4)) (η / (4 * K ^ 2)) :=
+      mul_le_mul_of_nonneg_left hmin_ge hNpos.le
 
 private theorem subgaussianMatrix_covariance_tail_core {Ω m n : Type*} [MeasurableSpace Ω]
     [Fintype m] [Fintype n] [DecidableEq n] [Nonempty m] {μ : Measure Ω}
@@ -194,35 +198,31 @@ private theorem subgaussianMatrix_covariance_tail_core {Ω m n : Type*} [Measura
     let δ : ℝ := 15 * K ^ 2 * √(d / N) + t / √N
     μ.real {ω | max δ (δ ^ 2) < ‖N⁻¹ • ((A ω)ᵀ * A ω) - cov‖} ≤
       2 * Real.exp (-t ^ 2 / (80 * K ^ 4)) := by
-  dsimp only
+  intro N d δ
   have hKpos : 0 < K := (hsub (Classical.arbitrary m)).1
-  have hNpos : (0 : ℝ) < Fintype.card m := Nat.cast_pos.mpr Fintype.card_pos
-  set N : ℝ := (Fintype.card m : ℝ)
-  set d : ℝ := (Fintype.card n : ℝ)
-  set δ : ℝ := 15 * K ^ 2 * √(d / N) + t / √N
-  set η : ℝ := max δ (δ ^ 2) / 2
+  have hNpos : 0 < N := Nat.cast_pos.mpr Fintype.card_pos
+  let η : ℝ := max δ (δ ^ 2) / 2
   have hη : 0 ≤ η := by positivity
   obtain ⟨s, hscard, hsunit, hsnet⟩ :=
     Cslib.ForMathlib.NormedSpace.exists_sphereNet (EuclideanSpace ℝ n) (ε := 1 / 4) (by norm_num)
   rw [finrank_euclideanSpace] at hscard
   let T : Ω → EuclideanSpace ℝ n →L[ℝ] EuclideanSpace ℝ n :=
     fun ω => Matrix.toEuclideanCLM (𝕜 := ℝ) (N⁻¹ • ((A ω)ᵀ * A ω) - cov)
-  have hT (ω : Ω) : (T ω).IsSymmetric := by
-    refine Cslib.ForMathlib.Matrix.isSymmetric_toEuclideanCLM ?_
+  have hT (ω : Ω) : (T ω).IsSymmetric := Cslib.ForMathlib.Matrix.isSymmetric_toEuclideanCLM <| by
     simp only [Matrix.IsHermitian, Matrix.conjTranspose_eq_transpose_of_trivial,
       Matrix.transpose_sub, Matrix.transpose_smul, Matrix.transpose_mul,
       Matrix.transpose_transpose, (hmom (Classical.arbitrary m)).symm]
   have hnet_le :=
     Cslib.ForMathlib.MeasureTheory.measureReal_opNorm_gt_le_of_quadratic_sphere_net
       μ T hT s (ε := 1 / 4) (t := η)
-      (b := 2 * Real.exp (-((45 / 16 : ℝ) * Fintype.card n + t ^ 2 / (80 * K ^ 4))))
+      (b := 2 * Real.exp (-((45 / 16 : ℝ) * d + t ^ 2 / (80 * K ^ 4))))
       (by norm_num) hη (fun y hy => (hsunit y hy).le) hsnet fun y hy => by
     have hset : {ω | η ≤ |inner ℝ (T ω y) y|} =
         {ω | η * N ≤ |∑ i : m, ((y.ofLp ⬝ᵥ A ω i) ^ 2 -
           ∫ x, (y.ofLp ⬝ᵥ A x i) ^ 2 ∂μ)|} := by
       ext ω
       simp only [Set.mem_ofPred_eq, T, real_inner_comm, Matrix.inner_toEuclideanCLM]
-      rw [show (N⁻¹ • ((A ω)ᵀ * A ω) - cov) =
+      rw [show N⁻¹ • ((A ω)ᵀ * A ω) - cov =
             (Fintype.card m : ℝ)⁻¹ • ((A ω)ᵀ * A ω) - cov from rfl,
         dotProduct_sampleCov_sub_eq]
       simp_rw [fun i => (hmom i).quad_eq y.ofLp]
@@ -236,24 +236,19 @@ private theorem subgaussianMatrix_covariance_tail_core {Ω m n : Type*} [Measura
       (by norm_num))
   have hnorm_eq : {ω | max δ (δ ^ 2) < ‖N⁻¹ • ((A ω)ᵀ * A ω) - cov‖} =
       {ω | η / (1 - 2 * (1 / 4 : ℝ)) < ‖T ω‖} := by
-    ext ω
-    dsimp only [η, T]
+    ext ω; dsimp only [η, T]
     simp only [Set.mem_ofPred_eq, Matrix.l2_opNorm_toEuclideanCLM,
       show max δ (δ ^ 2) / 2 / (1 - 2 * (1 / 4 : ℝ)) = max δ (δ ^ 2) by ring]
   calc
     μ.real {ω | max δ (δ ^ 2) < ‖N⁻¹ • ((A ω)ᵀ * A ω) - cov‖} =
         μ.real {ω | η / (1 - 2 * (1 / 4 : ℝ)) < ‖T ω‖} := congrArg μ.real hnorm_eq
-    _ ≤ (s.card : ℝ) *
-          (2 * Real.exp (-((45 / 16 : ℝ) * Fintype.card n + t ^ 2 / (80 * K ^ 4)))) := hnet_le
-    _ ≤ Real.exp ((45 / 16 : ℝ) * Fintype.card n) *
-          (2 * Real.exp (-((45 / 16 : ℝ) * Fintype.card n + t ^ 2 / (80 * K ^ 4)))) := by
+    _ ≤ (s.card : ℝ) * (2 * Real.exp (-((45 / 16 : ℝ) * d + t ^ 2 / (80 * K ^ 4)))) := hnet_le
+    _ ≤ Real.exp ((45 / 16 : ℝ) * d) *
+          (2 * Real.exp (-((45 / 16 : ℝ) * d + t ^ 2 / (80 * K ^ 4)))) := by
       refine mul_le_mul_of_nonneg_right (hscard.trans ?_) (by positivity)
-      simpa only [show (1 + 2 / (1 / 4 : ℝ)) = 9 by norm_num] using
-        exp_bound_nine_pow (Fintype.card n)
+      simpa only [show (1 + 2 / (1 / 4 : ℝ)) = 9 by norm_num] using exp_bound_nine_pow _
     _ = 2 * Real.exp (-t ^ 2 / (80 * K ^ 4)) := by
-      rw [mul_left_comm, ← Real.exp_add]
-      congr 2
-      ring
+      rw [mul_left_comm, ← Real.exp_add]; congr 2; ring
 
 /-- Non-asymptotic sample second-moment concentration for a random matrix with independent isotropic
 `ψ₂` sub-Gaussian rows ([Vershynin2012], Theorem 5.39, eq. `(5.23)`; since the rows are

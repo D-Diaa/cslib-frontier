@@ -11,7 +11,6 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.SingularValueWeyl
 public import Mathlib.Analysis.CStarAlgebra.Matrix
 import CslibFrontier.Foundations.Analysis.Normed.FiniteNet
-import CslibFrontier.Foundations.LinearAlgebra.Matrix.EuclideanOpNorm
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Spectral
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity

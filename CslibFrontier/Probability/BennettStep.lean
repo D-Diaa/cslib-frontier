@@ -13,14 +13,9 @@ public import Mathlib.InformationTheory.KullbackLeibler.KLFun
 public import Mathlib.Probability.Moments.Basic
 public import Mathlib.Probability.ProbabilityMassFunction.Basic
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBennett
-import CslibFrontier.Probability.PMF
 import CslibFrontier.Probability.PMF.RealExpect
-import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.RealLog
-import Mathlib.Analysis.Calculus.MeanValue
-import Mathlib.Analysis.SpecialFunctions.ExpDeriv
-import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 
 /-!
 # Bennett and Bernstein one-step moment-generating function bounds

@@ -88,48 +88,42 @@ lemma HasSubgaussianPsi2.neg {Ω : Type*} [MeasurableSpace Ω] {X : Ω → ℝ} 
 
 lemma HasSubgaussianPsi2.mono {Ω : Type*} [MeasurableSpace Ω] {X : Ω → ℝ} {K K' : ℝ}
     {μ : Measure Ω} (hX : HasSubgaussianPsi2 X K μ) (hK : K ≤ K') :
-    HasSubgaussianPsi2 X K' μ where
-  pos := lt_of_lt_of_le hX.pos hK
-  aemeasurable := hX.aemeasurable
-  integrable_exp_sq := by
-    have hK' : 0 < K' := lt_of_lt_of_le hX.pos hK
-    refine Integrable.mono' hX.integrable_exp_sq
-      (((hX.aemeasurable.div_const K').pow_const 2).exp.aestronglyMeasurable)
-      (Filter.Eventually.of_forall fun ω => ?_)
-    rw [Real.norm_of_nonneg (Real.exp_pos _).le, Real.exp_le_exp, ← sq_abs (X ω / K'),
-      ← sq_abs (X ω / K), sq_le_sq₀ (abs_nonneg _) (abs_nonneg _), abs_div, abs_div,
-      abs_of_pos hK', abs_of_pos hX.pos]
-    exact div_le_div_of_nonneg_left (abs_nonneg _) hX.pos hK
-  integral_exp_sq_le := by
-    have hK' : 0 < K' := lt_of_lt_of_le hX.pos hK
-    refine le_trans (integral_mono_of_nonneg (Filter.Eventually.of_forall fun _ =>
-      (Real.exp_pos _).le) hX.integrable_exp_sq (Filter.Eventually.of_forall fun ω => ?_))
-      hX.integral_exp_sq_le
+    HasSubgaussianPsi2 X K' μ := by
+  have hK' : 0 < K' := lt_of_lt_of_le hX.pos hK
+  have hpt (ω : Ω) : Real.exp ((X ω / K') ^ 2) ≤ Real.exp ((X ω / K) ^ 2) := by
     rw [Real.exp_le_exp, ← sq_abs (X ω / K'), ← sq_abs (X ω / K),
       sq_le_sq₀ (abs_nonneg _) (abs_nonneg _), abs_div, abs_div, abs_of_pos hK',
       abs_of_pos hX.pos]
     exact div_le_div_of_nonneg_left (abs_nonneg _) hX.pos hK
+  exact
+    { pos := hK'
+      aemeasurable := hX.aemeasurable
+      integrable_exp_sq := Integrable.mono' hX.integrable_exp_sq
+        (((hX.aemeasurable.div_const K').pow_const 2).exp.aestronglyMeasurable)
+        (Filter.Eventually.of_forall fun ω => by
+          rw [Real.norm_of_nonneg (Real.exp_pos _).le]
+          exact hpt ω)
+      integral_exp_sq_le := le_trans (integral_mono_of_nonneg
+        (Filter.Eventually.of_forall fun _ => (Real.exp_pos _).le) hX.integrable_exp_sq
+        (Filter.Eventually.of_forall hpt)) hX.integral_exp_sq_le }
 
 lemma HasSubgaussianPsi2.const_mul {Ω : Type*} [MeasurableSpace Ω] {X : Ω → ℝ} {K c : ℝ}
     {μ : Measure Ω} (hX : HasSubgaussianPsi2 X K μ) (hc : c ≠ 0) :
-    HasSubgaussianPsi2 (fun ω => c * X ω) (|c| * K) μ where
-  pos := mul_pos (abs_pos.mpr hc) hX.pos
-  aemeasurable := hX.aemeasurable.const_mul c
-  integrable_exp_sq := by
-    refine hX.integrable_exp_sq.congr (Filter.Eventually.of_forall fun ω => ?_)
-    dsimp only
+    HasSubgaussianPsi2 (fun ω => c * X ω) (|c| * K) μ := by
+  have heq (ω : Ω) : Real.exp ((c * X ω / (|c| * K)) ^ 2) = Real.exp ((X ω / K) ^ 2) := by
     congr 1
     rw [div_pow, div_pow, mul_pow, mul_pow, sq_abs]
     field_simp [hc, hX.pos.ne']
-  integral_exp_sq_le := by
-    calc
-      ∫ ω, Real.exp ((c * X ω / (|c| * K)) ^ 2) ∂μ = ∫ ω, Real.exp ((X ω / K) ^ 2) ∂μ := by
-        refine integral_congr_ae (Filter.Eventually.of_forall fun ω => ?_)
-        dsimp only
-        congr 1
-        rw [div_pow, div_pow, mul_pow, mul_pow, sq_abs]
-        field_simp [hc, hX.pos.ne']
-      _ ≤ Real.exp 1 := hX.integral_exp_sq_le
+  exact
+    { pos := mul_pos (abs_pos.mpr hc) hX.pos
+      aemeasurable := hX.aemeasurable.const_mul c
+      integrable_exp_sq :=
+        hX.integrable_exp_sq.congr (Filter.Eventually.of_forall fun ω => (heq ω).symm)
+      integral_exp_sq_le := by
+        calc
+          ∫ ω, Real.exp ((c * X ω / (|c| * K)) ^ 2) ∂μ = ∫ ω, Real.exp ((X ω / K) ^ 2) ∂μ :=
+            integral_congr_ae (Filter.Eventually.of_forall heq)
+          _ ≤ Real.exp 1 := hX.integral_exp_sq_le }
 
 lemma HasSubgaussianPsi2.comp_measurePreserving {Ω Ω' : Type*} [MeasurableSpace Ω]
     [MeasurableSpace Ω'] {μ : Measure Ω} {ν : Measure Ω'} {f : Ω → Ω'} {g : Ω' → ℝ} {K : ℝ}
@@ -159,28 +153,25 @@ theorem hasSubgaussianPsi2_zero {Ω : Type*} [MeasurableSpace Ω] (μ : Measure 
 theorem hasSubgaussianPsi2_of_ae_abs_le {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
     [IsProbabilityMeasure μ] {X : Ω → ℝ} {K : ℝ} (hK : 0 < K) (hmeas : AEMeasurable X μ)
     (hbound : ∀ᵐ ω ∂μ, |X ω| ≤ K) :
-    HasSubgaussianPsi2 X K μ where
-  pos := hK
-  aemeasurable := hmeas
-  integrable_exp_sq := by
-    refine Integrable.mono' (integrable_const (Real.exp 1))
-      (((hmeas.div_const K).pow_const 2).exp.aestronglyMeasurable) ?_
+    HasSubgaussianPsi2 X K μ := by
+  have hpt : ∀ᵐ ω ∂μ, Real.exp ((X ω / K) ^ 2) ≤ Real.exp 1 := by
     filter_upwards [hbound] with ω hω
-    rw [Real.norm_of_nonneg (Real.exp_pos _).le, Real.exp_le_exp]
+    rw [Real.exp_le_exp]
     have h1 : |X ω / K| ≤ 1 := by
       rw [abs_div, abs_of_pos hK]
       exact (div_le_one hK).mpr hω
     nlinarith [sq_abs (X ω / K), abs_nonneg (X ω / K)]
-  integral_exp_sq_le := by
-    refine (integral_mono_of_nonneg (Filter.Eventually.of_forall fun _ => (Real.exp_pos _).le)
-      (integrable_const (Real.exp 1)) ?_).trans_eq ?_
-    · filter_upwards [hbound] with ω hω
-      rw [Real.exp_le_exp]
-      have h1 : |X ω / K| ≤ 1 := by
-        rw [abs_div, abs_of_pos hK]
-        exact (div_le_one hK).mpr hω
-      nlinarith [sq_abs (X ω / K), abs_nonneg (X ω / K)]
-    · simp only [integral_const, probReal_univ, smul_eq_mul, one_mul]
+  exact
+    { pos := hK
+      aemeasurable := hmeas
+      integrable_exp_sq := Integrable.mono' (integrable_const (Real.exp 1))
+        (((hmeas.div_const K).pow_const 2).exp.aestronglyMeasurable) (by
+          filter_upwards [hpt] with ω hω
+          simpa only [Real.norm_of_nonneg (Real.exp_pos _).le] using hω)
+      integral_exp_sq_le := (integral_mono_of_nonneg
+        (Filter.Eventually.of_forall fun _ => (Real.exp_pos _).le)
+        (integrable_const (Real.exp 1)) hpt).trans_eq (by
+          simp only [integral_const, probReal_univ, smul_eq_mul, one_mul]) }
 
 /-- Tail probability bound implied by `HasSubgaussianPsi2` ([Vershynin2012], Lemma 5.5,
 `(3) ⇒ (1)`). -/
@@ -234,12 +225,22 @@ private lemma lintegral_ofReal_exp_Ioi_le {C : ℝ} (hC : 0 ≤ C) :
   rw [← hint_val, MeasureTheory.ofReal_integral_eq_lintegral_ofReal hint_on
     (ae_restrict_of_forall_mem measurableSet_Ioi hpos)]
 
+private lemma tail_const_nonneg {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+    {X : Ω → ℝ} {C K : ℝ}
+    (htail : ∀ t : ℝ, 0 ≤ t → μ.real {ω | t ≤ |X ω|} ≤ C * Real.exp (-(t / K) ^ 2)) :
+    0 ≤ C := by
+  have h0 := htail 0 le_rfl
+  simp only [zero_div, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, neg_zero,
+    Real.exp_zero, mul_one] at h0
+  exact measureReal_nonneg.trans h0
+
 private lemma lintegral_ofReal_exp_sq_sub_one_le {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
-    [IsProbabilityMeasure μ] {X : Ω → ℝ} {K C : ℝ} (hC : 0 ≤ C) (hK : 0 < K)
+    [IsProbabilityMeasure μ] {X : Ω → ℝ} {K C : ℝ} (hK : 0 < K)
     (hmeas : AEMeasurable X μ)
     (htail : ∀ t : ℝ, 0 ≤ t → μ.real {ω | t ≤ |X ω|} ≤ C * Real.exp (-(t / K) ^ 2)) :
     ∫⁻ ω, ENNReal.ofReal (Real.exp ((X ω / (K * √(C + 2))) ^ 2) - 1) ∂μ ≤
       ENNReal.ofReal (C / (C + 1)) := by
+  have hC : 0 ≤ C := tail_const_nonneg htail
   let K' := K * √(C + 2)
   have hK' : 0 < K' := mul_pos hK (Real.sqrt_pos.mpr (by linarith))
   let f : Ω → ℝ := fun ω => |X ω| / K'
@@ -287,15 +288,15 @@ private lemma lintegral_ofReal_exp_sq_sub_one_le {Ω : Type*} [MeasurableSpace �
 /-- Sub-Gaussian equivalence from Gaussian tail bound to Orlicz-type `ψ₂` bound
 ([Vershynin2012], Lemma 5.5, `(1) ⇒ (3)`). -/
 theorem hasSubgaussianPsi2_of_tail {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
-    [IsProbabilityMeasure μ] {X : Ω → ℝ} {C K : ℝ} (hmeas : AEMeasurable X μ)
-    (hC : 0 ≤ C) (hK : 0 < K)
+    [IsProbabilityMeasure μ] {X : Ω → ℝ} {C K : ℝ} (hmeas : AEMeasurable X μ) (hK : 0 < K)
     (htail : ∀ t : ℝ, 0 ≤ t → μ.real {ω | t ≤ |X ω|} ≤ C * Real.exp (-(t / K) ^ 2)) :
     HasSubgaussianPsi2 X (K * √(C + 2)) μ := by
+  have hC : 0 ≤ C := tail_const_nonneg htail
   let K' := K * √(C + 2)
   have hK' : 0 < K' := mul_pos hK (Real.sqrt_pos.mpr (by linarith))
   let h : Ω → ℝ := fun ω => Real.exp ((X ω / K') ^ 2) - 1
   have hh_nn : ∀ ω, 0 ≤ h ω := fun ω => sub_nonneg.mpr (Real.one_le_exp (sq_nonneg _))
-  have hh_lint := lintegral_ofReal_exp_sq_sub_one_le hC hK hmeas htail
+  have hh_lint := lintegral_ofReal_exp_sq_sub_one_le hK hmeas htail
   have hh_int : Integrable h μ :=
     ⟨(((hmeas.div_const K').pow_const 2).exp.sub_const 1).aestronglyMeasurable, by
       simpa only [HasFiniteIntegral, fun ω => Real.eNorm_of_nonneg (hh_nn ω)] using
@@ -342,25 +343,27 @@ theorem hasSubgaussianPsi2_of_hasSubgaussianMGF {Ω : Type*} [MeasurableSpace Ω
       rw [hexp]
       refine (measureReal_mono hsub).trans ((measureReal_union_le _ _).trans ?_)
       linarith
-    have hpsi := hasSubgaussianPsi2_of_tail hX.aemeasurable (by norm_num) hK₀ htail
+    have hpsi := hasSubgaussianPsi2_of_tail hX.aemeasurable hK₀ htail
     refine hpsi.mono ?_
     have hK₀_sq : (K₀ * √(2 + 2)) ^ 2 = 8 * (c : ℝ) := by
       rw [mul_pow, Real.sq_sqrt (by linarith), Real.sq_sqrt (by norm_num)]; ring
     exact (sq_le_sq₀ (by positivity) hK.le).mp (hK₀_sq.symm ▸ hKc)
 
+private lemma HasSubgaussianPsi2.integrable_div_sq {Ω : Type*} [MeasurableSpace Ω]
+    {μ : Measure Ω} {X : Ω → ℝ} {K : ℝ} (hX : HasSubgaussianPsi2 X K μ) :
+    Integrable (fun ω => (X ω / K) ^ 2) μ := by
+  refine Integrable.mono' hX.integrable_exp_sq
+    (((hX.aemeasurable.div_const K).pow_const 2).aestronglyMeasurable)
+    (Filter.Eventually.of_forall fun ω => ?_)
+  rw [Real.norm_of_nonneg (sq_nonneg _)]
+  linarith [Real.add_one_le_exp ((X ω / K) ^ 2)]
+
 lemma HasSubgaussianPsi2.integrable_sq {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
     {X : Ω → ℝ} {K : ℝ} (hX : HasSubgaussianPsi2 X K μ) :
     Integrable (fun ω => X ω ^ 2) μ := by
-  have hint_u : Integrable (fun ω => (X ω / K) ^ 2) μ := by
-    refine Integrable.mono' hX.integrable_exp_sq
-      (((hX.aemeasurable.div_const K).pow_const 2).aestronglyMeasurable)
-      (Filter.Eventually.of_forall fun ω => ?_)
-    rw [Real.norm_of_nonneg (sq_nonneg _)]
-    linarith [Real.add_one_le_exp ((X ω / K) ^ 2)]
-  have heq : (fun ω => X ω ^ 2) = fun ω => K ^ 2 * (X ω / K) ^ 2 := by
-    ext ω; field_simp [hX.pos.ne']
-  rw [heq]
-  exact hint_u.const_mul (K ^ 2)
+  rw [show (fun ω => X ω ^ 2) = fun ω => K ^ 2 * (X ω / K) ^ 2 by
+    ext ω; field_simp [hX.pos.ne']]
+  exact hX.integrable_div_sq.const_mul (K ^ 2)
 
 private lemma integrable_of_sq_integrable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
     [IsFiniteMeasure μ] {X : Ω → ℝ} (hmeas : AEMeasurable X μ)
@@ -373,22 +376,40 @@ private lemma integrable_of_sq_integrable {Ω : Type*} [MeasurableSpace Ω] {μ 
   nlinarith [sq_nonneg (|X ω| - 1), sq_abs (X ω)]
 
 lemma HasSubgaussianPsi2.integrable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
-    [IsFiniteMeasure μ] {X : Ω → ℝ} {K : ℝ} (hX : HasSubgaussianPsi2 X K μ) :
-    Integrable X μ :=
-  integrable_of_sq_integrable hX.aemeasurable hX.integrable_sq
+    {X : Ω → ℝ} {K : ℝ} (hX : HasSubgaussianPsi2 X K μ) :
+    Integrable X μ := by
+  refine Integrable.mono' (hX.integrable_exp_sq.const_mul K) hX.aemeasurable.aestronglyMeasurable
+    (Filter.Eventually.of_forall fun ω => ?_)
+  rw [Real.norm_eq_abs]
+  have hle : |X ω / K| ≤ Real.exp ((X ω / K) ^ 2) := by
+    have h1 : |X ω / K| ≤ 1 + (X ω / K) ^ 2 := by
+      nlinarith [sq_nonneg (|X ω / K| - 1), sq_abs (X ω / K)]
+    linarith [Real.add_one_le_exp ((X ω / K) ^ 2)]
+  calc
+    |X ω| = K * |X ω / K| := by
+      rw [abs_div, abs_of_pos hX.pos, mul_div_cancel₀ _ hX.pos.ne']
+    _ ≤ K * Real.exp ((X ω / K) ^ 2) := mul_le_mul_of_nonneg_left hle hX.pos.le
 
 lemma HasSubgaussianPsi2.integral_div_sq_le {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
     [IsProbabilityMeasure μ] {X : Ω → ℝ} {K : ℝ} (hX : HasSubgaussianPsi2 X K μ) :
     ∫ ω, (X ω / K) ^ 2 ∂μ ≤ Real.exp 1 - 1 := by
-  have hint_u : Integrable (fun ω => (X ω / K) ^ 2) μ := by
-    rw [show (fun ω => (X ω / K) ^ 2) = fun ω => (K ^ 2)⁻¹ * X ω ^ 2 by ext ω; ring]
-    exact hX.integrable_sq.const_mul _
-  have h1 := integral_mono ((integrable_const (1 : ℝ)).add hint_u) hX.integrable_exp_sq
-    fun ω => by dsimp only [Pi.add_apply]; linarith [Real.add_one_le_exp ((X ω / K) ^ 2)]
+  have h1 := integral_mono ((integrable_const (1 : ℝ)).add hX.integrable_div_sq)
+    hX.integrable_exp_sq fun ω => by
+      dsimp only [Pi.add_apply]
+      linarith [Real.add_one_le_exp ((X ω / K) ^ 2)]
   change ∫ ω, 1 + (X ω / K) ^ 2 ∂μ ≤ _ at h1
-  rw [integral_add (integrable_const (1 : ℝ)) hint_u, integral_const, probReal_univ,
+  rw [integral_add (integrable_const (1 : ℝ)) hX.integrable_div_sq, integral_const, probReal_univ,
     smul_eq_mul, mul_one] at h1
   linarith [hX.integral_exp_sq_le]
+
+private lemma HasSubgaussianPsi2.exp_mul_le_exp_add_sq {Ω : Type*} [MeasurableSpace Ω]
+    {μ : Measure Ω} {X : Ω → ℝ} {K : ℝ} (hX : HasSubgaussianPsi2 X K μ) (t : ℝ) (ω : Ω) :
+    Real.exp (t * X ω) ≤ Real.exp ((t * K) ^ 2 / 2) * Real.exp ((X ω / K) ^ 2) := by
+  rw [← Real.exp_add, Real.exp_le_exp]
+  have hid : (t * K) ^ 2 / 2 + (X ω / K) ^ 2 - t * X ω =
+      (t * K - X ω / K) ^ 2 / 2 + (X ω / K) ^ 2 / 2 := by
+    field_simp [hX.pos.ne']; ring
+  linarith [sq_nonneg (t * K - X ω / K), sq_nonneg (X ω / K)]
 
 lemma HasSubgaussianPsi2.integrable_exp_mul {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
     {X : Ω → ℝ} {K : ℝ} (hX : HasSubgaussianPsi2 X K μ) (t : ℝ) :
@@ -396,11 +417,8 @@ lemma HasSubgaussianPsi2.integrable_exp_mul {Ω : Type*} [MeasurableSpace Ω] {�
   refine Integrable.mono' (hX.integrable_exp_sq.const_mul (Real.exp ((t * K) ^ 2 / 2)))
     ((hX.aemeasurable.const_mul t).exp.aestronglyMeasurable)
     (Filter.Eventually.of_forall fun ω => ?_)
-  rw [Real.norm_of_nonneg (Real.exp_pos _).le, ← Real.exp_add, Real.exp_le_exp]
-  have hid : (t * K) ^ 2 / 2 + (X ω / K) ^ 2 - t * X ω =
-      (t * K - X ω / K) ^ 2 / 2 + (X ω / K) ^ 2 / 2 := by
-    field_simp [hX.pos.ne']; ring
-  linarith [sq_nonneg (t * K - X ω / K), sq_nonneg (X ω / K)]
+  rw [Real.norm_of_nonneg (Real.exp_pos _).le]
+  exact hX.exp_mul_le_exp_add_sq t ω
 
 private lemma exp_le_one_add_add_sq_mul_exp_sq (x : ℝ) :
     Real.exp x ≤ 1 + x + x ^ 2 * Real.exp (x ^ 2) := by
@@ -464,42 +482,17 @@ private lemma mgf_le_of_psi2_small {Ω : Type*} [MeasurableSpace Ω] {μ : Measu
     _ ≤ Real.exp (6 * K ^ 2 * t ^ 2) := by linarith [Real.add_one_le_exp (6 * K ^ 2 * t ^ 2)]
 
 private lemma mgf_le_of_psi2_large {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
-    [IsProbabilityMeasure μ] {X : Ω → ℝ} {K t : ℝ} (hX : HasSubgaussianPsi2 X K μ)
-    (hbig : 1 / 2 < (t * K) ^ 2) :
+    {X : Ω → ℝ} {K t : ℝ} (hX : HasSubgaussianPsi2 X K μ) (hbig : 1 / 2 < (t * K) ^ 2) :
     mgf X μ t ≤ Real.exp (6 * K ^ 2 * t ^ 2) := by
-  have hpoint : ∀ ω, Real.exp (t * X ω) ≤
-      Real.exp ((t * K) ^ 2 / 2) * (1 + Real.exp ((X ω / K) ^ 2)) := by
-    intro ω
-    have hcs : t * X ω ≤ (t * K) ^ 2 / 2 + (X ω / K) ^ 2 / 2 := by
-      rw [show t * X ω = (t * K) * (X ω / K) by field_simp [hX.pos.ne']]
-      nlinarith [sq_nonneg (t * K - X ω / K)]
-    have hhalf : Real.exp ((X ω / K) ^ 2 / 2) ≤ 1 + Real.exp ((X ω / K) ^ 2) := by
-      have : (X ω / K) ^ 2 / 2 ≤ (X ω / K) ^ 2 := by nlinarith [sq_nonneg (X ω / K)]
-      linarith [Real.exp_le_exp.mpr this]
-    calc
-      Real.exp (t * X ω) ≤ Real.exp ((t * K) ^ 2 / 2 + (X ω / K) ^ 2 / 2) :=
-        Real.exp_le_exp.mpr hcs
-      _ = Real.exp ((t * K) ^ 2 / 2) * Real.exp ((X ω / K) ^ 2 / 2) := Real.exp_add _ _
-      _ ≤ Real.exp ((t * K) ^ 2 / 2) * (1 + Real.exp ((X ω / K) ^ 2)) :=
-        mul_le_mul_of_nonneg_left hhalf (Real.exp_pos _).le
-  have hint_rhs : Integrable (fun ω =>
-      Real.exp ((t * K) ^ 2 / 2) * (1 + Real.exp ((X ω / K) ^ 2))) μ :=
-    ((integrable_const (1 : ℝ)).add hX.integrable_exp_sq).const_mul _
   calc
-    mgf X μ t ≤ ∫ ω, Real.exp ((t * K) ^ 2 / 2) * (1 + Real.exp ((X ω / K) ^ 2)) ∂μ :=
-      integral_mono (hX.integrable_exp_mul t) hint_rhs hpoint
-    _ = Real.exp ((t * K) ^ 2 / 2) * (1 + ∫ ω, Real.exp ((X ω / K) ^ 2) ∂μ) := by
-      rw [integral_const_mul, integral_add (integrable_const 1) hX.integrable_exp_sq]
-      simp only [integral_const, probReal_univ, smul_eq_mul, mul_one]
-    _ ≤ Real.exp ((t * K) ^ 2 / 2) * (1 + Real.exp 1) := by gcongr; exact hX.integral_exp_sq_le
-    _ ≤ Real.exp ((t * K) ^ 2 / 2) * Real.exp 2 := by
-      gcongr
-      have h4 : (1 + Real.exp 1) ≤ 4 := by linarith [Real.exp_one_lt_d9]
-      have h4e : (4 : ℝ) ≤ Real.exp 2 := by
-        rw [show (2 : ℝ) = 1 + 1 by norm_num, Real.exp_add]
-        nlinarith [Real.add_one_le_exp (1 : ℝ)]
-      linarith
-    _ = Real.exp ((t * K) ^ 2 / 2 + 2) := (Real.exp_add _ _).symm
+    mgf X μ t ≤ ∫ ω, Real.exp ((t * K) ^ 2 / 2) * Real.exp ((X ω / K) ^ 2) ∂μ :=
+      integral_mono (hX.integrable_exp_mul t) (hX.integrable_exp_sq.const_mul _)
+        (hX.exp_mul_le_exp_add_sq t)
+    _ = Real.exp ((t * K) ^ 2 / 2) * ∫ ω, Real.exp ((X ω / K) ^ 2) ∂μ :=
+      integral_const_mul _ _
+    _ ≤ Real.exp ((t * K) ^ 2 / 2) * Real.exp 1 :=
+      mul_le_mul_of_nonneg_left hX.integral_exp_sq_le (Real.exp_pos _).le
+    _ = Real.exp ((t * K) ^ 2 / 2 + 1) := (Real.exp_add _ _).symm
     _ ≤ Real.exp (6 * K ^ 2 * t ^ 2) := Real.exp_le_exp.mpr (by nlinarith)
 
 /-- From Orlicz-type `ψ₂` bound and zero mean to Mathlib's `HasSubgaussianMGF` with variance proxy
@@ -542,9 +535,7 @@ theorem HasSubgaussianPsi2.mgf_sq_sub_integral_le {Ω : Type*} [MeasurableSpace 
       integral_const_mul]
   have hdiff_eq (ω : Ω) : θ * (X ω ^ 2 - ∫ y, X y ^ 2 ∂μ) = s * (U ω - m) := by
     rw [hm_eq]; simp only [U, s]; field_simp [hX.pos.ne']
-  have hU_int : Integrable U μ := by
-    rw [show U = fun ω => (K ^ 2)⁻¹ * X ω ^ 2 by ext ω; simp only [U]; ring]
-    exact hX.integrable_sq.const_mul _
+  have hU_int : Integrable U μ := hX.integrable_div_sq
   have hU_exp_int : Integrable (fun ω => Real.exp (s * U ω)) μ := by
     refine Integrable.mono' hX.integrable_exp_sq
       ((((hX.aemeasurable.div_const K).pow_const 2).const_mul s).exp.aestronglyMeasurable)

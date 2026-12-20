@@ -16,7 +16,8 @@ import CslibFrontier.Probability.PMF.Coin
 /-!
 # Checked tests for Bennett, Bernstein, and Freedman concentration inequalities
 
-Exercises `CslibFrontier.Probability.BennettStep`, `CslibFrontier.Probability.Freedman`,
+Exercises `CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBennett`,
+`CslibFrontier.Probability.BennettStep`, `CslibFrontier.Probability.Freedman`,
 `CslibFrontier.Foundations.Probability.BernsteinPi`, and
 `CslibFrontier.MachineLearning.OnlineLearning.HighProbabilityOnlineToBatch` on concrete instances
 and subtle model boundaries:

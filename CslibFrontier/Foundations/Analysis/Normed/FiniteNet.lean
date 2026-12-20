@@ -230,7 +230,6 @@ theorem opNorm_le_of_quadratic_sphere_net {E : Type*} [NormedAddCommGroup E] [In
     rw [← hq]
     simp only [rayleighQuotient, reApplyInnerSelf_apply, RCLike.re_to_real, hu, one_pow, div_one]
     obtain ⟨y, hy, huy⟩ := hnet u hu
-    have hε0 : 0 ≤ ε := (norm_nonneg _).trans huy
     have hTu : ‖T (u - y)‖ ≤ ‖T‖ * ε :=
       (T.le_opNorm _).trans (mul_le_mul_of_nonneg_left huy (norm_nonneg T))
     have hTy : ‖T y‖ ≤ ‖T‖ := by
@@ -253,7 +252,7 @@ theorem opNorm_le_of_quadratic_sphere_net {E : Type*} [NormedAddCommGroup E] [In
           |inner ℝ (T y) y + (inner ℝ (T u) u - inner ℝ (T y) y)| := by congr 1; ring
       _ ≤ |inner ℝ (T y) y| + |inner ℝ (T u) u - inner ℝ (T y) y| := abs_add_le _ _
       _ ≤ C + 2 * ε * ‖T‖ := add_le_add (hbound y hy) hd
-  apply (le_div_iff₀ (by linarith : 0 < 1 - 2 * ε)).2
+  apply (le_div_iff₀ h1m2ε).2
   nlinarith
 
 end Cslib.ForMathlib.ContinuousLinearMap

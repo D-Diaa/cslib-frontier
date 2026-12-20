@@ -29,8 +29,6 @@ step is independent of the matrix's distribution and its entry representation.
 
 public section
 
-open Finset
-
 namespace Cslib.Probability.PMF
 
 /-- If every quadratic form on the unit ball has tail probability at most `b` at threshold `t`,
