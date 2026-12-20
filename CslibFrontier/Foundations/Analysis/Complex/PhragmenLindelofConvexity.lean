@@ -309,7 +309,8 @@ private lemma strip_cos_barrier_ge {a b : ℝ} (hab : a < b)
     have hsq2 : (1 : ℝ) < Real.sqrt 2 := (Real.lt_sqrt (by norm_num)).mpr (by norm_num)
     linarith [Real.cos_pi_div_four]
   have hcosh_lb : Real.exp (κ * |s.im|) / 2 ≤ Real.cosh (κ * s.im) := by
-    simpa [abs_mul, abs_of_pos hκ] using Real.exp_abs_div_two_le_cosh (κ * s.im)
+    simpa [abs_mul, abs_of_pos hκ] using
+      Cslib.ForMathlib.Real.exp_abs_div_two_le_cosh (κ * s.im)
   nlinarith [Real.exp_pos (κ * |s.im|)]
 
 private lemma stripBoundary_half (α₀ : ℝ) {q₀ L : ℝ} (hq : 0 < q₀) (hL : 0 < L) :

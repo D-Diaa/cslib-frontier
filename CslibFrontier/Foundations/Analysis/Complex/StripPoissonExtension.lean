@@ -79,7 +79,8 @@ private lemma neg_one_lt_cos_pi_mul {x : ℝ} (hx0 : 0 < x) (hx1 : x < 1) :
 
 private lemma exp_pi_abs_div_two_le_cosh (y : ℝ) :
     Real.exp (π * |y|) / 2 ≤ Real.cosh (π * y) := by
-  simpa [abs_mul, abs_of_pos Real.pi_pos] using Real.exp_abs_div_two_le_cosh (π * y)
+  simpa [abs_mul, abs_of_pos Real.pi_pos] using
+    Cslib.ForMathlib.Real.exp_abs_div_two_le_cosh (π * y)
 
 private lemma cosh_sub_cos_ge {x : ℝ} (hx0 : 0 < x) (hx1 : x < 1) (y : ℝ) :
     ((1 - Real.cos (π * x)) / 4) * Real.exp (π * |y|) ≤

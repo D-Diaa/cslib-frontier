@@ -20,7 +20,7 @@ power series term by term.
 
 * `Real.sinh_le_mul_exp_half_sq`: `sinh x ≤ x · exp (x² / 2)` for `x ≥ 0`.
 * `Real.cosh_add_mul_sinh_le_exp`: `cosh s + m · sinh s ≤ exp (m s + s² / 2)` for `m, s ≥ 0`.
-* `Real.exp_abs_div_two_le_cosh`: `exp |x| / 2 ≤ cosh x`.
+* `Cslib.ForMathlib.Real.exp_abs_div_two_le_cosh`: `exp |x| / 2 ≤ cosh x`.
 * `Cslib.ForMathlib.Real.tanh_nonneg_iff`: `0 ≤ tanh x ↔ 0 ≤ x`.
 * `Real.sinh_le_mul_cosh`, `Cslib.ForMathlib.Real.tanh_le_self`: `sinh x ≤ x · cosh x` and
   `tanh x ≤ x` for `x ≥ 0`.
@@ -87,6 +87,11 @@ theorem tanh_le_self {x : ℝ} (hx : 0 ≤ x) : tanh x ≤ x := by
   rw [tanh_eq_sinh_div_cosh, div_le_iff₀ (cosh_pos x)]
   exact sinh_le_mul_cosh hx
 
+/-- `exp |x| / 2 ≤ cosh x` for every `x : ℝ`. -/
+theorem exp_abs_div_two_le_cosh (x : ℝ) : exp |x| / 2 ≤ cosh x := by
+  rw [← cosh_abs, cosh_eq]
+  linarith [exp_pos (-|x|)]
+
 end Cslib.ForMathlib.Real
 
 namespace Real
@@ -101,10 +106,5 @@ theorem tanh_half_eq_exp_sub_one_div (x : ℝ) : tanh (x / 2) = (exp x - 1) / (e
 theorem tanh_half_le_exp_sub_one {x : ℝ} (hx : 0 ≤ x) : tanh (x / 2) ≤ exp x - 1 := by
   rw [tanh_half_eq_exp_sub_one_div]
   exact div_le_self (by linarith [one_le_exp hx]) (by linarith [exp_pos x])
-
-/-- `exp |x| / 2 ≤ cosh x` for every `x : ℝ`. -/
-theorem exp_abs_div_two_le_cosh (x : ℝ) : exp |x| / 2 ≤ cosh x := by
-  rw [← cosh_abs, cosh_eq]
-  linarith [exp_pos (-|x|)]
 
 end Real
