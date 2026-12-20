@@ -16,12 +16,8 @@ import CslibFrontier.Foundations.NumberTheory.DeLaValleePoussinPNT.EulerMaclauri
 import CslibFrontier.Foundations.NumberTheory.DirichletL.StripBounds
 import CslibFrontier.Foundations.NumberTheory.DirichletL.ZeroFreeRegion
 import CslibFrontier.Foundations.NumberTheory.PolyaVinogradov
-import Mathlib.Analysis.Calculus.Deriv.ZPow
-import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Analysis.Complex.Liouville
 import Mathlib.Analysis.Complex.TaylorSeries
 import Mathlib.NumberTheory.LSeries.Nonvanishing
-import Mathlib.NumberTheory.LSeries.Positivity
 
 /-!
 # Effective Landau Lower Bound for `L(1, χ)` and the Landau–Page Corollary
@@ -176,7 +172,7 @@ private lemma norm_landauG_le_sphere (hχ : χ ≠ 1) {z : ℂ} (hz : z ∈ sphe
   have hζ₁ : ‖LFunctionTrivChar₁ 1 z‖ ≤ 21 := by
     have h := norm_LFunctionTrivChar₁_le_of_re_pos 1 (by linarith : 0 < z.re)
     have hdiv : ‖z‖ / z.re ≤ 7 := (div_le_iff₀ (by linarith)).mpr (by linarith)
-    push_cast at h
+    rw [Nat.cast_one, one_mul] at h
     nlinarith [norm_nonneg (z - 1)]
   have hsN : 1 ≤ Real.sqrt N := Real.one_le_sqrt.mpr (by linarith)
   have hsq : Real.sqrt N * Real.sqrt N = N := Real.mul_self_sqrt (by linarith)
