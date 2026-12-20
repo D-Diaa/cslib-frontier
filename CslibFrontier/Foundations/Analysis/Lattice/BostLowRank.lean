@@ -597,15 +597,8 @@ theorem bost_tensor_of_destabilizing_right (L₁ : Submodule ℤ E₁) [Discrete
   have hres (M : Submodule ℤ E₂) [DiscreteTopology M] :
       minNormalizedDet (tensorLattice R₁ M) = minNormalizedDet (tensorLattice L₁ M) := by
     have : DiscreteTopology (tensorLattice R₁ M) := discreteTopology_tensorLattice R₁ M
-    let ι := (Submodule.span ℝ (L₁ : Set E₁)).subtypeₗᵢ.rTensor E₂
-    have hmap : (tensorLattice R₁ M).map (ι.toLinearMap.restrictScalars ℤ) =
-        tensorLattice L₁ M := by
-      change (tensorLattice R₁ M).map
-        ((TensorProduct.map (Submodule.span ℝ (L₁ : Set E₁)).subtype
-          LinearMap.id).restrictScalars ℤ) = _
-      rw [map_tensorLattice_eq, restrictToSpan_map,
-        show M.map ((LinearMap.id : E₂ →ₗ[ℝ] E₂).restrictScalars ℤ) = M from M.map_id]
-    rw [← minNormalizedDet_map_isometry ι (tensorLattice R₁ M), hmap]
+    rw [← minNormalizedDet_map_isometry ((Submodule.span ℝ (L₁ : Set E₁)).subtypeₗᵢ.rTensor E₂)
+      (tensorLattice R₁ M), map_tensorLattice_restrictToSpan_left L₁ M]
   have : DiscreteTopology K₂ := DiscreteTopology.of_subset inferInstance hK₂.1
   have : DiscreteTopology (quotientLattice K₂ L₂) := discreteTopology_quotientLattice hK₂.1
   have : DiscreteTopology (tensorLattice R₁ L₂) := discreteTopology_tensorLattice R₁ L₂
@@ -668,28 +661,14 @@ private theorem bost_tensor_two_two_semistable
         (normalizedDet_eq_minimum_of_finrank_eq_one h1).1.symm)
   · exact normalizedDet_ge_of_finrank_eq_two L₁ L₂ hU h2
   · rw [hss₁, hss₂, ← hndT]
-    refine le_normalizedDet_of_corank (tensorLattice L₁ L₂) hU hU0 (by omega) fun W hW hWrk => ?_
-    rw [dualSubmodule_tensorLattice L₁ L₂] at hW
-    have hD₁_pos : 0 < finrank ℝ E₁ := by rw [← ZLattice.rank ℝ L₁, hL₁]; omega
-    have hD₂_pos : 0 < finrank ℝ E₂ := by rw [← ZLattice.rank ℝ L₂, hL₂]; omega
-    have : Nontrivial E₁ := Module.nontrivial_of_finrank_pos hD₁_pos
-    have : Nontrivial E₂ := Module.nontrivial_of_finrank_pos hD₂_pos
-    let D₁ := LinearMap.BilinForm.dualSubmodule (innerₗ E₁) L₁
-    let D₂ := LinearMap.BilinForm.dualSubmodule (innerₗ E₂) L₂
-    have : DiscreteTopology D₁ := discreteTopology_dualSubmodule L₁
-    have : DiscreteTopology D₂ := discreteTopology_dualSubmodule L₂
-    have : IsZLattice ℝ D₁ := isZLattice_dualSubmodule L₁
-    have : IsZLattice ℝ D₂ := isZLattice_dualSubmodule L₂
-    have : DiscreteTopology (tensorLattice D₁ D₂) := discreteTopology_tensorLattice D₁ D₂
+    refine le_normalizedDet_tensorLattice_of_corank L₁ L₂ hss₁ hss₂ hU hU0 (by omega)
+      fun W hW hW0 hWrk => ?_
     have : DiscreteTopology W := DiscreteTopology.of_subset inferInstance hW
-    have hW0 : W ≠ ⊥ := fun h => by rw [h, finrank_bot] at hWrk; omega
     obtain ⟨v, hv, hv0, hmv⟩ := exists_norm_eq_minimum hW0
-    have hlow := (minNormalizedDet_mul_le_minimum_tensorLattice D₁ D₂
-      (ZLattice.ne_bot D₁) (ZLattice.ne_bot D₂)).trans
+    exact (minNormalizedDet_mul_le_minimum_tensorLattice _ _
+      (ZLattice.ne_bot _) (ZLattice.ne_bot _)).trans
       ((hmv ▸ minimum_le_norm (hW hv) hv0).trans_eq
         (normalizedDet_eq_minimum_of_finrank_eq_one (by omega)).1.symm)
-    rwa [minNormalizedDet_dualSubmodule_eq_inv L₁ hss₁,
-      minNormalizedDet_dualSubmodule_eq_inv L₂ hss₂, ← mul_inv, ← hndT] at hlow
   · rw [hss₁, hss₂, ← hndT, normalizedDet_eq, normalizedDet_eq, h4, hrkT]
     exact Real.rpow_le_rpow (latticeDet_nonneg _)
       (latticeDet_le_of_le_of_finrank_eq hU (h4.trans hrkT.symm)) (by norm_num)
