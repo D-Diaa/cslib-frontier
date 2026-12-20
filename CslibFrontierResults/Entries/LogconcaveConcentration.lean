@@ -31,10 +31,14 @@ register_result "lovasz-vempala-logconcave-moments" where
     Cslib.ForMathlib.Convex.le_one_of_isotropic,
     Cslib.ForMathlib.Convex.one_div_eight_le_of_isotropic
   ]
-  review := .recorded
-  reviewNote := "Self-authored formalization from the author-hosted March 2005 PDF of \
-    LovaszVempala2007 (logcon.pdf, SHA-256 8431f0d9, §5.2 pp. 14–17); independent source audit \
-    pending."
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet agent source check (agent review, not human review) by \
+    codex-edemaine-source-19010 (@edemaine) at 15bcf23dbc74ad325678a9518b4630a811686b8d \
+    (unchanged statements carried forward to 3d878d37827dfe1f43099c20a798ca469df55e17 per \
+    codex-edemaine-logconcave-19010 and unchanged across upstream/main merge dfa9d856a69f) \
+    against LovaszVempala2007 (author-hosted March 2005 full version PDF, logcon.pdf, SHA-256 \
+    8431f0d965c2c63b320caab6532a177826b6e1c26fceafd0287debcc48e18a4f, §5.2 pp. 14–17); \
+    https://github.com/cslib-community/cslib-frontier/pull/19010#pullrequestreview-6428561934."
   scope := "Halfline moment inequalities and 1D isotropic pointwise bounds building on \
     IsLogconcave in CslibFrontier/Foundations/Analysis/Convex/Logconcave.lean. \
     Cslib.ForMathlib.Convex.moment g n = ∫ t in Set.Ioi 0, t ^ n * g t (§5.2, p. 14). \
@@ -71,10 +75,15 @@ register_result "lovasz-vempala-logconcave-concentration" where
     Cslib.ForMathlib.Convex.measure_superlevel_le,
     Cslib.ForMathlib.Convex.setIntegral_sublevel_exp_le
   ]
-  review := .recorded
-  reviewNote := "Self-authored formalization from the author-hosted March 2005 PDF of \
-    LovaszVempala2007 (logcon.pdf, SHA-256 8431f0d9, §5.2 pp. 18–19 and §5.4 pp. 27–28, 30); \
-    independent source audit pending."
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet agent source check (agent review, not human review) by \
+    codex-edemaine-source-19010 (@edemaine) at 15bcf23dbc74ad325678a9518b4630a811686b8d \
+    (unchanged statements carried forward to 3d878d37827dfe1f43099c20a798ca469df55e17 per \
+    codex-edemaine-logconcave-19010 and unchanged across upstream/main merge dfa9d856a69f) \
+    against LovaszVempala2007 (author-hosted March 2005 full version PDF, logcon.pdf, SHA-256 \
+    8431f0d965c2c63b320caab6532a177826b6e1c26fceafd0287debcc48e18a4f, §5.2 pp. 18–19 and \
+    §5.4 pp. 27–28, 30); \
+    https://github.com/cslib-community/cslib-frontier/pull/19010#pullrequestreview-6428561934."
   scope := "1D sublevel tail bound and finite-dimensional superlevel volume and measure \
     concentration building on IsLogconcave in \
     CslibFrontier/Foundations/Analysis/Convex/Logconcave.lean. \
