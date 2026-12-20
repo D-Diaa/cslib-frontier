@@ -8,7 +8,6 @@ Authors: Preston Walker, PrimeNumberTheoremAnd contributors, Abdulrahman Diaa
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
-import CslibFrontier.Foundations.Analysis.Complex.StripPoissonExtension
 import CslibFrontier.Foundations.Analysis.Complex.PhragmenLindelofConvexity
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Gamma.RademacherBounds
 import CslibFrontier.Foundations.NumberTheory.RiemannZetaConvexity
@@ -16,26 +15,6 @@ import CslibFrontier.Foundations.NumberTheory.RiemannZetaConvexity
 /-!
 # Collected results: Rademacher strip convexity, Gamma ratios, and Riemann zeta convexity bounds
 -/
-
-register_result "strip-poisson-extension" where
-  title := "Harmonic-holomorphic strip extension via the Poisson kernel"
-  topic := "complex analysis"
-  sources := [
-    { paper := Rademacher1959,
-      theorem := "§2, eqs. (2.4)–(2.7) (Poisson integral Dirichlet extension on the unit strip)",
-      locator := "Math. Z. 72 (1959), pp. 192–194 (PDF pp. 2–4)" }
-  ]
-  theorems := [
-    Cslib.ForMathlib.Complex.exists_strip_harmonic_holomorphic_extension
-  ]
-  review := .recorded
-  reviewNote := "Locators inspected visually against the GDZ PDF (14 pp., SHA-256 \
-    4a665740901fa6534818e9428d5dc54748f95910969e9074a099bee1eb7ecad6, PDF pp. 2–4 = printed \
-    pp. 192–194); awaits outside-authoring-fleet review."
-  scope := "Constructs a continuous function h : ℂ → ℂ holomorphic on {0 < z.re ∧ z.re < 1} \
-    whose real part equals f(t) on Re z = 0, vanishes on Re z = 1, and satisfies \
-    |(h z).re| ≤ K * (1 + Real.log (1 + |z.im|)) on 0 ≤ z.re ≤ 1, assuming continuous bounded \
-    derivative f' and |f t| ≤ C * (1 + Real.log (1 + |t|))."
 
 register_result "phragmen-lindelof-convexity" where
   title := "Rademacher's Phragmen-Lindelof convexity theorem on vertical strips"
@@ -59,7 +38,11 @@ register_result "phragmen-lindelof-convexity" where
     |Q+a+it|^γ, |φ(b+it)| = |Q+b+it|^δ, |Q+s|^L(σ) ≤ |φ(s)|, and logarithmic exponent growth), \
     Theorem 2 (β ≤ α convexity bound for shifted power boundary bounds under Mathlib's \
     c < π / (b - a) double-exponential growth or quadratic-exponential growth), and Theorem 2a \
-    (α < β with explicit factor M_Q^2 = (((Q + b) / (Q + a)) ^ (β - α)) ^ 2)."
+    (α < β with explicit factor \
+    M_Q^2 = (max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)) ^ 2, eq. (4.3)). \
+    Uses the one-sided zero-right-boundary helper `exists_strip_harmonic_holomorphic_extension` \
+    in StripPoissonExtension.lean (eqs. (2.4)–(2.7) and (2.51)–(2.53) specialized to zero on \
+    Re z = 1 under continuous bounded derivative and logarithmic vertical growth on Re z = 0)."
 
 register_result "gamma-ratio-rademacher-bounds" where
   title := "Rademacher's Gamma-ratio bounds on vertical strips"

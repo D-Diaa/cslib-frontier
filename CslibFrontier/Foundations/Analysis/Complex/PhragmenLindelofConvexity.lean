@@ -49,8 +49,8 @@ powers `‖Q + s‖ ^ α` ([Rademacher1959], §§2–4, pp. 192–197):
 * `Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_of_quadratic_exp_growth`:
   quadratic-exponential growth wrapper for Theorem 2.
 * `Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_lt`: Theorem 2a of
-  [Rademacher1959] (§4, eqs. (4.1)–(4.7)) when `α < β`, with explicit constant factor
-  `(((Q + b) / (Q + a)) ^ (β - α)) ^ 2`.
+  [Rademacher1959] (§4, pp. 196–197, eqs. (4.1)–(4.7)) when `α < β`, with explicit constant
+  factor `M_Q ^ 2 = (max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)) ^ 2`.
 * `Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_lt_of_quadratic_exp_growth`:
   quadratic-exponential growth wrapper for Theorem 2a.
 
@@ -874,108 +874,95 @@ public theorem norm_le_on_closed_strip_of_convex_rpow_of_quadratic_exp_growth {E
   norm_le_on_closed_strip_of_convex_rpow hab hQ hβα hA hB hhol
     (isBigO_exp_exp_of_quadratic_exp_growth hab hgrowth) hleft hright
 
-private lemma norm_add_reflect_neg_rpow_le {a b Q e : ℝ} (hab : a < b) (hQ : 0 < Q + a)
-    (he : 0 ≤ e) {z : ℂ} (hza : a ≤ z.re) (hzb : z.re ≤ b) :
-    ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ^ (-e) ≤
-      ((Q + b) / (Q + a)) ^ e * ‖(Q : ℂ) + z‖ ^ (-e) := by
+private lemma norm_add_reflect_le_ratio {a b Q : ℝ} (hab : a < b) (hQ : 0 < Q + a)
+    {z : ℂ} (hza : a ≤ z.re) (hzb : z.re ≤ b) :
+    ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ≤ ((Q + b) / (Q + a)) * ‖(Q : ℂ) + z‖ := by
   have hQb : 0 < Q + b := by linarith
   have hQz : 0 ≤ Q + z.re := by linarith
-  have hQr : 0 ≤ Q + (a + b - z.re) := by linarith
   have hM : 1 ≤ (Q + b) / (Q + a) := (one_le_div hQ).mpr (by linarith)
-  have hnr : ‖(Q : ℂ) + z‖ ≤ ((Q + b) / (Q + a)) * ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ := by
-    have hsq : ‖(Q : ℂ) + z‖ ^ 2 ≤
-        (((Q + b) / (Q + a)) * ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖) ^ 2 := by
-      rw [mul_pow, ← Complex.normSq_eq_norm_sq, ← Complex.normSq_eq_norm_sq]
-      simp only [Complex.normSq_apply, Complex.add_re, Complex.ofReal_re, Complex.sub_re,
-        Complex.add_im, Complex.ofReal_im, Complex.sub_im, zero_add, zero_sub]
-      have hre_sq : (Q + z.re) ^ 2 ≤ ((Q + b) / (Q + a)) ^ 2 * (Q + (a + b - z.re)) ^ 2 := by
-        rw [← mul_pow]
-        exact sq_le_sq' (by linarith [mul_nonneg (div_nonneg hQb.le hQ.le) hQr]) (by
-          calc Q + z.re ≤ Q + b := by linarith
-            _ = ((Q + b) / (Q + a)) * (Q + a) := by field_simp [hQ.ne']
-            _ ≤ ((Q + b) / (Q + a)) * (Q + (a + b - z.re)) :=
-                mul_le_mul_of_nonneg_left (by linarith) (by positivity))
-      have him_sq : z.im * z.im ≤ ((Q + b) / (Q + a)) ^ 2 * (-z.im * -z.im) := by
-        rw [neg_mul_neg]; exact le_mul_of_one_le_left (mul_self_nonneg _) (one_le_pow₀ hM)
-      linarith
-    exact le_of_sq_le_sq hsq (by positivity)
-  have hpos_r := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ (s := ((a + b : ℝ) : ℂ) - z)
-    (by rw [Complex.sub_re, Complex.ofReal_re]; linarith)
-    (by rw [Complex.sub_re, Complex.ofReal_re]; linarith)).1
-  have hpos_z := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hza hzb).1
-  rw [Real.rpow_neg hpos_r.le, Real.rpow_neg hpos_z.le]
-  have h1 : ‖(Q : ℂ) + z‖ ^ e ≤
-      ((Q + b) / (Q + a)) ^ e * ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ^ e := by
-    simpa [Real.mul_rpow (div_nonneg hQb.le hQ.le) (norm_nonneg _)] using
-      Real.rpow_le_rpow hpos_z.le hnr he
-  rw [inv_eq_one_div, inv_eq_one_div, mul_one_div,
-    div_le_div_iff₀ (Real.rpow_pos_of_pos hpos_r _) (Real.rpow_pos_of_pos hpos_z _)]
-  simpa [one_mul] using h1
+  have hsq : ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ^ 2 ≤
+      (((Q + b) / (Q + a)) * ‖(Q : ℂ) + z‖) ^ 2 := by
+    rw [mul_pow, ← Complex.normSq_eq_norm_sq, ← Complex.normSq_eq_norm_sq]
+    simp only [Complex.normSq_apply, Complex.add_re, Complex.ofReal_re, Complex.sub_re,
+      Complex.add_im, Complex.ofReal_im, Complex.sub_im, zero_add, zero_sub]
+    have hre_sq : (Q + (a + b - z.re)) ^ 2 ≤ ((Q + b) / (Q + a)) ^ 2 * (Q + z.re) ^ 2 := by
+      rw [← mul_pow]
+      exact sq_le_sq' (by linarith [mul_nonneg (div_nonneg hQb.le hQ.le) hQz]) (by
+        calc Q + (a + b - z.re) ≤ Q + b := by linarith
+          _ = ((Q + b) / (Q + a)) * (Q + a) := by field_simp [hQ.ne']
+          _ ≤ ((Q + b) / (Q + a)) * (Q + z.re) :=
+              mul_le_mul_of_nonneg_left (by linarith) (by positivity))
+    have him_sq : (-z.im) * (-z.im) ≤ ((Q + b) / (Q + a)) ^ 2 * (z.im * z.im) := by
+      rw [neg_mul_neg]; exact le_mul_of_one_le_left (mul_self_nonneg _) (one_le_pow₀ hM)
+    linarith
+  exact le_of_sq_le_sq hsq (by positivity)
 
-private lemma diffContOnCl_cpow_smul_reflect {E : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E]
-    {a b Q β : ℝ} (hab : a < b) (hQ : 0 < Q + a) {f : ℂ → E}
-    (hhol : DiffContOnCl ℂ f {s : ℂ | a < s.re ∧ s.re < b}) :
-    DiffContOnCl ℂ (fun z => (((Q : ℂ) + (((a + b : ℝ) : ℂ) - z)) ^ (-β : ℂ)) •
-        f (((a + b : ℝ) : ℂ) - z)) {s : ℂ | a < s.re ∧ s.re < b} := by
-  have hc := diffContOnCl_add_cpow_const (-β : ℂ) hab hQ
-  have hh_dc : DiffContOnCl ℂ (fun z => ((Q : ℂ) + z) ^ (-β : ℂ) • f z)
-      {z : ℂ | a < z.re ∧ z.re < b} :=
-    ⟨fun z hz => (hc.differentiableOn z hz).smul (hhol.differentiableOn z hz),
-     fun z hz => (hc.continuousOn z hz).smul (hhol.continuousOn z hz)⟩
-  exact hh_dc.comp
-    ⟨fun _ _ => (differentiableAt_const _ |>.sub differentiableAt_id).differentiableWithinAt,
-      (continuous_const.sub continuous_id).continuousOn⟩
-    (fun _ hz => ⟨by simp; linarith [hz.2], by simp; linarith [hz.1]⟩)
+private lemma norm_add_reflect_div_rpow_le {a b Q α β e : ℝ} (hab : a < b) (hQ : 0 < Q + a)
+    (hαe : α ≤ e) (heβ : e ≤ β) {z : ℂ} (hza : a ≤ z.re) (hzb : z.re ≤ b) :
+    (‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ / ‖(Q : ℂ) + z‖) ^ e ≤
+      max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β) := by
+  have hQb : 0 < Q + b := by linarith
+  let refl : ℂ → ℂ := fun w => ((a + b : ℝ) : ℂ) - w
+  have hrz_a : a ≤ (refl z).re := by simp [refl]; linarith
+  have hrz_b : (refl z).re ≤ b := by simp [refl]; linarith
+  have hnz_pos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hza hzb).1
+  have hnr_pos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hrz_a hrz_b).1
+  have h_le : ‖(Q : ℂ) + refl z‖ / ‖(Q : ℂ) + z‖ ≤ (Q + b) / (Q + a) :=
+    (div_le_iff₀ hnz_pos).mpr (norm_add_reflect_le_ratio hab hQ hza hzb)
+  have h_sym := norm_add_reflect_le_ratio hab hQ hrz_a hrz_b
+  simp only [refl, sub_sub_cancel] at h_sym
+  have h_lo : (Q + a) / (Q + b) ≤ ‖(Q : ℂ) + refl z‖ / ‖(Q : ℂ) + z‖ := by
+    rw [div_le_div_iff₀ hQb hnz_pos]
+    have hmul := mul_le_mul_of_nonneg_left h_sym hQ.le
+    have h_eq : (Q + a) * (((Q + b) / (Q + a)) * ‖(Q : ℂ) + refl z‖) =
+        (Q + b) * ‖(Q : ℂ) + refl z‖ := by field_simp [hQ.ne']
+    linarith
+  have hu_pos : 0 < ‖(Q : ℂ) + refl z‖ / ‖(Q : ℂ) + z‖ := div_pos hnr_pos hnz_pos
+  rcases le_or_gt 0 e with he0 | he0
+  · exact ((Real.rpow_le_rpow hu_pos.le h_le he0).trans (Real.rpow_le_rpow_of_exponent_le
+      ((one_le_div hQ).mpr (by linarith)) heβ)).trans (le_max_right _ _)
+  · exact ((Real.rpow_le_rpow_of_nonpos (div_pos hQ hQb) h_lo he0.le).trans
+      (Real.rpow_le_rpow_of_exponent_ge (div_pos hQ hQb) ((div_le_one hQb).mpr (by linarith))
+        hαe)).trans (le_max_left _ _)
 
-private lemma isBigO_cpow_smul_reflect {E : Type*} [NormedAddCommGroup E] [NormedSpace ℂ E]
-    {a b Q β c D : ℝ} (hab : a < b) (hQ : 0 < Q + a) (hc : c < π / (b - a)) {f : ℂ → E}
+private lemma norm_add_reflect_rpow_le {a b Q α β e : ℝ} (hab : a < b) (hQ : 0 < Q + a)
+    (hαe : α ≤ e) (heβ : e ≤ β) {z : ℂ} (hza : a ≤ z.re) (hzb : z.re ≤ b) :
+    ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ^ e ≤
+      max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β) * ‖(Q : ℂ) + z‖ ^ e := by
+  have hnz := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hza hzb).1
+  have hnr := lt_of_lt_of_le hQ (norm_add_ofReal_bounds (s := ((a + b : ℝ) : ℂ) - z) hab hQ
+    (by simp; linarith) (by simp; linarith)).1
+  have hdiv : ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ^ e =
+      (‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ / ‖(Q : ℂ) + z‖) ^ e * ‖(Q : ℂ) + z‖ ^ e := by
+    rw [Real.div_rpow hnr.le hnz.le, div_mul_cancel₀ _ (Real.rpow_pos_of_pos hnz e).ne']
+  rw [hdiv]
+  exact mul_le_mul_of_nonneg_right
+    (norm_add_reflect_div_rpow_le hab hQ hαe heβ hza hzb) (Real.rpow_nonneg hnz.le _)
+
+private lemma isBigO_reflect_exp_exp {E : Type*} [NormedAddCommGroup E]
+    {a b c D : ℝ} {f : ℂ → E}
     (hfO : f =O[comap (_root_.abs ∘ Complex.im) atTop ⊓ 𝓟 {s : ℂ | a < s.re ∧ s.re < b}]
       fun z => Real.exp (D * Real.exp (c * |z.im|))) :
-    ∃ c' < π / (b - a), ∃ D',
-      (fun z => (((Q : ℂ) + (((a + b : ℝ) : ℂ) - z)) ^ (-β : ℂ)) • f (((a + b : ℝ) : ℂ) - z))
-        =O[comap (_root_.abs ∘ Complex.im) atTop ⊓ 𝓟 {s : ℂ | a < s.re ∧ s.re < b}]
-          fun z => Real.exp (D' * Real.exp (c' * |z.im|)) := by
-  obtain ⟨c', hc', D', hhO'⟩ := isBigO_exp_exp_mul_log_growth (C₀ := 0) hab hc
-    (by positivity : 0 ≤ |β| * (max |Real.log (Q + a)| |Real.log (Q + b + 1)| + 1)) hfO
-    (fun z hza hzb => by simpa only [← Complex.ofReal_neg, abs_neg, add_zero] using
-      norm_add_cpow_exp_log_bound (-β) hab hQ hza hzb)
-    fun z => norm_smul_le (((Q : ℂ) + z) ^ (-β : ℂ)) (f z)
+    (fun z => f (((a + b : ℝ) : ℂ) - z))
+      =O[comap (_root_.abs ∘ Complex.im) atTop ⊓ 𝓟 {s : ℂ | a < s.re ∧ s.re < b}]
+        fun z => Real.exp (D * Real.exp (c * |z.im|)) := by
   have hrefl_ten : Tendsto (fun z : ℂ => ((a + b : ℝ) : ℂ) - z)
       (comap (_root_.abs ∘ Complex.im) atTop ⊓ 𝓟 {z : ℂ | a < z.re ∧ z.re < b})
       (comap (_root_.abs ∘ Complex.im) atTop ⊓ 𝓟 {z : ℂ | a < z.re ∧ z.re < b}) := by
     refine Tendsto.inf (tendsto_comap_iff.mpr ?_) (tendsto_principal_principal.mpr
       fun z hz => ⟨by simp; linarith [hz.2], by simp; linarith [hz.1]⟩)
     rw [show (_root_.abs ∘ Complex.im) ∘ (fun z : ℂ => ((a + b : ℝ) : ℂ) - z) =
-      (_root_.abs ∘ Complex.im) by ext z; simp]; exact tendsto_comap
-  exact ⟨c', hc', D', by simpa only [Function.comp_def, Complex.sub_im, Complex.ofReal_im,
-    zero_sub, abs_neg] using hhO'.comp_tendsto hrefl_ten⟩
+      (_root_.abs ∘ Complex.im) by ext z; simp]
+    exact tendsto_comap
+  simpa only [Function.comp_def, Complex.sub_im, Complex.ofReal_im, zero_sub, abs_neg] using
+    hfO.comp_tendsto hrefl_ten
 
-private lemma rpow_reflect_bound_step {a b Q α β A : ℝ} {s : ℂ} (hab : a < b) (hQ : 0 < Q + a)
-    (hαβ : α < β) (hA : 0 ≤ A) (hsa : a ≤ s.re) (hsb : s.re ≤ b) :
-    (A * ((Q + b) / (Q + a)) ^ (β - α)) ^ ((b - s.re) / (b - a)) *
-        ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - s)‖ ^ ((α - β) * ((b - s.re) / (b - a))) ≤
-      (((Q + b) / (Q + a)) ^ (β - α)) ^ 2 * A ^ ((b - s.re) / (b - a)) *
-        ‖(Q : ℂ) + s‖ ^ ((α - β) * ((b - s.re) / (b - a))) := by
-  let M_Q := ((Q + b) / (Q + a)) ^ (β - α)
-  have hM_nn : 0 ≤ M_Q := Real.rpow_nonneg (div_nonneg (by linarith) hQ.le) _
-  have hθa_le : (b - s.re) / (b - a) ≤ 1 := (div_le_one (sub_pos.mpr hab)).mpr (by linarith)
-  have hMQ_pow := (Real.mul_rpow hA hM_nn).symm ▸ mul_le_mul_of_nonneg_left
-    (Real.rpow_le_self_of_one_le (Real.one_le_rpow ((one_le_div hQ).mpr (by linarith))
-      (sub_pos.mpr hαβ).le) hθa_le) (Real.rpow_nonneg hA _)
-  have hnr := (norm_add_reflect_neg_rpow_le (z := s) hab hQ (mul_nonneg (sub_pos.mpr hαβ).le
-    (div_nonneg (sub_nonneg.mpr hsb) (sub_pos.mpr hab).le)) hsa hsb).trans
-    (mul_le_mul_of_nonneg_right (Real.rpow_le_rpow_of_exponent_le ((one_le_div hQ).mpr
-      (by linarith : Q + a ≤ Q + b)) (mul_le_of_le_one_right (sub_pos.mpr hαβ).le hθa_le))
-      (Real.rpow_nonneg (lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hsa hsb).1).le _))
-  rw [show (α - β) * ((b - s.re) / (b - a)) = -((β - α) * ((b - s.re) / (b - a))) by ring]
-  exact (mul_le_mul hMQ_pow hnr (Real.rpow_nonneg (norm_nonneg _) _)
-    (mul_nonneg (Real.rpow_nonneg hA _) hM_nn)).trans_eq (by ring)
+/-- **Rademacher Strip Convexity (Increasing Exponents)** ([Rademacher1959], Theorem 2a,
+pp. 196–197, eqs. (4.1)–(4.7)).
 
-/-- **Rademacher Strip Convexity (Increasing Exponents)** ([Rademacher1959], Theorem 2a, p. 197,
-eqs. (4.1)–(4.7)).
-
-When `α < β`, the convexity interpolation still holds across the strip up to the explicit constant
-factor `(((Q + b) / (Q + a)) ^ (β - α)) ^ 2`. -/
+When `α < β`, the convexity interpolation still holds across the strip up to the explicit factor
+`M_Q ^ 2 = (max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)) ^ 2` (equivalently
+`(max (r ^ (-α)) (r ^ β)) ^ 2` where `r = (Q + b) / (Q + a)`). -/
 public theorem norm_le_on_closed_strip_of_convex_rpow_lt {E : Type*}
     [NormedAddCommGroup E] [NormedSpace ℂ E]
     {a b Q α β A B : ℝ} (hab : a < b) (hQ : 0 < Q + a) (hαβ : α < β) (hA : 0 ≤ A) (hB : 0 ≤ B)
@@ -986,68 +973,63 @@ public theorem norm_le_on_closed_strip_of_convex_rpow_lt {E : Type*}
     (hleft : ∀ s : ℂ, s.re = a → ‖f s‖ ≤ A * ‖(Q : ℂ) + s‖ ^ α)
     (hright : ∀ s : ℂ, s.re = b → ‖f s‖ ≤ B * ‖(Q : ℂ) + s‖ ^ β) :
     ∀ s : ℂ, a ≤ s.re → s.re ≤ b →
-      ‖f s‖ ≤ (((Q + b) / (Q + a)) ^ (β - α)) ^ 2 *
+      ‖f s‖ ≤ (max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)) ^ 2 *
         A ^ ((b - s.re) / (b - a)) * B ^ ((s.re - a) / (b - a)) *
         ‖(Q : ℂ) + s‖ ^ (α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a))) := by
-  let M_Q := ((Q + b) / (Q + a)) ^ (β - α)
+  let M_Q := max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)
   let refl : ℂ → ℂ := fun z => ((a + b : ℝ) : ℂ) - z
-  let g : ℂ → E := fun z => (((Q : ℂ) + refl z) ^ (-β : ℂ)) • f (refl z)
+  let g : ℂ → E := fun z => f (refl z)
+  have hM_pos : 0 < M_Q :=
+    lt_of_lt_of_le (Real.rpow_pos_of_pos (div_pos (by linarith) hQ) β) (le_max_right _ _)
+  have hg_dc : DiffContOnCl ℂ g {s : ℂ | a < s.re ∧ s.re < b} := hhol.comp
+    ⟨fun _ _ => (differentiableAt_const _ |>.sub differentiableAt_id).differentiableWithinAt,
+      (continuous_const.sub continuous_id).continuousOn⟩
+    (fun _ hz => ⟨by simp [refl]; linarith [hz.2], by simp [refl]; linarith [hz.1]⟩)
   obtain ⟨c, hc, D, hfO⟩ := hgrowth
-  have hg_left : ∀ z : ℂ, z.re = a → ‖g z‖ ≤ B * ‖(Q : ℂ) + z‖ ^ (0 : ℝ) := fun z hz => by
-    have hrz : (refl z).re = b := by simp [refl, hz]
-    have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ (hrz ▸ hab.le) hrz.le).1
-    rw [show g z = ((Q : ℂ) + refl z) ^ (-β : ℂ) • f (refl z) from rfl, norm_smul,
-      ← Complex.ofReal_neg, Complex.norm_cpow_real, Real.rpow_neg hpos.le, Real.rpow_zero, mul_one]
-    exact (mul_le_mul_of_nonneg_left (hright (refl z) hrz) (by positivity)).trans_eq (by
-      field_simp [(Real.rpow_pos_of_pos hpos β).ne'])
-  have hg_right : ∀ z : ℂ, z.re = b → ‖g z‖ ≤ (A * M_Q) * ‖(Q : ℂ) + z‖ ^ (α - β) := fun z hz => by
-    have hrz : (refl z).re = a := by simp [refl, hz]
-    have hpos_r := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hrz.symm.le (hrz ▸ hab.le)).1
-    have hpow_r : ‖(Q : ℂ) + refl z‖ ^ (α - β) ≤ M_Q * ‖(Q : ℂ) + z‖ ^ (α - β) := by
-      simpa only [neg_sub] using norm_add_reflect_neg_rpow_le hab hQ (sub_pos.mpr hαβ).le
-        (hz ▸ hab.le) hz.le
-    calc ‖g z‖ = ‖(Q : ℂ) + refl z‖ ^ (-β) * ‖f (refl z)‖ := by
-          simp [g, norm_smul, ← Complex.ofReal_neg, Complex.norm_cpow_real]
-      _ ≤ A * ‖(Q : ℂ) + refl z‖ ^ (α - β) := ((mul_le_mul_of_nonneg_left (hleft (refl z) hrz)
-            (Real.rpow_nonneg hpos_r.le _)).trans_eq (by
-            rw [mul_comm, mul_assoc, ← Real.rpow_add hpos_r, ← sub_eq_add_neg]))
-      _ ≤ (A * M_Q) * ‖(Q : ℂ) + z‖ ^ (α - β) := by
-          rw [mul_assoc]; exact mul_le_mul_of_nonneg_left hpow_r hA
-  have hg_strip := norm_le_on_closed_strip_of_convex_rpow hab hQ (by linarith : α - β ≤ 0) hB
-    (mul_nonneg hA (Real.rpow_nonneg (div_nonneg (by linarith) hQ.le) _))
-    (diffContOnCl_cpow_smul_reflect hab hQ hhol)
-    (isBigO_cpow_smul_reflect hab hQ hc hfO) hg_left hg_right
+  have hg_left : ∀ z : ℂ, z.re = a → ‖g z‖ ≤ (M_Q * B) * ‖(Q : ℂ) + z‖ ^ β := fun z hz => by
+    have hpow := norm_add_reflect_rpow_le (a := a) (b := b) (Q := Q) hab hQ hαβ.le le_rfl
+      hz.symm.le (hz ▸ hab.le)
+    exact (hright (refl z) (by simp [refl, hz])).trans
+      ((mul_le_mul_of_nonneg_left hpow hB).trans_eq (by ring))
+  have hg_right : ∀ z : ℂ, z.re = b → ‖g z‖ ≤ (M_Q * A) * ‖(Q : ℂ) + z‖ ^ α := fun z hz => by
+    have hpow := norm_add_reflect_rpow_le (a := a) (b := b) (Q := Q) hab hQ le_rfl hαβ.le
+      (hz ▸ hab.le) hz.le
+    exact (hleft (refl z) (by simp [refl, hz])).trans
+      ((mul_le_mul_of_nonneg_left hpow hA).trans_eq (by ring))
+  have hg_strip := norm_le_on_closed_strip_of_convex_rpow hab hQ hαβ.le
+    (mul_nonneg hM_pos.le hB) (mul_nonneg hM_pos.le hA) hg_dc
+    ⟨c, hc, D, isBigO_reflect_exp_exp hfO⟩ hg_left hg_right
   intro s hsa hsb
-  have hpos_s := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hsa hsb).1
-  have hbd_r := hg_strip (refl s) (by simp [refl]; linarith) (by simp [refl]; linarith)
-  rw [show (b - (refl s).re) / (b - a) = (s.re - a) / (b - a) by
-      simp [refl]; field_simp [(sub_pos.mpr hab).ne']; ring,
-    show ((refl s).re - a) / (b - a) = (b - s.re) / (b - a) by
-      simp [refl]; field_simp [(sub_pos.mpr hab).ne']; ring, zero_mul, zero_add] at hbd_r
-  have hstep := rpow_reflect_bound_step (α := α) (β := β) (A := A) hab hQ hαβ hA hsa hsb
-  have hfs_eq : ‖f s‖ = ‖(Q : ℂ) + s‖ ^ β * ‖g (refl s)‖ := by
-    simp only [g, refl, sub_sub_cancel, norm_smul, ← Complex.ofReal_neg, Complex.norm_cpow_real,
-      Real.rpow_neg hpos_s.le]
-    rw [← mul_assoc, mul_inv_cancel₀ (Real.rpow_pos_of_pos hpos_s β).ne', one_mul]
-  have hexp_eq : α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a)) =
-      β + (α - β) * ((b - s.re) / (b - a)) := by
-    have hs1 : (b - s.re) / (b - a) + (s.re - a) / (b - a) = 1 := by
-      rw [← add_div, sub_add_sub_cancel, div_self (sub_pos.mpr hab).ne']
-    rw [show (s.re - a) / (b - a) = 1 - (b - s.re) / (b - a) by linarith]; ring
-  rw [hfs_eq, hexp_eq, Real.rpow_add hpos_s]
-  calc ‖(Q : ℂ) + s‖ ^ β * ‖g (refl s)‖
-      ≤ ‖(Q : ℂ) + s‖ ^ β * (B ^ ((s.re - a) / (b - a)) * (A * M_Q) ^ ((b - s.re) / (b - a)) *
-          ‖(Q : ℂ) + refl s‖ ^ ((α - β) * ((b - s.re) / (b - a)))) :=
-        mul_le_mul_of_nonneg_left hbd_r (Real.rpow_nonneg hpos_s.le _)
-    _ ≤ ‖(Q : ℂ) + s‖ ^ β * (B ^ ((s.re - a) / (b - a)) * (M_Q ^ 2 * A ^ ((b - s.re) / (b - a)) *
-          ‖(Q : ℂ) + s‖ ^ ((α - β) * ((b - s.re) / (b - a))))) := by
-        rw [mul_assoc (B ^ _)]; exact mul_le_mul_of_nonneg_left
-          (mul_le_mul_of_nonneg_left hstep (Real.rpow_nonneg hB _)) (Real.rpow_nonneg hpos_s.le _)
-    _ = M_Q ^ 2 * A ^ ((b - s.re) / (b - a)) * B ^ ((s.re - a) / (b - a)) *
-          (‖(Q : ℂ) + s‖ ^ β * ‖(Q : ℂ) + s‖ ^ ((α - β) * ((b - s.re) / (b - a)))) := by ring
+  let θa := (b - s.re) / (b - a)
+  let θb := (s.re - a) / (b - a)
+  let e := α * θa + β * θb
+  have hθ_sum : θa + θb = 1 := by
+    dsimp [θa, θb]; rw [← add_div, sub_add_sub_cancel, div_self (sub_pos.mpr hab).ne']
+  have hθa_nn : 0 ≤ θa := div_nonneg (sub_nonneg.mpr hsb) (sub_pos.mpr hab).le
+  have hθb_nn : 0 ≤ θb := div_nonneg (sub_nonneg.mpr hsa) (sub_pos.mpr hab).le
+  have hbd := hg_strip (refl s) (by simp [refl]; linarith) (by simp [refl]; linarith)
+  have hre1 : (b - (refl s).re) / (b - a) = θb := by
+    simp [refl, θb]; field_simp [(sub_pos.mpr hab).ne']; ring
+  have hre2 : ((refl s).re - a) / (b - a) = θa := by
+    simp [refl, θa]; field_simp [(sub_pos.mpr hab).ne']; ring
+  rw [hre1, hre2, show g (refl s) = f s by simp [g, refl],
+    show β * θb + α * θa = e by ring] at hbd
+  have hM_mul : (M_Q * B) ^ θb * (M_Q * A) ^ θa = M_Q * A ^ θa * B ^ θb := by
+    rw [Real.mul_rpow hM_pos.le hB, Real.mul_rpow hM_pos.le hA,
+      show M_Q ^ θb * B ^ θb * (M_Q ^ θa * A ^ θa) =
+        (M_Q ^ θa * M_Q ^ θb) * A ^ θa * B ^ θb by ring,
+      ← Real.rpow_add hM_pos, hθ_sum, Real.rpow_one]
+  have hαe : α ≤ e := by dsimp [e]; linarith [mul_le_mul_of_nonneg_right hαβ.le hθb_nn,
+    show α * θa + α * θb = α by rw [← mul_add, hθ_sum, mul_one]]
+  have heβ : e ≤ β := by dsimp [e]; linarith [mul_le_mul_of_nonneg_right hαβ.le hθa_nn,
+    show β * θa + β * θb = β by rw [← mul_add, hθ_sum, mul_one]]
+  have hrpow := norm_add_reflect_rpow_le (a := a) (b := b) (Q := Q) (α := α) (β := β) (e := e)
+    hab hQ hαe heβ hsa hsb
+  rw [hM_mul] at hbd
+  exact hbd.trans ((mul_le_mul_of_nonneg_left hrpow (by positivity)).trans_eq (by ring))
 
 /-- Quadratic-exponential growth wrapper for `norm_le_on_closed_strip_of_convex_rpow_lt`
-([Rademacher1959], Theorem 2a). -/
+([Rademacher1959], Theorem 2a, pp. 196–197). -/
 public theorem norm_le_on_closed_strip_of_convex_rpow_lt_of_quadratic_exp_growth {E : Type*}
     [NormedAddCommGroup E] [NormedSpace ℂ E]
     {a b Q α β A B : ℝ} (hab : a < b) (hQ : 0 < Q + a) (hαβ : α < β) (hA : 0 ≤ A) (hB : 0 ≤ B)
@@ -1057,7 +1039,7 @@ public theorem norm_le_on_closed_strip_of_convex_rpow_lt_of_quadratic_exp_growth
     (hleft : ∀ s : ℂ, s.re = a → ‖f s‖ ≤ A * ‖(Q : ℂ) + s‖ ^ α)
     (hright : ∀ s : ℂ, s.re = b → ‖f s‖ ≤ B * ‖(Q : ℂ) + s‖ ^ β) :
     ∀ s : ℂ, a ≤ s.re → s.re ≤ b →
-      ‖f s‖ ≤ (((Q + b) / (Q + a)) ^ (β - α)) ^ 2 *
+      ‖f s‖ ≤ (max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)) ^ 2 *
         A ^ ((b - s.re) / (b - a)) * B ^ ((s.re - a) / (b - a)) *
         ‖(Q : ℂ) + s‖ ^ (α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a))) :=
   norm_le_on_closed_strip_of_convex_rpow_lt hab hQ hαβ hA hB hhol

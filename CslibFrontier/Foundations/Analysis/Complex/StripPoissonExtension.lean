@@ -36,20 +36,24 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Harmonic Extension on a Vertical Strip
+# One-Sided Harmonic Extension Helper on the Unit Strip
 
-Formalizes Rademacher's Poisson integral Dirichlet extension on the vertical strip
-`{z : ℂ | 0 ≤ z.re ∧ z.re ≤ 1}` ([Rademacher1959], §2, pp. 192–194, eqs. (2.4)–(2.7)):
+Constructs the one-sided Poisson-integral holomorphic strip extension helper used by
+`Cslib.ForMathlib.Complex.rademacher_strip_interpolant` on `{z : ℂ | 0 ≤ z.re ∧ z.re ≤ 1}`
+(specializing [Rademacher1959], §2, eqs. (2.4)–(2.7) and (2.51)–(2.53), pp. 192–194, to zero
+right-boundary datum on `Re z = 1`):
 
-* `Cslib.ForMathlib.Complex.exists_strip_harmonic_holomorphic_extension`: given real boundary
-  data `f` with continuous bounded derivative `f'` and logarithmic vertical growth
-  `O(1 + log (1 + |y|))`, constructs a continuous function `h : ℂ → ℂ` holomorphic on
+* `Cslib.ForMathlib.Complex.exists_strip_harmonic_holomorphic_extension`: given real left-boundary
+  data `f` on `Re z = 0` with continuous bounded derivative `f'` and logarithmic vertical growth
+  `O(1 + Real.log (1 + |y|))`, constructs a continuous function `h : ℂ → ℂ` holomorphic on
   `{0 < z.re ∧ z.re < 1}` with `(h (t * I)).re = f t`, `(h (1 + t * I)).re = 0`, and uniform
-  logarithmic real-part growth `O(1 + log (1 + |z.im|))` on the closed strip `0 ≤ z.re ≤ 1`.
+  logarithmic real-part growth `O(1 + Real.log (1 + |z.im|))` on the closed strip `0 ≤ z.re ≤ 1`.
+  (The general two-sided extension in [Rademacher1959] eqs. (2.51)–(2.53) allows nonzero
+  continuous right-boundary data under exponential-weighted integrability and is not formalized.)
 
 ## References
 
-* [Rademacher1959], §2, eqs. (2.4)–(2.7) (pp. 192–194).
+* [Rademacher1959], §2, eqs. (2.4)–(2.7) and (2.51)–(2.53) (pp. 192–194).
 -/
 
 public section
@@ -1582,10 +1586,11 @@ private lemma poissonStripExt_eq_stripPoissonIntegral {f f' : ℝ → ℝ} {C M 
     poissonStripExt]
   ring
 
-/-- **Dirichlet Harmonic Extension on the Unit Strip** ([Rademacher1959], §2, pp. 192–194,
-eqs. (2.4)–(2.7)).
+/-- **One-Sided Poisson Strip Extension Helper** (used by `rademacher_strip_interpolant`;
+specializes [Rademacher1959], §2, pp. 192–194, eqs. (2.4)–(2.7) and (2.51)–(2.53) to zero
+right-boundary datum on `Re z = 1` under extra regularity).
 
-Given boundary data `f : ℝ → ℝ` with continuous bounded derivative `f'` and logarithmic growth
+Given left-boundary data `f : ℝ → ℝ` with continuous bounded derivative `f'` and logarithmic growth
 `O(1 + Real.log (1 + |y|))`, there exists a continuous function `h : ℂ → ℂ` analytic on
 `{z : ℂ | 0 < z.re ∧ z.re < 1}` satisfying `(h (t * I)).re = f t`, `(h (1 + t * I)).re = 0`, and
 `| (h z).re | ≤ K * (1 + Real.log (1 + |z.im|))` uniformly on the closed strip `0 ≤ z.re ≤ 1`. -/
