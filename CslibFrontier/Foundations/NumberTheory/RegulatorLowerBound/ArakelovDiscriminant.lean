@@ -604,7 +604,8 @@ public theorem towerBasis :
     · have hcoe : ((b f : F) : K) =
           ((b' (fun j => Fin.cast (hN_cast j) (f j.castSucc)) : F') : K) *
             (pb.basis (Fin.cast hN_last (f (Fin.last M))) : K) := by
-        simp [b, eEF, eqv, Algebra.smul_def]
+        simp only [b, Module.Basis.map_apply, Module.Basis.reindex_apply, Equiv.symm_symm, eqv,
+          Equiv.coe_fn_mk, Module.Basis.smulTower_apply, eEF, Algebra.smul_def]
         rfl
       have hpb_val : (pb.basis (Fin.cast hN_last (f (Fin.last M))) : K) =
           a ^ (f (Fin.last M) : ℕ) := by
