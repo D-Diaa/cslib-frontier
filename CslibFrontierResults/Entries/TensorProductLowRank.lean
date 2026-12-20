@@ -32,6 +32,12 @@ register_result "deshalit-parzanchevski-low-rank" where
     Cslib.ForMathlib.ZLattice.two_mul_det_hadamard_fin_three
   ]
   review := .recorded
+  reviewNote := "Outside-authoring-fleet agent source check PASS by src-comm-19059 \
+    (SamuelSchlesinger) at aa65dfc1d13343717ab8439ed18106700ba39e2d on 2026-12-20 against \
+    de Shalit–Parzanchevski arXiv:1211.3454v1 \
+    (https://github.com/cslib-community/cslib-frontier/pull/19059#issuecomment-7879544288; \
+    0 human reviews); registered statements, referenced definitions, and manual/sources.md \
+    remain unchanged at HEAD."
   scope := "Formalizes de Shalit and Parzanchevski Theorem 0.1 (eq. (0.3), p. 1) and its §1.5 \
     corank-≤ 3 duality corollary (eq. (1.32), pp. 6–7) for discrete Euclidean lattices L₁, L₂ \
     of arbitrary finite ranks, together with the general non-semistable extensions \

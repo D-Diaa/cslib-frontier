@@ -597,15 +597,8 @@ theorem bost_tensor_of_destabilizing_right (L₁ : Submodule ℤ E₁) [Discrete
   have hres (M : Submodule ℤ E₂) [DiscreteTopology M] :
       minNormalizedDet (tensorLattice R₁ M) = minNormalizedDet (tensorLattice L₁ M) := by
     have : DiscreteTopology (tensorLattice R₁ M) := discreteTopology_tensorLattice R₁ M
-    let ι := (Submodule.span ℝ (L₁ : Set E₁)).subtypeₗᵢ.rTensor E₂
-    have hmap : (tensorLattice R₁ M).map (ι.toLinearMap.restrictScalars ℤ) =
-        tensorLattice L₁ M := by
-      change (tensorLattice R₁ M).map
-        ((TensorProduct.map (Submodule.span ℝ (L₁ : Set E₁)).subtype
-          LinearMap.id).restrictScalars ℤ) = _
-      rw [map_tensorLattice_eq, restrictToSpan_map,
-        show M.map ((LinearMap.id : E₂ →ₗ[ℝ] E₂).restrictScalars ℤ) = M from M.map_id]
-    rw [← minNormalizedDet_map_isometry ι (tensorLattice R₁ M), hmap]
+    rw [← minNormalizedDet_map_isometry ((Submodule.span ℝ (L₁ : Set E₁)).subtypeₗᵢ.rTensor E₂)
+      (tensorLattice R₁ M), map_tensorLattice_restrictToSpan_left L₁ M]
   have : DiscreteTopology K₂ := DiscreteTopology.of_subset inferInstance hK₂.1
   have : DiscreteTopology (quotientLattice K₂ L₂) := discreteTopology_quotientLattice hK₂.1
   have : DiscreteTopology (tensorLattice R₁ L₂) := discreteTopology_tensorLattice R₁ L₂

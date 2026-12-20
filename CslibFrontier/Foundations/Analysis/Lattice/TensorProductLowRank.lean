@@ -341,39 +341,39 @@ private def shiftLastEquiv (m₁ m₂ : ℤ) : (Fin 3 → ℤ) ≃ₗ[ℤ] (Fin 
   right_inv y := by ext i; fin_cases i <;> simp
 
 omit [FiniteDimensional ℝ E] in
+private theorem gramSchmidt_castAdd_one {f : Fin 2 → E} {g : Fin 3 → E}
+    (h : ∀ j : Fin 2, f j = g (j.castAdd 1)) (j : Fin 2) :
+    gramSchmidt ℝ f j = gramSchmidt ℝ g (j.castAdd 1) := by
+  have hlow : IsLowerSet (Set.range (Fin.castAdd 1 : Fin 2 → Fin 3)) := by
+    rintro _ m hm ⟨l, rfl⟩
+    exact ⟨⟨m, lt_of_le_of_lt (show (m : ℕ) ≤ l from hm) l.isLt⟩, rfl⟩
+  exact (congrArg (fun u => gramSchmidt ℝ u j) (funext h)).trans
+    (gramSchmidt_comp (𝕜 := ℝ) (e := Fin.castAdd 1) g (fun _ _ hle => hle) hlow j)
+
+omit [FiniteDimensional ℝ E] in
 private theorem gramSchmidt_last_sq_ge_half {b : Fin 3 → E}
     (hb01 : ‖b 0‖ ≤ ‖b 1‖) (hb12 : ‖b 1‖ ≤ ‖b 2‖)
-    (hb0_ne : b 0 ≠ 0) (hgs1_ne : gramSchmidt ℝ ![b 0, b 1] 1 ≠ 0)
+    (hb0_ne : b 0 ≠ 0) (hgs1_ne : gramSchmidt ℝ b 1 ≠ 0)
     (hbd0 : 2 * |⟪b 0, b 2⟫_ℝ| ≤ ‖b 0‖ ^ 2)
-    (hbd1 : 2 * |⟪gramSchmidt ℝ ![b 0, b 1] 1, b 2⟫_ℝ| ≤ ‖gramSchmidt ℝ ![b 0, b 1] 1‖ ^ 2) :
+    (hbd1 : 2 * |⟪gramSchmidt ℝ b 1, b 2⟫_ℝ| ≤ ‖gramSchmidt ℝ b 1‖ ^ 2) :
     ‖b 2‖ ^ 2 / 2 ≤ ‖gramSchmidt ℝ b 2‖ ^ 2 := by
   have hgs0 : gramSchmidt ℝ b 0 = b 0 := gramSchmidt_bot ℝ b
-  have hgs1 : gramSchmidt ℝ b 1 = gramSchmidt ℝ ![b 0, b 1] 1 := by
-    have hgs0' : gramSchmidt ℝ ![b 0, b 1] 0 = b 0 := gramSchmidt_bot ℝ ![b 0, b 1]
-    rw [gramSchmidt_def ℝ b 1, gramSchmidt_def ℝ ![b 0, b 1] 1,
-      show Finset.Iio (1 : Fin 3) = {0} from rfl,
-      show Finset.Iio (1 : Fin 2) = {0} from rfl,
-      Finset.sum_singleton, Finset.sum_singleton, hgs0, hgs0',
-      Matrix.cons_val_one, Matrix.cons_val_zero]
   have hterm (j : Fin 3) (hjne : gramSchmidt ℝ b j ≠ 0)
       (hbd : 2 * |⟪gramSchmidt ℝ b j, b 2⟫_ℝ| ≤ ‖gramSchmidt ℝ b j‖ ^ 2)
       (hlen : ‖gramSchmidt ℝ b j‖ ≤ ‖b 2‖) :
       gramSchmidtCoeff ℝ b 2 j ^ 2 * ‖gramSchmidt ℝ b j‖ ^ 2 ≤ ‖b 2‖ ^ 2 / 4 := by
     have hpos : 0 < ‖gramSchmidt ℝ b j‖ ^ 2 := sq_pos_of_pos (norm_pos_iff.mpr hjne)
-    have hsq := (sq_le_sq₀ (by positivity) (sq_nonneg _)).mpr hbd
-    rw [mul_pow, sq_abs] at hsq
-    have h2 : ‖gramSchmidt ℝ b j‖ ^ 2 ≤ ‖b 2‖ ^ 2 :=
+    have hμ : gramSchmidtCoeff ℝ b 2 j ^ 2 ≤ 1 / 4 := by
+      have habs : |gramSchmidtCoeff ℝ b 2 j| ≤ 1 / 2 := by
+        rw [gramSchmidtCoeff, RCLike.ofReal_real_eq_id, id_eq, abs_div,
+          abs_of_pos hpos, div_le_iff₀ hpos]
+        linarith
+      nlinarith [sq_abs (gramSchmidtCoeff ℝ b 2 j), abs_nonneg (gramSchmidtCoeff ℝ b 2 j)]
+    have hlen2 : ‖gramSchmidt ℝ b j‖ ^ 2 ≤ ‖b 2‖ ^ 2 :=
       (sq_le_sq₀ (norm_nonneg _) (norm_nonneg _)).mpr hlen
-    rw [show gramSchmidtCoeff ℝ b 2 j = ⟪gramSchmidt ℝ b j, b 2⟫_ℝ / ‖gramSchmidt ℝ b j‖ ^ 2 from by
-      simp [gramSchmidtCoeff], div_pow,
-      show ⟪gramSchmidt ℝ b j, b 2⟫_ℝ ^ 2 / (‖gramSchmidt ℝ b j‖ ^ 2) ^ 2 *
-          ‖gramSchmidt ℝ b j‖ ^ 2 =
-        ⟪gramSchmidt ℝ b j, b 2⟫_ℝ ^ 2 / ‖gramSchmidt ℝ b j‖ ^ 2 from by field_simp [hpos.ne'],
-      div_le_iff₀ hpos]
-    nlinarith [sq_nonneg ‖gramSchmidt ℝ b j‖]
+    exact (mul_le_mul hμ hlen2 (sq_nonneg _) (by norm_num)).trans_eq (by ring)
   have ht0 := hterm 0 (hgs0 ▸ hb0_ne) (hgs0 ▸ hbd0) (hgs0 ▸ hb01.trans hb12)
-  have ht1 := hterm 1 (hgs1 ▸ hgs1_ne) (hgs1 ▸ hbd1)
-    (hgs1 ▸ (norm_gramSchmidt_le ℝ ![b 0, b 1] 1).trans hb12)
+  have ht1 := hterm 1 hgs1_ne hbd1 ((norm_gramSchmidt_le ℝ b 1).trans hb12)
   have hpyth := Cslib.ForMathlib.InnerProductSpace.norm_sq_eq_gramSchmidt_add_sum b 2
   rw [show Finset.Iio (2 : Fin 3) = {0, 1} from rfl, Finset.sum_pair (by decide)] at hpyth
   linarith
@@ -418,12 +418,11 @@ private theorem exists_reduced_basis_of_finrank_eq_three {S : Submodule ℤ E} [
   have hgs1_orth : ⟪α, gs1⟫_ℝ = 0 :=
     (real_inner_comm gs1 α).symm ▸ gramSchmidt_inv_triangular ℝ f (by decide : (0 : Fin 2) < 1)
   have hgs1_ne : gs1 ≠ 0 := fun h0 => hβ_not <| by
-    have hsub := neg_mem (gramSchmidt_sub_mem_span_Iio ℝ f 1)
-    rw [show gramSchmidt ℝ f 1 = gs1 from rfl, h0, zero_sub, neg_neg] at hsub
-    refine Submodule.span_le.mpr ?_ hsub
-    rintro _ ⟨j, hj, rfl⟩
-    obtain rfl : j = 0 := by fin_cases j <;> simp_all
-    exact Submodule.mem_span_singleton_self α
+    have hsum := gramSchmidt_add_sum_coeff (𝕜 := ℝ) f 1
+    rw [show Finset.Iio (1 : Fin 2) = {0} from rfl, Finset.sum_singleton,
+      show gramSchmidt ℝ f 0 = α from gramSchmidt_bot ℝ f,
+      show f 1 = β from rfl, show gramSchmidt ℝ f 1 = gs1 from rfl, h0, zero_add] at hsum
+    exact hsum ▸ Submodule.smul_mem _ _ (Submodule.mem_span_singleton_self α)
   let m₂ : ℤ := round (⟪(b₀ 2 : E), gs1⟫_ℝ / ‖gs1‖ ^ 2)
   let γ₁ : E := (b₀ 2 : E) - m₂ • β
   let m₁ : ℤ := round (⟪γ₁, α⟫_ℝ / ‖α‖ ^ 2)
@@ -438,7 +437,12 @@ private theorem exists_reduced_basis_of_finrank_eq_three {S : Submodule ℤ E} [
   have hb2 : (b 2 : E) = γ₁ - m₁ • α := by
     have h : b 2 = b₀ 2 - m₂ • b₀ 1 - m₁ • b₀ 0 := by
       change b₀.equivFun.symm (shiftLastEquiv m₁ m₂ (b₀.equivFun (b₀ 2))) = _
-      simp [Fin.sum_univ_three, shiftLastEquiv]; abel
+      simp only [Fin.isValue, Basis.equivFun_apply, Basis.repr_self, LinearEquiv.coe_mk,
+        LinearMap.coe_mk, AddHom.coe_mk, ne_eq, Fin.reduceEq, not_false_eq_true,
+        Finsupp.single_eq_of_ne, Finsupp.single_eq_same, mul_one, zero_sub,
+        Basis.equivFun_symm_apply, Fin.sum_univ_three, Matrix.cons_val_zero, neg_smul,
+        Matrix.cons_val_one, Matrix.cons_val, shiftLastEquiv]
+      abel
     simp only [h, Submodule.coe_sub, Submodule.coe_smul, hb₀0, hb₀1, γ₁]
   have hγ_not_α : (b 2 : E) ∉ (ℝ ∙ α) := fun h => by
     obtain ⟨t, ht⟩ := Submodule.mem_span_singleton.mp h
@@ -458,10 +462,10 @@ private theorem exists_reduced_basis_of_finrank_eq_three {S : Submodule ℤ E} [
     exact round_inner_div_norm_sq_le (u := (b₀ 2 : E)) hgs1_ne
   have hb01 : ‖(b 0 : E)‖ ≤ ‖(b 1 : E)‖ := (hb0.symm ▸ hb1.symm ▸ hαβ)
   have hb12 : ‖(b 1 : E)‖ ≤ ‖(b 2 : E)‖ := hb1.symm ▸ hβmin _ (b 2).property hγ_not_α
-  refine ⟨b, hb01, hb12, ?_⟩
-  simpa only [hb0, hb1] using gramSchmidt_last_sq_ge_half (b := fun i => (b i : E))
-    hb01 hb12 (hb0.symm ▸ hα0) (by simpa only [hb0, hb1] using hgs1_ne)
-    (by simpa only [hb0] using hbd_α) (by simpa only [hb0, hb1] using hbd_gs1)
+  have hgs1_eq : gramSchmidt ℝ (fun i => (b i : E)) 1 = gs1 :=
+    (gramSchmidt_castAdd_one (fun j => by fin_cases j <;> simp [f, hb0, hb1]) 1).symm
+  refine ⟨b, hb01, hb12, gramSchmidt_last_sq_ge_half hb01 hb12 (hb0.symm ▸ hα0)
+    (hgs1_eq ▸ hgs1_ne) (hb0.symm ▸ hbd_α) (hgs1_eq ▸ hbd_gs1)⟩
 
 end RankThreeReduction
 
@@ -825,24 +829,14 @@ private theorem latticeDet_ge_one_of_evalRank_ge_two
     rwa [one_pow] at hpow
   have hcomp (j : Fin 2) : (b₂ j : E₁ ⊗[ℝ] E₂) = (b (j.castAdd 1) : E₁ ⊗[ℝ] E₂) :=
     congrArg Subtype.val (Basis.span_apply (hli₂.restrict_scalars' ℤ) j)
-  have hcomp0 : (b₂ 0 : E₁ ⊗[ℝ] E₂) = (b 0 : E₁ ⊗[ℝ] E₂) := hcomp 0
-  have hcomp1 : (b₂ 1 : E₁ ⊗[ℝ] E₂) = (b 1 : E₁ ⊗[ℝ] E₂) := hcomp 1
-  have hgs0 : gramSchmidt ℝ (fun j => (b₂ j : E₁ ⊗[ℝ] E₂)) 0 =
-      gramSchmidt ℝ (fun j => (b j : E₁ ⊗[ℝ] E₂)) 0 := by
-    have h0a : gramSchmidt ℝ (fun j => (b₂ j : E₁ ⊗[ℝ] E₂)) 0 = (b₂ 0 : E₁ ⊗[ℝ] E₂) :=
-      gramSchmidt_bot ℝ _
-    have h0b : gramSchmidt ℝ (fun j => (b j : E₁ ⊗[ℝ] E₂)) 0 = (b 0 : E₁ ⊗[ℝ] E₂) :=
-      gramSchmidt_bot ℝ _
-    rw [h0a, h0b, hcomp0]
-  have hgs1 : gramSchmidt ℝ (fun j => (b₂ j : E₁ ⊗[ℝ] E₂)) 1 =
-      gramSchmidt ℝ (fun j => (b j : E₁ ⊗[ℝ] E₂)) 1 := by
-    rw [gramSchmidt_def ℝ _ 1, gramSchmidt_def ℝ _ 1,
-      show Finset.Iio (1 : Fin 2) = {0} from rfl,
-      show Finset.Iio (1 : Fin 3) = {0} from rfl,
-      Finset.sum_singleton, Finset.sum_singleton, hgs0, hcomp1]
+  have hgs (j : Fin 2) : gramSchmidt ℝ (fun k => (b₂ k : E₁ ⊗[ℝ] E₂)) j =
+      gramSchmidt ℝ (fun k => (b k : E₁ ⊗[ℝ] E₂)) (j.castAdd 1) :=
+    gramSchmidt_castAdd_one hcomp j
   have hdet_sq : latticeDet S ^ 2 =
       latticeDet S₂ ^ 2 * ‖gramSchmidt ℝ (fun j => (b j : E₁ ⊗[ℝ] E₂)) 2‖ ^ 2 := by
-    rw [latticeDet_eq_prod_norm_gramSchmidt b, Fin.prod_univ_three, ← hgs0, ← hgs1,
+    rw [latticeDet_eq_prod_norm_gramSchmidt b, Fin.prod_univ_three,
+      show (0 : Fin 3) = Fin.castAdd 1 0 from rfl, ← hgs 0,
+      show (1 : Fin 3) = Fin.castAdd 1 1 from rfl, ← hgs 1,
       latticeDet_eq_prod_norm_gramSchmidt b₂, Fin.prod_univ_two]
     ring
   have htot : 1 ≤ latticeDet S ^ 2 := by
@@ -900,46 +894,35 @@ private theorem normalizedDet_ge_of_finrank_eq_three
   have hT0 : tensorLattice L₁ L₂ ≠ ⊥ := fun h => hS0 (le_bot_iff.mp (h ▸ hS))
   have hL₁0 : L₁ ≠ ⊥ := fun h => hT0 (by rw [h, tensorLattice_bot_left])
   have hL₂0 : L₂ ≠ ⊥ := fun h => hT0 (by rw [h, tensorLattice_bot_right])
-  let R₁ := restrictToSpan L₁
-  let R₂ := restrictToSpan L₂
-  have : DiscreteTopology R₁ := discreteTopology_restrictToSpan L₁
-  have : DiscreteTopology R₂ := discreteTopology_restrictToSpan L₂
-  have : DiscreteTopology (tensorLattice R₁ R₂) := discreteTopology_tensorLattice R₁ R₂
-  obtain ⟨S', hS'_le, _, _, hS'_rk, hS'_nd, hS'_bot⟩ := exists_pullback_isometry
-    (tensorLattice R₁ R₂) (TensorProduct.mapInclIsometry (Submodule.span ℝ (L₁ : Set E₁))
-      (Submodule.span ℝ (L₂ : Set E₂))) (map_tensorLattice_restrictToSpan L₁ L₂) hS
-  rw [← minNormalizedDet_restrictToSpan L₁, ← minNormalizedDet_restrictToSpan L₂, ← hS'_nd]
-  have hR₁0 : R₁ ≠ ⊥ := fun h => hL₁0
-    (by rw [← restrictToSpan_map L₁, show restrictToSpan L₁ = ⊥ from h, Submodule.map_bot])
-  have hR₂0 : R₂ ≠ ⊥ := fun h => hL₂0
-    (by rw [← restrictToSpan_map L₂, show restrictToSpan L₂ = ⊥ from h, Submodule.map_bot])
-  set c₁ := minNormalizedDet R₁
-  set c₂ := minNormalizedDet R₂
-  have hc₁_pos : 0 < c₁ := minNormalizedDet_pos hR₁0
-  have hc₂_pos : 0 < c₂ := minNormalizedDet_pos hR₂0
+  have : DiscreteTopology (tensorLattice L₁ L₂) := discreteTopology_tensorLattice L₁ L₂
+  have : DiscreteTopology S := DiscreteTopology.of_subset inferInstance hS
+  set c₁ := minNormalizedDet L₁
+  set c₂ := minNormalizedDet L₂
+  have hc₁_pos : 0 < c₁ := minNormalizedDet_pos hL₁0
+  have hc₂_pos : 0 < c₂ := minNormalizedDet_pos hL₂0
   have hc₁₂_pos : 0 < c₁ * c₂ := mul_pos hc₁_pos hc₂_pos
-  let M₁ := c₁⁻¹ • R₁
-  let M₂ := c₂⁻¹ • R₂
-  let U := (c₁ * c₂)⁻¹ • S'
-  have : DiscreteTopology M₁ := discreteTopology_smul R₁ c₁⁻¹
-  have : DiscreteTopology M₂ := discreteTopology_smul R₂ c₂⁻¹
+  let M₁ := c₁⁻¹ • L₁
+  let M₂ := c₂⁻¹ • L₂
+  let U := (c₁ * c₂)⁻¹ • S
+  have : DiscreteTopology M₁ := discreteTopology_smul L₁ c₁⁻¹
+  have : DiscreteTopology M₂ := discreteTopology_smul L₂ c₂⁻¹
   have hminM₁ : minNormalizedDet M₁ = 1 := by
-    rw [minNormalizedDet_smul R₁ (inv_ne_zero hc₁_pos.ne'), abs_of_pos (inv_pos.mpr hc₁_pos),
+    rw [minNormalizedDet_smul L₁ (inv_ne_zero hc₁_pos.ne'), abs_of_pos (inv_pos.mpr hc₁_pos),
       inv_mul_cancel₀ hc₁_pos.ne']
   have hminM₂ : minNormalizedDet M₂ = 1 := by
-    rw [minNormalizedDet_smul R₂ (inv_ne_zero hc₂_pos.ne'), abs_of_pos (inv_pos.mpr hc₂_pos),
+    rw [minNormalizedDet_smul L₂ (inv_ne_zero hc₂_pos.ne'), abs_of_pos (inv_pos.mpr hc₂_pos),
       inv_mul_cancel₀ hc₂_pos.ne']
-  have htensorM : tensorLattice M₁ M₂ = (c₁ * c₂)⁻¹ • tensorLattice R₁ R₂ := by
-    rw [show M₁ = c₁⁻¹ • R₁ from rfl, show M₂ = c₂⁻¹ • R₂ from rfl,
+  have htensorM : tensorLattice M₁ M₂ = (c₁ * c₂)⁻¹ • tensorLattice L₁ L₂ := by
+    rw [show M₁ = c₁⁻¹ • L₁ from rfl, show M₂ = c₂⁻¹ • L₂ from rfl,
       tensorLattice_smul_left, tensorLattice_smul_right, smul_smul, mul_inv]
   have hU_le : U ≤ tensorLattice M₁ M₂ := by
     rw [htensorM]
     rintro x hx
     obtain ⟨y, hy, rfl⟩ := (Submodule.mem_smul_pointwise_iff_exists _ _ _).mp hx
-    exact (Submodule.mem_smul_pointwise_iff_exists _ _ _).mpr ⟨y, hS'_le hy, rfl⟩
+    exact (Submodule.mem_smul_pointwise_iff_exists _ _ _).mpr ⟨y, hS hy, rfl⟩
   have hU_rk : finrank ℤ U = 3 := by
-    rw [finrank_smul S' (inv_ne_zero hc₁₂_pos.ne'), hS'_rk, hS3]
-  have : DiscreteTopology U := discreteTopology_smul S' _
+    rw [finrank_smul S (inv_ne_zero hc₁₂_pos.ne'), hS3]
+  have : DiscreteTopology U := discreteTopology_smul S _
   have hdetU : 1 ≤ latticeDet U :=
     latticeDet_ge_one_of_finrank_eq_three_unit M₁ M₂ hminM₁ hminM₂ hU_le hU_rk
   have hndU : 1 ≤ normalizedDet U := by
@@ -948,7 +931,7 @@ private theorem normalizedDet_ge_of_finrank_eq_three
     rw [hU_rk] at hpow
     exact (pow_le_pow_iff_left₀ zero_le_one (normalizedDet_nonneg U)
       (by decide : (3 : ℕ) ≠ 0)).mp (by linarith)
-  rw [normalizedDet_smul S' (mt hS'_bot.mp hS0) (inv_ne_zero hc₁₂_pos.ne'),
+  rw [normalizedDet_smul S hS0 (inv_ne_zero hc₁₂_pos.ne'),
     abs_of_pos (inv_pos.mpr hc₁₂_pos), inv_mul_eq_div, le_div_iff₀ hc₁₂_pos, one_mul] at hndU
   exact hndU
 
@@ -1054,7 +1037,7 @@ private theorem exists_destabilizing_split {L : Submodule ℤ E} [DiscreteTopolo
     exact hK_lt.ne hrk_add
   have hK_pos : 0 < finrank ℤ K := finrank_pos_of_ne_bot hK0
   exact ⟨K, hKL, hK0, hKsat, hQ0, hK_lt, by omega, minNormalizedDet_anti hKL hK0,
-    minNormalizedDet_le_quotient_of_attaining hL hK0 hKsat hKeq hQ0⟩
+    minNormalizedDet_le_quotient_of_attaining hK0 hKL hKeq hQ0⟩
 
 private theorem corank_filtration_branch_pow
     {F₁ F₂ : Type*} [NormedAddCommGroup F₁] [InnerProductSpace ℝ F₁] [FiniteDimensional ℝ F₁]

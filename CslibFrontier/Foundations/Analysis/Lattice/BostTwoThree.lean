@@ -1381,7 +1381,7 @@ private theorem bost_tensor_two_three_isZLattice
       have hmin_K₂ : minNormalizedDet L₂ ≤ minNormalizedDet K₂ :=
         minNormalizedDet_anti hK₂_le hK₂0
       have hmin_Q₂ : minNormalizedDet L₂ ≤ minNormalizedDet Q₂ :=
-        minNormalizedDet_le_quotient_of_attaining hL₂0 hK₂0 hK₂_sat hK₂_eq hQ₂0
+        minNormalizedDet_le_quotient_of_attaining hK₂0 hK₂_le hK₂_eq hQ₂0
       refine bost_tensor_of_destabilizing_right L₁ hK₂_sat (fun _ => ?_) (fun _ => ?_)
       · rcases (by omega : finrank ℤ K₂ = 1 ∨ finrank ℤ K₂ = 2) with hK1 | hK2
         · rw [minNormalizedDet_tensorLattice_rank_one_right L₁ K₂ hK1]

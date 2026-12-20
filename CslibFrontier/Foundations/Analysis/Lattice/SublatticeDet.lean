@@ -315,20 +315,21 @@ theorem exists_lift_of_le_quotient {K L I : Submodule ℤ E}
     exact hadd.symm
   exact ⟨M, hM_le, hM_sat, hQM, hrkM, hQM ▸ latticeDet_eq_mul_of_isSaturated hM_sat⟩
 
-/-- If a nonzero saturated sublattice `K ≤ L` attains `nd K = nd_min L` and `L / K ≠ ⊥`,
+/-- If a nonzero sublattice `K ≤ L` attains `nd K = nd_min L` and `L / K ≠ ⊥`,
 then `nd_min L ≤ nd_min (L / K)`. -/
 theorem minNormalizedDet_le_quotient_of_attaining
-    {K L : Submodule ℤ E} [DiscreteTopology L] (hL : L ≠ ⊥) (hK0 : K ≠ ⊥)
-    (hK_sat : IsSaturated K L) (hK_eq : normalizedDet K = minNormalizedDet L)
+    {K L : Submodule ℤ E} [DiscreteTopology L] (hK0 : K ≠ ⊥)
+    (hKL : K ≤ L) (hK_eq : normalizedDet K = minNormalizedDet L)
     (hQ0 : quotientLattice K L ≠ ⊥) :
     minNormalizedDet L ≤ minNormalizedDet (quotientLattice K L) := by
-  have : DiscreteTopology K := DiscreteTopology.of_subset inferInstance hK_sat.1
-  have : DiscreteTopology (quotientLattice K L) := discreteTopology_quotientLattice hK_sat.1
+  have : DiscreteTopology K := DiscreteTopology.of_subset inferInstance hKL
+  have : DiscreteTopology (quotientLattice K L) := discreteTopology_quotientLattice hKL
+  have hL : L ≠ ⊥ := fun h => hK0 (le_bot_iff.mp (h ▸ hKL))
   have hmin_pos : 0 < minNormalizedDet L := minNormalizedDet_pos hL
   have hK_pos : 0 < finrank ℤ K := finrank_pos_of_ne_bot hK0
   refine (le_minNormalizedDet_iff hQ0).mpr fun I hIQ hI0 => ?_
   have : DiscreteTopology I := DiscreteTopology.of_subset inferInstance hIQ
-  obtain ⟨M, hML, _, _, hrkM, hdetM⟩ := exists_lift_of_le_quotient hK_sat.1 hIQ
+  obtain ⟨M, hML, _, _, hrkM, hdetM⟩ := exists_lift_of_le_quotient hKL hIQ
   have : DiscreteTopology M := DiscreteTopology.of_subset inferInstance hML
   have hI_pos : 0 < finrank ℤ I := finrank_pos_of_ne_bot hI0
   have hM0 : M ≠ ⊥ := fun h => by rw [h, finrank_bot] at hrkM; omega
