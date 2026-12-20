@@ -22,7 +22,7 @@ import Mathlib.LinearAlgebra.Complex.FiniteDimensional
 # Stark (1974) Lemmas 1 and 2: General Completed L-Function Bounds
 
 This module formalizes Lemmas 1 and 2 of H. M. Stark's *Some Effective Cases of the Brauer–Siegel
-Theorem* ([Stark1974], Section 2, pp. 136–139, Eqs. (5)–(7)) for general completed entire
+Theorem* ([Stark1974], Section 2, pp. 137–139, Eqs. (5)–(7)) for general completed entire
 `L`-functions of order at most one satisfying the functional equation `g(1 - s) = g(s)`.
 
 ## Main definitions
@@ -39,7 +39,7 @@ Theorem* ([Stark1974], Section 2, pp. 136–139, Eqs. (5)–(7)) for general com
 ## Main results
 
 * `Cslib.NumberTheory.StarkSiegelZero.stark_lemma_one`: [Stark1974], Section 2, Lemma 1, Eq. (5)
-  (pp. 136–137).
+  (p. 137).
 * `Cslib.NumberTheory.StarkSiegelZero.stark_exceptional_zero_is_real`: any zero of `D.f` in
   `starkZeroRegion d` when unique there is real and lies in `(0, 1)`.
 * `Cslib.NumberTheory.StarkSiegelZero.stark_lemma_two`: [Stark1974], Section 2, Lemma 2,
@@ -172,7 +172,7 @@ private lemma logDeriv_realGamma_one_half_eq :
 
 /-! ## Completed `L`-function data and symmetries -/
 
-/-- Completed entire `L`-function hypotheses of [Stark1974], Section 2, Lemma 1 (pp. 136–137):
+/-- Completed entire `L`-function hypotheses of [Stark1974], Section 2, Lemma 1 (p. 137):
 `g(s) = α ^ (s / 2) * Γ(s / 2) ^ a * Γ((s + 1) / 2) ^ b * Γ(s) ^ c * f(s)` on `{s | 0 < s.re}`,
 where `f` is entire and positive on `(1, ∞)`, `g` is entire of order at most `1`, `g(1 - s) = g(s)`,
 and every zero of `g` lies in `0 < Re ρ < 1`. -/
@@ -760,7 +760,7 @@ private lemma logDeriv_gammaPrefix (D : CompletedLData) {s : ℂ}
     logDeriv_gamma_comp_pow hd_b D.b hs.2.1, logDeriv_gamma_comp_pow hd_c D.c hs.2.2]
   ring
 
-/-- **Stark (1974), Section 2, Lemma 1, Eq. (5) (pp. 136–137)**:
+/-- **Stark (1974), Section 2, Lemma 1, Eq. (5) (p. 137)**:
 for `D : CompletedLData` and any `s : ℂ` with `D.g s ≠ 0` avoiding the poles of the active Gamma
 factors (`Γ(s/2)` if `D.a ≠ 0`, `Γ((s+1)/2)` if `D.b ≠ 0`, `Γ(s)` if `D.c ≠ 0`),
 `(1/2) * ∑' p : DivisorZeroIndex₀ D.g Set.univ, (1 / (s - p.val) + 1 / (s - conj p.val))`

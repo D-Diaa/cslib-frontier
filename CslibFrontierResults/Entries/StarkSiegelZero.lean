@@ -17,7 +17,7 @@ register_result "stark-siegel-zero" where
   sources := [
     { paper := Stark1974,
       theorem := "Section 2, Lemma 1 (Eq. (5)) and Lemma 2 (Eqs. (6)–(7))",
-      locator := "Invent. Math. 23 (1974), pp. 136–139 (PDF pp. 2–5)" }
+      locator := "Invent. Math. 23 (1974), pp. 137–139 (PDF pp. 3–5)" }
   ]
   theorems := [
     Cslib.NumberTheory.StarkSiegelZero.stark_lemma_one,
@@ -27,13 +27,13 @@ register_result "stark-siegel-zero" where
     Cslib.NumberTheory.StarkSiegelZero.stark_exceptional_zero_is_real
   ]
   review := .recorded
-  reviewNote := "Stark (1974) Section 2, Lemma 1 (pp. 136–137, Eq. (5)) and Lemma 2 (pp. 137–139, \
+  reviewNote := "Stark (1974) Section 2, Lemma 1 (p. 137, Eq. (5)) and Lemma 2 (pp. 137–139, \
     Eqs. (6)–(7)) inspected visually against rendered PNGs of Stark1974.pdf pp. 1–7 (18-page \
     published PDF, SHA-256 ae8d3fdf71206fb5fb63d8d5bab5903da0f80dc2514efb8e7d593391ad74851b; \
     rendered PNGs SHA-256 1fd42716934d9c83c3e4fea0306037063da51131b09ec470fa7999e1451cc12d .. \
     76921382773b7f4005de9ac58f179e40521d5d0ad9d790affbb8745c6b1e3c52); awaits outside-fleet \
     independent source check."
-  scope := "Formalizes Lemma 1 (Eq. (5), pp. 136–137) and Lemma 2 (Eqs. (6)–(7), pp. 137–139) of \
+  scope := "Formalizes Lemma 1 (Eq. (5), p. 137) and Lemma 2 (Eqs. (6)–(7), pp. 137–139) of \
     [Stark1974] for completed entire functions g(s) = α^(s/2) Γ(s/2)^a Γ((s+1)/2)^b Γ(s)^c f(s) \
     (a, b, c : ℕ, α > 0) of order at most 1 satisfying g(1 - s) = g(s), positivity of f on \
     (1, ∞), and zeros of g in 0 < Re ρ < 1 (bundled in CompletedLData). In Lemma 1, grouping \
