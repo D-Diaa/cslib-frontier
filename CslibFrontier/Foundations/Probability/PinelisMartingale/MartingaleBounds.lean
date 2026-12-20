@@ -22,9 +22,10 @@ import Mathlib.Tactic.Ring
 # Maximal martingale tail inequalities in `(2, D)`-smooth Banach spaces
 
 Proves finite-horizon (`sup_{k ≤ n}`, matching `f^* := sup_{j ≥ 0} ‖f_j‖` up to horizon
-truncation) versions of Theorems 3.2 `(3.1)–(3.2)`, 3.3 (corrected Bernstein denominator
-`B² + Γ r + B √(B² + 2 Γ r)`, [Pinelis1999]), 3.4 `(3.4)–(3.5)` (Bennett), and 3.5 (Hoeffding)
-from [Pinelis1994] (*Ann. Probab.* 22(4), Section 3, pp. 1684–1687).
+truncation) versions of Theorems 3.1 (the `Ψ = ‖·‖` specialization of Theorem 3.2 `(3.1)–(3.2)`),
+3.3 (exact variational Bernstein denominator `B² + Γ r + B √(B² + 2 Γ r)`, [Pinelis1999]),
+3.4 `(3.4)–(3.5)` (Bennett), and 3.5 (Hoeffding) from [Pinelis1994] (*Ann. Probab.* 22(4),
+Section 3, pp. 1684–1687; `arXiv:1208.2200v2`, pp. 8–12).
 -/
 
 public section
@@ -339,7 +340,8 @@ private lemma condExp_indicator_martingale_diff_eq_zero {Ω E : Type*} {mΩ : Me
   rw [h1, Set.indicator_apply]
   split_ifs <;> [exact h2; rfl]
 
-/-- **Pinelis (1994), Theorem 3.2 `(3.1)`** (pp. 1684–1685): for a martingale `M` with `M 0 = 0`
+/-- **Pinelis (1994), Theorem 3.1** (p. 1684; `Ψ = ‖·‖` specialization of Theorem 3.2 `(3.1)`,
+pp. 1684–1685; `arXiv:1208.2200v2`, pp. 8–9): for a martingale `M` with `M 0 = 0`
 a.s. in a `(2, D)`-smooth Banach space, if `e_j := D² 𝔼[exp(λ ‖d_{j+1}‖) - 1 - λ ‖d_{j+1}‖ | ℱ_j]`
 satisfies `∏_{j < n} (1 + e_j) ≤ K` a.s., then
 `P(sup_{k ≤ n} ‖M k‖ ≥ r) ≤ 2 exp (-λ r) K`. -/
@@ -394,7 +396,8 @@ theorem IsTwoSmooth.measureReal_sup_norm_ge_le_exp_prod {Ω E : Type*} {mΩ : Me
   exact ha.trans (mul_le_mul_of_nonneg_right (add_le_add le_rfl
     (mul_le_mul_of_nonneg_left hb (sq_nonneg D))) (Real.cosh_pos _).le)
 
-/-- **Pinelis (1994), Theorem 3.2 `(3.2)`** (p. 1685): for a martingale `M` with `M 0 = 0` a.s.
+/-- **Pinelis (1994), Theorem 3.1** (p. 1684; `Ψ = ‖·‖` specialization of Theorem 3.2 `(3.2)`,
+p. 1685; `arXiv:1208.2200v2`, pp. 8–9): for a martingale `M` with `M 0 = 0` a.s.
 in a `(2, D)`-smooth Banach space, if `∑_{j < n} D² 𝔼[exp(λ ‖d_{j+1}‖) - 1 - λ ‖d_{j+1}‖ | ℱ_j] ≤ C`
 a.s., then `P(sup_{k ≤ n} ‖M k‖ ≥ r) ≤ 2 exp (-λ r + C)`. -/
 theorem IsTwoSmooth.measureReal_sup_norm_ge_le_exp {Ω E : Type*} {mΩ : MeasurableSpace Ω}
