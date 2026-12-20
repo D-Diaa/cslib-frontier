@@ -26,13 +26,19 @@ register_result "stark-siegel-zero" where
   corollaries := [
     Cslib.NumberTheory.StarkSiegelZero.stark_exceptional_zero_is_real
   ]
-  review := .recorded
-  reviewNote := "Stark (1974) Section 2, Lemma 1 (p. 137, Eq. (5)) and Lemma 2 (pp. 137–139, \
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet agent primary-source check (agent review, not human \
+    review) by src-comm-19239 (full 6-point check against GDZ Göttingen archival scan \
+    PPN356556735_0023 / https://eudml.org/doc/142257 at commit \
+    284680def7580e88d971aa243d1f633d15ff9a4d, \
+    https://github.com/cslib-community/cslib-frontier/pull/19239#issuecomment-7886751070) and \
+    src-comm-19239-d1 (delta SOURCE PASS at commit 1dc3c530c30d2b27713f06958454b0165ac88f8c, \
+    https://github.com/cslib-community/cslib-frontier/pull/19239#issuecomment-7887672716). \
+    Also Stark (1974) Section 2, Lemma 1 (p. 137, Eq. (5)) and Lemma 2 (pp. 137–139, \
     Eqs. (6)–(7)) inspected visually against rendered PNGs of Stark1974.pdf pp. 1–7 (18-page \
     published PDF, SHA-256 ae8d3fdf71206fb5fb63d8d5bab5903da0f80dc2514efb8e7d593391ad74851b; \
     rendered PNGs SHA-256 1fd42716934d9c83c3e4fea0306037063da51131b09ec470fa7999e1451cc12d .. \
-    76921382773b7f4005de9ac58f179e40521d5d0ad9d790affbb8745c6b1e3c52); awaits outside-fleet \
-    independent source check."
+    76921382773b7f4005de9ac58f179e40521d5d0ad9d790affbb8745c6b1e3c52)."
   scope := "Formalizes Lemma 1 (Eq. (5), p. 137) and Lemma 2 (Eqs. (6)–(7), pp. 137–139) of \
     [Stark1974] for completed entire functions g(s) = α^(s/2) Γ(s/2)^a Γ((s+1)/2)^b Γ(s)^c f(s) \
     (a, b, c : ℕ, α > 0) of order at most 1 satisfying g(1 - s) = g(s), positivity of f on \
