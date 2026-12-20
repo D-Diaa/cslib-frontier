@@ -32,10 +32,9 @@ reusing `CslibFrontier.Foundations.NumberTheory.DedekindZeta.IdealNormSeries` an
 
 ## Main definitions
 
-* `Cslib.ForMathlib.NumberTheory.DedekindZeta.principalIdealNormCount`,
-  `Cslib.ForMathlib.NumberTheory.DedekindZeta.fundamentalConeNormCount`, and
-  `Cslib.ForMathlib.NumberTheory.DedekindZeta.classIdealNormCount`: ideal and cone element counts
-  at a given norm.
+* `Cslib.ForMathlib.NumberTheory.DedekindZeta.principalIdealNormCount` and
+  `Cslib.ForMathlib.NumberTheory.DedekindZeta.fundamentalConeNormCount`: principal-ideal and
+  fundamental-cone element counts at a given norm.
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.principalIdealZeta`,
   `Cslib.ForMathlib.NumberTheory.DedekindZeta.fundamentalConeZeta`, and
   `Cslib.ForMathlib.NumberTheory.DedekindZeta.partialDedekindZeta`: the corresponding Dirichlet
@@ -49,6 +48,8 @@ reusing `CslibFrontier.Foundations.NumberTheory.DedekindZeta.IdealNormSeries` an
   `|idealSet K J|_n = principalIdealNormCount K J n * torsionOrder K`.
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.hasSum_idealSet_inverseNormPower`:
   `HasSum (fun a ↦ (idealSetIntNorm K J a : ℂ) ^ (-s)) (fundamentalConeZeta K J s)` for `1 < s.re`.
+* `Cslib.ForMathlib.NumberTheory.DedekindZeta.hasSum_partialDedekindZeta`:
+  `HasSum` over nonzero integral ideals in class `C` for `1 < s.re`.
 * `partialDedekindZeta_eq_normalized_fundamentalConeZeta`: expresses `partialDedekindZeta`
   via `fundamentalConeZeta`.
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.sum_partialDedekindZeta`:
@@ -74,29 +75,30 @@ namespace Cslib.ForMathlib.NumberTheory.DedekindZeta
 variable (K : Type*) [Field K] [NumberField K]
 
 /-- Number of nonzero principal ideals divisible by `J` of absolute norm `n`. -/
-def principalIdealNormCount (J : (Ideal (𝓞 K))⁰) (n : ℕ) : ℕ :=
+@[expose] def principalIdealNormCount (J : (Ideal (𝓞 K))⁰) (n : ℕ) : ℕ :=
   Nat.card {I : (Ideal (𝓞 K))⁰ //
     (J : Ideal (𝓞 K)) ∣ I ∧ IsPrincipal (I : Ideal (𝓞 K)) ∧ absNorm (I : Ideal (𝓞 K)) = n}
 
 /-- Number of elements of `idealSet K J` of canonical-embedding norm `n`. -/
-def fundamentalConeNormCount (J : (Ideal (𝓞 K))⁰) (n : ℕ) : ℕ :=
+@[expose] def fundamentalConeNormCount (J : (Ideal (𝓞 K))⁰) (n : ℕ) : ℕ :=
   Nat.card {a : idealSet K J // mixedEmbedding.norm (a : mixedSpace K) = n}
 
-/-- Number of nonzero integral ideals in class `C` of absolute norm `n`. -/
-def classIdealNormCount (C : ClassGroup (𝓞 K)) (n : ℕ) : ℕ :=
+private def classIdealNormCount (C : ClassGroup (𝓞 K)) (n : ℕ) : ℕ :=
   Nat.card {I : (Ideal (𝓞 K))⁰ // ClassGroup.mk0 I = C ∧ absNorm (I : Ideal (𝓞 K)) = n}
 
 /-- Dirichlet series of nonzero principal ideals divisible by `J`. -/
-def principalIdealZeta (J : (Ideal (𝓞 K))⁰) (s : ℂ) : ℂ :=
+@[expose] def principalIdealZeta (J : (Ideal (𝓞 K))⁰) (s : ℂ) : ℂ :=
   LSeries (fun n ↦ (principalIdealNormCount K J n : ℂ)) s
 
 /-- Dirichlet series of `idealSet K J` elements weighted by `torsionOrder K`. -/
-def fundamentalConeZeta (J : (Ideal (𝓞 K))⁰) (s : ℂ) : ℂ :=
+@[expose] def fundamentalConeZeta (J : (Ideal (𝓞 K))⁰) (s : ℂ) : ℂ :=
   LSeries (fun n ↦ (fundamentalConeNormCount K J n : ℂ)) s
 
 /-- Partial Dedekind zeta function of ideal class `C` ([Hecke1917Zeta, §3, p. 84]). -/
-def partialDedekindZeta (C : ClassGroup (𝓞 K)) (s : ℂ) : ℂ :=
-  LSeries (fun n ↦ (classIdealNormCount K C n : ℂ)) s
+@[expose] def partialDedekindZeta (C : ClassGroup (𝓞 K)) (s : ℂ) : ℂ :=
+  LSeries (fun n ↦
+    (Nat.card {I : (Ideal (𝓞 K))⁰ // ClassGroup.mk0 I = C ∧ absNorm (I : Ideal (𝓞 K)) = n} :
+      ℂ)) s
 
 /-- Each norm fiber of `idealSet K J` has size `principalIdealNormCount K J n * torsionOrder K`.
 -/
@@ -197,7 +199,8 @@ private theorem lSeriesSummable_classIdealNormCount (C : ClassGroup (𝓞 K))
     (Equiv.subtypeSubtypeEquivSubtypeInter (fun I ↦ ClassGroup.mk0 I = C)
       (fun I ↦ absNorm (I : Ideal (𝓞 K)) = n)))] at h
 
-private lemma idealSetIntNorm_ne_zero (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) :
+/-- Every element of `idealSet K J` has nonzero integral norm `idealSetIntNorm K J a`. -/
+theorem idealSetIntNorm_ne_zero (J : (Ideal (𝓞 K))⁰) (a : idealSet K J) :
     idealSetIntNorm K J a ≠ 0 := by
   have hpos := fundamentalCone.norm_pos_of_mem a.prop.left
   rw [← intNorm_idealSetEquiv_apply a] at hpos
@@ -296,8 +299,9 @@ theorem principalIdealZeta_eq_inverseNormPower_mul_partialDedekindZeta
       (Equiv.subtypeSubtypeEquivSubtypeInter _ _)
   let e := e₁.trans (Equiv.subtypeEquivRight fun I ↦ by rw [nonZeroDivisors_dvd_iff_dvd_coe])
   have hclass := (hasSum_subtype_ideal K (P := fun I ↦ ClassGroup.mk0 I = (ClassGroup.mk0 J)⁻¹)
-    (N := classIdealNormCount K (ClassGroup.mk0 J)⁻¹) (fun _ ↦ rfl)
-    hs).mul_left ((absNorm (J : Ideal (𝓞 K)) : ℂ) ^ (-s))
+    (N := fun n ↦ Nat.card {I : (Ideal (𝓞 K))⁰ //
+      ClassGroup.mk0 I = (ClassGroup.mk0 J)⁻¹ ∧ absNorm (I : Ideal (𝓞 K)) = n})
+    (fun _ ↦ rfl) hs).mul_left ((absNorm (J : Ideal (𝓞 K)) : ℂ) ^ (-s))
   have habove : HasSum (fun I : {I : (Ideal (𝓞 K))⁰ //
       (J : Ideal (𝓞 K)) ∣ I ∧ IsPrincipal (I : Ideal (𝓞 K))} ↦
       (absNorm (I.val : Ideal (𝓞 K)) : ℂ) ^ (-s))
@@ -392,12 +396,19 @@ private theorem sum_classIdealNormCount {n : ℕ} (hn : n ≠ 0) :
 theorem sum_partialDedekindZeta {s : ℂ} (hs : 1 < s.re) :
     ∑ C : ClassGroup (𝓞 K), partialDedekindZeta K C s = NumberField.dedekindZeta K s := by
   classical
-  simp_rw [partialDedekindZeta]
+  change ∑ C : ClassGroup (𝓞 K), LSeries (fun n ↦ (classIdealNormCount K C n : ℂ)) s = _
   rw [NumberField.dedekindZeta,
     ← LSeries_sum (fun C _ ↦ lSeriesSummable_classIdealNormCount K C hs)]
   refine LSeries_congr (fun {n} hn ↦ ?_) s
   simp only [Finset.sum_apply]
   exact_mod_cast sum_classIdealNormCount K hn
+
+/-- `partialDedekindZeta K C s` equals the Dirichlet series sum over nonzero integral ideals in
+ideal class `C` for `1 < s.re` ([Hecke1917Zeta, §3, p. 84]). -/
+theorem hasSum_partialDedekindZeta (C : ClassGroup (𝓞 K)) {s : ℂ} (hs : 1 < s.re) :
+    HasSum (fun I : {I : (Ideal (𝓞 K))⁰ // ClassGroup.mk0 I = C} ↦
+      (absNorm (I.val : Ideal (𝓞 K)) : ℂ) ^ (-s)) (partialDedekindZeta K C s) :=
+  hasSum_subtype_ideal K (fun _ ↦ rfl) hs
 
 end Cslib.ForMathlib.NumberTheory.DedekindZeta
 

@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.NumberTheory.DedekindZeta.IdealClassConeSeries
 public import CslibFrontier.Foundations.NumberTheory.NumberFieldTheta.FractionalIdealShapeLattice
-public import CslibFrontier.Foundations.NumberTheory.NumberFieldTheta.UnitSlabIntegration
 public import Mathlib.Analysis.SpecialFunctions.Gamma.Deligne
 
 import CslibFrontier.Foundations.NumberTheory.DedekindZeta.GaussianConeMellin
@@ -29,8 +28,7 @@ Adapted from `AxiomMath/DedekindZetaZeroFree`
 `15f9d0d31f2336fbc38f8c111e8d3b46e337bfe4`, Apache 2.0, `MixedConeMellin`,
 `MixedConeMellinSummability`, and `MixedTraceNorm`, with change-of-variables helpers adapted from
 `LeanPool/lean-pool` commit `68aa6ee63d20ad76bcc15f595adfc72949991f06`), reusing
-`NumberFieldTheta.FractionalIdealShapeLattice`, `NumberFieldTheta.UnitSlabIntegration`, and
-`NumberFieldTheta.IdealElementDecomposition`.
+`NumberFieldTheta.FractionalIdealShapeLattice` and `NumberFieldTheta.IdealElementDecomposition`.
 
 ## Main results
 
@@ -243,11 +241,7 @@ private theorem summable_prod_integral_norm_mixedConeRadialKernel_unitSlab
     rw [integral_norm_mixedMellinGaussian K (idealSetElement K J a) (idealSetElement_ne_zero K J a)
       s (lt_trans zero_lt_one hs), absNorm_idealSetElement K J a, ← Complex.ofReal_natCast,
       Complex.norm_cpow_eq_rpow_re_of_pos
-        (Nat.cast_pos.mpr (Nat.pos_of_ne_zero (by
-          have hp := fundamentalCone.norm_pos_of_mem a.prop.left
-          rw [← intNorm_idealSetEquiv_apply a] at hp
-          change 0 < (idealSetIntNorm K J a : ℝ) at hp
-          exact Nat.cast_ne_zero.mp hp.ne')))]
+        (Nat.cast_pos.mpr (Nat.pos_of_ne_zero (idealSetIntNorm_ne_zero K J a)))]
     simp
   refine hsum_ideal.congr fun a ↦ ?_
   rw [(hasSum_integral_norm_mixedConeRadialKernel_unitSlab K J a
