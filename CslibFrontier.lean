@@ -4988,6 +4988,7 @@ public import CslibFrontier.Computability.Probabilistic.Selection
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.HonestServerReduction
 public import CslibFrontier.Foundations.BooleanAnalysis.DiscreteMajorityIsStablest
 public import CslibFrontier.Computability.Distributed.FailureDetectors.Reduction
+public import CslibFrontier.Foundations.NumberTheory.ZeroDimensionalSieve.FundamentalLemma
 public import CslibFrontier.Computability.Circuit.Arithmetic.SumROABPPit.ConcentrationW2
 public import CslibFrontier.Algorithms.PlantedClique.EigenvectorBounds
 public import CslibFrontier.Foundations.Data.BitString.SubcubePartition.Labeled
@@ -11408,6 +11409,7 @@ public import CslibFrontier.Languages.Probabilistic.QueryCount.BitString
 public import CslibFrontier.Foundations.Analysis.NoncommutativeGrothendieck.CompletelyBounded
 public import CslibFrontier.Languages.Probabilistic.Iteration
 public import CslibFrontier.Computability.Automata.Tree.Position
+public import CslibFrontier.Foundations.NumberTheory.ZeroDimensionalSieve.IdealMoebius
 public import CslibFrontier.Computability.Circuit.Boolean.Braverman.Gates
 public import CslibFrontier.Algorithms.WordRAM.MinimumSpanningForest.DenseCase.Phase
 public import CslibFrontier.Foundations.Data.List.FindLastMatchIdx
@@ -13048,6 +13050,7 @@ public import CslibFrontier.Computability.Distributed.AsyncByzantine.Impossibili
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.ResizableSuccinctWhp.PageArenaOpsProg
 public import CslibFrontier.Crypto.Computational.LWE.Module
 public import CslibFrontier.Computability.Probabilistic.DiscreteGaussian1D
+public import CslibFrontier.Foundations.NumberTheory.ZeroDimensionalSieve.Buchstab
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Simulation
 public import CslibFrontier.Crypto.Protocols.VOLE.HigherDegreeCheck.ACTV1RLC
 public import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.TFHEVariance
@@ -19394,6 +19397,7 @@ public import CslibFrontier.Probability.Divergence.FisherBrown
 public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtomRows.RequestSharp
 public import CslibFrontier.Computability.Distributed.VectorClock.LowerBound
 public import CslibFrontier.Computability.Circuit.Frontier.AverageCase
+public import CslibFrontier.Foundations.NumberTheory.ZeroDimensionalSieve
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolySpace.Fold
 public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.Internal.RecursiveFailures
 public import CslibFrontier.Computability.Complexity.Classes.SharpP.WeightedReplay
