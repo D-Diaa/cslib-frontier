@@ -9,6 +9,8 @@ module
 
 import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.Analysis.Normed.FiniteNet
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.ApproximateIsometry
+import CslibFrontier.Foundations.Probability.SubGaussianPsi2
 import CslibFrontier.Foundations.Probability.RandomMatrix.SubGaussianMatrix
 
 open Cslib.ForMathlib.Probability in
@@ -18,8 +20,8 @@ register_result "subgaussian-matrix-bounds" where
   topic := "probability"
   sources := [
     { paper := Vershynin2012,
-      theorem := "Lemmas 5.2–5.5, 5.15, 5.24, 5.36, Corollary 5.17, Theorem 5.39, Remark 5.40, \
-Corollary 5.50",
+      theorem := "Lemmas 5.2–5.5, 5.15, 5.24, 5.36, Example 5.21(3), Corollary 5.17, \
+Theorem 5.39, Remark 5.40, Section 5.4.3 / fn. 20, Corollary 5.50, Remark 5.51",
       locator := "arXiv:1011.3027v7, Sections 5.2–5.4, pp. 8–31" }
   ]
   theorems := [
@@ -32,24 +34,30 @@ Corollary 5.50",
   ]
   corollaries := [
     opNorm_le_of_sphere_net,
+    opNorm_sphere_net_bounds,
     opNorm_le_of_quadratic_sphere_net,
-    RandomMatrix.exists_euclideanSphereNet,
-    RandomMatrix.singularValues_mem_Icc_of_l2_opNorm_transpose_mul_sub_one_le,
-    RandomMatrix.l2_opNorm_transpose_mul_sub_one_le_of_singularValues_mem_Icc,
-    RandomMatrix.HasSubgaussianPsi2.tail_le,
-    RandomMatrix.hasSubgaussianPsi2_of_tail,
-    RandomMatrix.HasSubgaussianPsi2.mgf_sq_sub_integral_le,
-    RandomMatrix.measureReal_abs_sum_sq_sub_integral_ge_le,
-    RandomMatrix.isIsotropicVec_of_iIndepFun_coords,
-    RandomMatrix.hasSubgaussianVecPsi2_of_iIndepFun_coords
+    Cslib.ForMathlib.Matrix.singularValues_mem_Icc_of_l2_opNorm_transpose_mul_sub_one_le,
+    Cslib.ForMathlib.Matrix.l2_opNorm_transpose_mul_sub_one_le_of_singularValues_mem_Icc,
+    HasSubgaussianPsi2.tail_le,
+    hasSubgaussianPsi2_of_tail,
+    HasSubgaussianPsi2.hasSubgaussianMGF_of_integral_eq_zero,
+    HasSubgaussianPsi2.mgf_sq_sub_integral_le,
+    measureReal_abs_sum_sq_sub_integral_ge_le,
+    isIsotropicVec_of_iIndepFun_coords,
+    hasSubgaussianVecPsi2_of_iIndepFun_coords
   ]
   review := .recorded
-  scope := "Formalizes Vershynin's epsilon-net operator-norm discretization (Lemmas 5.2-5.4), \
-Orlicz psi_2 sub-Gaussian scalar equivalences and squared-sum Bernstein inequality (Defs \
-5.7/5.19/5.22, Lemmas 5.5/5.15/5.24, Cor 5.17), approximate-isometry singular-value bounds \
-(Lemma 5.36), and non-asymptotic covariance/singular-value concentration for matrices with \
-independent psi_2 sub-Gaussian rows (Thm 5.39 eqs. (5.22)-(5.23), Remark 5.40 eqs. \
-(5.25)-(5.26), Cor 5.50). Explicit constants C_K = 15 * K ^ 2 and c_K = 1 / (80 * K ^ 4) \
-come from a 1/4-net of size at most 9 ^ n; non-isotropic bounds scale by K' = max K 1 and \
-sample-complexity results use threshold 576 * (max K 1) ^ 4 * (t / eps) ^ 2 * n for eps in \
-(0, 1) and t >= 1; sample-covariance statements require [Nonempty m]."
+  scope := "Formalizes Vershynin's epsilon-net operator-norm discretization (Lemmas 5.2-5.4, \
+with eps < 1/2 in Lemma 5.4), psi_2 sub-Gaussian equivalences (1)<->(3) and (3)<->(4) with zero \
+mean in (3)=>(4) (Lemma 5.5; moment-growth item (2) equivalence open), centered-square (psi_2^2) \
+special cases of Lemma 5.15 and Cor 5.17 for HasSubgaussianPsi2 variables (general centered \
+psi_1 sub-exponential variables open), isotropy and sub-Gaussianity of independent-coordinate \
+vectors (Defs 5.19/5.22, Ex 5.21(3), Lemma 5.24), approximate-isometry singular-value bounds \
+(Lemma 5.36), and non-asymptotic extreme singular-value and second-moment concentration \
+(Thm 5.39 eqs. (5.22)-(5.23), Remark 5.40 eqs. (5.25)-(5.26), Sec 5.4.3 / fn. 20, Cor 5.50, \
+and the multiplicative sample-size consequence from Remark 5.51). Normalization: \
+HasSubgaussianPsi2 encodes Lemma 5.5(3) E[exp((X/K)^2)] <= e rather than Def 5.7's moment-growth \
+norm ||X||_{psi_2} (equivalent up to absolute constants); explicit constants 12 * K^2, 10 * K, \
+15 * K^2, 1/(80 * K^4), and 576 * (max K 1)^4 are wrt this K-scale and use a 1/4-net of size \
+<= 9^n. Per Sec 5.4.3 / fn. 20, sample-size bounds (eps in (0, 1), t >= 1, [Nonempty m]) \
+estimate raw second-moment matrices E[X X^T] and specialize to covariance for centered rows."

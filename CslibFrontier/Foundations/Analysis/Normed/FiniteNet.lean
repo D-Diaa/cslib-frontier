@@ -40,9 +40,8 @@ characterization of the norm of a symmetric operator by its Rayleigh quotients.
 * `Cslib.ForMathlib.ContinuousLinearMap.opNorm_le_of_sphere_net`,
   `Cslib.ForMathlib.ContinuousLinearMap.opNorm_sphere_net_bounds`: operator-norm discretization on
   a sphere `ε`-net ([Vershynin2012], Lemma 5.3).
-* `Cslib.ForMathlib.ContinuousLinearMap.opNorm_le_of_quadratic_sphere_net`,
-  `ContinuousLinearMap.opNorm_le_of_quadratic_net`: quadratic-form net bounds for symmetric
-  operators ([Vershynin2012], Lemma 5.4).
+* `Cslib.ForMathlib.ContinuousLinearMap.opNorm_le_of_quadratic_sphere_net`:
+  quadratic-form net bound for symmetric operators ([Vershynin2012], Lemma 5.4).
 
 ## References
 
@@ -260,19 +259,3 @@ theorem opNorm_le_of_quadratic_sphere_net {E : Type*} [NormedAddCommGroup E] [In
 end Cslib.ForMathlib.ContinuousLinearMap
 
 end
-
-namespace ContinuousLinearMap
-
-variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-
-/-- The quadratic form on an `ε`-net of the unit ball bounds the norm of a symmetric operator,
-with approximation factor `1 / (1 - 2 * ε)`. -/
-theorem opNorm_le_of_quadratic_net (T : E →L[ℝ] E) (hT : T.IsSymmetric) (s : Finset E)
-    {ε C : ℝ} (_hε : 0 ≤ ε) (hε' : ε < 1 / 2) (hC : 0 ≤ C)
-    (hs : ∀ y ∈ s, ‖y‖ ≤ 1)
-    (hnet : ∀ x, ‖x‖ ≤ 1 → ∃ y ∈ s, ‖x - y‖ ≤ ε)
-    (hbound : ∀ y ∈ s, |inner ℝ (T y) y| ≤ C) : ‖T‖ ≤ C / (1 - 2 * ε) :=
-  Cslib.ForMathlib.ContinuousLinearMap.opNorm_le_of_quadratic_sphere_net
-    T hT s hε' hC hs (fun x hx => hnet x hx.le) hbound
-
-end ContinuousLinearMap

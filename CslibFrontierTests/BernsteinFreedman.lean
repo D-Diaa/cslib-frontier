@@ -8,8 +8,9 @@ module
 -- upstream: local-only (test driver)
 
 public import CslibFrontier.Foundations.Probability.BernsteinPi
-import CslibFrontier.MachineLearning.OnlineLearning.HighProbabilityOnlineToBatch
 public import CslibFrontier.Probability.Freedman
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBennett
+import CslibFrontier.MachineLearning.OnlineLearning.HighProbabilityOnlineToBatch
 import CslibFrontier.Probability.PMF.Coin
 
 /-!

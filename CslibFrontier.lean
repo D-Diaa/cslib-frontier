@@ -7530,6 +7530,7 @@ public import CslibFrontier.Computability.LogSpaceDerandomization.NormalizedAtom
 public import CslibFrontier.Computability.Machines.Turing.TM2.WindowSpace
 public import CslibFrontier.DataStructure.StateTransition.Impl
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulKernel
+public import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBennett
 public import CslibFrontier.Algorithms.Lean.Query.Submodular.MatroidGreedy
 public import CslibFrontier.Foundations.Combinatorics.Additive.CombinatorialNullstellensatzDysonAndRegularSubgraph
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.MultiPass
@@ -10950,6 +10951,7 @@ public import CslibFrontier.Foundations.LinearAlgebra.SquarefreeMoments
 public import CslibFrontier.Foundations.BooleanAnalysis.MargulisRusso
 public import CslibFrontier.Algorithms.WordRAM.ExactTriangle.CallableFixedPrime.DyadicCost
 public import CslibFrontier.Foundations.NumberTheory.NumberFieldTheta.TraceDualIdeal
+public import CslibFrontier.Foundations.MeasureTheory.Measure.FiniteNet
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Curvature.StateCount
 public import CslibFrontier.Languages.Electrical.RegulatorHeadroom
 public import CslibFrontier.Computability.Distributed.SetAgreement.AtomicSnapshot.ScanLoopInv
@@ -16729,6 +16731,7 @@ public import CslibFrontier.Crypto.Computational.Signature.WordRandomOracle
 public import CslibFrontier.Algorithms.WordRAM.LinearProgramming.CircuitImbalance.Internal.BareissPhase
 public import CslibFrontier.Computability.Circuit.Arithmetic.MatrixMultiplication.StrassenRank
 public import CslibFrontier.Crypto.Computational.InaccessibleEntropy.Amplify
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.ApproximateIsometry
 public import CslibFrontier.Computability.Complexity.FineGrained.CountingNativeModelCount
 public import CslibFrontier.Computability.PCP.TwoProverGame.MagicSquare
 public import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.Edwards
@@ -18130,6 +18133,7 @@ public import CslibFrontier.Algorithms.Lean.Palindrome.Basic
 public import CslibFrontier.Computability.PCP.Approximation.UniqueGames.PropagationTime.SetupBuckets
 public import CslibFrontier.Computability.PCP.WrappedDeBruijnVerifier
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Diagram.Word.Orthogonal
+public import CslibFrontier.Foundations.Probability.SubGaussianPsi2
 public import CslibFrontier.Foundations.Algebra.Group.PowerResidue
 public import CslibFrontier.Crypto.Primitives.Garbling.Switch.Basic
 public import CslibFrontier.Foundations.RingTheory.LaurentSeries.CurvePole
