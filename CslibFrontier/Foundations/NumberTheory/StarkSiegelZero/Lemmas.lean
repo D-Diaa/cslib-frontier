@@ -496,59 +496,43 @@ private lemma analyticOrderAt_g_one_sub (D : CompletedLData) (z₀ : ℂ) :
     natCast_le_analyticOrderAt_iff_iteratedDeriv_eq_zero han]
   simp [hderiv]
 
-private def divisorEquivConj (D : CompletedLData) :
+private lemma divisor_val_eq_zero (D : CompletedLData) (p : DivisorZeroIndex₀ D.g Set.univ) :
+    D.g p.val = 0 := by
+  have han := D.g_order_one.differentiable.differentiableOn.analyticOnNhd isOpen_univ
+  have h := p.divisor_pos
+  rw [divisor_eq_analyticOrderNatAt han (mem_univ _)] at h
+  exact apply_eq_zero_of_analyticOrderNatAt_ne_zero (by omega)
+
+private def divisorEquivOfInvol (D : CompletedLData) (τ : ℂ → ℂ)
+    (hτ_invol : Function.Involutive τ)
+    (hτ_ne : ∀ p : DivisorZeroIndex₀ D.g Set.univ, τ p.val ≠ 0)
+    (hτ_ord : ∀ z : ℂ, analyticOrderAt D.g (τ z) = analyticOrderAt D.g z) :
     DivisorZeroIndex₀ D.g Set.univ ≃ DivisorZeroIndex₀ D.g Set.univ :=
   let han := D.g_order_one.differentiable.differentiableOn.analyticOnNhd isOpen_univ
-  { toFun := fun p =>
-      ⟨starRingEnd ℂ p.val, (map_ne_zero (starRingEnd ℂ)).mpr p.ne_zero, p.idx, by
-        rw [divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt,
-          D.analyticOrderAt_g_conj]
-        have h := p.idx_lt
-        rwa [divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt] at h⟩
-    invFun := fun p =>
-      ⟨starRingEnd ℂ p.val, (map_ne_zero (starRingEnd ℂ)).mpr p.ne_zero, p.idx, by
-        rw [divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt,
-          D.analyticOrderAt_g_conj]
-        have h := p.idx_lt
-        rwa [divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt] at h⟩
-    left_inv := fun p => DivisorZeroIndex₀.ext (by simp) rfl
-    right_inv := fun p => DivisorZeroIndex₀.ext (by simp) rfl }
+  let toF (p : DivisorZeroIndex₀ D.g Set.univ) : DivisorZeroIndex₀ D.g Set.univ :=
+    ⟨τ p.val, hτ_ne p, p.idx, by
+      rw [divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt, hτ_ord]
+      have h := p.idx_lt
+      rwa [divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt] at h⟩
+  { toFun := toF
+    invFun := toF
+    left_inv := fun p => DivisorZeroIndex₀.ext (hτ_invol p.val) rfl
+    right_inv := fun p => DivisorZeroIndex₀.ext (hτ_invol p.val) rfl }
+
+private def divisorEquivConj (D : CompletedLData) :
+    DivisorZeroIndex₀ D.g Set.univ ≃ DivisorZeroIndex₀ D.g Set.univ :=
+  divisorEquivOfInvol D (starRingEnd ℂ) Complex.conj_conj
+    (fun p => (map_ne_zero (starRingEnd ℂ)).mpr p.ne_zero) D.analyticOrderAt_g_conj
 
 private def divisorEquivOneSub (D : CompletedLData) :
     DivisorZeroIndex₀ D.g Set.univ ≃ DivisorZeroIndex₀ D.g Set.univ :=
-  let han := D.g_order_one.differentiable.differentiableOn.analyticOnNhd isOpen_univ
-  { toFun := fun p =>
-      have hp0 : D.g p.val = 0 := by
-        have h := p.divisor_pos
-        rw [divisor_eq_analyticOrderNatAt han (mem_univ _)] at h
-        exact apply_eq_zero_of_analyticOrderNatAt_ne_zero (by omega)
-      have hne1 : 1 - p.val ≠ 0 := fun h => by
-        have hre := (D.g_zeros_strip p.val hp0).2
-        have hp1 : p.val = 1 := (sub_eq_zero.mp h).symm
-        rw [hp1] at hre
-        simp at hre
-      ⟨1 - p.val, hne1, p.idx, by
-        rw [divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt,
-          D.analyticOrderAt_g_one_sub]
-        have h := p.idx_lt
-        rwa [divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt] at h⟩
-    invFun := fun p =>
-      have hp0 : D.g p.val = 0 := by
-        have h := p.divisor_pos
-        rw [divisor_eq_analyticOrderNatAt han (mem_univ _)] at h
-        exact apply_eq_zero_of_analyticOrderNatAt_ne_zero (by omega)
-      have hne1 : 1 - p.val ≠ 0 := fun h => by
-        have hre := (D.g_zeros_strip p.val hp0).2
-        have hp1 : p.val = 1 := (sub_eq_zero.mp h).symm
-        rw [hp1] at hre
-        simp at hre
-      ⟨1 - p.val, hne1, p.idx, by
-        rw [divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt,
-          D.analyticOrderAt_g_one_sub]
-        have h := p.idx_lt
-        rwa [divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt] at h⟩
-    left_inv := fun p => DivisorZeroIndex₀.ext (by ring) rfl
-    right_inv := fun p => DivisorZeroIndex₀.ext (by ring) rfl }
+  divisorEquivOfInvol D (1 - ·) (fun z => by ring)
+    (fun p h => by
+      have hre := (D.g_zeros_strip p.val (divisor_val_eq_zero D p)).2
+      have hp1 : p.val = 1 := (sub_eq_zero.mp h).symm
+      rw [hp1] at hre
+      simp at hre)
+    D.analyticOrderAt_g_one_sub
 
 private lemma divisorEquivConj_val (D : CompletedLData) (p : DivisorZeroIndex₀ D.g Set.univ) :
     (D.divisorEquivConj p).val = starRingEnd ℂ p.val := rfl
@@ -565,11 +549,8 @@ private lemma summable_inv_sq_divisor (D : CompletedLData) :
   simpa using D.g_order_one.summable_norm_inv_pow_divisorZeroIndex₀
 
 private lemma divisor_val_eq_zero (D : CompletedLData) (p : DivisorZeroIndex₀ D.g Set.univ) :
-    D.g p.val = 0 := by
-  have han := D.g_order_one.differentiable.differentiableOn.analyticOnNhd isOpen_univ
-  have h := p.divisor_pos
-  rw [divisor_eq_analyticOrderNatAt han (mem_univ _)] at h
-  exact apply_eq_zero_of_analyticOrderNatAt_ne_zero (by omega)
+    D.g p.val = 0 :=
+  CompletedLData.divisor_val_eq_zero D p
 
 private lemma summable_inv_add_inv_conj (D : CompletedLData) :
     Summable (fun p : DivisorZeroIndex₀ D.g Set.univ =>
@@ -602,28 +583,22 @@ private lemma summable_inv_conj_sub_one_sub (D : CompletedLData) :
   filter_upwards [hbig] with p hp
   have hstrip := D.g_zeros_strip p.val (divisor_val_eq_zero D p)
   have hconj : starRingEnd ℂ p.val ≠ 0 := by simpa using p.ne_zero
-  have h1sub : 1 - p.val ≠ 0 := fun h => by
-    have hp1 : p.val = 1 := (sub_eq_zero.mp h).symm
-    linarith [hstrip.2, show p.val.re = 1 by simp [hp1]]
+  have h1sub : 1 - p.val ≠ 0 := sub_ne_zero.mpr fun h => by
+    linarith [hstrip.2, show p.val.re = 1 by simp [← h]]
   have heq : 1 / starRingEnd ℂ p.val - 1 / (1 - p.val) =
-      (1 - 2 * (p.val.re : ℂ)) / (starRingEnd ℂ p.val * (1 - p.val)) := by
+      ((1 - 2 * p.val.re : ℝ) : ℂ) / (starRingEnd ℂ p.val * (1 - p.val)) := by
     field_simp [hconj, h1sub]
-    have hc : p.val + starRingEnd ℂ p.val = 2 * (p.val.re : ℂ) := by
-      rw [Complex.add_conj]
-      push_cast
-      ring
+    have hc := Complex.add_conj p.val
+    push_cast at hc ⊢
     linear_combination -hc
-  have hnum : ‖(1 : ℂ) - 2 * (p.val.re : ℂ)‖ ≤ 1 := by
-    rw [show (1 : ℂ) - 2 * (p.val.re : ℂ) = ((1 - 2 * p.val.re : ℝ) : ℂ) by push_cast; rfl,
-      Complex.norm_real, Real.norm_eq_abs, abs_le]
-    constructor <;> linarith [hstrip.1, hstrip.2]
+  have hnum : ‖((1 - 2 * p.val.re : ℝ) : ℂ)‖ ≤ 1 := by
+    rw [Complex.norm_real, Real.norm_eq_abs, abs_le]
+    exact ⟨by linarith [hstrip.2], by linarith [hstrip.1]⟩
   have hden : ‖p.val‖ / 2 ≤ ‖1 - p.val‖ := by
-    have h := norm_sub_norm_le p.val 1
-    rw [norm_sub_rev, norm_one] at h
-    linarith
+    linarith [norm_sub_norm_le p.val 1, norm_sub_rev p.val 1, norm_one (α := ℂ)]
   have hpos : 0 < ‖p.val‖ := norm_pos_iff.mpr p.ne_zero
   rw [heq, norm_div, norm_mul, Complex.norm_conj]
-  calc ‖(1 : ℂ) - 2 * (p.val.re : ℂ)‖ / (‖p.val‖ * ‖1 - p.val‖)
+  calc ‖((1 - 2 * p.val.re : ℝ) : ℂ)‖ / (‖p.val‖ * ‖1 - p.val‖)
       ≤ 1 / (‖p.val‖ * (‖p.val‖ / 2)) := by gcongr
     _ = 2 * ‖p.val‖⁻¹ ^ (2 : ℕ) := by rw [inv_pow]; field_simp [hpos.ne']
 
@@ -666,23 +641,17 @@ private lemma logDeriv_g_one_sub (D : CompletedLData) (s : ℂ) :
 private lemma tsum_inv_conj_sub_one_sub_eq_zero (D : CompletedLData) :
     ∑' p : DivisorZeroIndex₀ D.g Set.univ, (1 / starRingEnd ℂ p.val - 1 / (1 - p.val)) = 0 := by
   let e := D.divisorEquivOneSub.trans D.divisorEquivConj
-  have hneg :
-      ∑' p : DivisorZeroIndex₀ D.g Set.univ, (1 / starRingEnd ℂ p.val - 1 / (1 - p.val)) =
-        -∑' p : DivisorZeroIndex₀ D.g Set.univ, (1 / starRingEnd ℂ p.val - 1 / (1 - p.val)) := by
-    calc ∑' p : DivisorZeroIndex₀ D.g Set.univ, (1 / starRingEnd ℂ p.val - 1 / (1 - p.val))
-        = ∑' p : DivisorZeroIndex₀ D.g Set.univ,
-            (1 / starRingEnd ℂ (e p).val - 1 / (1 - (e p).val)) := (e.tsum_eq _).symm
-      _ = ∑' p : DivisorZeroIndex₀ D.g Set.univ,
-            -(1 / starRingEnd ℂ p.val - 1 / (1 - p.val)) := by
-          refine tsum_congr fun p => ?_
-          have heval : (e p).val = 1 - starRingEnd ℂ p.val := by
-            dsimp only [e, Equiv.trans_apply]
-            rw [CompletedLData.divisorEquivConj_val, CompletedLData.divisorEquivOneSub_val,
-              map_sub, map_one]
-          rw [heval, map_sub, map_one, Complex.conj_conj]
-          ring
-      _ = -∑' p : DivisorZeroIndex₀ D.g Set.univ,
-            (1 / starRingEnd ℂ p.val - 1 / (1 - p.val)) := tsum_neg
+  have hterm : ∀ p : DivisorZeroIndex₀ D.g Set.univ,
+      1 / starRingEnd ℂ (e p).val - 1 / (1 - (e p).val) =
+        -(1 / starRingEnd ℂ p.val - 1 / (1 - p.val)) := fun p => by
+    have he : (e p).val = 1 - starRingEnd ℂ p.val := by
+      dsimp only [e, Equiv.trans_apply]
+      rw [CompletedLData.divisorEquivConj_val, CompletedLData.divisorEquivOneSub_val, map_sub,
+        map_one]
+    rw [he, map_sub, map_one, Complex.conj_conj]
+    ring
+  have hneg := ((e.tsum_eq fun p =>
+    1 / starRingEnd ℂ p.val - 1 / (1 - p.val)).symm.trans (tsum_congr hterm)).trans tsum_neg
   linear_combination hneg / 2
 
 private lemma logDeriv_g_eq_hadamard (D : CompletedLData) {s : ℂ} (hs : D.g s ≠ 0) :
@@ -690,115 +659,65 @@ private lemma logDeriv_g_eq_hadamard (D : CompletedLData) {s : ℂ} (hs : D.g s 
         (1 / (s - p.val) + 1 / (s - starRingEnd ℂ p.val)) =
       logDeriv D.g s := by
   have h0 : D.g 0 ≠ 0 := fun h => by simpa using (D.g_zeros_strip 0 h).1
-  have hord0 : analyticOrderNatAt D.g 0 = 0 := by
-    rw [analyticOrderNatAt,
-      (D.g_order_one.differentiable.analyticAt 0).analyticOrderAt_eq_zero.mpr h0]
-    simp
+  have hord0 : analyticOrderNatAt D.g 0 = 0 :=
+    by_contra fun h => h0 (apply_eq_zero_of_analyticOrderNatAt_ne_zero h)
   obtain ⟨P, hPdeg, hPeq⟩ := hadamard_factorization_of_order (ρ := (1 : ℝ)) zero_le_one
     D.g_not_identically_zero D.g_order_one
-  rw [Nat.floor_one] at hPdeg hPeq
-  have hPlin : P = Polynomial.C (P.coeff 1) * Polynomial.X + Polynomial.C (P.coeff 0) :=
-    Polynomial.eq_X_add_C_of_degree_le_one hPdeg
   let B : ℂ := P.coeff 1
-  have hlog_at : ∀ {w : ℂ}, D.g w ≠ 0 → logDeriv D.g w =
-      B + ∑' p : DivisorZeroIndex₀ D.g Set.univ, (1 / (w - p.val) + 1 / p.val) := by
-    intro w hw
+  have hfun : D.g = fun z : ℂ =>
+      Complex.exp (B * z + P.coeff 0) * divisorCanonicalProduct 1 D.g Set.univ z :=
+    funext fun z => by
+      have hP_eval : P.eval z = B * z + P.coeff 0 := by
+        have hlin := Polynomial.eq_X_add_C_of_degree_le_one (p := P) (by simpa using hPdeg)
+        conv_lhs => rw [hlin]
+        simp [B]
+      simpa [hP_eval, hord0, Nat.floor_one] using hPeq z
+  have hlog_at : ∀ {w : ℂ}, D.g w ≠ 0 →
+      HasSum (fun p : DivisorZeroIndex₀ D.g Set.univ => 1 / (w - p.val) + 1 / p.val)
+        (logDeriv D.g w - B) := fun {w} hw => by
     have hw_ne : ∀ p : DivisorZeroIndex₀ D.g Set.univ, w ≠ p.val := fun p h =>
       hw (h ▸ divisor_val_eq_zero D p)
-    have hfun : D.g = fun z : ℂ =>
-        Complex.exp (P.eval z) * divisorCanonicalProduct 1 D.g Set.univ z := by
-      ext z
-      simpa [hord0] using hPeq z
-    have hev_P : (fun z : ℂ => P.eval z) = fun z : ℂ => B * z + P.coeff 0 := by
-      ext z; rw [hPlin]; simp [B]
-    have hPd : HasDerivAt (fun z : ℂ => P.eval z) B w := by
-      rw [hev_P]
-      simpa using ((hasDerivAt_id w).const_mul B).add_const (P.coeff 0)
-    have hd_exp : HasDerivAt (fun z : ℂ => Complex.exp (P.eval z))
-        (Complex.exp (P.eval w) * B) w := by
-      simpa [mul_comm] using hPd.cexp
-    have hdiff_exp : DifferentiableAt ℂ (fun z : ℂ => Complex.exp (P.eval z)) w :=
-      hd_exp.differentiableAt
-    have hdiff_prod : DifferentiableAt ℂ (divisorCanonicalProduct 1 D.g Set.univ) w :=
-      differentiable_divisorCanonicalProduct (summable_inv_sq_divisor D) w
-    have hne_prod : divisorCanonicalProduct 1 D.g Set.univ w ≠ 0 := by
-      intro h0
-      rw [divisorCanonicalProduct_eq_zero_iff (summable_inv_sq_divisor D)] at h0
-      rcases h0 with ⟨p, hp⟩
-      exact hw_ne p hp.symm
-    have hld_exp : logDeriv (fun z : ℂ => Complex.exp (P.eval z)) w = B := by
-      rw [logDeriv_apply, hd_exp.deriv, mul_div_cancel_left₀ _ (Complex.exp_ne_zero _)]
-    have hlog_eq : logDeriv D.g w =
-        logDeriv (fun z : ℂ => Complex.exp (P.eval z) * divisorCanonicalProduct 1 D.g Set.univ z)
-          w := congrArg (fun fn => logDeriv fn w) hfun
-    rw [hlog_eq, logDeriv_fun_mul (f := fun z : ℂ => Complex.exp (P.eval z))
-        (g := divisorCanonicalProduct 1 D.g Set.univ) w (Complex.exp_ne_zero _) hne_prod
-        hdiff_exp hdiff_prod,
-      hld_exp, logDeriv_divisorCanonicalProduct_one_eq_tsum (summable_inv_sq_divisor D) hw_ne]
+    have hd_exp : HasDerivAt (fun z : ℂ => Complex.exp (B * z + P.coeff 0))
+        (Complex.exp (B * w + P.coeff 0) * B) w := by
+      simpa [mul_comm] using (((hasDerivAt_id w).const_mul B).add_const (P.coeff 0)).cexp
+    have hne_prod : divisorCanonicalProduct 1 D.g Set.univ w ≠ 0 :=
+      (divisorCanonicalProduct_eq_zero_iff (summable_inv_sq_divisor D)).not.mpr
+        fun ⟨p, hp⟩ => hw_ne p hp.symm
+    have hld : logDeriv D.g w =
+        B + ∑' p : DivisorZeroIndex₀ D.g Set.univ, (1 / (w - p.val) + 1 / p.val) := by
+      conv_lhs => rw [hfun]
+      rw [logDeriv_fun_mul (f := fun z : ℂ => Complex.exp (B * z + P.coeff 0))
+          (g := divisorCanonicalProduct 1 D.g Set.univ) w (Complex.exp_ne_zero _) hne_prod
+          hd_exp.differentiableAt
+          (differentiable_divisorCanonicalProduct (summable_inv_sq_divisor D) w),
+        logDeriv_apply, hd_exp.deriv, mul_div_cancel_left₀ _ (Complex.exp_ne_zero _),
+        logDeriv_divisorCanonicalProduct_one_eq_tsum (summable_inv_sq_divisor D) hw_ne]
+    rw [hld, add_sub_cancel_left]
+    exact (summable_logDeriv_one_term D hw).hasSum
   have hs1 : D.g (1 - s) ≠ 0 := by rwa [D.g_one_sub]
-  have hsm_s := summable_logDeriv_one_term D hs
-  have hsm_1s := summable_logDeriv_one_term D hs1
-  have hsm_conj : Summable (fun p : DivisorZeroIndex₀ D.g Set.univ =>
-      1 / (s - starRingEnd ℂ p.val) + 1 / starRingEnd ℂ p.val) :=
-    (D.divisorEquivConj.summable_iff.mpr hsm_s).congr fun p => by
-      change 1 / (s - (D.divisorEquivConj p).val) + 1 / (D.divisorEquivConj p).val = _
-      rw [CompletedLData.divisorEquivConj_val]
-  have h1s_term : ∀ p : DivisorZeroIndex₀ D.g Set.univ,
-      1 / (1 - s - (1 - p.val)) + 1 / (1 - p.val) = -1 / (s - p.val) + 1 / (1 - p.val) := by
-    intro p
-    rw [show 1 - s - (1 - p.val) = -(s - p.val) by ring, div_neg, neg_div]
-  have hsm_1s' : Summable (fun p : DivisorZeroIndex₀ D.g Set.univ =>
-      -1 / (s - p.val) + 1 / (1 - p.val)) := by
-    refine (D.divisorEquivOneSub.summable_iff.mpr hsm_1s).congr fun p => ?_
-    change 1 / (1 - s - (D.divisorEquivOneSub p).val) + 1 / (D.divisorEquivOneSub p).val = _
-    rw [CompletedLData.divisorEquivOneSub_val]
-    exact h1s_term p
-  have hs_conj : logDeriv D.g s = B + ∑' p : DivisorZeroIndex₀ D.g Set.univ,
-      (1 / (s - starRingEnd ℂ p.val) + 1 / starRingEnd ℂ p.val) := by
-    rw [hlog_at hs, ← D.divisorEquivConj.tsum_eq
-      (fun p : DivisorZeroIndex₀ D.g Set.univ => 1 / (s - p.val) + 1 / p.val)]
-    exact congrArg (B + ·) (tsum_congr fun p => by
-      rw [CompletedLData.divisorEquivConj_val])
-  have h1s_eq : logDeriv D.g (1 - s) = B + ∑' p : DivisorZeroIndex₀ D.g Set.univ,
-      (-1 / (s - p.val) + 1 / (1 - p.val)) := by
-    rw [hlog_at hs1, ← D.divisorEquivOneSub.tsum_eq
-      (fun p : DivisorZeroIndex₀ D.g Set.univ => 1 / (1 - s - p.val) + 1 / p.val)]
-    exact congrArg (B + ·) (tsum_congr fun p => by
-      rw [CompletedLData.divisorEquivOneSub_val]
-      exact h1s_term p)
-  have h2log : 2 * logDeriv D.g s =
-      ∑' p : DivisorZeroIndex₀ D.g Set.univ, (1 / (s - p.val) + 1 / (s - starRingEnd ℂ p.val)) := by
-    calc 2 * logDeriv D.g s
-        = logDeriv D.g s - logDeriv D.g (1 - s) -
-            ∑' p : DivisorZeroIndex₀ D.g Set.univ, (1 / starRingEnd ℂ p.val - 1 / (1 - p.val)) := by
-          rw [logDeriv_g_one_sub D s, tsum_inv_conj_sub_one_sub_eq_zero D]
-          ring
-      _ = (∑' p : DivisorZeroIndex₀ D.g Set.univ,
-              ((1 / (s - starRingEnd ℂ p.val) + 1 / starRingEnd ℂ p.val) -
-                (-1 / (s - p.val) + 1 / (1 - p.val)))) -
-            ∑' p : DivisorZeroIndex₀ D.g Set.univ, (1 / starRingEnd ℂ p.val - 1 / (1 - p.val)) := by
-          rw [hs_conj, h1s_eq, show ∀ b a c : ℂ, b + a - (b + c) = a - c by intros; ring,
-            ← hsm_conj.tsum_sub hsm_1s']
-      _ = ∑' p : DivisorZeroIndex₀ D.g Set.univ,
-            (1 / (s - p.val) + 1 / (s - starRingEnd ℂ p.val)) := by
-          rw [← (hsm_conj.sub hsm_1s').tsum_sub (summable_inv_conj_sub_one_sub D)]
-          refine tsum_congr fun p => ?_
-          ring
-  rw [← h2log]
+  have hsum : HasSum (fun p : DivisorZeroIndex₀ D.g Set.univ =>
+      1 / (s - p.val) + 1 / (s - starRingEnd ℂ p.val))
+      ((logDeriv D.g s - B) - (logDeriv D.g (1 - s) - B) - 0) := by
+    refine (((D.divisorEquivConj.hasSum_iff.mpr (hlog_at hs)).sub
+        (D.divisorEquivOneSub.hasSum_iff.mpr (hlog_at hs1))).sub
+      (tsum_inv_conj_sub_one_sub_eq_zero D ▸ (summable_inv_conj_sub_one_sub D).hasSum)).congr_fun
+        fun p => ?_
+    dsimp only [Function.comp_apply]
+    rw [CompletedLData.divisorEquivConj_val, CompletedLData.divisorEquivOneSub_val,
+      show 1 - s - (1 - p.val) = -(s - p.val) by ring, div_neg]
+    ring
+  rw [hsum.tsum_eq, logDeriv_g_one_sub D s]
   ring
 
-private lemma logDeriv_gamma_linear_pow (c₀ d₀ : ℂ) (k : ℕ) {s : ℂ}
-    (hk : k ≠ 0 → ∀ m : ℕ, c₀ * s + d₀ ≠ -(m : ℂ)) :
-    logDeriv (fun w : ℂ => Complex.Gamma (c₀ * w + d₀) ^ k) s =
-      (k : ℂ) * c₀ * Complex.digamma (c₀ * s + d₀) := by
-  by_cases hk0 : k = 0
-  · subst hk0
-    simp
-  · have hd : HasDerivAt (fun w : ℂ => c₀ * w + d₀) c₀ s := by
-      simpa using ((hasDerivAt_id s).const_mul c₀).add_const d₀
-    have hdiff : DifferentiableAt ℂ (fun w : ℂ => Complex.Gamma (c₀ * w + d₀)) s :=
-      (Complex.differentiableAt_Gamma _ (hk hk0)).comp s hd.differentiableAt
-    rw [logDeriv_fun_pow hdiff, hd.logDeriv_Gamma (hk hk0)]
+private lemma logDeriv_gamma_comp_pow {φ : ℂ → ℂ} {c₀ s : ℂ} (hφ : HasDerivAt φ c₀ s) (k : ℕ)
+    (hk : k ≠ 0 → ∀ m : ℕ, φ s ≠ -(m : ℂ)) :
+    logDeriv (fun w : ℂ => Complex.Gamma (φ w) ^ k) s =
+      (k : ℂ) * c₀ * Complex.digamma (φ s) := by
+  rcases eq_or_ne k 0 with rfl | hk0
+  · simp
+  · have hdiff : DifferentiableAt ℂ (fun w : ℂ => Complex.Gamma (φ w)) s :=
+      (Complex.differentiableAt_Gamma _ (hk hk0)).comp s hφ.differentiableAt
+    rw [logDeriv_fun_pow hdiff, hφ.logDeriv_Gamma (hk hk0)]
     ring
 
 private lemma logDeriv_gammaPrefix (D : CompletedLData) {s : ℂ}
@@ -812,62 +731,34 @@ private lemma logDeriv_gammaPrefix (D : CompletedLData) {s : ℂ}
   have hα_pow_ne : (D.α : ℂ) ^ (s / 2) ≠ 0 := by
     rw [Complex.cpow_def_of_ne_zero hα_ne]
     exact Complex.exp_ne_zero _
-  have hα_diff : DifferentiableAt ℂ (fun w : ℂ => (D.α : ℂ) ^ (w / 2)) s :=
-    DifferentiableAt.const_cpow (differentiableAt_id.div_const 2) (Or.inl hα_ne)
-  have hΓ1_ne := CompletedLData.gammaPow_ne_zero D.a hs.1
-  have hΓ2_ne := CompletedLData.gammaPow_ne_zero D.b hs.2.1
-  have hΓ3_ne := CompletedLData.gammaPow_ne_zero D.c hs.2.2
-  have hΓ1_diff := CompletedLData.gammaPow_differentiableAt_comp (φ := fun w : ℂ => w / 2) D.a
-    ((differentiableAt_id (𝕜 := ℂ)).div_const 2) hs.1
-  have hΓ2_diff := CompletedLData.gammaPow_differentiableAt_comp (φ := fun w : ℂ => (w + 1) / 2)
-    D.b (((differentiableAt_id (𝕜 := ℂ)).add_const (1 : ℂ)).div_const 2) hs.2.1
-  have hΓ3_diff := CompletedLData.gammaPow_differentiableAt_comp (φ := fun w : ℂ => w) D.c
-    (differentiableAt_id (𝕜 := ℂ)) hs.2.2
   have hld_α : logDeriv (fun w : ℂ => (D.α : ℂ) ^ (w / 2)) s =
       (1 / 2 : ℂ) * (Real.log D.α : ℂ) := by
-    have hd : HasDerivAt (fun w : ℂ => (D.α : ℂ) ^ (w / 2))
-        ((D.α : ℂ) ^ (s / 2) * (Complex.log (D.α : ℂ) * (1 / 2 : ℂ))) s := by
-      have h := ((hasDerivAt_id s).div_const 2).const_cpow (Or.inl hα_ne)
-      simpa [mul_assoc] using h
-    rw [logDeriv_apply, hd.deriv, mul_div_cancel_left₀ _ hα_pow_ne,
-      ← Complex.ofReal_log D.α_pos.le, mul_comm]
-  have hld_Γ1 : logDeriv (fun w : ℂ => Complex.Gamma (w / 2) ^ D.a) s =
-      ((D.a : ℂ) / 2) * Complex.digamma (s / 2) := by
-    have hfun : (fun w : ℂ => Complex.Gamma (w / 2) ^ D.a) =
-        fun w : ℂ => Complex.Gamma ((1 / 2 : ℂ) * w + 0) ^ D.a := by
-      ext w; ring_nf
-    rw [hfun, logDeriv_gamma_linear_pow (1 / 2) 0 D.a
-      (fun ha0 m => by convert hs.1 ha0 m using 1; ring)]
-    ring_nf
-  have hld_Γ2 : logDeriv (fun w : ℂ => Complex.Gamma ((w + 1) / 2) ^ D.b) s =
-      ((D.b : ℂ) / 2) * Complex.digamma ((s + 1) / 2) := by
-    have hfun : (fun w : ℂ => Complex.Gamma ((w + 1) / 2) ^ D.b) =
-        fun w : ℂ => Complex.Gamma ((1 / 2 : ℂ) * w + 1 / 2) ^ D.b := by
-      ext w; ring_nf
-    rw [hfun, logDeriv_gamma_linear_pow (1 / 2) (1 / 2) D.b
-      (fun hb0 m => by convert hs.2.1 hb0 m using 1; ring)]
-    ring_nf
-  have hld_Γ3 : logDeriv (fun w : ℂ => Complex.Gamma w ^ D.c) s =
-      (D.c : ℂ) * Complex.digamma s := by
-    have hfun : (fun w : ℂ => Complex.Gamma w ^ D.c) =
-        fun w : ℂ => Complex.Gamma ((1 : ℂ) * w + 0) ^ D.c := by
-      ext w; ring_nf
-    rw [hfun, logDeriv_gamma_linear_pow 1 0 D.c
-      (fun hc0 m => by convert hs.2.2 hc0 m using 1; ring)]
-    ring_nf
+    have hd := ((hasDerivAt_id' s).div_const 2).const_cpow (Or.inl hα_ne)
+    rw [logDeriv_apply, hd.deriv, ← Complex.ofReal_log D.α_pos.le]
+    field_simp [hα_pow_ne]
+  have hd_a := (hasDerivAt_id' s).div_const (2 : ℂ)
+  have hd_b := ((hasDerivAt_id' s).add_const (1 : ℂ)).div_const (2 : ℂ)
+  have hd_c := hasDerivAt_id' s
+  have hαd := hd_a.differentiableAt.const_cpow (Or.inl hα_ne)
+  have had := CompletedLData.gammaPow_differentiableAt_comp D.a hd_a.differentiableAt hs.1
+  have hbd := CompletedLData.gammaPow_differentiableAt_comp D.b hd_b.differentiableAt hs.2.1
+  have hcd := CompletedLData.gammaPow_differentiableAt_comp D.c hd_c.differentiableAt hs.2.2
+  have ha0 := CompletedLData.gammaPow_ne_zero D.a hs.1
+  have hb0 := CompletedLData.gammaPow_ne_zero D.b hs.2.1
+  have hc0 := CompletedLData.gammaPow_ne_zero D.c hs.2.2
   unfold CompletedLData.gammaPrefix
   rw [logDeriv_fun_mul (f := fun w : ℂ =>
         (D.α : ℂ) ^ (w / 2) * Complex.Gamma (w / 2) ^ D.a * Complex.Gamma ((w + 1) / 2) ^ D.b)
         (g := fun w : ℂ => Complex.Gamma w ^ D.c) s
-        (mul_ne_zero (mul_ne_zero hα_pow_ne hΓ1_ne) hΓ2_ne) hΓ3_ne
-        ((hα_diff.mul hΓ1_diff).mul hΓ2_diff) hΓ3_diff,
+        (mul_ne_zero (mul_ne_zero hα_pow_ne ha0) hb0) hc0 ((hαd.mul had).mul hbd) hcd,
     logDeriv_fun_mul (f := fun w : ℂ => (D.α : ℂ) ^ (w / 2) * Complex.Gamma (w / 2) ^ D.a)
         (g := fun w : ℂ => Complex.Gamma ((w + 1) / 2) ^ D.b) s
-        (mul_ne_zero hα_pow_ne hΓ1_ne) hΓ2_ne (hα_diff.mul hΓ1_diff) hΓ2_diff,
+        (mul_ne_zero hα_pow_ne ha0) hb0 (hαd.mul had) hbd,
     logDeriv_fun_mul (f := fun w : ℂ => (D.α : ℂ) ^ (w / 2))
-        (g := fun w : ℂ => Complex.Gamma (w / 2) ^ D.a) s
-        hα_pow_ne hΓ1_ne hα_diff hΓ1_diff,
-    hld_α, hld_Γ1, hld_Γ2, hld_Γ3]
+        (g := fun w : ℂ => Complex.Gamma (w / 2) ^ D.a) s hα_pow_ne ha0 hαd had,
+    hld_α, logDeriv_gamma_comp_pow hd_a D.a hs.1,
+    logDeriv_gamma_comp_pow hd_b D.b hs.2.1, logDeriv_gamma_comp_pow hd_c D.c hs.2.2]
+  ring
 
 /-- **Stark (1974), Section 2, Lemma 1, Eq. (5) (pp. 136–137)**:
 for `D : CompletedLData` and any `s : ℂ` with `D.g s ≠ 0` avoiding the poles of the active Gamma
@@ -959,16 +850,19 @@ theorem starkZeroFactor_eq_of_zero {f : ℂ → ℂ} {d β₀ : ℝ}
   have heq : hex.choose = (β₀ : ℂ) := hS hex.choose_spec ⟨hmem, hzero⟩
   rw [heq, Complex.ofReal_re]
 
+private lemma inv_four_mul_log_lt_quarter {d : ℝ} (hd3 : 3 ≤ d) :
+    (4 * Real.log d)⁻¹ < 1 / 4 := by
+  have hlog : 1 < Real.log d := Cslib.ForMathlib.Real.one_lt_log_of_three_le hd3
+  rw [inv_lt_comm₀ (by positivity) (by norm_num)]
+  linarith
+
 /-- Any zero of `D.f` in `starkZeroRegion d` (`d ≥ 3`) when unique there is real and lies in
 `(0, 1)` ([Stark1974], Section 2, Lemma 2 (iii), p. 138). -/
 theorem stark_exceptional_zero_is_real (D : CompletedLData) {d : ℝ} (hd3 : 3 ≤ d)
     (hS_unique : {s ∈ starkZeroRegion d | D.f s = 0}.Subsingleton)
     {s : ℂ} (hs : s ∈ starkZeroRegion d) (hfs : D.f s = 0) :
     s.im = 0 ∧ 0 < s.re ∧ s.re < 1 := by
-  have hlog : 1 < Real.log d := Cslib.ForMathlib.Real.one_lt_log_of_three_le hd3
-  have hinv_lt : (4 * Real.log d)⁻¹ < 1 / 4 := by
-    rw [inv_lt_comm₀ (by positivity) (by norm_num)]
-    linarith
+  have hinv_lt : (4 * Real.log d)⁻¹ < 1 / 4 := inv_four_mul_log_lt_quarter hd3
   have hs_re_pos : 0 < s.re := by linarith [hs.1]
   have hconj_mem : starRingEnd ℂ s ∈ starkZeroRegion d := by
     refine ⟨?_, ?_⟩
@@ -985,69 +879,31 @@ theorem stark_exceptional_zero_is_real (D : CompletedLData) {d : ℝ} (hd3 : 3 �
 private lemma h_div_sq_add_sq_le_two {x x₁ y : ℝ} (hx : 0 ≤ x) (hxx₁ : x ≤ x₁) (hy : 0 ≤ y)
     (hcond : x₁ < 2 * y ∨ (1 / 2) * x₁ ≤ x) :
     x / (x ^ 2 + y ^ 2) ≤ 2 * (x₁ / (x₁ ^ 2 + y ^ 2)) := by
+  rcases eq_or_lt_of_le hx with rfl | hx_pos
+  · simp only [zero_div]
+    positivity
+  have hx₁ : 0 ≤ x₁ := hx.trans hxx₁
+  have hden1 : 0 < x ^ 2 + y ^ 2 := by positivity
+  have hden2 : 0 < x₁ ^ 2 + y ^ 2 := by nlinarith
+  rw [mul_div_assoc', div_le_div_iff₀ hden1 hden2]
   rcases hcond with hy_big | hx_big
-  · have hy_pos : 0 < y := by linarith
-    by_cases hle : x₁ ≤ y
-    · have hnum : x * (x₁ ^ 2 + y ^ 2) ≤ x₁ * (x ^ 2 + y ^ 2) := by
-        nlinarith [mul_nonneg (sub_nonneg.mpr hxx₁) (show 0 ≤ y ^ 2 - x * x₁ by nlinarith)]
-      have h1 : x / (x ^ 2 + y ^ 2) ≤ x₁ / (x₁ ^ 2 + y ^ 2) :=
-        (div_le_div_iff₀ (by positivity) (by positivity)).mpr hnum
-      exact h1.trans (le_mul_of_one_le_left (div_nonneg (hx.trans hxx₁) (by positivity)) one_le_two)
-    · push Not at hle
-      have hxy : x / (x ^ 2 + y ^ 2) ≤ 1 / (2 * y) := by
-        rw [div_le_div_iff₀ (by positivity) (by positivity)]
-        nlinarith [sq_nonneg (x - y)]
-      have hyx₁ : 1 / (2 * y) ≤ 2 * (x₁ / (x₁ ^ 2 + y ^ 2)) := by
-        rw [mul_div_assoc', div_le_div_iff₀ (by positivity) (by positivity)]
-        have hsq : x₁ ^ 2 + y ^ 2 ≤ 4 * x₁ * y := by
-          nlinarith [mul_pos (sub_pos.mpr hle) (sub_pos.mpr hy_big),
-            mul_pos hy_pos (show 0 < 2 * x₁ - y by linarith)]
-        linarith
-      exact hxy.trans hyx₁
-  · have hx₁_pos : 0 ≤ x₁ := hx.trans hxx₁
-    rcases hx₁_pos.eq_or_lt with rfl | hx₁
-    · have : x = 0 := le_antisymm hxx₁ hx
-      subst this
-      simp
-    · by_cases hx0 : x = 0
-      · subst hx0
-        have : 0 ≤ 2 * (x₁ / (x₁ ^ 2 + y ^ 2)) := by positivity
-        simpa using this
-      · rw [mul_div_assoc', div_le_div_iff₀ (by positivity) (by positivity)]
-        have h1 : 0 ≤ x * x₁ * (2 * x - x₁) := mul_nonneg (mul_nonneg hx hx₁.le) (by linarith)
-        have h2 : 0 ≤ y ^ 2 * (2 * x₁ - x) := mul_nonneg (sq_nonneg y) (by linarith)
-        linarith
+  · have hpos : 0 ≤ x₁ * (2 * (2 * x - x₁) ^ 2 + 3 * x * x₁) +
+        (2 * x₁ - x) * (4 * y ^ 2 - x₁ ^ 2) :=
+      add_nonneg (mul_nonneg hx₁ (by positivity)) (mul_nonneg (by linarith) (by nlinarith))
+    linarith
+  · have hpos : 0 ≤ x * x₁ * (2 * x - x₁) + y ^ 2 * (2 * x₁ - x) :=
+      add_nonneg (mul_nonneg (mul_nonneg hx hx₁) (by linarith))
+        (mul_nonneg (sq_nonneg y) (by linarith))
+    linarith
 
-private lemma re_one_div_sub_add_conj (r : ℝ) {ρ : ℂ} (hρ : ρ.re < r) :
+private lemma re_one_div_sub_add_conj (r : ℝ) (ρ : ℂ) :
     (1 / ((r : ℂ) - ρ) + 1 / ((r : ℂ) - starRingEnd ℂ ρ)).re =
       2 * ((r - ρ.re) / ((r - ρ.re) ^ 2 + ρ.im ^ 2)) := by
-  have h1 : (r : ℂ) - ρ = ((r - ρ.re : ℝ) : ℂ) - (ρ.im : ℂ) * Complex.I := by
-    apply Complex.ext <;> simp
-  have h2 : (r : ℂ) - starRingEnd ℂ ρ = ((r - ρ.re : ℝ) : ℂ) + (ρ.im : ℂ) * Complex.I := by
-    apply Complex.ext <;> simp
-  have ha : (r : ℂ) - ρ ≠ 0 := fun h => by
-    have := congrArg Complex.re h
-    simp at this
-    linarith
-  have hb : (r : ℂ) - starRingEnd ℂ ρ ≠ 0 := fun h => by
-    have := congrArg Complex.re h
-    simp at this
-    linarith
-  have hprod : ((r : ℂ) - ρ) * ((r : ℂ) - starRingEnd ℂ ρ) =
-      (((r - ρ.re) ^ 2 + ρ.im ^ 2 : ℝ) : ℂ) := by
-    rw [h1, h2]
-    ring_nf
-    rw [Complex.I_sq]
-    push_cast
-    ring
-  rw [div_add_div _ _ ha hb, hprod, one_mul, mul_one]
-  have hnum : ((r : ℂ) - starRingEnd ℂ ρ) + ((r : ℂ) - ρ) = ((2 * (r - ρ.re) : ℝ) : ℂ) := by
-    rw [h1, h2]
-    push_cast
-    ring
-  rw [hnum, show ((2 * (r - ρ.re) : ℝ) : ℂ) / (((r - ρ.re) ^ 2 + ρ.im ^ 2 : ℝ) : ℂ) =
-      (((2 * (r - ρ.re)) / ((r - ρ.re) ^ 2 + ρ.im ^ 2) : ℝ) : ℂ) by push_cast; rfl,
-    Complex.ofReal_re]
+  have hconj : ((r : ℂ) - starRingEnd ℂ ρ)⁻¹ = starRingEnd ℂ ((r : ℂ) - ρ)⁻¹ := by
+    rw [map_inv₀, map_sub, Complex.conj_ofReal]
+  simp only [one_div, hconj, Complex.add_re, Complex.conj_re, Complex.inv_re,
+    Complex.normSq_apply, Complex.sub_re, Complex.ofReal_re, Complex.sub_im, Complex.ofReal_im,
+    zero_sub]
   ring
 
 private lemma summable_re_zero_term (D : CompletedLData) {r : ℝ} (hr : 1 ≤ r) :
@@ -1057,8 +913,7 @@ private lemma summable_re_zero_term (D : CompletedLData) {r : ℝ} (hr : 1 ≤ r
   have hsm := (Complex.reCLM.hasSum
     (summable_pair_sub D (D.g_ne_zero_of_one_le_re hrC)).hasSum).summable
   refine (hsm.mul_left (1 / 2 : ℝ)).congr fun p => ?_
-  have hstrip := D.g_zeros_strip p.val (divisor_val_eq_zero D p)
-  rw [Complex.reCLM_apply, re_one_div_sub_add_conj r (by linarith)]
+  rw [Complex.reCLM_apply, re_one_div_sub_add_conj]
   ring
 
 private lemma tsum_re_zero_pair_eq (D : CompletedLData) {r : ℝ} (hr : 1 ≤ r) :
@@ -1068,57 +923,44 @@ private lemma tsum_re_zero_pair_eq (D : CompletedLData) {r : ℝ} (hr : 1 ≤ r)
         (r - p.val.re) / ((r - p.val.re) ^ 2 + p.val.im ^ 2) := by
   have hrC : (1 : ℝ) ≤ (r : ℂ).re := by simpa using hr
   have hsm := summable_pair_sub D (D.g_ne_zero_of_one_le_re hrC)
-  have hre : (∑' p : DivisorZeroIndex₀ D.g Set.univ,
-      (1 / ((r : ℂ) - p.val) + 1 / ((r : ℂ) - starRingEnd ℂ p.val))).re =
-      ∑' p : DivisorZeroIndex₀ D.g Set.univ,
-        (1 / ((r : ℂ) - p.val) + 1 / ((r : ℂ) - starRingEnd ℂ p.val)).re :=
-    (Complex.reCLM.hasSum hsm.hasSum).tsum_eq.symm
-  rw [show ((1 / 2 : ℂ) * ∑' p : DivisorZeroIndex₀ D.g Set.univ,
-      (1 / ((r : ℂ) - p.val) + 1 / ((r : ℂ) - starRingEnd ℂ p.val))).re =
-      (1 / 2 : ℝ) * (∑' p : DivisorZeroIndex₀ D.g Set.univ,
-        (1 / ((r : ℂ) - p.val) + 1 / ((r : ℂ) - starRingEnd ℂ p.val))).re by
-    simp, hre, ← tsum_mul_left]
-  refine tsum_congr fun p => ?_
-  have hstrip := D.g_zeros_strip p.val (divisor_val_eq_zero D p)
-  rw [re_one_div_sub_add_conj r (by linarith)]
-  ring
+  let S : ℂ := ∑' p : DivisorZeroIndex₀ D.g Set.univ,
+    (1 / ((r : ℂ) - p.val) + 1 / ((r : ℂ) - starRingEnd ℂ p.val))
+  have hre : S.re = ∑' p : DivisorZeroIndex₀ D.g Set.univ,
+      2 * ((r - p.val.re) / ((r - p.val.re) ^ 2 + p.val.im ^ 2)) := by
+    change (Complex.reCLM S) = _
+    rw [← (Complex.reCLM.hasSum hsm.hasSum).tsum_eq]
+    exact tsum_congr fun p => by rw [Complex.reCLM_apply, re_one_div_sub_add_conj]
+  change ((1 / 2 : ℂ) * S).re = _
+  rw [show ((1 / 2 : ℂ) * S).re = (1 / 2 : ℝ) * S.re by simp, hre, ← tsum_mul_left]
+  exact tsum_congr fun p => by ring
 
 private lemma divisor_g_simple_in_region (D : CompletedLData) {d : ℝ} (hd3 : 3 ≤ d)
     (hS_unique : {s ∈ starkZeroRegion d | D.f s = 0}.Subsingleton)
     (hS_simple : ∀ s ∈ starkZeroRegion d, D.f s = 0 → deriv D.f s ≠ 0) :
     {p : DivisorZeroIndex₀ D.g Set.univ | p.val ∈ starkZeroRegion d}.Subsingleton := by
   intro p hp q hq
-  have hlog : 1 < Real.log d := Cslib.ForMathlib.Real.one_lt_log_of_three_le hd3
-  have hinv_lt : (4 * Real.log d)⁻¹ < 1 / 4 := by
-    rw [inv_lt_comm₀ (by positivity) (by norm_num)]
-    linarith
+  have hinv_lt : (4 * Real.log d)⁻¹ < 1 / 4 := inv_four_mul_log_lt_quarter hd3
   have hp_pos : 0 < p.val.re := by linarith [hp.1]
-  have hq_pos : 0 < q.val.re := by linarith [hq.1]
   have hfp : D.f p.val = 0 := D.f_eq_zero_of_g_eq_zero hp_pos (divisor_val_eq_zero D p)
-  have hfq : D.f q.val = 0 := D.f_eq_zero_of_g_eq_zero hq_pos (divisor_val_eq_zero D q)
+  have hfq : D.f q.val = 0 :=
+    D.f_eq_zero_of_g_eq_zero (by linarith [hq.1]) (divisor_val_eq_zero D q)
   have hpq_val : p.val = q.val := hS_unique ⟨hp, hfp⟩ ⟨hq, hfq⟩
   have hmem := D.re_pos_mem_poleFreeSet hp_pos
   have hev : D.g =ᶠ[𝓝 p.val] fun w => CompletedLData.gammaPrefix D w * D.f w :=
     Filter.eventually_of_mem ((isOpen_lt continuous_const continuous_re).mem_nhds hp_pos)
       fun w hw => D.g_eq_of_re_pos w hw
-  have hd_eq : deriv D.g p.val =
-      deriv (CompletedLData.gammaPrefix D) p.val * D.f p.val +
-        CompletedLData.gammaPrefix D p.val * deriv D.f p.val := by
-    rw [hev.deriv_eq, deriv_fun_mul (D.gammaPrefix_differentiableAt hmem) (D.f_entire p.val)]
-  rw [hfp, mul_zero, zero_add] at hd_eq
-  have hdg_ne : deriv D.g p.val ≠ 0 :=
-    hd_eq ▸ mul_ne_zero (D.gammaPrefix_ne_zero hmem) (hS_simple p.val hp hfp)
+  have hdg_ne : deriv D.g p.val ≠ 0 := by
+    rw [hev.deriv_eq, deriv_fun_mul (D.gammaPrefix_differentiableAt hmem) (D.f_entire p.val),
+      hfp, mul_zero, zero_add]
+    exact mul_ne_zero (D.gammaPrefix_ne_zero hmem) (hS_simple p.val hp hfp)
   have hord1 : analyticOrderAt D.g p.val = 1 :=
     (D.g_order_one.differentiable.analyticAt p.val).analyticOrderAt_eq_one_of_zero_deriv_ne_zero
       (divisor_val_eq_zero D p) hdg_ne
   have han := D.g_order_one.differentiable.differentiableOn.analyticOnNhd isOpen_univ
-  have hp_idx : p.idx < 1 := by
-    have h := p.idx_lt
-    rwa [divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt, hord1] at h
-  have hq_idx : q.idx < 1 := by
-    have h := q.idx_lt
-    rwa [← hpq_val, divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt, hord1] at h
-  exact DivisorZeroIndex₀.ext hpq_val (by omega)
+  have hlt : ∀ r : DivisorZeroIndex₀ D.g Set.univ, r.val = p.val → r.idx < 1 := fun r hr => by
+    have h := r.idx_lt
+    rwa [hr, divisor_eq_analyticOrderNatAt han (mem_univ _), analyticOrderNatAt, hord1] at h
+  exact DivisorZeroIndex₀.ext hpq_val (by have := hlt p rfl; have := hlt q hpq_val.symm; omega)
 
 open Classical in
 private lemma zero_sum_le (D : CompletedLData) {d : ℝ} (hd3 : 3 ≤ d)
@@ -1133,13 +975,9 @@ private lemma zero_sum_le (D : CompletedLData) {d : ℝ} (hd3 : 3 ≤ d)
             ((1 + (4 * Real.log d)⁻¹ - p.val.re) ^ 2 + p.val.im ^ 2) := by
   set σ₀ : ℝ := 1 + (4 * Real.log d)⁻¹
   set B : ℝ := if h : ∃ s ∈ starkZeroRegion d, D.f s = 0 then 1 / (σ - h.choose.re) else 0
-  have hlog : 1 < Real.log d := Cslib.ForMathlib.Real.one_lt_log_of_three_le hd3
-  have hinv_lt : (4 * Real.log d)⁻¹ < 1 / 4 := by
-    rw [inv_lt_comm₀ (by positivity) (by norm_num)]
-    linarith
-  have hσ0_ge : 1 ≤ σ₀ := by
-    dsimp only [σ₀]
-    linarith [show (0 : ℝ) < (4 * Real.log d)⁻¹ by positivity]
+  have hlog_pos : 0 < Real.log d :=
+    zero_lt_one.trans (Cslib.ForMathlib.Real.one_lt_log_of_three_le hd3)
+  have hσ0_ge : 1 ≤ σ₀ := le_add_of_nonneg_right (by positivity)
   have hsub := divisor_g_simple_in_region D hd3 hS_unique hS_simple
   let bterm : DivisorZeroIndex₀ D.g Set.univ → ℝ := fun p =>
     if p.val ∈ starkZeroRegion d then 1 / (σ - p.val.re) else 0
@@ -1149,20 +987,14 @@ private lemma zero_sum_le (D : CompletedLData) {d : ℝ} (hd3 : 3 ≤ d)
       have hts : ∑' p : DivisorZeroIndex₀ D.g Set.univ, bterm p = 1 / (σ - p₀.val.re) := by
         rw [tsum_eq_single p₀]
         · simp [bterm, hp₀]
-        · intro p hp
-          by_cases hps : p.val ∈ starkZeroRegion d
-          · exact False.elim (hp (hsub hps hp₀))
-          · simp [bterm, hps]
+        · exact fun p hp => ite_eq_right_iff.mpr fun hps => False.elim (hp (hsub hps hp₀))
       have hfp₀ : D.f p₀.val = 0 :=
-        D.f_eq_zero_of_g_eq_zero (by linarith [hp₀.1]) (divisor_val_eq_zero D p₀)
+        D.f_eq_zero_of_g_eq_zero (by linarith [hp₀.1, inv_four_mul_log_lt_quarter hd3])
+          (divisor_val_eq_zero D p₀)
       have hex : ∃ s ∈ starkZeroRegion d, D.f s = 0 := ⟨p₀.val, hp₀, hfp₀⟩
-      have heq_ch : hex.choose = p₀.val := hS_unique hex.choose_spec ⟨hp₀, hfp₀⟩
-      simp only [B, dite_eq_left hex, heq_ch, hts]
-      exact le_rfl
-    · push Not at hmem
-      have hts : ∑' p : DivisorZeroIndex₀ D.g Set.univ, bterm p = 0 := by
-        simp [bterm, hmem]
-      rw [hts]
+      simp [B, dite_eq_left hex, hS_unique hex.choose_spec ⟨hp₀, hfp₀⟩, hts]
+    · rw [show (∑' p : DivisorZeroIndex₀ D.g Set.univ, bterm p) = 0 by
+        simp [bterm, not_exists.mp hmem]]
       dsimp only [B]
       split_ifs with hex
       · have hre := (stark_exceptional_zero_is_real D hd3 hS_unique hex.choose_spec.1
@@ -1171,9 +1003,8 @@ private lemma zero_sum_le (D : CompletedLData) {d : ℝ} (hd3 : 3 ≤ d)
       · exact le_rfl
   have hsumm_b : Summable bterm :=
     summable_of_hasFiniteSupport <| hsub.finite.subset fun p hp => by
-      by_contra hnot
-      simp only [Set.mem_ofPred_eq] at hnot
-      exact hp (by simp [bterm, hnot])
+      simp only [bterm, Function.mem_support, ne_eq, ite_eq_right_iff, not_forall] at hp
+      exact hp.1
   have hsumm_σ := summable_re_zero_term D hσ1
   have hsumm_σ0 := (summable_re_zero_term D hσ0_ge).mul_left 2
   have hpt : ∀ p : DivisorZeroIndex₀ D.g Set.univ,
@@ -1182,45 +1013,25 @@ private lemma zero_sum_le (D : CompletedLData) {d : ℝ} (hd3 : 3 ≤ d)
     intro p
     have hstrip := D.g_zeros_strip p.val (divisor_val_eq_zero D p)
     by_cases hp : p.val ∈ starkZeroRegion d
-    · have hfp : D.f p.val = 0 :=
-        D.f_eq_zero_of_g_eq_zero (by linarith [hp.1]) (divisor_val_eq_zero D p)
-      have him : p.val.im = 0 :=
-        (stark_exceptional_zero_is_real D hd3 hS_unique hp hfp).1
-      have hnn : 0 ≤ 2 * ((σ₀ - p.val.re) / ((σ₀ - p.val.re) ^ 2 + p.val.im ^ 2)) :=
-        mul_nonneg two_pos.le (div_nonneg (by linarith) (by positivity))
-      have hEq : (σ - p.val.re) / ((σ - p.val.re) ^ 2 + p.val.im ^ 2) = 1 / (σ - p.val.re) := by
-        have hne : σ - p.val.re ≠ 0 := by linarith
-        rw [him]
-        field_simp [hne]
-        ring
-      simp only [bterm, ite_eq_left hp]
-      linarith
+    · have him := (stark_exceptional_zero_is_real D hd3 hS_unique hp
+        (D.f_eq_zero_of_g_eq_zero (by linarith [hp.1]) (divisor_val_eq_zero D p))).1
+      have hEq : (σ - p.val.re) / ((σ - p.val.re) ^ 2 + p.val.im ^ 2) = bterm p := by
+        simp only [bterm, ite_eq_left hp]
+        rw [him, zero_pow two_ne_zero, add_zero, sq, div_mul_cancel_left₀ (by linarith), ← one_div]
+      rw [hEq]
+      exact le_add_of_nonneg_right
+        (mul_nonneg two_pos.le (div_nonneg (by linarith) (by positivity)))
     · simp only [bterm, ite_eq_right hp, zero_add]
       have hcond : σ₀ - p.val.re < 2 * |p.val.im| ∨ (1 / 2) * (σ₀ - p.val.re) ≤ σ - p.val.re := by
         by_contra hnot
         push Not at hnot
-        have hre_le : 1 - p.val.re ≤ (4 * Real.log d)⁻¹ := by
-          dsimp only [σ₀] at hnot
-          linarith [hnot.2, hσ1]
-        have him_le : |p.val.im| ≤ (4 * Real.log d)⁻¹ := by
-          dsimp only [σ₀] at hnot
-          linarith [hnot.1, hre_le]
-        exact hp ⟨hre_le, him_le⟩
-      have hle := h_div_sq_add_sq_le_two (x := σ - p.val.re) (x₁ := σ₀ - p.val.re)
+        dsimp only [σ₀] at hnot
+        exact hp ⟨by linarith [hnot.2], by linarith [hnot.1]⟩
+      simpa only [sq_abs] using h_div_sq_add_sq_le_two (x := σ - p.val.re) (x₁ := σ₀ - p.val.re)
         (y := |p.val.im|) (by linarith) (by linarith) (abs_nonneg _) hcond
-      simpa only [sq_abs] using hle
-  calc ∑' p : DivisorZeroIndex₀ D.g Set.univ,
-        (σ - p.val.re) / ((σ - p.val.re) ^ 2 + p.val.im ^ 2)
-      ≤ ∑' p : DivisorZeroIndex₀ D.g Set.univ,
-          (bterm p + 2 * ((σ₀ - p.val.re) / ((σ₀ - p.val.re) ^ 2 + p.val.im ^ 2))) :=
-        hsumm_σ.tsum_le_tsum hpt (hsumm_b.add hsumm_σ0)
-    _ = (∑' p : DivisorZeroIndex₀ D.g Set.univ, bterm p) +
-          2 * ∑' p : DivisorZeroIndex₀ D.g Set.univ,
-            (σ₀ - p.val.re) / ((σ₀ - p.val.re) ^ 2 + p.val.im ^ 2) := by
-        rw [hsumm_b.tsum_add hsumm_σ0, tsum_mul_left]
-    _ ≤ B + 2 * ∑' p : DivisorZeroIndex₀ D.g Set.univ,
-          (σ₀ - p.val.re) / ((σ₀ - p.val.re) ^ 2 + p.val.im ^ 2) := by
-        linarith
+  refine (hsumm_σ.tsum_le_tsum hpt (hsumm_b.add hsumm_σ0)).trans ?_
+  rw [hsumm_b.tsum_add hsumm_σ0, tsum_mul_left]
+  linarith
 
 private lemma monotone_gamma_comb {k x x₀ : ℝ} (hk : 0 ≤ k) (hx : 1 / 2 ≤ x)
     (hx0 : 0 < x₀) (hx0_5 : x₀ ≤ 5 / 4) :
@@ -1252,15 +1063,14 @@ private lemma stark_logDeriv_f_le_of_mem_Icc (D : CompletedLData) {c₁ d : ℝ}
           (((D.a + D.b + 2 * D.c : ℕ) : ℝ) / 2) *
             (deriv Real.Gamma (1 / 2) / Real.Gamma (1 / 2))) := by
   set σ₀ : ℝ := 1 + (4 * Real.log d)⁻¹
-  set n : ℝ := ((D.a + D.b + 2 * D.c : ℕ) : ℝ)
-  have hlog : 1 < Real.log d := Cslib.ForMathlib.Real.one_lt_log_of_three_le hd3
-  have hinv_lt : (4 * Real.log d)⁻¹ < 1 / 4 := by
-    rw [inv_lt_comm₀ (by positivity) (by norm_num)]
-    linarith
-  have hσ0_gt1 : 1 < σ₀ := by
-    dsimp only [σ₀]
-    linarith [show (0 : ℝ) < (4 * Real.log d)⁻¹ by positivity]
+  have hlog_pos : 0 < Real.log d :=
+    zero_lt_one.trans (Cslib.ForMathlib.Real.one_lt_log_of_three_le hd3)
+  have hinv_lt : (4 * Real.log d)⁻¹ < 1 / 4 := inv_four_mul_log_lt_quarter hd3
+  have hσ0_gt1 : 1 < σ₀ := lt_add_of_pos_right _ (by positivity)
   have hσ0_lt : σ₀ < 5 / 4 := by dsimp only [σ₀]; linarith
+  have hdig : ∀ (k : ℝ) {x : ℝ}, 0 < x →
+      ((k : ℂ) * Complex.digamma (x : ℂ)).re = k * (deriv Real.Gamma x / Real.Gamma x) :=
+    fun k x hx => by rw [re_digamma_of_pos hx]; simp
   have hlemma1_real : ∀ r : ℝ, 1 ≤ r →
       ∑' p : DivisorZeroIndex₀ D.g Set.univ,
           (r - p.val.re) / ((r - p.val.re) ^ 2 + p.val.im ^ 2) =
@@ -1271,36 +1081,20 @@ private lemma stark_logDeriv_f_le_of_mem_Icc (D : CompletedLData) {c₁ d : ℝ}
           (logDeriv D.f (r : ℂ)).re := by
     intro r hr
     have hrC : (1 : ℝ) ≤ (r : ℂ).re := by simpa using hr
-    have ha' : D.a ≠ 0 → ∀ m : ℕ, (r : ℂ) / 2 ≠ -(m : ℂ) := fun _ m => by
-      rw [show (r : ℂ) / 2 = ((r / 2 : ℝ) : ℂ) by push_cast; rfl]
-      exact ne_neg_natCast_of_pos (by linarith) m
-    have hb' : D.b ≠ 0 → ∀ m : ℕ, ((r : ℂ) + 1) / 2 ≠ -(m : ℂ) := fun _ m => by
-      rw [show ((r : ℂ) + 1) / 2 = (((r + 1) / 2 : ℝ) : ℂ) by push_cast; rfl]
-      exact ne_neg_natCast_of_pos (by linarith) m
-    have hc' : D.c ≠ 0 → ∀ m : ℕ, (r : ℂ) ≠ -(m : ℂ) := fun _ m =>
-      ne_neg_natCast_of_pos (by linarith) m
-    have h1 := congrArg Complex.re (stark_lemma_one D (D.g_ne_zero_of_one_le_re hrC) ha' hb' hc')
-    rw [tsum_re_zero_pair_eq D hr] at h1
-    have hdig1 : ((D.a : ℂ) / 2 * Complex.digamma ((r : ℂ) / 2)).re =
-        ((D.a : ℝ) / 2) * (deriv Real.Gamma (r / 2) / Real.Gamma (r / 2)) := by
-      rw [show (r : ℂ) / 2 = ((r / 2 : ℝ) : ℂ) by push_cast; rfl,
-        re_digamma_of_pos (by linarith)]
-      push_cast
-      simp
-    have hdig2 : ((D.b : ℂ) / 2 * Complex.digamma (((r : ℂ) + 1) / 2)).re =
-        ((D.b : ℝ) / 2) * (deriv Real.Gamma ((r + 1) / 2) / Real.Gamma ((r + 1) / 2)) := by
-      rw [show ((r : ℂ) + 1) / 2 = (((r + 1) / 2 : ℝ) : ℂ) by push_cast; rfl,
-        re_digamma_of_pos (by linarith)]
-      push_cast
-      simp
-    have hdig3 : ((D.c : ℂ) * Complex.digamma (r : ℂ)).re =
-        (D.c : ℝ) * (deriv Real.Gamma r / Real.Gamma r) := by
-      rw [re_digamma_of_pos (by linarith)]
-      push_cast
-      simp
+    have hmem := D.re_pos_mem_poleFreeSet (by linarith : 0 < (r : ℂ).re)
+    have h1 := congrArg Complex.re
+      (stark_lemma_one D (D.g_ne_zero_of_one_le_re hrC) hmem.1 hmem.2.1 hmem.2.2)
+    rw [tsum_re_zero_pair_eq D hr,
+      show (r : ℂ) / 2 = ((r / 2 : ℝ) : ℂ) by push_cast; rfl,
+      show ((r : ℂ) + 1) / 2 = (((r + 1) / 2 : ℝ) : ℂ) by push_cast; rfl,
+      show (D.a : ℂ) / 2 = (((D.a : ℝ) / 2 : ℝ) : ℂ) by push_cast; rfl,
+      show (D.b : ℂ) / 2 = (((D.b : ℝ) / 2 : ℝ) : ℂ) by push_cast; rfl,
+      show (D.c : ℂ) = ((D.c : ℝ) : ℂ) by push_cast; rfl] at h1
     simpa only [Complex.add_re, Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, mul_zero,
       sub_zero, Complex.one_re, Complex.div_ofNat_re, Complex.one_im, zero_div, zero_mul,
-      hdig1, hdig2, hdig3] using h1
+      hdig ((D.a : ℝ) / 2) (by linarith : 0 < r / 2),
+      hdig ((D.b : ℝ) / 2) (by linarith : 0 < (r + 1) / 2),
+      hdig (D.c : ℝ) (by linarith : 0 < r)] using h1
   have hsum_le := zero_sum_le D hd3 hS_unique hS_simple hσ1 hσ0
   rw [hlemma1_real σ hσ1, hlemma1_real σ₀ hσ0_gt1.le] at hsum_le
   have ha_bd := monotone_gamma_comb (k := (D.a : ℝ) / 2) (x := σ / 2) (x₀ := σ₀ / 2)
@@ -1310,22 +1104,17 @@ private lemma stark_logDeriv_f_le_of_mem_Icc (D : CompletedLData) {c₁ d : ℝ}
   have hc_bd := monotone_gamma_comb (k := (D.c : ℝ)) (x := σ) (x₀ := σ₀)
     (Nat.cast_nonneg D.c) (by linarith) (by linarith) hσ0_lt.le
   have hi := hlogDeriv σ₀ hσ0_gt1 hσ0_lt.le
-  have h2 : ∀ a₁ a₂ a₃ a₄ a₅ : ℝ,
-      2 * (a₁ + a₂ + a₃ + a₄ + a₅) = 2 * a₁ + 2 * a₂ + 2 * a₃ + 2 * a₄ + 2 * a₅ := by
-    intro _ _ _ _ _; ring
-  rw [h2] at hsum_le
-  have hneg : -(n / 2 * (deriv Real.Gamma (1 / 2) / Real.Gamma (1 / 2))) =
-      -((D.a : ℝ) / 2 * (deriv Real.Gamma (1 / 2) / Real.Gamma (1 / 2))) -
-        ((D.b : ℝ) / 2 * (deriv Real.Gamma (1 / 2) / Real.Gamma (1 / 2))) -
-        (D.c : ℝ) * (deriv Real.Gamma (1 / 2) / Real.Gamma (1 / 2)) := by
-    dsimp only [n]
+  rw [mul_add, mul_add, mul_add, mul_add] at hsum_le
+  set γh : ℝ := deriv Real.Gamma (1 / 2) / Real.Gamma (1 / 2)
+  suffices h : (logDeriv D.f (σ : ℂ)).re ≤
+      (if h : ∃ s ∈ starkZeroRegion d, D.f s = 0 then 1 / (σ - h.choose.re) else 0) +
+        (2 * (1 / σ₀) + 2 * (1 / (σ₀ - 1)) + 2 * (c₁ * Real.log D.α) +
+          (1 / 2 : ℝ) * Real.log D.α -
+          ((D.a : ℝ) / 2 * γh) - ((D.b : ℝ) / 2 * γh) - (D.c : ℝ) * γh) by
+    refine h.trans_eq ?_
+    congr 1
     push_cast
     ring
-  have hc_expand : (2 * c₁ + 1 / 2) * Real.log D.α =
-      2 * (c₁ * Real.log D.α) + (1 / 2 : ℝ) * Real.log D.α := by
-    ring
-  have hdiv1 : 2 * (1 / σ₀) = 2 / σ₀ := by ring
-  have hdiv2 : 2 * (1 / (σ₀ - 1)) = 2 / (σ₀ - 1) := by ring
   linarith
 
 private lemma bracket_mul_lt_log_const {α c₁ c₂ d : ℝ} {n : ℕ}
@@ -1337,39 +1126,31 @@ private lemma bracket_mul_lt_log_const {α c₁ c₂ d : ℝ} {n : ℕ}
         ((1 + (4 * Real.log d)⁻¹) - 1) <
       Real.log (starkConst c₁ c₂) := by
   set σ₀ : ℝ := 1 + (4 * Real.log d)⁻¹
-  have hlog : 1 < Real.log d := Cslib.ForMathlib.Real.one_lt_log_of_three_le hd3
-  have hσ₀_gt1 : 1 < σ₀ := by
-    dsimp only [σ₀]
-    linarith [show (0 : ℝ) < (4 * Real.log d)⁻¹ by positivity]
+  have hlog_pos : 0 < Real.log d :=
+    zero_lt_one.trans (Cslib.ForMathlib.Real.one_lt_log_of_three_le hd3)
   have hsub : σ₀ - 1 = (4 * Real.log d)⁻¹ := by dsimp only [σ₀]; ring
-  have hsub_pos : 0 < σ₀ - 1 := by linarith
-  have hsub_lt : σ₀ - 1 < 1 / 4 := by
-    rw [hsub, inv_lt_comm₀ (by positivity) (by norm_num)]
-    linarith
+  have hsub_pos : 0 < σ₀ - 1 := by rw [hsub]; positivity
+  have hsub_lt : σ₀ - 1 < 1 / 4 := hsub ▸ inv_four_mul_log_lt_quarter hd3
   have ht1 : (2 / σ₀) * (σ₀ - 1) < 2 * (1 / 4 : ℝ) := by
     have h2σ : 2 / σ₀ < 2 := (div_lt_iff₀ (by linarith)).mpr (by linarith)
     nlinarith
   have ht2 : (2 / (σ₀ - 1)) * (σ₀ - 1) = 2 := by field_simp [hsub_pos.ne']
+  have hprod_le : ∀ x : ℝ, x ≤ Real.log d → x * (σ₀ - 1) ≤ 1 / 4 := fun x hx => by
+    rw [hsub, ← div_eq_mul_inv, div_le_iff₀ (by positivity)]
+    linarith
   have ht3 : ((2 * c₁ + 1 / 2) * Real.log α) * (σ₀ - 1) ≤ (1 / 4 : ℝ) * (2 * c₁ + 1 / 2) := by
-    have hlog_le : Real.log α ≤ Real.log d := Real.log_le_log hα hdα
-    have hdiv_le : Real.log α * (σ₀ - 1) ≤ 1 / 4 := by
-      rw [hsub, ← div_eq_mul_inv, div_le_iff₀ (by positivity)]
-      linarith
-    have hcoef : 0 ≤ 2 * c₁ + 1 / 2 := by linarith
-    nlinarith
+    have hdiv := hprod_le (Real.log α) (Real.log_le_log hα hdα)
+    nlinarith [show 0 ≤ 2 * c₁ + 1 / 2 by linarith]
   have ht4 : (-((n : ℝ) / 2) * (deriv Real.Gamma (1 / 2) / Real.Gamma (1 / 2))) * (σ₀ - 1) ≤
       -(c₂ / 8) * (deriv Real.Gamma (1 / 2) / Real.Gamma (1 / 2)) := by
     have hneg_gamma : 0 < -(deriv Real.Gamma (1 / 2) / Real.Gamma (1 / 2)) :=
       neg_pos.mpr (logDeriv_realGamma_neg_of_le_five_fourths (by norm_num) (by norm_num))
-    have hn_le : (n : ℝ) ≤ c₂ * Real.log d := (inv_mul_le_iff₀ hc₂).mp hlogd
-    have hn_sub : (n : ℝ) * (σ₀ - 1) ≤ c₂ / 4 := by
+    have hn_le : (n : ℝ) * (σ₀ - 1) ≤ c₂ / 4 := by
+      have hn : (n : ℝ) ≤ c₂ * Real.log d := (inv_mul_le_iff₀ hc₂).mp hlogd
       rw [hsub, ← div_eq_mul_inv, div_le_iff₀ (by positivity)]
       linarith
     nlinarith
-  have hlogc : Real.log (starkConst c₁ c₂) =
-      21 / 8 + c₁ / 2 - c₂ / 8 * (deriv Real.Gamma (1 / 2) / Real.Gamma (1 / 2)) := by
-    rw [starkConst, Real.log_exp]
-  rw [hlogc]
+  rw [starkConst, Real.log_exp]
   linarith
 
 private lemma hasDerivAt_log_re_f (D : CompletedLData) {x : ℝ} (hx : 1 ≤ x) :
@@ -1379,23 +1160,58 @@ private lemma hasDerivAt_log_re_f (D : CompletedLData) {x : ℝ} (hx : 1 ≤ x) 
     (D.f_entire (x : ℂ)).hasDerivAt.comp_ofReal
   have hR : HasDerivAt (fun t : ℝ => (D.f (t : ℂ)).re) (deriv D.f (x : ℂ)).re x :=
     Complex.reCLM.hasFDerivAt.comp_hasDerivAt x hC
-  have him_eq : (fun t : ℝ => (D.f (t : ℂ)).im) = fun _ => (0 : ℝ) := by
-    ext t
-    have hc := D.f_conj (t : ℂ)
-    rw [Complex.conj_ofReal] at hc
-    exact Complex.conj_eq_iff_im.mp hc.symm
+  have him_eq : (fun t : ℝ => (D.f (t : ℂ)).im) = fun _ => (0 : ℝ) := funext fun t =>
+    Complex.conj_eq_iff_im.mp (by simpa [Complex.conj_ofReal] using (D.f_conj (t : ℂ)).symm)
   have hderiv_im : (deriv D.f (x : ℂ)).im = 0 := by
-    have hIm : HasDerivAt (fun t : ℝ => (D.f (t : ℂ)).im) (deriv D.f (x : ℂ)).im x :=
-      Complex.imCLM.hasFDerivAt.comp_hasDerivAt x hC
+    have hIm := Complex.imCLM.hasFDerivAt.comp_hasDerivAt x hC
+    change HasDerivAt (fun t : ℝ => (D.f (t : ℂ)).im) (deriv D.f (x : ℂ)).im x at hIm
     rw [him_eq] at hIm
     exact hIm.unique (hasDerivAt_const x (0 : ℝ))
   have hld_re : (logDeriv D.f (x : ℂ)).re = (deriv D.f (x : ℂ)).re / (D.f (x : ℂ)).re := by
-    rw [logDeriv_apply]
     have h1 : deriv D.f (x : ℂ) = ((deriv D.f (x : ℂ)).re : ℂ) := Complex.ext rfl hderiv_im
     have h2 : D.f (x : ℂ) = ((D.f (x : ℂ)).re : ℂ) := Complex.ext rfl hfre.1
-    conv_lhs => rw [h1, h2, ← Complex.ofReal_div, Complex.ofReal_re]
+    conv_lhs => rw [logDeriv_apply, h1, h2, ← Complex.ofReal_div, Complex.ofReal_re]
   rw [hld_re]
   simpa [div_eq_mul_inv] using hR.log hfre.2.ne'
+
+open Classical in
+private lemma starkZeroB_props (D : CompletedLData) {d : ℝ} (hd3 : 3 ≤ d)
+    (hS_unique : {s ∈ starkZeroRegion d | D.f s = 0}.Subsingleton) :
+    let σ₀ := 1 + (4 * Real.log d)⁻¹
+    let B : ℝ → ℝ := fun σ =>
+      if h : ∃ s ∈ starkZeroRegion d, D.f s = 0 then 1 / (σ - h.choose.re) else 0
+    ContinuousOn B (Set.uIcc 1 σ₀) ∧
+      ∫ σ in (1 : ℝ)..σ₀, B σ = -Real.log (starkZeroFactor D.f d) ∧
+      0 < starkZeroFactor D.f d := by
+  intro σ₀ B
+  have hσ₀_gt1 : 1 < σ₀ := lt_add_of_pos_right _ (by
+    have := Cslib.ForMathlib.Real.one_lt_log_of_three_le hd3
+    positivity)
+  by_cases hex : ∃ s ∈ starkZeroRegion d, D.f s = 0
+  · have hβ1 := (stark_exceptional_zero_is_real D hd3 hS_unique hex.choose_spec.1
+      hex.choose_spec.2).2.2
+    let β₀ : ℝ := hex.choose.re
+    have hE : starkZeroFactor D.f d = (1 - β₀) / (σ₀ - β₀) := by
+      unfold starkZeroFactor
+      rw [dite_eq_left hex]
+    have hB_eq : B = fun σ => 1 / (σ - β₀) := funext fun σ => by simp only [B, dite_eq_left hex, β₀]
+    have hd_log : ∀ x ∈ Set.uIcc (1 : ℝ) σ₀,
+        HasDerivAt (fun t : ℝ => Real.log (t - β₀)) (1 / (x - β₀)) x := fun x hx => by
+      rw [Set.uIcc_of_le hσ₀_gt1.le] at hx
+      simpa [one_div] using ((hasDerivAt_id' x).sub_const β₀).log (by linarith [hx.1])
+    have hcont : ContinuousOn (fun t : ℝ => 1 / (t - β₀)) (Set.uIcc 1 σ₀) :=
+      continuousOn_const.div (continuousOn_id.sub continuousOn_const) fun x hx => by
+        rw [Set.uIcc_of_le hσ₀_gt1.le] at hx; linarith [hx.1]
+    refine ⟨hB_eq ▸ hcont, ?_, hE ▸ div_pos (by linarith) (by linarith)⟩
+    rw [hB_eq, intervalIntegral.integral_eq_sub_of_hasDerivAt hd_log hcont.intervalIntegrable,
+      hE, Real.log_div (by linarith) (by linarith)]
+    ring
+  · have hB_eq : B = fun _ => (0 : ℝ) := funext fun σ => by simp only [B, dite_eq_right hex]
+    have hE : starkZeroFactor D.f d = 1 := by
+      unfold starkZeroFactor
+      rw [dite_eq_right hex]
+    refine ⟨hB_eq ▸ continuousOn_const, ?_, hE.symm ▸ zero_lt_one⟩
+    simp [hB_eq, hE]
 
 /-- **Stark (1974), Section 2, Lemma 2, Eqs. (6)–(7) (pp. 137–139)**:
 under `D : CompletedLData` (with `n = D.a + D.b + 2 * D.c`), `0 ≤ c₁`, `0 < c₂`, `3 ≤ d`,
@@ -1427,59 +1243,18 @@ theorem stark_lemma_two (D : CompletedLData) {c₁ c₂ d : ℝ}
   classical
   let σ₀ : ℝ := 1 + (4 * Real.log d)⁻¹
   have hlog : 1 < Real.log d := Cslib.ForMathlib.Real.one_lt_log_of_three_le hd3
-  have hσ₀_gt1 : 1 < σ₀ := by
-    dsimp only [σ₀]
-    linarith [show (0 : ℝ) < (4 * Real.log d)⁻¹ by positivity]
+  have hσ₀_gt1 : 1 < σ₀ := lt_add_of_pos_right _ (by positivity)
   let K : ℝ := 2 / σ₀ + 2 / (σ₀ - 1) + (2 * c₁ + 1 / 2) * Real.log D.α -
     (((D.a + D.b + 2 * D.c : ℕ) : ℝ) / 2) * (deriv Real.Gamma (1 / 2) / Real.Gamma (1 / 2))
   let B : ℝ → ℝ := fun σ =>
     if h : ∃ s ∈ starkZeroRegion d, D.f s = 0 then 1 / (σ - h.choose.re) else 0
-  have hB_props : ContinuousOn B (Set.uIcc 1 σ₀) ∧
-      ∫ σ in (1 : ℝ)..σ₀, B σ = -Real.log (starkZeroFactor D.f d) ∧
-      0 < starkZeroFactor D.f d := by
-    by_cases hex : ∃ s ∈ starkZeroRegion d, D.f s = 0
-    · have hreal := stark_exceptional_zero_is_real D hd3 hS_unique hex.choose_spec.1
-        hex.choose_spec.2
-      let β₀ : ℝ := hex.choose.re
-      have hβ1 : β₀ < 1 := hreal.2.2
-      have hE : starkZeroFactor D.f d = (1 - β₀) / (σ₀ - β₀) := by
-        unfold starkZeroFactor
-        rw [dite_eq_left hex]
-      have hB_eq : B = fun σ => 1 / (σ - β₀) := by
-        ext σ
-        simp only [B, dite_eq_left hex, β₀]
-      have hd_log : ∀ x ∈ Set.uIcc (1 : ℝ) σ₀,
-          HasDerivAt (fun t : ℝ => Real.log (t - β₀)) (1 / (x - β₀)) x := fun x hx => by
-        rw [Set.uIcc_of_le hσ₀_gt1.le] at hx
-        have hpos : x - β₀ ≠ 0 := by linarith [hx.1]
-        simpa [one_div] using ((hasDerivAt_id x).sub_const β₀).log hpos
-      have hcont : ContinuousOn (fun t : ℝ => 1 / (t - β₀)) (Set.uIcc 1 σ₀) :=
-        continuousOn_const.div (continuousOn_id.sub continuousOn_const) fun x hx => by
-          rw [Set.uIcc_of_le hσ₀_gt1.le] at hx; linarith [hx.1]
-      refine ⟨hB_eq ▸ hcont, ?_, ?_⟩
-      · rw [hB_eq, intervalIntegral.integral_eq_sub_of_hasDerivAt hd_log hcont.intervalIntegrable,
-          hE, Real.log_div (by linarith) (by linarith)]
-        ring
-      · rw [hE]
-        exact div_pos (by linarith) (by linarith)
-    · have hB_eq : B = fun _ => (0 : ℝ) := by
-        ext σ
-        simp only [B, dite_eq_right hex]
-      have hE : starkZeroFactor D.f d = 1 := by
-        unfold starkZeroFactor
-        rw [dite_eq_right hex]
-      refine ⟨hB_eq ▸ continuousOn_const, ?_, hE.symm ▸ zero_lt_one⟩
-      simp [hB_eq, hE]
-  rcases hB_props with ⟨hB_cont, hB_int, hE_pos⟩
+  obtain ⟨hB_cont, hB_int, hE_pos⟩ := starkZeroB_props D hd3 hS_unique
   have hcont_f : ContinuousOn (fun t : ℝ => (logDeriv D.f (t : ℂ)).re) (Set.uIcc 1 σ₀) := by
     refine Complex.continuous_re.comp_continuousOn ?_
-    have hdf_cont : Continuous (fun t : ℝ => deriv D.f (t : ℂ)) :=
-      ((D.f_entire.contDiff (n := 1)).continuous_deriv le_rfl).comp Complex.continuous_ofReal
-    refine hdf_cont.continuousOn.div
-      (D.f_entire.continuous.comp Complex.continuous_ofReal).continuousOn fun t ht => ?_
-    rw [Set.uIcc_of_le hσ₀_gt1.le] at ht
-    have hp := (D.f_pos_of_one_le ht.1).2
-    intro h0
+    refine (((D.f_entire.contDiff (n := 1)).continuous_deriv le_rfl).comp
+      Complex.continuous_ofReal).continuousOn.div
+      (D.f_entire.continuous.comp Complex.continuous_ofReal).continuousOn fun t ht h0 => ?_
+    have hp := (D.f_pos_of_one_le (Set.uIcc_of_le hσ₀_gt1.le ▸ ht).1).2
     rw [h0] at hp
     simp at hp
   have hf_int : ∫ σ in (1 : ℝ)..σ₀, (logDeriv D.f (σ : ℂ)).re =

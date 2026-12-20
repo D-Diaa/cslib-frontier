@@ -41,11 +41,13 @@ register_result "stark-siegel-zero" where
     1/(s - conj p.val)) = (1/2) log α + (a/2) ψ(s/2) + (b/2) ψ((s+1)/2) + c ψ(s) + (f'/f)(s), \
     eliminating the Hadamard linear term via g(1 - s) = g(s) and real-axis symmetry. In Lemma 2, \
     stark_lemma_two proves the strict inequality (starkConst c₁ c₂)⁻¹ * starkZeroFactor D.f d * \
-    (D.f σ₀).re < (D.f 1).re (from which Eq. (6)'s ≥ follows by .le) with explicit \
-    starkConst c₁ c₂ = exp (21/8 + c₁/2 - (c₂/8) * (Γ'(1/2)/Γ(1/2))) (Eq. (7)), allowing \
-    0 ≤ c₁ (matching Stark's Lemma 4 use c₁ = 0) and 1 < σ ≤ 5/4 in (i) (avoiding the pole \
-    at σ = 1). Multiplicity-at-most-one in starkZeroRegion d is expressed via subsingleton zero \
-    set and deriv D.f s ≠ 0; stark_exceptional_zero_is_real proves any such zero is real in \
-    (0, 1). Non-vacuity is discharged unconditionally by the Riemann s(s - 1)ζ(s) \
-    specialization (riemannCompletedLData, stark_lemma_one_riemannXi, \
-    exists_stark_lemma_two_riemannXi) and an inline simple-exceptional-zero witness."
+    (D.f σ₀).re < (D.f 1).re with σ₀ = 1 + (4 log d)⁻¹ (from which Eq. (6)'s ≥ follows by .le), \
+    explicit starkConst c₁ c₂ = exp (21/8 + c₁/2 - (c₂/8) * (Γ'(1/2)/Γ(1/2))) (Eq. (7)), and \
+    starkZeroFactor D.f d = (1 - β₀) / (σ₀ - β₀) when D.f vanishes at β₀ in starkZeroRegion d \
+    (or 1 otherwise), allowing 0 ≤ c₁ (matching Stark's Lemma 4 use c₁ = 0) and 1 < σ ≤ 5/4 in \
+    (i) (avoiding the pole at σ = 1). Multiplicity-at-most-one in starkZeroRegion d is expressed \
+    via subsingleton zero set and deriv D.f s ≠ 0; stark_exceptional_zero_is_real proves any \
+    such zero is real in (0, 1). Non-vacuity is discharged unconditionally by the Riemann \
+    s(s - 1)ζ(s) specialization (riemannCompletedLData, stark_lemma_one_riemannXi, \
+    exists_stark_lemma_two_riemannXi for all d ≥ d₀ ≥ 3) and an inline simple-exceptional-zero \
+    witness."
