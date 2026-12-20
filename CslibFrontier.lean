@@ -1141,6 +1141,7 @@ public import CslibFrontier.Computability.Communication.Lifting.DensityCompiler
 public import CslibFrontier.Crypto.Primitives.Garbling.GateGadget.Scheme
 public import CslibFrontier.Foundations.Probability.Gaussian.CarberyWright.PolynomialPoincare
 public import CslibFrontier.Foundations.BooleanAnalysis.DicksonSloaneBerlekampAndBent.DicksonClassification
+public import CslibFrontier.Foundations.NumberTheory.StarkSiegelZero.RiemannZeta
 public import CslibFrontier.Crypto.Computational.NybergRueppelSig.ForkPass
 public import CslibFrontier.Algorithms.Lean.Karger.FastCut
 public import CslibFrontier.Crypto.Protocols.FRI.Soundness.RoundByRound
@@ -2658,6 +2659,7 @@ public import CslibFrontier.Crypto.Protocols.OPPRF.RindalSchoppmann.Realization
 public import CslibFrontier.Computability.Circuit.Continuity
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.AdjMatrix
 public import CslibFrontier.Computability.Circuit.Boolean.SymAnd.ACC0.FastSATSimulation
+public import CslibFrontier.Foundations.NumberTheory.StarkSiegelZero
 public import CslibFrontier.Algorithms.Lean.Query.MinimumSpanningForest.Certificate.Errors
 public import CslibFrontier.Foundations.Combinatorics.PerfectHashFamily.GraphCovering
 public import CslibFrontier.Computability.WordRAM.Signed.Compile
@@ -4540,6 +4542,7 @@ public import CslibFrontier.Foundations.BooleanAnalysis.Unate
 public import CslibFrontier.Foundations.Data.Finset.PowerSum
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Execution
 public import CslibFrontier.Computability.Kolmogorov.MKtP.Locality
+public import CslibFrontier.Foundations.NumberTheory.StarkSiegelZero.Lemmas
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.KickTree.Z2PoolProg
 public import CslibFrontier.Foundations.Geometry.Polyhedra.Hirsch.Emissions
 public import CslibFrontier.Logics.Propositional.CSP.Planar.Embedding.BoundaryRotation
