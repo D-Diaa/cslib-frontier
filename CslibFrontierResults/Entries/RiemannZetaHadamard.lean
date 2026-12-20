@@ -41,16 +41,26 @@ register_result "riemann-zeta-hadamard" where
     Cslib.ForMathlib.NumberTheory.riemannXi_one_sub,
     Cslib.ForMathlib.NumberTheory.logDeriv_riemannXi_zero
   ]
-  review := .recorded
-  reviewNote := "Visually inspected rendered pages 40–46 of Hadamard1893 (NUMDAM scan \
-    JMPA_1893_4_9__171_0, 46 pp., 2,163,207 bytes, SHA-256 \
-    572bc10ad6861735733f3ab13c50e9321d584660088d49d0017b0a1d42c64312): Part II §33 on printed \
-    p. 209 (PDF p. 40), Part III §34 eqs. (45)–(46) on p. 210 (PDF p. 41), §35 eqs. (47)–(49) \
-    on p. 211 (PDF p. 42), §36 eqs. (50)–(52) on pp. 211–213 (PDF pp. 42–44), §37 eq. (53) on \
-    pp. 213–215 (PDF pp. 44–46), and §38 on p. 215 (PDF p. 46); updated source locators, title, \
-    scope, and corollaries placement after external-agent-hadamard-19120 check and awaiting \
-    re-review. Adapted from AlexKontorovich/PrimeNumberTheoremAnd revision \
-    471f10c8164d59ed782680c5cd5d884e632e43c9 (Apache-2.0, Copyright 2026 Matteo Cipollina)."
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet primary-source checks (agent review, not human \
+    review) against Hadamard1893 (NUMDAM scan JMPA_1893_4_9__171_0, 46 pp., 2,163,207 bytes, \
+    SHA-256 572bc10ad6861735733f3ab13c50e9321d584660088d49d0017b0a1d42c64312; visually \
+    inspected Part II §33 on printed p. 209 / PDF p. 40 and Part III §34 eqs. (45)–(46) p. 210 \
+    / PDF p. 41, §35 eqs. (47)–(49) p. 211 / PDF p. 42, §36 eqs. (50)–(52) pp. 211–213 / PDF \
+    pp. 42–44, §37 eq. (53) pp. 213–215 / PDF pp. 44–46, and §38 p. 215 / PDF p. 46): initial \
+    check by external-agent-hadamard-19120 (@edemaine) at commit \
+    b8d4b23ada7d8a8dbd3bea603b3d51d4296bdb62 on 2026-12-20 \
+    (https://github.com/cslib-community/cslib-frontier/pull/19120#pullrequestreview-6428636149), \
+    whose requested source-locator, title, scope, and corollaries updates were applied at commit \
+    bcf989a5eb with identical Lean statements and proofs; follow-up 6-point check (Gemini) by \
+    src-comm-19120 (@SamuelSchlesinger) passed at commit \
+    be3e105763922298f8bc9b74d87de49d82c49469 on 2026-12-20 \
+    (https://github.com/cslib-community/cslib-frontier/pull/19120#issuecomment-7883940153) and \
+    was confirmed by @edemaine on 2026-12-20 \
+    (https://github.com/cslib-community/cslib-frontier/pull/19120#issuecomment-7883991000), with \
+    Lean statements and opened definitions unchanged thereafter. Adapted from \
+    AlexKontorovich/PrimeNumberTheoremAnd revision 471f10c8164d59ed782680c5cd5d884e632e43c9 \
+    (Apache-2.0, Copyright 2026 Matteo Cipollina)."
   scope := "Historical attribution in Hadamard (1893): Part III §§34–38 (pp. 210–215 / PDF \
     pp. 41–46, citing Part II §33 on p. 209 / PDF p. 40) gives the context: §34 eqs. (45)–(46) \
     (p. 210) defines Riemann's entire ξ(x) = 1 / 2 - (x ^ 2 + 1 / 4) * ∫_1^∞ Ψ(t) t ^ (-3 / 4) \
