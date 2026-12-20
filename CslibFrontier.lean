@@ -10821,6 +10821,7 @@ public import CslibFrontier.Crypto.Computational.RSAAttacks
 public import CslibFrontier.Crypto.Computational.SNOVA.VerificationFrontend
 public import CslibFrontier.Foundations.Geometry.CAT0.GridLawSelect
 public import CslibFrontier.Computability.Complexity.Classes.Time.Basic
+public import CslibFrontier.Foundations.Probability.RandomMatrix.SubGaussianMatrix
 public import CslibFrontier.Crypto.Computational.DiffieHellman.CyclicGroupFamily
 public import CslibFrontier.Crypto.Computational.BulletproofIPA.Scheme
 public import CslibFrontier.Computability.PolyTime.CSP.CyclicDifference.WhiteChains
