@@ -8,8 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.NumberTheory.NumberFieldTheta.UnitFundamentalDomain
 public import Mathlib.Analysis.SpecialFunctions.Gamma.Deligne
+public import Mathlib.NumberTheory.NumberField.CanonicalEmbedding.NormLeOne
 
 import Mathlib.MeasureTheory.Integral.Pi
 
@@ -48,8 +48,8 @@ Gaussian computations adapted from `LeanPool/lean-pool` commit
   `Cslib.ForMathlib.NumberTheory.DedekindZeta.integral_mixedMellinGaussian`: Fubini product
   evaluation yielding `(1 / 2) ^ r₁ * (1 / 4) ^ r₂ * Gammaℝ s ^ r₁ * Gammaℂ s ^ r₂ * |N(x)| ^ (-s)`
   ([Hecke1917Zeta, §3, eq. (4), p. 85]).
-* `Cslib.ForMathlib.NumberTheory.DedekindZeta.integral_norm_mixedMellinGaussian`: norm-integral
-  bound for `mixedMellinGaussian`.
+* `Cslib.ForMathlib.NumberTheory.DedekindZeta.integral_norm_mixedMellinGaussian`: exact
+  norm-integral identity for `mixedMellinGaussian`.
 
 ## References
 
@@ -134,41 +134,45 @@ private theorem integral_place_mellin (s : ℂ) (hs : 0 < s.re) (a : ℝ) (ha : 
       Complex.exp (-(Real.pi : ℂ) * (v.mult : ℂ) * (q : ℂ) ^ 2 * (a : ℂ) ^ 2)) =
       (if IsReal v then (1 / 2 : ℂ) * Complex.Gammaℝ s else (1 / 4 : ℂ) * Complex.Gammaℂ s) *
         ((a ^ v.mult : ℝ) : ℂ) ^ (-s) := by
-  have ha2 : 0 < a ^ 2 := sq_pos_of_pos ha
-  have hsq_pow (z : ℂ) : ((a ^ 2 : ℝ) : ℂ) ^ z = (a : ℂ) ^ (2 * z) := by
-    rw [pow_two, Complex.ofReal_mul, Complex.ofReal_mul_cpow ha.le,
-      ← Complex.cpow_add _ _ (Complex.ofReal_ne_zero.mpr ha.ne')]
-    congr 1; ring
   have hpow : ((a ^ v.mult : ℝ) : ℂ) ^ (-s) = (a : ℂ) ^ ((v.mult : ℂ) * (-s)) := by
     rw [← Real.rpow_natCast, ← Complex.cpow_mul_ofReal_nonneg ha.le]
     simp
+  have hplace (z : ℂ) (hz' : 0 < z.re) (c : ℝ) (hc : 0 < c)
+      (hm : (v.mult : ℂ) * s = 2 * z) (hvc : (v.mult : ℂ) = c) :
+      (∫ q : ℝ in Set.Ioi 0, (q : ℂ) ^ ((v.mult : ℂ) * s - 1) *
+        Complex.exp (-(Real.pi : ℂ) * (v.mult : ℂ) * (q : ℂ) ^ 2 * (a : ℂ) ^ 2)) =
+        (2 : ℂ)⁻¹ * (c * Real.pi : ℂ) ^ (-z) * (a : ℂ) ^ (-(2 * z)) * Complex.Gamma z := by
+    have hcongr : (∫ q : ℝ in Set.Ioi 0, (q : ℂ) ^ ((v.mult : ℂ) * s - 1) *
+        Complex.exp (-(Real.pi : ℂ) * (v.mult : ℂ) * (q : ℂ) ^ 2 * (a : ℂ) ^ 2)) =
+        ∫ q : ℝ in Set.Ioi 0, (q : ℂ) ^ (2 * z - 1) *
+          Complex.exp (-((c * Real.pi * a ^ 2 * q ^ 2 : ℝ) : ℂ)) :=
+      setIntegral_congr_fun measurableSet_Ioi fun q _ ↦ by
+        rw [hm]
+        congr 2
+        rw [hvc]
+        push_cast
+        ring
+    rw [hcongr, integral_sq_gaussian hz' (mul_pos (mul_pos hc Real.pi_pos) (sq_pos_of_pos ha)),
+      show ((c * Real.pi * a ^ 2 : ℝ) : ℂ) = ((c * Real.pi : ℝ) : ℂ) * ((a * a : ℝ) : ℂ) by
+        push_cast
+        ring,
+      Complex.ofReal_mul_cpow (mul_nonneg hc.le Real.pi_pos.le),
+      Complex.ofReal_mul, Complex.ofReal_mul, Complex.ofReal_mul_cpow ha.le,
+      ← Complex.cpow_add _ _ (Complex.ofReal_ne_zero.mpr ha.ne'),
+      show -z + -z = -(2 * z) by ring]
+    ring
   rw [hpow]
   rcases isReal_or_isComplex v with hv | hv
-  · simp only [hv, ↓reduceIte, hv.mult_eq_one, Nat.cast_one, one_mul]
-    have hs' : 0 < (s / 2).re := by simpa using half_pos hs
-    have h := integral_sq_gaussian hs' (mul_pos Real.pi_pos ha2)
-    have hcongr : (∫ q : ℝ in Set.Ioi 0, (q : ℂ) ^ (s - 1) *
-        Complex.exp (-(Real.pi : ℂ) * 1 * (q : ℂ) ^ 2 * (a : ℂ) ^ 2)) =
-        ∫ q : ℝ in Set.Ioi 0, (q : ℂ) ^ (2 * (s / 2) - 1) *
-          Complex.exp (-((Real.pi * a ^ 2 * q ^ 2 : ℝ) : ℂ)) := by
-      refine setIntegral_congr_fun measurableSet_Ioi fun q _ ↦ ?_
-      rw [show (2 : ℂ) * (s / 2) - 1 = s - 1 by ring]
-      congr 2; push_cast; ring
-    rw [hcongr, h, Complex.Gammaℝ_def, Complex.ofReal_mul, Complex.ofReal_mul_cpow Real.pi_pos.le,
-      hsq_pow, show (2 : ℂ) * -(s / 2) = -s by ring, show -s / 2 = -(s / 2) by ring]
+  · simp only [hv, ↓reduceIte, hv.mult_eq_one, Nat.cast_one, one_mul] at *
+    rw [hplace (s / 2) (by simpa using half_pos hs) 1 one_pos (by ring) (by simp),
+      Complex.Gammaℝ_def]
+    push_cast
+    rw [one_mul, show -(2 * (s / 2)) = -s by ring, show -s / 2 = -(s / 2) by ring]
     ring
-  · simp only [not_isReal_iff_isComplex.mpr hv, ↓reduceIte, hv.mult_eq_two, Nat.cast_ofNat]
-    have hpos : 0 < 2 * Real.pi * a ^ 2 := by positivity
-    have h := integral_sq_gaussian hs hpos
-    have hcongr : (∫ q : ℝ in Set.Ioi 0, (q : ℂ) ^ ((2 : ℂ) * s - 1) *
-        Complex.exp (-(Real.pi : ℂ) * 2 * (q : ℂ) ^ 2 * (a : ℂ) ^ 2)) =
-        ∫ q : ℝ in Set.Ioi 0, (q : ℂ) ^ (2 * s - 1) *
-          Complex.exp (-((2 * Real.pi * a ^ 2 * q ^ 2 : ℝ) : ℂ)) := by
-      refine setIntegral_congr_fun measurableSet_Ioi fun q _ ↦ ?_
-      congr 2; push_cast; ring
-    rw [hcongr, h, Complex.Gammaℂ_def, Complex.ofReal_mul,
-      Complex.ofReal_mul_cpow (mul_nonneg (by norm_num) Real.pi_pos.le),
-      hsq_pow, Complex.ofReal_mul, Complex.ofReal_ofNat]
+  · simp only [not_isReal_iff_isComplex.mpr hv, ↓reduceIte, hv.mult_eq_two, Nat.cast_ofNat] at *
+    rw [hplace s hs 2 two_pos rfl rfl, Complex.Gammaℂ_def]
+    push_cast
+    rw [show -(2 * s) = 2 * -s by ring]
     ring
 
 /-! ### Mixed Gaussian kernels and radial Jacobian -/
