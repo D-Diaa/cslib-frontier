@@ -1858,6 +1858,7 @@ public import CslibFrontier.Crypto.Protocols.ThresholdPRF.Concrete
 public import CslibFrontier.Computability.Complexity.CookLevin.Parameters
 public import CslibFrontier.Computability.WordRAM.Trace.LinkerWords
 public import CslibFrontier.Computability.PCP.TwoProverGame.LowIndividualDegree.VerticalAxis
+public import CslibFrontier.Algorithms.LatticeReduction.SlideReductionLift
 public import CslibFrontier.Computability.Complexity.Classes.IP.TQBF.AnchoredReduction
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Reversible.BoundaryNormalForm
 public import CslibFrontier.Crypto.Protocols.UC.DummyAdversaryConcrete
@@ -3699,6 +3700,7 @@ public import CslibFrontier.Algorithms.WordRAM.Refuter4n.PackedDispatchCode
 public import CslibFrontier.Computability.Complexity.Problems.QuantifiedSAT.Completeness
 public import CslibFrontier.GameTheory.Mechanism.Approximation.Wrapper.LocalApprox
 public import CslibFrontier.Foundations.Data.MvPolynomial.Bihomogeneous
+public import CslibFrontier.Algorithms.LatticeReduction.SlideReduction
 public import CslibFrontier.Crypto.Computational.Encryption.CCA.Interleaved.Concrete
 public import CslibFrontier.Logics.Propositional.Algebraic.IPS.ExtendedFrege
 public import CslibFrontier.Crypto.Quantum.Microcrypt.DistToWeakCore.HashPuzzle
@@ -19956,6 +19958,7 @@ public import CslibFrontier.Foundations.Probability.PinelisTwoSmooth
 public import CslibFrontier.GameTheory.SocialChoice.Condorcet
 public import CslibFrontier.Computability.Circuit.Linear.FourierSize
 public import CslibFrontier.Algorithms.WordRAM.HopcroftKarp.BFS
+public import CslibFrontier.Algorithms.LatticeReduction.SlideReductionBlocks
 public import CslibFrontier.Computability.Complexity.Classes.PP.Bit
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Clock
 public import CslibFrontier.Logics.Propositional.PseudoBoolean.MaxSAT
