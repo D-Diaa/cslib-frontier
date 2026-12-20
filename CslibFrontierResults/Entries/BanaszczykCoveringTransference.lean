@@ -7,7 +7,6 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
-import CslibFrontier.Foundations.Analysis.Lattice.CoveringRadius
 import CslibFrontier.Foundations.Probability.Gaussian.CoveringTransference
 
 /-!
@@ -40,8 +39,9 @@ register_result "banaszczyk-covering-transference" where
     half_le_minimum_mul_coveringRadius_dual establishes the complementary elementary lower bound \
     1 / 2 ≤ λ₁(L) · μ(L*) for n ≥ 1, minimum_mul_coveringRadius_dual_eq_half_of_finrank_eq_one \
     proves equality λ₁(L) · μ(L*) = 1 / 2 in dimension 1, and \
-    minimum_mul_coveringRadius_dual_le_inv_sqrt_two_of_finrank_eq_two proves the sharp \
-    1 / √2 bound in dimension 2 from a Lagrange-reduced primal basis. For n ≥ 3, Banaszczyk's \
+    minimum_mul_coveringRadius_dual_le_inv_sqrt_two_of_finrank_eq_two proves the \
+    1 / √2 upper bound in dimension 2 from a Lagrange-reduced primal basis (its sharpness at ℤ² is \
+    not separately proved as a theorem). For n ≥ 3, Banaszczyk's \
     printed equation (15) writes λ₁(L*) > 2^(-1/2) √n where the proof uses μ(L*) > 2^(-1/2) √n."
 
 register_result "banaszczyk-dual-cosine-distance" where
@@ -56,8 +56,8 @@ register_result "banaszczyk-dual-cosine-distance" where
     Cslib.ForMathlib.ZLattice.exists_dual_cos_inner_le_and_norm_mul_infDist_le
   ]
   review := .recorded
-  scope := "For any full-rank discrete lattice L in a nontrivial finite-dimensional real inner \
-    product space E of dimension n = finrank ℝ E ≥ 1 and any point u ∉ L, \
+  scope := "For any full-rank discrete lattice L in a finite-dimensional real inner \
+    product space E and any point u ∉ L (forcing n = finrank ℝ E ≥ 1), \
     exists_dual_cos_inner_le_and_norm_mul_infDist_le exhibits a dual lattice vector v ∈ L* \
     satisfying cos (2π ⟪u, v⟫) ≤ 1 / 10 and ‖v‖ · Metric.infDist u (L : Set E) ≤ n. The \
     n = 1 case constructs a primal-minimal dual multiple directly giving cos ≤ 0 and product \
