@@ -86,7 +86,7 @@ bounds specialize to `(ℝ, volume)`).
   1D log-concave functions.
 * `Cslib.ForMathlib.Analysis.IsLogconcave.integrable_pow_mul` and
   `Cslib.ForMathlib.Analysis.IsLogconcave.integrableOn_pow_mul`: arbitrary-order 1D polynomial
-  moment integrability on `ℝ` and on measurable sets via log-concave zero extension.
+  moment integrability on `ℝ` and on sets via log-concave zero extension.
 * `Cslib.ForMathlib.Analysis.IsLogconcave.integrable_smul_id`: integrability of `x ↦ f x • x` in
   finite dimensions (centroid definition in [LovaszVempala2007], §2.1, p. 4).
 * `Cslib.ForMathlib.Analysis.IsLogconcave.exp_neg_one_le_setIntegral_Iic_mean` and
@@ -672,10 +672,8 @@ theorem IsLogconcave.exists_exp_decay {f : ℝ → ℝ} (hf : IsLogconcave f) (h
       hf.comp_affineMap (-(LinearMap.id (R := ℝ) (M := ℝ))).toAffineMap
     obtain ⟨R₂, c₂, hR₂, hc₂, hd₂⟩ := exists_right_exp_decay hneg_lc hfi.comp_neg
       (a := -a) (by simpa using hfa)
-    have hbdd := hf.bddAbove_range hfi
-    let M := sSup (Set.range f)
-    have hMnn : 0 ≤ M := (hf.nonneg a).trans (le_csSup hbdd (mem_range_self a))
-    have hM (x : ℝ) : f x ≤ M := le_csSup hbdd (mem_range_self x)
+    obtain ⟨M, hM⟩ := hf.bddAbove_range hfi
+    have hMnn : 0 ≤ M := (hf.nonneg a).trans (hM (mem_range_self a))
     let R : ℝ := max R₁ R₂
     let c : ℝ := Min.min c₁ c₂
     have hR : 0 ≤ R := hR₁.le.trans (le_max_left R₁ R₂)
@@ -693,10 +691,10 @@ theorem IsLogconcave.exists_exp_decay {f : ℝ → ℝ} (hf : IsLogconcave f) (h
             simpa [sub_eq_add_neg, add_comm] using hd₂ (-x) (by linarith [le_max_right R₁ R₂])
           exact h2.trans
             (mul_le_mul_of_nonneg_left (exp_le_exp.2 (by nlinarith [min_le_right c₁ c₂])) hfa.le)
-      exact hdecay.trans (mul_le_mul (hM a) (exp_le_exp.2
+      exact hdecay.trans (mul_le_mul (hM (mem_range_self a)) (exp_le_exp.2
         (by nlinarith [abs_sub_abs_le_abs_sub x a])) (exp_pos _).le hMnn)
     · push Not at hx
-      simpa using mul_le_mul (hM x) (one_le_exp_iff.2
+      simpa using mul_le_mul (hM (mem_range_self x)) (one_le_exp_iff.2
         (by nlinarith [abs_sub_abs_le_abs_sub x a])) zero_le_one hMnn
   · exact ⟨0, 1, le_rfl, one_pos, fun x => by simp [le_of_not_gt fun hx => ha ⟨x, hx⟩]⟩
 
@@ -739,14 +737,45 @@ theorem IsLogconcave.integrable_pow_mul {f : ℝ → ℝ} (hf : IsLogconcave f)
     _ ≤ C / c' ^ k * exp (-(c / 2) * |x|) := by
         gcongr
 
-/-- Any `k`-th moment `t ↦ t ^ k * g t` of a function `g : ℝ → ℝ` that is integrable on a
-measurable set `s` with log-concave zero-extension `s.indicator g` is integrable on `s`. -/
+/-- Any `k`-th moment `t ↦ t ^ k * g t` of a function `g : ℝ → ℝ` that is integrable on a set `s`
+with log-concave zero-extension `s.indicator g` is integrable on `s`. -/
 theorem IsLogconcave.integrableOn_pow_mul {s : Set ℝ} {g : ℝ → ℝ}
-    (hg : IsLogconcave (s.indicator g)) (hs : MeasurableSet s)
-    (hgi : IntegrableOn g s) (k : ℕ) : IntegrableOn (fun t => t ^ k * g t) s := by
-  refine (integrable_indicator_iff hs).1 ((hg.integrable_pow_mul
-    ((integrable_indicator_iff hs).2 hgi) k).congr (.of_forall fun t => ?_))
-  by_cases ht : t ∈ s <;> simp [ht]
+    (hg : IsLogconcave (s.indicator g)) (hgi : IntegrableOn g s) (k : ℕ) :
+    IntegrableOn (fun t => t ^ k * g t) s := by
+  let u : Set ℝ := Function.support (s.indicator g)
+  have hu_sub : u ⊆ s := fun _ ht => by_contra fun h => ht (indicator_of_notMem h g)
+  have hu_meas : MeasurableSet u :=
+    (isLogconcave_iff_convex_support_concaveOn_log.1 hg).2.1.ordConnected.measurableSet
+  have hsi : Integrable (s.indicator g) := by
+    have hu_ind : u.indicator g = s.indicator g := by
+      ext t
+      by_cases ht : t ∈ u
+      · simp [ht, hu_sub ht]
+      · simp [ht, Function.notMem_support.1 ht]
+    exact hu_ind ▸ (integrable_indicator_iff hu_meas).2 (hgi.mono_set hu_sub)
+  let h : ℝ → ℝ := hgi.aestronglyMeasurable.mk g
+  let B : Set ℝ := uᶜ ∩ {t | h t ≠ 0}
+  have hB_meas : MeasurableSet B :=
+    hu_meas.compl.inter ((measurableSet_singleton (0 : ℝ)).compl.preimage
+      hgi.aestronglyMeasurable.measurable_mk)
+  have hB_null : (volume.restrict s) B = 0 := by
+    rw [Measure.restrict_apply hB_meas]
+    refine measure_mono_null ?_
+      (Measure.measure_inter_eq_zero_of_restrict (ae_iff.1 hgi.aestronglyMeasurable.ae_eq_mk))
+    rintro t ⟨⟨ht_u, ht_h⟩, ht_s⟩
+    exact ⟨fun heq => ht_h <|
+      heq.symm.trans <| by_contra fun hg0 => ht_u (by simp [u, ht_s, hg0]), ht_s⟩
+  have hae : g =ᵐ[volume.restrict s] s.indicator g := by
+    refine ae_iff.2 (measure_mono_null (fun t ht => ?_)
+      (measure_union_null (ae_iff.1 hgi.aestronglyMeasurable.ae_eq_mk) hB_null))
+    by_cases hgh : g t = h t
+    · refine Or.inr ⟨fun htu => ht ?_, fun hh0 => ht ?_⟩
+      · exact (indicator_of_mem (hu_sub htu) g).symm
+      · have hts : t ∉ s := fun hts => ht (indicator_of_mem hts g).symm
+        simp [hts, hgh, hh0]
+    · exact Or.inl hgh
+  exact (hg.integrable_pow_mul hsi k).integrableOn.congr
+    (hae.symm.mono fun t ht => by dsimp only; rw [ht])
 
 private theorem integrable_abs_linear_mul {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
@@ -1071,14 +1100,12 @@ private example :
     rw [hcongr, integral_Ici_eq_integral_Ioi, hint_tail]
     simp
   have hmean : ∫ x, x * f x = 0 := by
-    have hfi : Integrable f := by
-      rw [integrable_indicator_iff measurableSet_Ici, integrableOn_Ici_iff_integrableOn_Ioi]
+    have hgi : IntegrableOn (fun x => exp (-(x + 1))) (Ici (-1)) := by
+      rw [integrableOn_Ici_iff_integrableOn_Ioi]
       have hi := (integrableOn_exp_mul_Ioi (a := -1) (by norm_num) (-1 : ℝ)).const_mul (exp (-1))
       simpa only [IntegrableOn, heq_exp] using hi
-    have hxm : IntegrableOn (fun x => x * exp (-(x + 1))) (Ioi (-1)) :=
-      (hlc.integrable_smul_id hfi).integrableOn.congr_fun
-        (fun x hx => by simp [f, show (-1 : ℝ) ≤ x by linarith [mem_Ioi.1 hx], mul_comm])
-        measurableSet_Ioi
+    have hxm : IntegrableOn (fun x => x * exp (-(x + 1))) (Ioi (-1)) := by
+      simpa using (hlc.integrableOn_pow_mul hgi 1).mono_set Ioi_subset_Ici_self
     rw [show (fun x => x * f x) = (Ici (-1 : ℝ)).indicator (fun x => x * exp (-(x + 1))) by
           ext x
           by_cases hx : (-1 : ℝ) ≤ x <;> simp [f, hx],
@@ -1105,7 +1132,7 @@ private example (k : ℕ) :
     isLogconcave_indicator_exp hconc
   have hgi : IntegrableOn (fun t : ℝ => exp (-t)) (Ioi 0) := by
     simpa using integrableOn_exp_mul_Ioi (a := -1) (by norm_num) 0
-  exact hlc.integrableOn_pow_mul measurableSet_Ioi hgi k
+  exact hlc.integrableOn_pow_mul hgi k
 
 private example :
     let f : ℝ × ℝ → ℝ := ({p : ℝ × ℝ | p.2 = 0}).indicator (fun p => exp p.1)
