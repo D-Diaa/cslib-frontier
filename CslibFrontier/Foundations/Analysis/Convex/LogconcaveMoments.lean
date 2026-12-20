@@ -10,9 +10,8 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Convex.Logconcave
 public import Mathlib.MeasureTheory.Integral.IntegrableOn
+import Mathlib.Algebra.QuadraticDiscriminant
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Analysis.Convex.Continuous
-import Mathlib.Analysis.Convex.Measure
 import Mathlib.Analysis.SpecialFunctions.Gamma.Basic
 import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
 import Mathlib.Analysis.SpecialFunctions.ImproperIntegrals
@@ -22,7 +21,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Set
 import Mathlib.MeasureTheory.Integral.Gamma
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
 import Mathlib.MeasureTheory.Integral.Layercake
-import Mathlib.MeasureTheory.Integral.Prod
 
 /-!
 # Moment inequalities and isotropic pointwise bounds for 1D log-concave functions
@@ -38,10 +36,12 @@ version, §5.2).
 ## Main results
 
 * `Cslib.ForMathlib.Convex.moment_sq_le`: log-convexity of the moment sequence `M_n(g)` for
-  nonnegative `g` ([LovaszVempala2007], Lemma 5.3(a), pp. 14–15).
+  nonnegative `g` with finite `n`-th and `(n + 2)`-th moments on `(0, ∞)` (generalizing the
+  rapid-decay hypothesis of [LovaszVempala2007], Lemma 5.3(a), pp. 14–15).
 * `Cslib.ForMathlib.Convex.moment_antitone_sq_le`: log-convexity of the shifted sequence
-  `M'_0(g) = g 0`, `M'_n(g) = n * M_{n-1}(g)` for antitone nonnegative `g`
-  ([LovaszVempala2007], Lemma 5.3(b), pp. 14–15).
+  `M'_0(g) = g 0`, `M'_n(g) = n * M_{n-1}(g)` for antitone `g` on `[0, ∞)` with finite `(n + 1)`-th
+  moment on `(0, ∞)` (deriving nonnegativity and generalizing rapid decay without differentiability;
+  [LovaszVempala2007], Lemma 5.3(b), pp. 14–15).
 * `Cslib.ForMathlib.Convex.moment_factorial_logconcave`: log-concavity of `M_n(g) / n!` for
   log-concave `g` on `(0, ∞)` ([LovaszVempala2007], Lemma 5.3(c), pp. 15–16).
 * `Cslib.ForMathlib.Convex.zero_mul_moment_one_le`: `g 0 * M_1(g) ≤ M_0(g) ^ 2` for log-concave
@@ -72,6 +72,19 @@ section Moments
 ([LovaszVempala2007], §5.2, p. 14). -/
 @[expose] noncomputable def moment (g : ℝ → ℝ) (n : ℕ) : ℝ :=
   ∫ t in Ioi (0 : ℝ), t ^ n * g t
+
+private theorem moment_nonneg {g : ℝ → ℝ} (hnn : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ g t) (k : ℕ) :
+    0 ≤ moment g k :=
+  setIntegral_nonneg measurableSet_Ioi fun t ht => mul_nonneg (pow_nonneg ht.le k) (hnn t ht)
+
+private theorem ae_eq_zero_of_moment_eq_zero {g : ℝ → ℝ} (hnn : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ g t)
+    {k : ℕ} (hint : IntegrableOn (fun t => t ^ k * g t) (Ioi 0)) (hm0 : moment g k = 0) :
+    g =ᵐ[volume.restrict (Ioi 0)] 0 := by
+  have hae := (setIntegral_eq_zero_iff_of_nonneg_ae
+    (ae_restrict_of_forall_mem measurableSet_Ioi fun t ht =>
+      mul_nonneg (pow_nonneg ht.le k) (hnn t ht)) hint).1 hm0
+  filter_upwards [hae, ae_restrict_mem measurableSet_Ioi] with t ht ht0
+  exact (mul_eq_zero.1 ht).resolve_left (pow_pos ht0 k).ne'
 
 private theorem integrableOn_pow_mul_exp {γ : ℝ} (hγ : 0 < γ) (n : ℕ) :
     IntegrableOn (fun t : ℝ => t ^ n * exp (-γ * t)) (Ioi 0) := by
@@ -134,51 +147,31 @@ private theorem moment_sq_le_on {s : Set ℝ} (hs : MeasurableSet s) {v ρ : ℝ
   let A := ∫ t in s, v t ^ n * ρ t
   let B := ∫ t in s, v t ^ (n + 1) * ρ t
   let C := ∫ t in s, v t ^ (n + 2) * ρ t
-  have hquad (x : ℝ) : 0 ≤ x ^ 2 * A + 2 * x * B + C := by
-    have hid (t : ℝ) : (v t + x) ^ 2 * (v t ^ n * ρ t) =
-        x ^ 2 * (v t ^ n * ρ t) + 2 * x * (v t ^ (n + 1) * ρ t) + v t ^ (n + 2) * ρ t := by
-      simp only [pow_succ]
-      ring
-    have hnn : 0 ≤ ∫ t in s, (x ^ 2 * (v t ^ n * ρ t) + 2 * x * (v t ^ (n + 1) * ρ t)) +
-        v t ^ (n + 2) * ρ t := by
-      refine setIntegral_nonneg hs fun t ht => ?_
+  have hquad (x : ℝ) : 0 ≤ A * (x * x) + (2 * B) * x + C := by
+    have h12 : IntegrableOn (fun t => x * x * (v t ^ n * ρ t) + 2 * x * (v t ^ (n + 1) * ρ t)) s :=
+      (hn.const_mul _).add (hn1.const_mul _)
+    have hnn : 0 ≤ ∫ t in s, (x * x * (v t ^ n * ρ t) + 2 * x * (v t ^ (n + 1) * ρ t)) +
+        v t ^ (n + 2) * ρ t := setIntegral_nonneg hs fun t ht => by
       have hsq : 0 ≤ (v t + x) ^ 2 * (v t ^ n * ρ t) :=
         mul_nonneg (sq_nonneg _) (mul_nonneg (pow_nonneg (hv t ht) n) (hρ t ht))
-      linarith [hid t]
-    have h12 : IntegrableOn (fun t => x ^ 2 * (v t ^ n * ρ t) + 2 * x * (v t ^ (n + 1) * ρ t)) s :=
-      (hn.const_mul (x ^ 2)).add (hn1.const_mul (2 * x))
-    rw [integral_add h12 hn2, integral_add (hn.const_mul (x ^ 2)) (hn1.const_mul (2 * x)),
-      integral_const_mul, integral_const_mul] at hnn
-    exact hnn
-  have hA : 0 ≤ A := setIntegral_nonneg hs fun t ht => mul_nonneg (pow_nonneg (hv t ht) n) (hρ t ht)
-  rcases hA.eq_or_lt with hA0 | hApos
-  · have hq (x : ℝ) : 0 ≤ 2 * x * B + C := by
-      have := hquad x
-      rw [← hA0] at this
+      have hid : (v t + x) ^ 2 * (v t ^ n * ρ t) =
+          (x * x * (v t ^ n * ρ t) + 2 * x * (v t ^ (n + 1) * ρ t)) + v t ^ (n + 2) * ρ t := by
+        simp only [pow_succ]
+        ring
       linarith
-    by_contra hlt
-    push Not at hlt
-    have hBne : B ≠ 0 := fun h0 => by
-      change A * C < B ^ 2 at hlt
-      rw [h0, ← hA0] at hlt
-      norm_num at hlt
-    have hval := hq (-(C + 1) / (2 * B))
-    have hid : 2 * (-(C + 1) / (2 * B)) * B + C = -1 := by
-      field_simp
-      ring
+    rw [integral_add h12 hn2, integral_add (hn.const_mul _) (hn1.const_mul _),
+      integral_const_mul, integral_const_mul] at hnn
     linarith
-  · have hq := hquad (-B / A)
-    have hid : (-B / A) ^ 2 * A + 2 * (-B / A) * B + C = (A * C - B ^ 2) / A := by
-      field_simp
-      ring
-    rw [hid, div_nonneg_iff] at hq
-    rcases hq with ⟨hnum, _⟩ | ⟨_, hden⟩
-    · linarith
-    · linarith
+  have hd := discrim_le_zero hquad
+  rw [discrim] at hd
+  linarith
 
 /-- The moment sequence `n ↦ moment g n` of a nonnegative function on `(0, ∞)` is log-convex:
-`moment g (n + 1) ^ 2 ≤ moment g n * moment g (n + 2)`
-([LovaszVempala2007], Lemma 5.3(a), pp. 14–15). -/
+`moment g (n + 1) ^ 2 ≤ moment g n * moment g (n + 2)`, assuming the weighted-integrability
+preconditions `IntegrableOn (fun t => t ^ n * g t) (Ioi 0)` and
+`IntegrableOn (fun t => t ^ (n + 2) * g t) (Ioi 0)` (which generalize the rapid-decay assumption of
+[LovaszVempala2007], Lemma 5.3(a), pp. 14–15; without them, Lean's totalized integral sets
+divergent moments to `0`, falsifying the inequality for e.g. `g t = (1 + t)⁻¹ ^ 3` at `n = 0`). -/
 theorem moment_sq_le {g : ℝ → ℝ} (n : ℕ) (hnn : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ g t)
     (hn : IntegrableOn (fun t => t ^ n * g t) (Ioi 0))
     (hn2 : IntegrableOn (fun t => t ^ (n + 2) * g t) (Ioi 0)) :
@@ -218,183 +211,129 @@ private theorem antitone_integrableOn_pow_mul {g : ℝ → ℝ}
     rw [indicator_of_notMem fun h => ht1.not_ge (mem_Ioc.1 h).2]
     linarith
 
-private theorem antitone_superlevel_ae {g : ℝ → ℝ} (hnn : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ g t)
+private theorem antitone_superlevel_ae {g : ℝ → ℝ} (hnn : ∀ t ∈ Ici (0 : ℝ), 0 ≤ g t)
     (hant : AntitoneOn g (Ici 0)) (hint : IntegrableOn g (Ioi 0)) {y : ℝ} (hy : 0 < y) :
     let S : Set ℝ := {t ∈ Ioi (0 : ℝ) | y < g t}
-    let R : ℝ := volume.real S
-    R = sSup S ∧ S =ᵐ[volume] Ioc 0 R := by
-  intro S R
-  have hbdd : BddAbove S := by
-    refine ⟨(∫ t in Ioi (0 : ℝ), g t) / y + 1, fun t ht => ?_⟩
-    have hsub : Ioc 0 t ⊆ S := fun u hu =>
-      ⟨hu.1, lt_of_lt_of_le ht.2 (hant hu.1.le ht.1.le hu.2)⟩
-    have h1 : y * t ≤ ∫ u in Ioc 0 t, g u := by
-      have hconst : ∫ _ in Ioc 0 t, y = y * t := by
-        simp [Real.volume_real_Ioc_of_le ht.1.le, mul_comm]
-      rw [← hconst]
-      exact setIntegral_mono_on integrableOn_const (hint.mono_set fun _ hu => hu.1)
-        measurableSet_Ioc fun _ hu => (hsub hu).2.le
-    have h2 : ∫ u in Ioc 0 t, g u ≤ ∫ u in Ioi (0 : ℝ), g u :=
-      setIntegral_mono_set hint (ae_restrict_of_forall_mem measurableSet_Ioi hnn)
-        (ae_of_all _ fun _ hu => hu.1)
-    have hyt : t ≤ (∫ u in Ioi (0 : ℝ), g u) / y := (le_div_iff₀ hy).2 (by linarith)
-    linarith
-  have h1 : Ioo 0 (sSup S) ⊆ S := fun t ht => by
-    obtain ⟨u, hu, htu⟩ := (lt_csSup_iff hbdd (by
-      by_contra hem
-      rw [Set.not_nonempty_iff_eq_empty.1 hem, Real.sSup_empty] at ht
-      linarith [ht.1, ht.2])).1 ht.2
+    S =ᵐ[volume] Ioc 0 (volume.real S) := by
+  intro S
+  let R := sSup S
+  have hbdd : BddAbove S := ⟨(∫ t in Ioi (0 : ℝ), g t) / y, fun t ht => (le_div_iff₀' hy).2 <| by
+    have h1 := setIntegral_mono_on integrableOn_const (hint.mono_set Ioc_subset_Ioi_self)
+      measurableSet_Ioc fun _ hu => (lt_of_lt_of_le ht.2 (hant hu.1.le ht.1.le hu.2)).le
+    have h2 : ∫ u in Ioc 0 t, g u ≤ ∫ u in Ioi (0 : ℝ), g u := setIntegral_mono_set hint
+      (ae_restrict_of_forall_mem measurableSet_Ioi fun u hu => hnn u hu.le)
+      (ae_of_all _ fun _ hu => (mem_Ioc.1 hu).1)
+    simpa [Real.volume_real_Ioc_of_le ht.1.le, mul_comm] using h1.trans h2⟩
+  have h1 : Ioo 0 R ⊆ S := fun t ht => by
+    obtain ⟨u, hu, htu⟩ := (lt_csSup_iff hbdd (by_contra fun hem => by
+      have h : t < R := ht.2; simp only [R, Set.not_nonempty_iff_eq_empty.1 hem,
+        Real.sSup_empty] at h; linarith [ht.1])).1 ht.2
     exact ⟨ht.1, lt_of_lt_of_le hu.2 (hant ht.1.le hu.1.le htu.le)⟩
-  have h2 : S ⊆ Ioc 0 (sSup S) := fun t ht => ⟨ht.1, le_csSup hbdd ht⟩
-  have hvol : volume S = ENNReal.ofReal (sSup S) := le_antisymm
-    ((measure_mono h2).trans_eq (by rw [Real.volume_Ioc, sub_zero]))
-    ((le_of_eq (by rw [Real.volume_Ioo, sub_zero])).trans (measure_mono h1))
-  have hR : R = sSup S := by
-    dsimp only [R]
-    rw [measureReal_def, hvol,
+  have h2 : S ⊆ Ioc 0 R := fun t ht => ⟨ht.1, le_csSup hbdd ht⟩
+  have hSae : S =ᵐ[volume] Ioc 0 R := by
+    filter_upwards [Ioo_ae_eq_Ioc (a := (0 : ℝ)) (b := R)] with t ht
+    exact ⟨fun h => h2 h, fun h => h1 (ht.mpr h)⟩
+  have hR : volume.real S = R := by
+    rw [measureReal_def, measure_congr hSae, Real.volume_Ioc, sub_zero,
       ENNReal.toReal_ofReal (Real.sSup_nonneg (s := S) fun _ ht => (mem_Ioi.1 ht.1).le)]
-  refine ⟨hR, ae_iff.2 (measure_mono_null ?_ (measure_singleton (sSup S)))⟩
-  rw [hR]
-  intro t ht
-  by_cases hmem : t ∈ S
-  · exact absurd (h2 hmem) (by simpa [hmem] using ht)
-  · simp only [mem_ofPred_eq, hmem, false_iff, not_not] at ht
-    rcases lt_or_eq_of_le ht.2 with hlt | rfl
-    · exact absurd (h1 ⟨ht.1, hlt⟩) hmem
-    · rfl
-
-private theorem antitone_swap_lintegral {g : ℝ → ℝ}
-    (hnn : ∀ t ∈ Ici (0 : ℝ), 0 ≤ g t) (hant : AntitoneOn g (Ici 0))
-    (hint0 : IntegrableOn g (Ioi 0)) {j : ℕ}
-    (hintj : IntegrableOn (fun t => t ^ j * g t) (Ioi 0)) :
-    let R : ℝ → ℝ := fun y => volume.real {t ∈ Ioi (0 : ℝ) | y < g t}
-    ENNReal.ofReal (moment g j) =
-      ∫⁻ y in Ioo 0 (g 0), ENNReal.ofReal (R y ^ (j + 1) / (j + 1 : ℝ)) := by
-  intro R
-  let μ := volume.restrict (Ioi (0 : ℝ))
-  let ν := volume.restrict (Ioo (0 : ℝ) (g 0))
-  have hs : NullMeasurableSet {p : ℝ × ℝ | p.2 < g p.1} (μ.prod ν) :=
-    nullMeasurableSet_lt measurable_snd.aemeasurable
-      (hint0.aemeasurable.comp_quasiMeasurePreserving Measure.quasiMeasurePreserving_fst)
-  let F : ℝ → ℝ → ℝ≥0∞ := fun t y => if y < g t then ENNReal.ofReal (t ^ j) else 0
-  have hFmeas : AEMeasurable (Function.uncurry F) (μ.prod ν) :=
-    (((continuous_pow j).measurable.comp measurable_fst).ennreal_ofReal.aemeasurable.indicator₀
-      hs).congr (ae_of_all _ fun p => by
-        by_cases hp : p.2 < g p.1
-        · simp only [F, Function.uncurry,
-            indicator_of_mem (show p ∈ {p : ℝ × ℝ | p.2 < g p.1} from hp),
-            Function.comp_apply, hp, ↓reduceIte]
-        · simp only [F, Function.uncurry,
-            indicator_of_notMem (show p ∉ {p : ℝ × ℝ | p.2 < g p.1} from hp), hp, ↓reduceIte])
-  have hswap := lintegral_lintegral_swap hFmeas
-  have hlhs : ∫⁻ t in Ioi (0 : ℝ), ∫⁻ y in Ioo 0 (g 0), F t y = ENNReal.ofReal (moment g j) := by
-    rw [moment, ofReal_integral_eq_lintegral_ofReal hintj
-      (ae_restrict_of_forall_mem measurableSet_Ioi fun t ht =>
-        mul_nonneg (pow_nonneg ht.le j) (hnn t ht.le))]
-    refine setLIntegral_congr_fun measurableSet_Ioi fun t ht => ?_
-    have hgt1 : g t ≤ g 0 := hant (mem_Ici.2 le_rfl) ht.le ht.le
-    have hind : ∫⁻ y in Ioo 0 (g 0), F t y = ∫⁻ _ in Ioo 0 (g t), ENNReal.ofReal (t ^ j) := by
-      rw [← lintegral_indicator measurableSet_Ioo, ← lintegral_indicator measurableSet_Ioo]
-      congr 1
-      ext y
-      by_cases hy0 : 0 < y <;> by_cases hyg : y < g t <;> by_cases hy1 : y < g 0 <;>
-        simp only [F, indicator_apply, mem_Ioo, hy0, hyg, hy1, true_and, false_and, ↓reduceIte]
-      exact absurd (hyg.trans_le hgt1) hy1
-    rw [hind, setLIntegral_const, Real.volume_Ioo, sub_zero,
-      ← ENNReal.ofReal_mul (pow_nonneg ht.le j)]
-  rw [← hlhs, hswap]
-  refine setLIntegral_congr_fun measurableSet_Ioo fun y hy => ?_
-  obtain ⟨_, hSae⟩ := antitone_superlevel_ae (fun t ht => hnn t ht.le) hant hint0 hy.1
-  let S : Set ℝ := {t ∈ Ioi (0 : ℝ) | y < g t}
-  have hS_meas : NullMeasurableSet S volume :=
-    (measurableSet_Ioc.nullMeasurableSet).congr hSae.symm
-  have hind : ∫⁻ t in Ioi (0 : ℝ), F t y = ∫⁻ t in S, ENNReal.ofReal (t ^ j) := by
-    rw [← lintegral_indicator measurableSet_Ioi, ← lintegral_indicator₀ hS_meas]
-    congr 1
-    ext t
-    by_cases ht0 : 0 < t <;> by_cases hyt : y < g t <;> simp [F, S, ht0, hyt]
-  rw [hind, setLIntegral_congr hSae,
-    ← ofReal_integral_eq_lintegral_ofReal
-      ((continuous_pow j).continuousOn.integrableOn_Icc.mono_set Ioc_subset_Icc_self)
-      (ae_restrict_of_forall_mem measurableSet_Ioc fun t ht => pow_nonneg ht.1.le j),
-    ← intervalIntegral.integral_of_le measureReal_nonneg, integral_pow,
-    zero_pow (Nat.succ_ne_zero j), sub_zero]
+  exact hR ▸ hSae
 
 private theorem moment_eq_layercake_antitone {g : ℝ → ℝ}
     (hnn : ∀ t ∈ Ici (0 : ℝ), 0 ≤ g t) (hant : AntitoneOn g (Ici 0))
-    (hint0 : IntegrableOn g (Ioi 0)) {j : ℕ}
+    (hint0 : IntegrableOn g (Ioi 0))
+    (hRm : Measurable (fun y => volume.real {t ∈ Ioi (0 : ℝ) | y < g t})) {j : ℕ}
     (hintj : IntegrableOn (fun t => t ^ j * g t) (Ioi 0)) :
     let R : ℝ → ℝ := fun y => volume.real {t ∈ Ioi (0 : ℝ) | y < g t}
     (j + 1 : ℝ) * moment g j = ∫ y in Ioo 0 (g 0), R y ^ (j + 1) ∧
       IntegrableOn (fun y => R y ^ (j + 1)) (Ioo 0 (g 0)) := by
   intro R
-  have hRm : Measurable R := Measurable.ennreal_toReal
-    (Antitone.measurable fun _ _ hy => measure_mono fun _ ht => ⟨ht.1, lt_of_le_of_lt hy ht.2⟩)
-  have hconst : (j + 1 : ℝ) ≠ 0 := by positivity
+  let ν : Measure ℝ := (volume.restrict (Ioi (0 : ℝ))).withDensity (fun t => ENNReal.ofReal (t ^ j))
+  have hlhs : ∫⁻ t, ENNReal.ofReal (g t) ∂ν = ENNReal.ofReal (moment g j) := by
+    rw [lintegral_withDensity_eq_lintegral_mul₀
+      (continuous_pow j).measurable.ennreal_ofReal.aemeasurable hint0.aemeasurable.ennreal_ofReal,
+      moment, ofReal_integral_eq_lintegral_ofReal hintj (ae_restrict_of_forall_mem measurableSet_Ioi
+        fun t ht => mul_nonneg (pow_nonneg ht.le j) (hnn t ht.le))]
+    exact setLIntegral_congr_fun measurableSet_Ioi fun t ht => by
+      simp [ENNReal.ofReal_mul (pow_nonneg ht.le j)]
+  have hlayer := lintegral_eq_lintegral_meas_lt ν
+    (withDensity_absolutelyContinuous _ _ (ae_restrict_of_forall_mem measurableSet_Ioi fun t ht =>
+      hnn t ht.le)) (hint0.aemeasurable.mono_ac (withDensity_absolutelyContinuous _ _))
   have heq : ∫⁻ y in Ioo 0 (g 0), ENNReal.ofReal (R y ^ (j + 1)) =
       ENNReal.ofReal ((j + 1 : ℝ) * moment g j) := by
-    calc ∫⁻ y in Ioo 0 (g 0), ENNReal.ofReal (R y ^ (j + 1))
-        = ∫⁻ y in Ioo 0 (g 0), ENNReal.ofReal (j + 1 : ℝ) *
-            ENNReal.ofReal (R y ^ (j + 1) / (j + 1 : ℝ)) := by
-          refine setLIntegral_congr_fun measurableSet_Ioo fun y _ => ?_
-          rw [← ENNReal.ofReal_mul (by positivity), mul_div_cancel₀ _ hconst]
-      _ = ENNReal.ofReal (j + 1 : ℝ) *
-            ∫⁻ y in Ioo 0 (g 0), ENNReal.ofReal (R y ^ (j + 1) / (j + 1 : ℝ)) :=
-          lintegral_const_mul _ ((hRm.pow_const _).div_const _).ennreal_ofReal
-      _ = ENNReal.ofReal (j + 1 : ℝ) * ENNReal.ofReal (moment g j) := by
-          rw [← antitone_swap_lintegral hnn hant hint0 hintj]
-      _ = ENNReal.ofReal ((j + 1 : ℝ) * moment g j) := (ENNReal.ofReal_mul (by positivity)).symm
+    rw [ENNReal.ofReal_mul (by positivity), ← hlhs, hlayer,
+      ← lintegral_const_mul _ (Antitone.measurable fun _ _ h =>
+        measure_mono fun _ ht => lt_of_le_of_lt h ht),
+      ← Measure.restrict_restrict_of_subset Ioo_subset_Ioi_self (μ := volume),
+      ← lintegral_indicator measurableSet_Ioo]
+    refine (setLIntegral_congr_fun measurableSet_Ioi fun y hy => ?_).symm
+    have hν : ENNReal.ofReal (j + 1 : ℝ) * ν {t | y < g t} = ENNReal.ofReal (R y ^ (j + 1)) := by
+      rw [withDensity_apply', Measure.restrict_restrict₀' measurableSet_Ioi.nullMeasurableSet,
+        inter_comm, setLIntegral_congr (show Ioi (0 : ℝ) ∩ {t | y < g t} =ᵐ[volume] Ioc 0 (R y)
+          from antitone_superlevel_ae hnn hant hint0 hy),
+        ← ofReal_integral_eq_lintegral_ofReal
+          ((continuous_pow j).continuousOn.integrableOn_Icc.mono_set Ioc_subset_Icc_self)
+          (ae_restrict_of_forall_mem measurableSet_Ioc fun t ht => pow_nonneg ht.1.le j),
+        ← intervalIntegral.integral_of_le measureReal_nonneg, integral_pow,
+        zero_pow (Nat.succ_ne_zero j), sub_zero, ← ENNReal.ofReal_mul (by positivity),
+        mul_div_cancel₀ _ (by positivity)]
+    by_cases hy1 : y < g 0
+    · rw [indicator_of_mem (mem_Ioo.2 ⟨hy, hy1⟩), hν]
+    · rw [indicator_of_notMem fun (h : y ∈ Ioo 0 (g 0)) => hy1 h.2, hν]
+      have hem : {t ∈ Ioi (0 : ℝ) | y < g t} = ∅ := eq_empty_of_forall_notMem fun t ht =>
+        not_lt.2 ((hant (mem_Ici.2 le_rfl) ht.1.le ht.1.le).trans (not_lt.1 hy1)) ht.2
+      simp only [R, hem, measureReal_empty, zero_pow (Nat.succ_ne_zero j), ENNReal.ofReal_zero]
   have hRint : IntegrableOn (fun y => R y ^ (j + 1)) (Ioo 0 (g 0)) :=
     ⟨(hRm.pow_const (j + 1)).aestronglyMeasurable,
       (hasFiniteIntegral_iff_ofReal (.of_forall fun _ =>
         pow_nonneg measureReal_nonneg _)).2 (heq ▸ ENNReal.ofReal_lt_top)⟩
-  refine ⟨?_, hRint⟩
-  have hm_nn : 0 ≤ moment g j := setIntegral_nonneg measurableSet_Ioi fun t ht =>
-    mul_nonneg (pow_nonneg ht.le j) (hnn t ht.le)
-  have hR_nn : 0 ≤ ∫ y in Ioo 0 (g 0), R y ^ (j + 1) :=
-    setIntegral_nonneg measurableSet_Ioo fun _ _ => pow_nonneg measureReal_nonneg _
-  rw [← ENNReal.ofReal_eq_ofReal_iff (mul_nonneg (by positivity) hm_nn) hR_nn,
-    ofReal_integral_eq_lintegral_ofReal hRint (.of_forall fun _ => pow_nonneg measureReal_nonneg _)]
-  exact heq.symm
+  have hint_eq := ofReal_integral_eq_lintegral_ofReal hRint
+    (.of_forall fun _ => pow_nonneg measureReal_nonneg _)
+  rw [heq, ENNReal.ofReal_eq_ofReal_iff
+    (setIntegral_nonneg measurableSet_Ioo fun _ _ => pow_nonneg measureReal_nonneg _)
+    (mul_nonneg (by positivity) (moment_nonneg (fun t ht => hnn t ht.le) j))] at hint_eq
+  exact ⟨hint_eq.symm, hRint⟩
 
-/-- For a nonnegative antitone function `g` on `[0, ∞)`, the shifted moment sequence
-`M'_0(g) = g 0`, `M'_n(g) = n * moment g (n - 1)` (`n ≥ 1`) is log-convex
-([LovaszVempala2007], Lemma 5.3(b), pp. 14–15). -/
-theorem moment_antitone_sq_le {g : ℝ → ℝ} (n : ℕ)
-    (hnn : ∀ t ∈ Ici (0 : ℝ), 0 ≤ g t) (hant : AntitoneOn g (Ici 0))
+/-- For an antitone function `g` on `[0, ∞)` with finite `(n + 1)`-th moment on `(0, ∞)`
+(`IntegrableOn (fun t => t ^ (n + 1) * g t) (Ioi 0)`), `g` is nonnegative on `[0, ∞)` and the
+shifted moment sequence `M'_0(g) = g 0`, `M'_k(g) = k * moment g (k - 1)` (`k ≥ 1`) is log-convex
+(generalizing the rapid-decay and differentiability assumptions of [LovaszVempala2007],
+Lemma 5.3(b), pp. 14–15; without the weighted-integrability hypothesis, Lean's totalized integral
+sets divergent moments to `0`, falsifying the inequality for e.g. `g t = (1 + t)⁻¹ ^ 2` at `n = 0`
+and `g t = (1 + t)⁻¹ ^ 3` at `n = 1`). -/
+theorem moment_antitone_sq_le {g : ℝ → ℝ} (n : ℕ) (hant : AntitoneOn g (Ici 0))
     (hint : IntegrableOn (fun t => t ^ (n + 1) * g t) (Ioi 0)) :
     let m : ℕ → ℝ := fun k => match k with | 0 => g 0 | j + 1 => (j + 1 : ℝ) * moment g j
     m (n + 1) ^ 2 ≤ m n * m (n + 2) := by
   intro m
+  have hnn : ∀ t ∈ Ici (0 : ℝ), 0 ≤ g t := fun t₀ ht₀ => by
+    by_contra! hlt
+    have hc : IntegrableOn (fun _ : ℝ => -g t₀) (Ioi (max t₀ 1)) :=
+      Integrable.mono (hint.mono_set (Ioi_subset_Ioi (zero_le_one.trans (le_max_right t₀ 1))))
+        continuous_const.aestronglyMeasurable (ae_restrict_of_forall_mem measurableSet_Ioi
+          fun t ht => by
+            have ht1 : 1 ≤ t := (le_max_right t₀ 1).trans ht.le
+            have hgt := hant ht₀ (zero_le_one.trans ht1) ((le_max_left t₀ 1).trans ht.le)
+            rw [Real.norm_of_nonneg (neg_pos.2 hlt).le, Real.norm_eq_abs]
+            exact le_trans (by nlinarith [one_le_pow₀ ht1 (n := n + 1)]) (neg_le_abs _))
+    simp [integrableOn_const_iff, hlt.ne] at hc
   rcases (hnn 0 (mem_Ici.2 le_rfl)).eq_or_lt with hg0 | hg0_pos
-  · have hg_zero : ∀ t ∈ Ici (0 : ℝ), g t = 0 := fun t ht =>
-      le_antisymm (hg0 ▸ hant (mem_Ici.2 le_rfl) ht ht) (hnn t ht)
-    have hm_zero (j : ℕ) : moment g j = 0 :=
-      setIntegral_eq_zero_of_forall_eq_zero fun t ht => by simp [hg_zero t ht.le]
+  · have hm_zero (j : ℕ) : moment g j = 0 := setIntegral_eq_zero_of_forall_eq_zero fun t ht => by
+      simp [le_antisymm (hg0 ▸ hant (mem_Ici.2 le_rfl) ht.le ht.le) (hnn t ht.le)]
     cases n <;> simp [m, ← hg0, hm_zero]
-  have hint0 : IntegrableOn g (Ioi 0) := by
-    simpa using antitone_integrableOn_pow_mul hnn hant hint (Nat.zero_le _)
   let R : ℝ → ℝ := fun y => volume.real {t ∈ Ioi (0 : ℝ) | y < g t}
-  have hRm : AEStronglyMeasurable R (volume.restrict (Ioo 0 (g 0))) :=
-    (Measurable.ennreal_toReal (Antitone.measurable
-      (f := fun y : ℝ => volume {t ∈ Ioi (0 : ℝ) | y < g t})
-      fun _ _ hy => measure_mono fun _ ht => ⟨ht.1, lt_of_le_of_lt hy ht.2⟩)).aestronglyMeasurable
-  have hmk (k : ℕ) (hk : k ≤ n + 2) :
-      m k = ∫ y in Ioo 0 (g 0), R y ^ k * 1 ∧
-        IntegrableOn (fun y => R y ^ k * 1) (Ioo 0 (g 0)) := by
+  have hRm : Measurable R := Measurable.ennreal_toReal (Antitone.measurable
+    fun _ _ hy => measure_mono fun _ ht => ⟨ht.1, lt_of_le_of_lt hy ht.2⟩)
+  have hmk (k : ℕ) (hk : k ≤ n + 2) : m k = ∫ y in Ioo 0 (g 0), R y ^ k * 1 ∧
+      IntegrableOn (fun y => R y ^ k * 1) (Ioo 0 (g 0)) := by
     cases k with
-    | zero =>
-      simp only [m, pow_zero, mul_one]
-      refine ⟨?_, integrableOn_const⟩
-      rw [setIntegral_const, smul_eq_mul, mul_one, Real.volume_real_Ioo_of_le hg0_pos.le,
-        sub_zero]
+    | zero => refine ⟨by simp [m, Real.volume_real_Ioo_of_le hg0_pos.le], by simp⟩
     | succ j =>
-      have hj : j ≤ n + 1 := Nat.le_of_succ_le_succ hk
-      have hintj := antitone_integrableOn_pow_mul hnn hant hint hj
-      obtain ⟨heq, hintR⟩ := moment_eq_layercake_antitone hnn hant hint0 hintj
+      obtain ⟨heq, hintR⟩ := moment_eq_layercake_antitone hnn hant
+        (by simpa using antitone_integrableOn_pow_mul hnn hant hint (Nat.zero_le _)) hRm
+        (antitone_integrableOn_pow_mul hnn hant hint (Nat.le_of_succ_le_succ hk))
       simpa only [m, mul_one] using And.intro heq hintR
   have hsq := moment_sq_le_on measurableSet_Ioo (fun _ _ => measureReal_nonneg)
-    (fun _ _ => zero_le_one) n hRm (hmk n (by omega)).2 (hmk (n + 2) le_rfl).2
+    (fun _ _ => zero_le_one) n hRm.aestronglyMeasurable (hmk n (by omega)).2 (hmk (n + 2) le_rfl).2
   rwa [← (hmk n (by omega)).1, ← (hmk (n + 1) (by omega)).1, ← (hmk (n + 2) le_rfl).1] at hsq
 
 private theorem ratio_superlevel_convex {g : ℝ → ℝ} {s : Set ℝ} (hs : Convex ℝ s)
@@ -444,76 +383,33 @@ private theorem integral_Ioi_pow_mul_diff_exp {g : ℝ → ℝ} (n : ℕ) {β γ
   simp_rw [mul_sub]
   exact integral_sub hinh hint
 
-private theorem moment_le_of_unbounded_ratio {g : ℝ → ℝ} {n : ℕ} {β γ : ℝ} (hγ : 0 < γ)
+private theorem integral_poly_mul_diff_exp {g : ℝ → ℝ} (n : ℕ) {β γ : ℝ} (hγ : 0 < γ)
     (hint0 : IntegrableOn (fun t => t ^ n * g t) (Ioi 0))
-    (hint2 : IntegrableOn (fun t => t ^ (n + 2) * g t) (Ioi 0))
-    (hhn : moment (fun t => β * exp (-γ * t)) n = moment g n)
-    (hhn2 : moment (fun t => β * exp (-γ * t)) (n + 2) = moment g (n + 2))
-    (hAconv : Convex ℝ (Ioi (0 : ℝ) ∩ {t | β * exp (-γ * t) ≤ g t}))
-    (hUnbdd : ¬ BddAbove (Ioi (0 : ℝ) ∩ {t | β * exp (-γ * t) ≤ g t})) :
-    moment (fun t => β * exp (-γ * t)) (n + 1) ≤ moment g (n + 1) := by
-  let h := fun t : ℝ => β * exp (-γ * t)
-  let A := Ioi (0 : ℝ) ∩ {t | h t ≤ g t}
-  have hAne : A.Nonempty := by
-    by_contra hem
-    change ¬ BddAbove A at hUnbdd
-    exact hUnbdd (Set.not_nonempty_iff_eq_empty.1 hem ▸ bddAbove_empty)
-  have hAbdd_below : BddBelow A := ⟨0, fun _ ht => ht.1.le⟩
-  let a := sInf A
-  have ha_nn : 0 ≤ a := le_csInf hAne fun _ hm => hm.1.le
-  obtain ⟨hdn, heqn⟩ := integral_Ioi_pow_mul_diff_exp n hγ hint0 (β := β)
+    (hint1 : IntegrableOn (fun t => t ^ (n + 1) * g t) (Ioi 0))
+    (hint2 : IntegrableOn (fun t => t ^ (n + 2) * g t) (Ioi 0)) (c₂ c₁ c₀ : ℝ)
+    (hpos : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ (c₂ * t ^ 2 + c₁ * t + c₀) * (β * exp (-γ * t) - g t)) :
+    0 ≤ c₂ * (moment (fun t => β * exp (-γ * t)) (n + 2) - moment g (n + 2)) +
+        c₁ * (moment (fun t => β * exp (-γ * t)) (n + 1) - moment g (n + 1)) +
+        c₀ * (moment (fun t => β * exp (-γ * t)) n - moment g n) := by
+  obtain ⟨hd0, heq0⟩ := integral_Ioi_pow_mul_diff_exp n hγ hint0 (β := β)
+  obtain ⟨hd1, heq1⟩ := integral_Ioi_pow_mul_diff_exp (n + 1) hγ hint1 (β := β)
   obtain ⟨hd2, heq2⟩ := integral_Ioi_pow_mul_diff_exp (n + 2) hγ hint2 (β := β)
-  have hpos : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ (t ^ 2 - a ^ 2) * t ^ n * (g t - h t) := fun t ht => by
-    rcases lt_or_ge t a with hta | hta
-    · have hlt : g t < h t := by
-        by_contra hge
-        exact hta.not_ge (csInf_le hAbdd_below ⟨ht, not_lt.1 hge⟩)
-      have hsq : t ^ 2 - a ^ 2 ≤ 0 := by nlinarith [mem_Ioi.1 ht]
-      exact mul_nonneg_of_nonpos_of_nonpos
-        (mul_nonpos_of_nonpos_of_nonneg hsq (pow_nonneg ht.le n)) (sub_nonpos.2 hlt.le)
-    · rcases hta.eq_or_lt with rfl | hta_lt
-      · simp
-      · obtain ⟨x, hx, hxa⟩ := (csInf_lt_iff hAbdd_below hAne).1 hta_lt
-        have hy : ∃ y ∈ A, t < y := by
-          by_contra hno
-          push Not at hno
-          exact hUnbdd ⟨t, fun y hy => hno y hy⟩
-        obtain ⟨y, hy, hty⟩ := hy
-        have hmem := hAconv.ordConnected.out hx hy ⟨hxa.le, hty.le⟩
-        have hsq : 0 ≤ t ^ 2 - a ^ 2 := by nlinarith
-        exact mul_nonneg (mul_nonneg hsq (pow_nonneg ht.le n)) (sub_nonneg.2 hmem.2)
-  have hid (t : ℝ) : (t ^ 2 - a ^ 2) * t ^ n * (g t - h t) =
-      -(t ^ (n + 2) * (β * exp (-γ * t) - g t)) + a ^ 2 * (t ^ n * (β * exp (-γ * t) - g t)) := by
-    dsimp only [h]
-    simp only [pow_add]
+  have h0 : 0 ≤ ∫ t in Ioi (0 : ℝ), (c₂ * t ^ 2 + c₁ * t + c₀) * t ^ n * (β * exp (-γ * t) - g t) :=
+    setIntegral_nonneg measurableSet_Ioi fun t ht =>
+      (mul_nonneg (hpos t ht) (pow_nonneg ht.le n)).trans_eq (by ring)
+  have hid (t : ℝ) : (c₂ * t ^ 2 + c₁ * t + c₀) * t ^ n * (β * exp (-γ * t) - g t) =
+      c₂ * (t ^ (n + 2) * (β * exp (-γ * t) - g t)) +
+        c₁ * (t ^ (n + 1) * (β * exp (-γ * t) - g t)) +
+        c₀ * (t ^ n * (β * exp (-γ * t) - g t)) := by
+    simp only [pow_add, pow_one]
     ring
-  have hint_diff : IntegrableOn (fun t => (t ^ 2 - a ^ 2) * t ^ n * (g t - h t)) (Ioi 0) :=
-    (hd2.neg.add (hdn.const_mul _)).congr_fun (fun t _ => (hid t).symm) measurableSet_Ioi
-  have hint_zero : ∫ t in Ioi (0 : ℝ), (t ^ 2 - a ^ 2) * t ^ n * (g t - h t) = 0 := by
-    have hd2' : IntegrableOn (fun t => -(t ^ (n + 2) * (β * exp (-γ * t) - g t))) (Ioi 0) :=
-      hd2.neg
-    have hdn' : IntegrableOn (fun t => a ^ 2 * (t ^ n * (β * exp (-γ * t) - g t))) (Ioi 0) :=
-      hdn.const_mul _
-    rw [setIntegral_congr_fun measurableSet_Ioi fun t _ => hid t,
-      integral_add hd2' hdn', integral_neg, integral_const_mul, heq2,
-      heqn, hhn2, hhn]
-    ring
-  have hae0 := (setIntegral_eq_zero_iff_of_nonneg_ae
-    (ae_restrict_of_forall_mem measurableSet_Ioi hpos) hint_diff).1 hint_zero
-  have hne : ∀ᵐ t ∂volume.restrict (Ioi 0), t ≠ a :=
-    ae_restrict_of_ae (ae_iff.2 (by simp [measure_singleton a]))
-  have hae_gh : g =ᵐ[volume.restrict (Ioi 0)] h := by
-    filter_upwards [hae0, ae_restrict_mem measurableSet_Ioi, hne] with t ht ht0 hta
-    have hsq_ne : t ^ 2 - a ^ 2 ≠ 0 := by
-      have : t ^ 2 - a ^ 2 = (t - a) * (t + a) := by ring
-      rw [this]
-      exact mul_ne_zero (sub_ne_zero.2 hta) (by linarith [mem_Ioi.1 ht0])
-    have hsub : g t - h t = 0 :=
-      (mul_eq_zero.1 ht).resolve_left (mul_ne_zero hsq_ne (pow_pos ht0 n).ne')
-    linarith
-  have hm_eq : moment g (n + 1) = moment h (n + 1) :=
-    integral_congr_ae (hae_gh.mono fun t ht => by dsimp only; rw [ht])
-  exact hm_eq.ge
+  have h21 : IntegrableOn (fun t => c₂ * (t ^ (n + 2) * (β * exp (-γ * t) - g t)) +
+      c₁ * (t ^ (n + 1) * (β * exp (-γ * t) - g t))) (Ioi 0) :=
+    (hd2.const_mul c₂).add (hd1.const_mul c₁)
+  rw [setIntegral_congr_fun measurableSet_Ioi fun t _ => hid t,
+    integral_add h21 (hd0.const_mul c₀), integral_add (hd2.const_mul c₂) (hd1.const_mul c₁),
+    integral_const_mul, integral_const_mul, integral_const_mul, heq2, heq1, heq0] at h0
+  exact h0
 
 private theorem moment_le_matched_exp {g : ℝ → ℝ} {n : ℕ} {β γ : ℝ} (hβ : 0 < β) (hγ : 0 < γ)
     (hg : IsLogconcave ((Ioi (0 : ℝ)).indicator g))
@@ -526,46 +422,27 @@ private theorem moment_le_matched_exp {g : ℝ → ℝ} {n : ℕ} {β γ : ℝ} 
   let h : ℝ → ℝ := fun t => β * exp (-γ * t)
   let A : Set ℝ := Ioi (0 : ℝ) ∩ {t | h t ≤ g t}
   have hAconv : Convex ℝ A := ratio_superlevel_convex (convex_Ioi 0) hg hβ
-  have h_quad (a b : ℝ) (hpos : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ (t - a) * (t - b) * (h t - g t))
-      (hab : 0 < a + b) : moment h (n + 1) ≤ moment g (n + 1) := by
-    obtain ⟨hd0, heq0⟩ := integral_Ioi_pow_mul_diff_exp n hγ hint0 (β := β)
-    obtain ⟨hd1, heq1⟩ := integral_Ioi_pow_mul_diff_exp (n + 1) hγ hint1 (β := β)
-    obtain ⟨hd2, heq2⟩ := integral_Ioi_pow_mul_diff_exp (n + 2) hγ hint2 (β := β)
-    have h0 : 0 ≤ ∫ t in Ioi (0 : ℝ), (t - a) * (t - b) * t ^ n * (h t - g t) :=
-      setIntegral_nonneg measurableSet_Ioi fun t ht =>
-        (mul_nonneg (hpos t ht) (pow_nonneg ht.le n)).trans_eq (by ring)
-    have hid (t : ℝ) : (t - a) * (t - b) * t ^ n * (h t - g t) =
-        t ^ (n + 2) * (β * exp (-γ * t) - g t) +
-          -(a + b) * (t ^ (n + 1) * (β * exp (-γ * t) - g t)) +
-          (a * b) * (t ^ n * (β * exp (-γ * t) - g t)) := by
-      dsimp only [h]
-      simp only [pow_add, pow_one]
-      ring
-    have h21 : IntegrableOn (fun t => t ^ (n + 2) * (β * exp (-γ * t) - g t) +
-        -(a + b) * (t ^ (n + 1) * (β * exp (-γ * t) - g t))) (Ioi 0) :=
-      hd2.add (hd1.const_mul _)
-    rw [setIntegral_congr_fun measurableSet_Ioi fun t _ => hid t,
-      integral_add h21 (hd0.const_mul _),
-      integral_add hd2 (hd1.const_mul _), integral_const_mul, integral_const_mul,
-      heq2, heq1, heq0] at h0
-    simp only [hhn2, hhn, sub_self, mul_zero, add_zero, zero_add] at h0
+  have h_quad (c₂ c₁ c₀ : ℝ) (hc1 : c₁ < 0)
+      (hpos : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ (c₂ * t ^ 2 + c₁ * t + c₀) * (h t - g t)) :
+      moment h (n + 1) ≤ moment g (n + 1) := by
+    have h0 := integral_poly_mul_diff_exp n hγ hint0 hint1 hint2 c₂ c₁ c₀ hpos
+    simp only [hhn, hhn2, sub_self, mul_zero, add_zero, zero_add] at h0
     nlinarith
+  have hAbdd_below : BddBelow A := ⟨0, fun _ ht => ht.1.le⟩
   by_cases hAbdd : BddAbove A
   · by_cases hAne : A.Nonempty
-    · have hAbdd_below : BddBelow A := ⟨0, fun _ ht => ht.1.le⟩
-      let a := sInf A
+    · let a := sInf A
       let b := sSup A
       have ⟨t₀, ht₀⟩ := hAne
       have hab_le : a ≤ b := (csInf_le hAbdd_below ht₀).trans (le_csSup hAbdd ht₀)
       have ha_nn : 0 ≤ a := le_csInf hAne fun _ ht => ht.1.le
       have hb_pos : 0 < b := lt_of_lt_of_le ht₀.1 (le_csSup hAbdd ht₀)
-      refine h_quad a b (fun t ht => ?_) (by linarith)
+      refine h_quad 1 (-(a + b)) (a * b) (by linarith) fun t ht => ?_
+      have hid : 1 * t ^ 2 + -(a + b) * t + a * b = (t - a) * (t - b) := by ring
+      rw [hid]
       rcases lt_trichotomy t a with hta | rfl | hta
-      · have hlt : g t < h t := by
-          by_contra hge
-          exact hta.not_ge (csInf_le hAbdd_below ⟨ht, not_lt.1 hge⟩)
-        exact mul_nonneg (mul_nonneg_of_nonpos_of_nonpos (by linarith) (by linarith))
-          (sub_pos.2 hlt).le
+      · have hlt : g t < h t := not_le.1 fun hge => hta.not_ge (csInf_le hAbdd_below ⟨ht, hge⟩)
+        exact mul_nonneg (by nlinarith) (sub_pos.2 hlt).le
       · simp
       · rcases lt_trichotomy t b with htb | rfl | htb
         · obtain ⟨x, hx, hxa⟩ := (csInf_lt_iff hAbdd_below hAne).1 hta
@@ -574,18 +451,32 @@ private theorem moment_le_matched_exp {g : ℝ → ℝ} {n : ℕ} {β γ : ℝ} 
           exact mul_nonneg_of_nonpos_of_nonpos
             (mul_nonpos_of_nonneg_of_nonpos (by linarith) (by linarith)) (sub_nonpos.2 hmem.2)
         · simp
-        · have hlt : g t < h t := by
-            by_contra hge
-            exact htb.not_ge (le_csSup hAbdd ⟨ht, not_lt.1 hge⟩)
+        · have hlt : g t < h t := not_le.1 fun hge => htb.not_ge (le_csSup hAbdd ⟨ht, hge⟩)
           exact mul_nonneg (mul_nonneg (by linarith) (by linarith)) (sub_pos.2 hlt).le
     · rw [Set.not_nonempty_iff_eq_empty] at hAne
-      refine h_quad 1 1 (fun t ht => ?_) (by norm_num)
-      have hlt : g t < h t := by
-        by_contra hge
-        have hmem : t ∈ A := ⟨ht, not_lt.1 hge⟩
+      refine h_quad 1 (-2) 1 (by norm_num) fun t ht => ?_
+      have hlt : g t < h t := not_le.1 fun hge => by
+        have hmem : t ∈ A := ⟨ht, hge⟩
         simp [hAne] at hmem
-      exact mul_nonneg (mul_self_nonneg (t - 1)) (sub_pos.2 hlt).le
-  · exact moment_le_of_unbounded_ratio hγ hint0 hint2 hhn hhn2 hAconv hAbdd
+      rw [show 1 * t ^ 2 + -2 * t + 1 = (t - 1) ^ 2 by ring]
+      exact mul_nonneg (sq_nonneg _) (sub_pos.2 hlt).le
+  · have hAne : A.Nonempty := by_contra fun hem =>
+      hAbdd (Set.not_nonempty_iff_eq_empty.1 hem ▸ bddAbove_empty)
+    let a := sInf A
+    refine h_quad 0 (-1) a (by norm_num) fun t ht => ?_
+    have hid : (0 * t ^ 2 + -1 * t + a) * (h t - g t) = (t - a) * (g t - h t) := by ring
+    rw [hid]
+    rcases lt_or_ge t a with hta | hta
+    · have hlt : g t < h t := not_le.1 fun hge => hta.not_ge (csInf_le hAbdd_below ⟨ht, hge⟩)
+      exact mul_nonneg_of_nonpos_of_nonpos (by linarith) (sub_nonpos.2 hlt.le)
+    · rcases hta.eq_or_lt with rfl | hta_lt
+      · simp
+      · obtain ⟨x, hx, hxa⟩ := (csInf_lt_iff hAbdd_below hAne).1 hta_lt
+        obtain ⟨y, hy, hty⟩ : ∃ y ∈ A, t < y := by
+          by_contra! hno
+          exact hAbdd ⟨t, hno⟩
+        have hmem := hAconv.ordConnected.out hx hy ⟨hxa.le, hty.le⟩
+        exact mul_nonneg (by linarith) (sub_nonneg.2 hmem.2)
 
 /-- For a log-concave function `g` on `(0, ∞)` integrable on `(0, ∞)`, the sequence
 `n ↦ moment g n / n!` is log-concave:
@@ -597,20 +488,10 @@ theorem moment_factorial_logconcave {g : ℝ → ℝ} (n : ℕ)
   have hnn : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ g t := fun t ht => by simpa [ht] using hg.nonneg t
   have hint (k : ℕ) : IntegrableOn (fun t => t ^ k * g t) (Ioi 0) :=
     integrableOn_pow_mul_Ioi hg hgi k
-  have hm_nn (k : ℕ) : 0 ≤ moment g k :=
-    setIntegral_nonneg measurableSet_Ioi fun t ht => mul_nonneg (pow_nonneg ht.le k) (hnn t ht)
-  rcases (hm_nn n).eq_or_lt with hn0 | hn_pos
-  · have hae : g =ᵐ[volume.restrict (Ioi 0)] 0 := by
-      have hae' := (setIntegral_eq_zero_iff_of_nonneg_ae
-        (ae_restrict_of_forall_mem measurableSet_Ioi fun t ht =>
-          mul_nonneg (pow_nonneg ht.le n) (hnn t ht)) (hint n)).1 hn0.symm
-      filter_upwards [hae', ae_restrict_mem measurableSet_Ioi] with t ht ht0
-      exact (mul_eq_zero.1 ht).resolve_left (pow_pos ht0 n).ne'
-    have hm2 : moment g (n + 2) = 0 := integral_eq_zero_of_ae (hae.mono fun t ht => by simp [ht])
-    rw [← hn0, hm2]
-    simp only [mul_zero]
+  rcases (moment_nonneg hnn n).eq_or_lt with hn0 | hn_pos
+  · rw [← hn0, mul_zero, zero_mul]
     positivity
-  rcases (hm_nn (n + 2)).eq_or_lt with hn20 | hn2_pos
+  rcases (moment_nonneg hnn (n + 2)).eq_or_lt with hn20 | hn2_pos
   · rw [← hn20, mul_zero]
     positivity
   let γ : ℝ := √((n + 2 : ℝ) * (n + 1 : ℝ) * moment g n / moment g (n + 2))
@@ -626,38 +507,25 @@ theorem moment_factorial_logconcave {g : ℝ → ℝ} (n : ℕ)
     dsimp only [β]
     field_simp
   have hhn2 : moment h (n + 2) = moment g (n + 2) := by
-    rw [moment_const_mul_exp hγ (n + 2)]
-    have hfac : ((n + 2).factorial : ℝ) = (n + 2 : ℝ) * (n + 1 : ℝ) * (n.factorial : ℝ) := by
-      rw [Nat.factorial_succ, Nat.factorial_succ]
-      push_cast
-      ring
+    rw [moment_const_mul_exp hγ (n + 2), Nat.factorial_succ, Nat.factorial_succ]
+    push_cast
+    rw [show γ ^ (n + 2 + 1) = γ ^ (n + 1) * γ ^ 2 by ring, hγ2]
     dsimp only [β]
-    rw [hfac, show γ ^ (n + 2 + 1) = γ ^ (n + 1) * γ ^ 2 by ring, hγ2]
     field_simp
-  have hhn1 : moment h (n + 1) =
-      √(((n + 1 : ℝ) / (n + 2 : ℝ)) * moment g n * moment g (n + 2)) := by
-    rw [moment_const_mul_exp hγ (n + 1)]
-    have hfac : ((n + 1).factorial : ℝ) = (n + 1 : ℝ) * (n.factorial : ℝ) := by
-      rw [Nat.factorial_succ]
-      push_cast
-      ring
+    ring
+  have hhn1 : moment h (n + 1) = moment g n * (n + 1 : ℝ) / γ := by
+    rw [moment_const_mul_exp hγ (n + 1), Nat.factorial_succ]
+    push_cast
+    rw [show γ ^ (n + 1 + 1) = γ ^ (n + 1) * γ by ring]
     dsimp only [β]
-    rw [hfac, show γ ^ (n + 1 + 1) = γ ^ (n + 1) * γ by ring]
-    have hdiv : (moment g n * γ ^ (n + 1) / (n.factorial : ℝ)) *
-        ((n + 1 : ℝ) * (n.factorial : ℝ)) / (γ ^ (n + 1) * γ) =
-        moment g n * (n + 1 : ℝ) / γ := by
-      field_simp
-    have hsq : (moment g n * (n + 1 : ℝ) / γ) ^ 2 =
-        ((n + 1 : ℝ) / (n + 2 : ℝ)) * moment g n * moment g (n + 2) := by
-      rw [div_pow, hγ2]
-      field_simp
-    rw [hdiv, ← hsq, sqrt_sq (by positivity)]
+    field_simp
   have hle := moment_le_matched_exp hβ hγ hg (hint n) (hint (n + 1)) (hint (n + 2)) hhn hhn2
-  have hsq := pow_le_pow_left₀ (by rw [hhn1]; positivity) hle 2
-  rw [hhn1, sq_sqrt (by positivity)] at hsq
+  rw [hhn1] at hle
+  have hsq := pow_le_pow_left₀ (by positivity) hle 2
+  rw [div_pow, hγ2] at hsq
   have hpos : (0 : ℝ) < n + 2 := by positivity
-  rw [div_mul_eq_mul_div, div_mul_eq_mul_div, div_le_iff₀ hpos] at hsq
-  linarith
+  field_simp at hsq
+  nlinarith
 
 private theorem isLogconcave_Ioi_of_Ici {g : ℝ → ℝ}
     (hg : IsLogconcave ((Ici (0 : ℝ)).indicator g)) :
@@ -671,26 +539,22 @@ theorem zero_mul_moment_one_le {g : ℝ → ℝ}
     (hg : IsLogconcave ((Ici (0 : ℝ)).indicator g)) (hgi : IntegrableOn g (Ioi 0)) :
     g 0 * moment g 1 ≤ moment g 0 ^ 2 := by
   have hg_oi : IsLogconcave ((Ioi (0 : ℝ)).indicator g) := isLogconcave_Ioi_of_Ici hg
+  have hnn : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ g t := fun t ht => by simpa [ht.le] using hg.nonneg t
   have hint (k : ℕ) : IntegrableOn (fun t => t ^ k * g t) (Ioi 0) :=
     integrableOn_pow_mul_Ioi hg_oi hgi k
-  have hg0_nn : 0 ≤ g 0 := by simpa using hg.nonneg 0
-  have hm0_nn : 0 ≤ moment g 0 :=
-    setIntegral_nonneg measurableSet_Ioi fun t ht => by simpa [ht.le] using hg.nonneg t
-  rcases hg0_nn.eq_or_lt with hg0 | hg0_pos
+  rcases (by simpa using hg.nonneg 0 : 0 ≤ g 0).eq_or_lt with hg0 | hg0_pos
   · rw [← hg0, zero_mul]
     positivity
-  rcases hm0_nn.eq_or_lt with hm0 | hm0_pos
-  · have hae : g =ᵐ[volume.restrict (Ioi 0)] 0 := (setIntegral_eq_zero_iff_of_nonneg_ae
-      (ae_restrict_of_forall_mem measurableSet_Ioi fun t ht => by
-        simpa [(mem_Ioi.1 ht).le] using hg.nonneg t) hgi).1 (by simpa [moment] using hm0.symm)
+  rcases (moment_nonneg hnn 0).eq_or_lt with hm0 | hm0_pos
+  · have hae := ae_eq_zero_of_moment_eq_zero hnn (by simpa using hint 0) hm0.symm
     have hm1 : moment g 1 = 0 := integral_eq_zero_of_ae (hae.mono fun t ht => by simp [ht])
     rw [hm1, mul_zero, ← hm0, sq, zero_mul]
   let γ : ℝ := g 0 / moment g 0
   have hγ : 0 < γ := div_pos hg0_pos hm0_pos
   let h : ℝ → ℝ := fun t => g 0 * exp (-γ * t)
   have hh0 : moment h 0 = moment g 0 := by
-    rw [moment_const_mul_exp hγ 0, Nat.factorial_zero, Nat.cast_one, mul_one, zero_add, pow_one]
-    dsimp only [γ]
+    rw [moment_const_mul_exp hγ 0]
+    simp only [Nat.factorial_zero, Nat.cast_one, mul_one, zero_add, pow_one, γ]
     field_simp
   have hh1 : moment h 1 = moment g 0 ^ 2 / g 0 := by
     rw [moment_const_mul_exp hγ 1, Nat.factorial_one, Nat.cast_one, mul_one,
@@ -703,53 +567,34 @@ theorem zero_mul_moment_one_le {g : ℝ → ℝ}
   let A : Set ℝ := Ici (0 : ℝ) ∩ {t | h t ≤ g t}
   have hAconv : Convex ℝ A := ratio_superlevel_convex (convex_Ici 0) hg hg0_pos
   have h0_mem : (0 : ℝ) ∈ A := ⟨mem_Ici.2 le_rfl, by simp [h]⟩
-  obtain ⟨hd0, heq0⟩ := integral_Ioi_pow_mul_diff_exp 0 hγ (by simpa using hint 0) (β := g 0)
-  obtain ⟨hd1, heq1⟩ := integral_Ioi_pow_mul_diff_exp 1 hγ (by simpa using hint 1) (β := g 0)
   by_cases hAbdd : BddAbove A
   · let a := sSup A
-    have h0 : 0 ≤ ∫ t in Ioi (0 : ℝ), (t - a) * (h t - g t) := by
-      refine setIntegral_nonneg measurableSet_Ioi fun t ht => ?_
+    have h0 := integral_poly_mul_diff_exp 0 hγ (hint 0) (hint 1) (hint 2) 0 1 (-a) fun t ht => by
+      have hid : (0 * t ^ 2 + 1 * t + -a) * (h t - g t) = (t - a) * (h t - g t) := by ring
+      rw [hid]
       rcases lt_trichotomy t a with hta | rfl | hta
       · obtain ⟨y, hy, hty⟩ := (lt_csSup_iff hAbdd ⟨0, h0_mem⟩).1 hta
         have hmem := hAconv.ordConnected.out h0_mem hy ⟨ht.le, hty.le⟩
         exact mul_nonneg_of_nonpos_of_nonpos (by linarith) (sub_nonpos.2 hmem.2)
       · simp
-      · have hlt : g t < h t := by
-          by_contra hge
-          exact hta.not_ge (le_csSup hAbdd ⟨ht.le, not_lt.1 hge⟩)
+      · have hlt : g t < h t := not_le.1 fun hge => hta.not_ge (le_csSup hAbdd ⟨ht.le, hge⟩)
         exact mul_nonneg (by linarith) (sub_pos.2 hlt).le
-    have hid (t : ℝ) : (t - a) * (h t - g t) =
-        t ^ 1 * (g 0 * exp (-γ * t) - g t) + (-a) * (t ^ 0 * (g 0 * exp (-γ * t) - g t)) := by
-      dsimp only [h]
-      simp only [pow_zero, pow_one, one_mul]
-      ring
-    rw [setIntegral_congr_fun measurableSet_Ioi fun t _ => hid t,
-      integral_add hd1 (hd0.const_mul _), integral_const_mul, heq1, heq0, hh0, sub_self,
-      mul_zero, add_zero] at h0
+    rw [zero_mul, zero_add, hh0, sub_self, mul_zero, add_zero, one_mul] at h0
     linarith
-  · have h_ae : g =ᵐ[volume.restrict (Ioi 0)] h := by
-      have hpos : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ g t - h t := fun t ht => by
-        obtain ⟨y, hy, hty⟩ : ∃ y ∈ A, t < y := by
-          by_contra hno
-          push Not at hno
-          exact hAbdd ⟨t, fun y hy => hno y hy⟩
-        exact sub_nonneg.2 (hAconv.ordConnected.out h0_mem hy ⟨ht.le, hty.le⟩).2
-      have hd0' : IntegrableOn (fun t => g t - h t) (Ioi 0) :=
-        hd0.neg.congr_fun (fun t _ => by simp [h]) measurableSet_Ioi
-      have hint_zero : ∫ t in Ioi (0 : ℝ), (g t - h t) = 0 := by
-        have h0' : (fun t => g t - h t) = fun t => -(t ^ 0 * (h t - g t)) := by
-          ext t
-          simp [h]
-        rw [h0', integral_neg, heq0, hh0]
-        ring
-      have hae := (setIntegral_eq_zero_iff_of_nonneg_ae
-        (ae_restrict_of_forall_mem measurableSet_Ioi hpos) hd0').1 hint_zero
-      filter_upwards [hae] with t ht
-      dsimp only [Pi.zero_apply] at ht
-      linarith
-    have hm1 : moment g 1 = moment h 1 :=
-      integral_congr_ae (h_ae.mono fun t ht => by dsimp only; rw [ht])
-    exact hm1.le
+  · have hpos : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ g t - h t := fun t ht => by
+      obtain ⟨y, hy, hty⟩ : ∃ y ∈ A, t < y := by
+        by_contra! hno
+        exact hAbdd ⟨t, hno⟩
+      exact sub_nonneg.2 (hAconv.ordConnected.out h0_mem hy ⟨ht.le, hty.le⟩).2
+    obtain ⟨hd0, heq0⟩ := integral_Ioi_pow_mul_diff_exp 0 hγ (hint 0) (β := g 0)
+    have hint_zero : ∫ t in Ioi (0 : ℝ), (g t - h t) = 0 := by
+      have h0' : (fun t => g t - h t) = fun t => -(t ^ 0 * (h t - g t)) := by ext t; simp [h]
+      rw [h0', integral_neg, heq0, hh0, sub_self, neg_zero]
+    have hae := (setIntegral_eq_zero_iff_of_nonneg_ae
+      (ae_restrict_of_forall_mem measurableSet_Ioi hpos)
+      (hd0.neg.congr_fun (fun t _ => by simp [h]) measurableSet_Ioi)).1 hint_zero
+    exact (integral_congr_ae (hae.mono fun t ht => by
+      dsimp only [Pi.zero_apply] at ht ⊢; rw [show g t = h t by linarith])).le
 
 end Moments
 
@@ -790,186 +635,122 @@ private theorem shift_moments {g : ℝ → ℝ} (hg : IsLogconcave g) (hgi : Int
       moment gm 1 - moment gp 1 = z ∧
       moment gp 2 + moment gm 2 = (∫ x, x ^ 2 * g x) + z ^ 2 := by
   intro gp gm
-  have hgp_lc : IsLogconcave gp :=
-    hg.comp_affineMap (AffineMap.const ℝ ℝ z + AffineMap.id ℝ ℝ)
-  have hgm_lc : IsLogconcave gm :=
-    hg.comp_affineMap (AffineMap.const ℝ ℝ z - AffineMap.id ℝ ℝ)
-  have hgp_int : Integrable gp := by
-    simpa [gp, add_comm] using hgi.comp_add_right z
-  have hgm_int : Integrable gm := by
-    simpa [gm, sub_eq_add_neg, neg_add_eq_sub] using hgi.comp_neg.comp_add_right (-z)
   have h1 : Integrable (fun x => x * g x) := by
     simpa using integrable_pow_mul_of_isLogconcave hg hgi 1
   have h2 := integrable_pow_mul_of_isLogconcave hg hgi 2
   have hMp (k : ℕ) : moment gp k = ∫ x in Ioi z, (x - z) ^ k * g x := by
     have hmp := (measurePreserving_add_left volume z).setIntegral_preimage_emb
       (MeasurableEquiv.addLeft z).measurableEmbedding (fun x => (x - z) ^ k * g x) (Ioi z)
-    have hpre : (fun t => z + t) ⁻¹' Ioi z = Ioi (0 : ℝ) := by
-      ext t
-      simp
-    simpa [moment, gp, hpre] using hmp
+    simpa [moment, gp, show (fun t => z + t) ⁻¹' Ioi z = Ioi (0 : ℝ) from ext fun _ => by simp]
+      using hmp
   have hMm (k : ℕ) : moment gm k = ∫ x in Iio z, (z - x) ^ k * g x := by
     have hmp := (Measure.measurePreserving_sub_left volume z).setIntegral_preimage_emb
       (MeasurableEquiv.subLeft z).measurableEmbedding (fun x => (z - x) ^ k * g x) (Iio z)
-    have hpre : (fun t => z - t) ⁻¹' Iio z = Ioi (0 : ℝ) := by
-      ext t
-      simp
-    simpa [moment, gm, hpre] using hmp
+    simpa [moment, gm, show (fun t => z - t) ⁻¹' Iio z = Ioi (0 : ℝ) from ext fun _ => by simp]
+      using hmp
   have hsplit (φ : ℝ → ℝ) (hφ : Integrable φ) :
       (∫ x in Iio z, φ x) + (∫ x in Ioi z, φ x) = ∫ x, φ x := by
-    have hcom := integral_add_compl (s := Iio z) measurableSet_Iio hφ
-    rwa [compl_Iio, integral_Ici_eq_integral_Ioi] at hcom
-  have h0 : moment gp 0 + moment gm 0 = 1 := by
-    have hs := hsplit g hgi
-    rw [hMp 0, hMm 0]
-    simp only [pow_zero, one_mul]
-    rw [add_comm, hs, hg1]
+    simpa [compl_Iio, integral_Ici_eq_integral_Ioi] using
+      integral_add_compl (s := Iio z) measurableSet_Iio hφ
   have hi1 : Integrable (fun x => (x - z) * g x) :=
     (h1.sub (hgi.const_mul z)).congr (.of_forall fun x => by simp [sub_mul])
-  have hdiff1 : moment gm 1 - moment gp 1 = z := by
-    have hs := hsplit (fun x => (x - z) * g x) hi1
-    have hfull : ∫ x, (x - z) * g x = -z := by
-      have hid : ∫ x, (x - z) * g x = ∫ x, x * g x - z * g x :=
-        integral_congr_ae (.of_forall fun x => sub_mul x z (g x))
-      rw [hid, integral_sub h1 (hgi.const_mul z), integral_const_mul, hmean, hg1]
-      ring
-    have hneg : ∫ x in Iio z, (x - z) * g x = -∫ x in Iio z, (z - x) * g x := by
-      rw [← integral_neg]
-      refine setIntegral_congr_fun measurableSet_Iio fun x _ => by ring
-    rw [hMp 1, hMm 1]
-    simp only [pow_one]
-    have hneg' : (∫ x in Iio z, (z - x) * g x) = -∫ x in Iio z, (x - z) * g x := by linarith
-    rw [hneg']
-    linarith [hs, hfull]
   have hi2 : Integrable (fun x => (x - z) ^ 2 * g x) :=
     ((h2.sub (h1.const_mul (2 * z))).add (hgi.const_mul (z ^ 2))).congr
       (.of_forall fun x => by dsimp only [Pi.sub_apply, Pi.add_apply]; ring)
-  have hsum2 : moment gp 2 + moment gm 2 = (∫ x, x ^ 2 * g x) + z ^ 2 := by
-    have hs := hsplit (fun x => (x - z) ^ 2 * g x) hi2
-    have hfull : ∫ x, (x - z) ^ 2 * g x = (∫ x, x ^ 2 * g x) + z ^ 2 := by
-      have hid : ∀ x : ℝ, (x - z) ^ 2 * g x =
-          (x ^ 2 * g x - 2 * z * (x * g x)) + z ^ 2 * g x := fun x => by ring
+  refine ⟨hg.comp_affineMap (AffineMap.const ℝ ℝ z + AffineMap.id ℝ ℝ),
+    (by simpa [gp, add_comm] using hgi.comp_add_right z : Integrable gp).integrableOn,
+    hg.comp_affineMap (AffineMap.const ℝ ℝ z - AffineMap.id ℝ ℝ),
+    (by simpa [gm, sub_eq_add_neg, neg_add_eq_sub] using
+      hgi.comp_neg.comp_add_right (-z) : Integrable gm).integrableOn, ?_, ?_, ?_⟩
+  · simp [hMp 0, hMm 0, add_comm, hsplit g hgi, hg1]
+  · have hfull : ∫ x, (x - z) * g x = -z := by
+      simp_rw [sub_mul]
+      rw [integral_sub h1 (hgi.const_mul z), integral_const_mul, hmean, hg1]
+      ring
+    have hneg : ∫ x in Iio z, (z - x) * g x = -∫ x in Iio z, (x - z) * g x := by
+      rw [← integral_neg]
+      exact setIntegral_congr_fun measurableSet_Iio fun x _ => by ring
+    simp only [hMp 1, hMm 1, pow_one, hneg]
+    linarith [hsplit (fun x => (x - z) * g x) hi1, hfull]
+  · have hfull : ∫ x, (x - z) ^ 2 * g x = (∫ x, x ^ 2 * g x) + z ^ 2 := by
+      have hid (x : ℝ) : (x - z) ^ 2 * g x = (x ^ 2 * g x - 2 * z * (x * g x)) + z ^ 2 * g x := by
+        ring
       have h12 : Integrable (fun x => x ^ 2 * g x - 2 * z * (x * g x)) :=
         h2.sub (h1.const_mul (2 * z))
       rw [integral_congr_ae (.of_forall hid),
-        integral_add h12 (hgi.const_mul _),
-        integral_sub h2 (h1.const_mul _), integral_const_mul, integral_const_mul, hmean, hg1]
+        integral_add h12 (hgi.const_mul (z ^ 2)),
+        integral_sub h2 (h1.const_mul (2 * z)), integral_const_mul, integral_const_mul,
+        hmean, hg1]
       ring
     have heq_m : ∫ x in Iio z, (z - x) ^ 2 * g x = ∫ x in Iio z, (x - z) ^ 2 * g x :=
       setIntegral_congr_fun measurableSet_Iio fun x _ => by ring
-    rw [hMp 2, hMm 2, heq_m, add_comm, hs, hfull]
-  exact ⟨hgp_lc, hgp_int.integrableOn, hgm_lc, hgm_int.integrableOn, h0, hdiff1, hsum2⟩
+    rw [hMp 2, hMm 2, heq_m, add_comm, hsplit (fun x => (x - z) ^ 2 * g x) hi2, hfull]
 
-private theorem moment_two_lt_two_mul {g : ℝ → ℝ} (hg : IsLogconcave ((Ici (0 : ℝ)).indicator g))
-    (hgi : IntegrableOn g (Ioi 0)) (hg1 : 1 < g 0) (hm0_pos : 0 < moment g 0) :
-    moment g 2 < 2 * moment g 0 * moment g 1 := by
-  have hg_oi : IsLogconcave ((Ioi (0 : ℝ)).indicator g) := isLogconcave_Ioi_of_Ici hg
-  have hc := moment_factorial_logconcave 0 hg_oi hgi
-  have hd := zero_mul_moment_one_le hg hgi
-  simp only [Nat.cast_zero, zero_add] at hc
-  have hm1_pos : 0 < moment g 1 := by
-    by_contra hm1_le
-    push Not at hm1_le
-    have hm1_nn : 0 ≤ moment g 1 := setIntegral_nonneg measurableSet_Ioi fun t ht =>
-      mul_nonneg (pow_nonneg ht.le 1) (by simpa [ht.le] using hg.nonneg t)
-    have hm1_0 : moment g 1 = 0 := le_antisymm hm1_le hm1_nn
-    have hint1 : IntegrableOn (fun t => t * g t) (Ioi 0) := by
-      simpa using integrableOn_pow_mul_Ioi hg_oi hgi 1
-    have hae : g =ᵐ[volume.restrict (Ioi 0)] 0 := by
-      have hae' := (setIntegral_eq_zero_iff_of_nonneg_ae
-        (ae_restrict_of_forall_mem measurableSet_Ioi fun t ht =>
-          mul_nonneg (mem_Ioi.1 ht).le (by simpa [(mem_Ioi.1 ht).le] using hg.nonneg t))
-        hint1).1 (by simpa [moment] using hm1_0)
-      filter_upwards [hae', ae_restrict_mem measurableSet_Ioi] with t ht ht0
-      exact (mul_eq_zero.1 ht).resolve_left ht0.ne'
-    have hm0_0 : moment g 0 = 0 := integral_eq_zero_of_ae (hae.mono fun t ht => by simp [ht])
-    linarith
-  have h1 : moment g 1 < moment g 0 ^ 2 := by nlinarith
-  have h2 : moment g 0 * moment g 2 < 2 * moment g 1 * moment g 0 ^ 2 := by nlinarith
-  nlinarith
+private theorem halfline_isotropic_bounds {f : ℝ → ℝ} (hf : IsLogconcave f)
+    (hfi : IntegrableOn f (Ioi 0)) (hf0 : 1 < f 0) (hf_le : moment f 0 ≤ 1) :
+    moment f 1 ≤ moment f 0 ∧ moment f 2 ≤ 2 * moment f 0 * moment f 1 ∧
+      (0 < moment f 0 → moment f 2 < 2 * moment f 0 * moment f 1) := by
+  have hf_ci : IsLogconcave ((Ici (0 : ℝ)).indicator f) := hf.indicator (convex_Ici 0)
+  have hf_oi : IsLogconcave ((Ioi (0 : ℝ)).indicator f) := hf.indicator (convex_Ioi 0)
+  have hm0_nn : 0 ≤ moment f 0 := moment_nonneg (fun t _ => hf.nonneg t) 0
+  have hm1_le : moment f 1 ≤ moment f 0 := by
+    have hd := zero_mul_moment_one_le hf_ci hfi
+    nlinarith
+  have hlt : 0 < moment f 0 → moment f 2 < 2 * moment f 0 * moment f 1 := fun hm0_pos => by
+    have hc := moment_factorial_logconcave 0 hf_oi hfi
+    simp only [Nat.cast_zero, zero_add] at hc
+    have hm1_pos : 0 < moment f 1 := by
+      rcases (moment_nonneg (fun t _ => hf.nonneg t) 1).eq_or_lt with hm1_0 | hm1_p
+      · have hae := ae_eq_zero_of_moment_eq_zero (fun t _ => hf.nonneg t)
+          (by simpa using integrableOn_pow_mul_Ioi hf_oi hfi 1) hm1_0.symm
+        have hm0_0 : moment f 0 = 0 := integral_eq_zero_of_ae (hae.mono fun t ht => by simp [ht])
+        linarith
+      · exact hm1_p
+    have hd := zero_mul_moment_one_le hf_ci hfi
+    have h1 : moment f 1 < moment f 0 ^ 2 := by nlinarith
+    have h2 : moment f 0 * moment f 2 < 2 * moment f 1 * moment f 0 ^ 2 := by nlinarith
+    nlinarith
+  refine ⟨hm1_le, ?_, hlt⟩
+  rcases hm0_nn.eq_or_lt with hm0_0 | hm0_pos
+  · have hae := ae_eq_zero_of_moment_eq_zero (fun t _ => hf.nonneg t) (by simpa using hfi)
+      hm0_0.symm
+    have hm2 : moment f 2 = 0 := integral_eq_zero_of_ae (hae.mono fun t ht => by simp [ht])
+    simp [hm2, ← hm0_0]
+  · exact (hlt hm0_pos).le
 
 /-- Every mean-zero 1D log-concave density `g` with `1 ≤ ∫ x, x ^ 2 * g x` satisfies `g x ≤ 1`
 for all `x : ℝ` (strengthening [LovaszVempala2007], Lemma 5.5(a), p. 17). -/
 theorem le_one_of_isotropic {g : ℝ → ℝ} (hg : IsLogconcave g) (hgi : Integrable g)
     (hg1 : ∫ x, g x = 1) (hmean : ∫ x, x * g x = 0) (hvar : 1 ≤ ∫ x, x ^ 2 * g x) (z : ℝ) :
     g z ≤ 1 := by
-  by_contra hlt
-  push Not at hlt
+  by_contra! hlt
   obtain ⟨hgp_lc, hgp_int, hgm_lc, hgm_int, h0, hdiff1, hsum2⟩ :=
     shift_moments hg hgi hg1 hmean z
-  let M0 := moment (fun t => g (z + t)) 0
-  let M1 := moment (fun t => g (z + t)) 1
-  let M2 := moment (fun t => g (z + t)) 2
-  let N0 := moment (fun t => g (z - t)) 0
-  let N1 := moment (fun t => g (z - t)) 1
-  let N2 := moment (fun t => g (z - t)) 2
-  have hMp_ci : IsLogconcave ((Ici (0 : ℝ)).indicator fun t => g (z + t)) :=
-    hgp_lc.indicator (convex_Ici 0)
-  have hMm_ci : IsLogconcave ((Ici (0 : ℝ)).indicator fun t => g (z - t)) :=
-    hgm_lc.indicator (convex_Ici 0)
-  have hM0_nn : 0 ≤ M0 := setIntegral_nonneg measurableSet_Ioi fun t _ => by
-    simpa using hgp_lc.nonneg t
-  have hN0_nn : 0 ≤ N0 := setIntegral_nonneg measurableSet_Ioi fun t _ => by
-    simpa using hgm_lc.nonneg t
-  have hM1_nn : 0 ≤ M1 := setIntegral_nonneg measurableSet_Ioi fun t ht =>
-    mul_nonneg (pow_nonneg ht.le 1) (hgp_lc.nonneg t)
-  have hN1_nn : 0 ≤ N1 := setIntegral_nonneg measurableSet_Ioi fun t ht =>
-    mul_nonneg (pow_nonneg ht.le 1) (hgm_lc.nonneg t)
-  have hM1_le : M1 ≤ M0 := by
-    have hd := zero_mul_moment_one_le hMp_ci hgp_int
-    rw [add_zero] at hd
-    change g z * M1 ≤ M0 ^ 2 at hd
-    have hM0_le : M0 ≤ 1 := by linarith [h0]
-    nlinarith
-  have hN1_le : N1 ≤ N0 := by
-    have hd := zero_mul_moment_one_le hMm_ci hgm_int
-    rw [sub_zero] at hd
-    change g z * N1 ≤ N0 ^ 2 at hd
-    have hN0_le : N0 ≤ 1 := by linarith [h0]
-    nlinarith
-  have hlow : 2 * (M0 * M1 + N0 * N1) ≤ M2 + N2 := by
-    have hsum2' : M2 + N2 = (∫ x, x ^ 2 * g x) + z ^ 2 := hsum2
-    have h1 : 1 + z ^ 2 ≤ M2 + N2 := by linarith [hvar, hsum2']
-    have h2 : (M0 + N0) ^ 2 + (M1 - N1) ^ 2 =
-        (M0 - M1) ^ 2 + (N0 - N1) ^ 2 + 2 * (M0 * N0 - M1 * N1) + 2 * (M0 * M1 + N0 * N1) := by
-      ring
-    have h3 : 0 ≤ (M0 - M1) ^ 2 + (N0 - N1) ^ 2 + 2 * (M0 * N0 - M1 * N1) := by
-      have hprod : M1 * N1 ≤ M0 * N0 := mul_le_mul hM1_le hN1_le hN1_nn hM0_nn
-      positivity
-    have h0' : M0 + N0 = 1 := h0
-    have hdiff' : M1 - N1 = -z := by
-      dsimp only [M1, N1]
-      linarith
-    rw [h0', hdiff', neg_sq] at h2
-    linarith
-  have hup_m : (M0 = 0 → M2 = 0) ∧ (0 < M0 → M2 < 2 * M0 * M1) := by
-    refine ⟨fun h0m => ?_, fun hpm => moment_two_lt_two_mul hMp_ci hgp_int (by simpa using hlt) hpm⟩
-    have hae : (fun t => g (z + t)) =ᵐ[volume.restrict (Ioi 0)] 0 :=
-      (setIntegral_eq_zero_iff_of_nonneg_ae (ae_restrict_of_forall_mem measurableSet_Ioi
-        fun t _ => hgp_lc.nonneg t) hgp_int).1 (by simpa [M0, moment] using h0m)
-    exact integral_eq_zero_of_ae (hae.mono fun t ht => by simp [ht])
-  have hup_n : (N0 = 0 → N2 = 0) ∧ (0 < N0 → N2 < 2 * N0 * N1) := by
-    refine ⟨fun h0n => ?_, fun hpn => moment_two_lt_two_mul hMm_ci hgm_int (by simpa using hlt) hpn⟩
-    have hae : (fun t => g (z - t)) =ᵐ[volume.restrict (Ioi 0)] 0 :=
-      (setIntegral_eq_zero_iff_of_nonneg_ae (ae_restrict_of_forall_mem measurableSet_Ioi
-        fun t _ => hgm_lc.nonneg t) hgm_int).1 (by simpa [N0, moment] using h0n)
-    exact integral_eq_zero_of_ae (hae.mono fun t ht => by simp [ht])
-  rcases hM0_nn.eq_or_lt with hM0 | hM0_pos
-  · have hN0_pos : 0 < N0 := by linarith [h0]
-    have hM1_0 : M1 = 0 := by linarith
-    have hM2_0 : M2 = 0 := hup_m.1 hM0.symm
-    have hN2_lt : N2 < 2 * N0 * N1 := hup_n.2 hN0_pos
-    rw [← hM0, hM1_0, hM2_0] at hlow
-    simp only [zero_mul, zero_add] at hlow
-    linarith
-  · rcases hN0_nn.eq_or_lt with hN0 | hN0_pos
-    · have hN1_0 : N1 = 0 := by linarith
-      have hN2_0 : N2 = 0 := hup_n.1 hN0.symm
-      have hM2_lt : M2 < 2 * M0 * M1 := hup_m.2 hM0_pos
-      rw [← hN0, hN1_0, hN2_0] at hlow
-      simp only [zero_mul, add_zero] at hlow
-      linarith
-    · linarith [hup_m.2 hM0_pos, hup_n.2 hN0_pos]
+  let gp := fun t => g (z + t)
+  let gm := fun t => g (z - t)
+  have hM0_nn : 0 ≤ moment gp 0 := moment_nonneg (fun t _ => hgp_lc.nonneg t) 0
+  have hN0_nn : 0 ≤ moment gm 0 := moment_nonneg (fun t _ => hgm_lc.nonneg t) 0
+  have hN1_nn : 0 ≤ moment gm 1 := moment_nonneg (fun t _ => hgm_lc.nonneg t) 1
+  obtain ⟨hM1_le, hM2_le, hM2_lt⟩ :=
+    halfline_isotropic_bounds hgp_lc hgp_int (by simpa [gp] using hlt) (by linarith [h0])
+  obtain ⟨hN1_le, hN2_le, hN2_lt⟩ :=
+    halfline_isotropic_bounds hgm_lc hgm_int (by simpa [gm] using hlt) (by linarith [h0])
+  have hlow : 2 * (moment gp 0 * moment gp 1 + moment gm 0 * moment gm 1) ≤
+      moment gp 2 + moment gm 2 := by
+    have h1 : 1 + z ^ 2 ≤ moment gp 2 + moment gm 2 := by linarith [hvar, hsum2]
+    have h2 : (moment gp 0 + moment gm 0) ^ 2 + (moment gp 1 - moment gm 1) ^ 2 =
+        (moment gp 0 - moment gp 1) ^ 2 + (moment gm 0 - moment gm 1) ^ 2 +
+          2 * (moment gp 0 * moment gm 0 - moment gp 1 * moment gm 1) +
+          2 * (moment gp 0 * moment gp 1 + moment gm 0 * moment gm 1) := by ring
+    have hprod : moment gp 1 * moment gm 1 ≤ moment gp 0 * moment gm 0 :=
+      mul_le_mul hM1_le hN1_le hN1_nn hM0_nn
+    rw [h0, show moment gp 1 - moment gm 1 = -z by linarith [hdiff1], neg_sq] at h2
+    nlinarith [sq_nonneg (moment gp 0 - moment gp 1), sq_nonneg (moment gm 0 - moment gm 1)]
+  rw [mul_add, ← mul_assoc, ← mul_assoc] at hlow
+  by_cases hM0 : 0 < moment gp 0
+  · exact absurd (hlow.trans_lt (add_lt_add_of_lt_of_le (hM2_lt hM0) hN2_le)) (lt_irrefl _)
+  · have hN0 : 0 < moment gm 0 := by linarith [hM0_nn, show moment gp 0 + moment gm 0 = 1 from h0]
+    exact absurd (hlow.trans_lt (add_lt_add_of_le_of_lt hM2_le (hN2_lt hN0))) (lt_irrefl _)
 
 private theorem exists_gt_zero_of_not_antitone {f : ℝ → ℝ} (hf : IsLogconcave f)
     (hnant : ¬ AntitoneOn f (Ici 0)) : ∃ x > (0 : ℝ), f 0 < f x := by
@@ -978,8 +759,7 @@ private theorem exists_gt_zero_of_not_antitone {f : ℝ → ℝ} (hf : IsLogconc
   rcases hx₁.eq_or_lt with rfl | hx₁_pos
   · exact ⟨x₂, lt_of_le_of_ne hx12 (fun h => by rw [← h] at hlt; exact hlt.false), hlt⟩
   · refine ⟨x₂, hx₁_pos.trans_le hx12, ?_⟩
-    by_contra hle
-    push Not at hle
+    by_contra! hle
     let t : ℝ := x₁ / x₂
     have ht : t ∈ Icc (0 : ℝ) 1 := ⟨div_nonneg hx₁ (hx₁.trans hx12),
       (div_le_one (hx₁_pos.trans_le hx12)).2 hx12⟩
@@ -996,75 +776,38 @@ private theorem exists_gt_zero_of_not_antitone {f : ℝ → ℝ} (hf : IsLogconc
         sub_add_cancel, rpow_one] at hmul
     linarith
 
-private theorem pos_at_zero_and_antitone_side {g : ℝ → ℝ} (hg : IsLogconcave g) (hgi : Integrable g)
-    (hg1 : ∫ x, g x = 1) (hmean : ∫ x, x * g x = 0) :
-    0 < g 0 ∧ (AntitoneOn g (Ici 0) ∨ AntitoneOn (fun t => g (-t)) (Ici 0)) := by
-  have hIic : exp (-1) ≤ ∫ x in Iic (0 : ℝ), g x := by
-    simpa [hmean] using hg.exp_neg_one_le_setIntegral_Iic_mean hgi hg1
-  have hIci : exp (-1) ≤ ∫ x in Ici (0 : ℝ), g x := by
-    simpa [hmean] using hg.exp_neg_one_le_setIntegral_Ici_mean hgi hg1
-  have hg0_pos : 0 < g 0 := by
-    by_contra hle
-    push Not at hle
-    have hg0 : g 0 = 0 := le_antisymm hle (hg.nonneg 0)
-    have hex_neg : ∃ a < (0 : ℝ), 0 < g a := by
-      by_contra hno
-      push Not at hno
-      have h0 : ∫ x in Iic (0 : ℝ), g x = 0 := setIntegral_eq_zero_of_forall_eq_zero fun x hx =>
-        hx.eq_or_lt.elim (fun h => h ▸ hg0) fun h => le_antisymm (hno x h) (hg.nonneg x)
-      linarith [exp_pos (-1 : ℝ)]
-    have hex_pos : ∃ b > (0 : ℝ), 0 < g b := by
-      by_contra hno
-      push Not at hno
-      have h0 : ∫ x in Ici (0 : ℝ), g x = 0 := setIntegral_eq_zero_of_forall_eq_zero fun x hx =>
-        hx.eq_or_lt.elim (fun h => h ▸ hg0) fun h => le_antisymm (hno x h) (hg.nonneg x)
-      linarith [exp_pos (-1 : ℝ)]
-    obtain ⟨a, ha, hga⟩ := hex_neg
-    obtain ⟨b, hb, hgb⟩ := hex_pos
-    let t : ℝ := -a / (b - a)
-    have ht : t ∈ Icc (0 : ℝ) 1 := ⟨div_nonneg (by linarith) (by linarith),
-      (div_le_one (by linarith)).2 (by linarith)⟩
-    have hba : b - a ≠ 0 := by linarith
-    have hpt : (1 - t) • a + t • b = 0 := by
-      simp only [smul_eq_mul, t]
-      field_simp
-      ring
-    have hmid := hg.rpow_mul_le a b t ht
-    rw [hpt, hg0] at hmid
-    linarith [mul_pos (rpow_pos_of_pos hga (1 - t)) (rpow_pos_of_pos hgb t)]
-  refine ⟨hg0_pos, ?_⟩
-  by_contra hnot
-  push Not at hnot
+private theorem antitone_side_of_isLogconcave {g : ℝ → ℝ} (hg : IsLogconcave g) :
+    AntitoneOn g (Ici 0) ∨ AntitoneOn (fun t => g (-t)) (Ici 0) := by
+  by_contra! hnot
   obtain ⟨x, hx, hgx⟩ := exists_gt_zero_of_not_antitone hg hnot.1
   have hg_neg : IsLogconcave (fun t => g (-t)) :=
     hg.comp_affineMap (-(LinearMap.id (R := ℝ) (M := ℝ))).toAffineMap
   obtain ⟨y, hy, hgy⟩ := exists_gt_zero_of_not_antitone hg_neg hnot.2
   let t : ℝ := y / (x + y)
-  have ht : t ∈ Icc (0 : ℝ) 1 := ⟨div_nonneg hy.le (by linarith),
-    (div_le_one (by linarith)).2 (by linarith)⟩
+  have ht0 : 0 < t := div_pos hy (by linarith)
+  have ht1 : t < 1 := (div_lt_one (by linarith)).2 (by linarith)
   have hxy_pos : x + y ≠ 0 := by linarith
   have hpt : (1 - t) • (-y) + t • x = 0 := by
     simp only [smul_eq_mul, t]
     field_simp
     ring
-  have hmid := hg.rpow_mul_le (-y) x t ht
+  have hmid := hg.rpow_mul_le (-y) x t ⟨ht0.le, ht1.le⟩
   rw [hpt] at hmid
   have hlt1 : g 0 ^ (1 - t) < g (-y) ^ (1 - t) :=
-    rpow_lt_rpow hg0_pos.le (by simpa using hgy)
-      (sub_pos.2 (by rw [div_lt_one (by linarith)]; linarith))
-  have hlt2 : g 0 ^ t ≤ g x ^ t := rpow_le_rpow hg0_pos.le hgx.le ht.1
+    rpow_lt_rpow (hg.nonneg 0) (by simpa using hgy) (sub_pos.2 ht1)
+  have hlt2 : g 0 ^ t < g x ^ t := rpow_lt_rpow (hg.nonneg 0) hgx ht0
   have hpow : g 0 = g 0 ^ (1 - t) * g 0 ^ t := by
-    rw [← rpow_add hg0_pos, sub_add_cancel, rpow_one]
-  have hm := mul_lt_mul_of_pos_right hlt1 (rpow_pos_of_pos hg0_pos t)
-  linarith [hm.trans_le (mul_le_mul_of_nonneg_left hlt2 (rpow_nonneg (hg.nonneg (-y)) _))]
+    rw [← rpow_add_of_nonneg (hg.nonneg 0) (sub_nonneg.2 ht1.le) ht0.le, sub_add_cancel, rpow_one]
+  have hm := mul_lt_mul'' hlt1 hlt2 (rpow_nonneg (hg.nonneg 0) _) (rpow_nonneg (hg.nonneg 0) _)
+  linarith
 
 private theorem one_div_eight_le_of_antitone {g : ℝ → ℝ} (hg : IsLogconcave g) (hgi : Integrable g)
     (hg1 : ∫ x, g x = 1) (hmean : ∫ x, x * g x = 0) (hvar : ∫ x, x ^ 2 * g x ≤ 1)
     (hant : AntitoneOn g (Ici 0)) : (1 / 8 : ℝ) ≤ g 0 := by
   have hint2 : Integrable (fun x => x ^ 2 * g x) := integrable_pow_mul_of_isLogconcave hg hgi 2
-  have hs0 := moment_antitone_sq_le 0 (fun t _ => hg.nonneg t) hant
+  have hs0 := moment_antitone_sq_le 0 hant
     (by simpa using (integrable_pow_mul_of_isLogconcave hg hgi 1).integrableOn)
-  have hs1 := moment_antitone_sq_le 1 (fun t _ => hg.nonneg t) hant hint2.integrableOn
+  have hs1 := moment_antitone_sq_le 1 hant hint2.integrableOn
   dsimp only at hs0 hs1
   norm_num at hs0 hs1
   have hm0_low : exp (-1) ≤ moment g 0 := by
@@ -1107,8 +850,7 @@ private theorem one_div_eight_le_of_antitone {g : ℝ → ℝ} (hg : IsLogconcav
 theorem one_div_eight_le_of_isotropic {g : ℝ → ℝ} (hg : IsLogconcave g) (hgi : Integrable g)
     (hg1 : ∫ x, g x = 1) (hmean : ∫ x, x * g x = 0) (hvar : ∫ x, x ^ 2 * g x ≤ 1) :
     (1 / 8 : ℝ) ≤ g 0 := by
-  obtain ⟨_, hside⟩ := pos_at_zero_and_antitone_side hg hgi hg1 hmean
-  rcases hside with hant | hant
+  rcases antitone_side_of_isLogconcave hg with hant | hant
   · exact one_div_eight_le_of_antitone hg hgi hg1 hmean hvar hant
   · let g' : ℝ → ℝ := fun t => g (-t)
     have hg'_lc : IsLogconcave g' :=
@@ -1116,12 +858,10 @@ theorem one_div_eight_le_of_isotropic {g : ℝ → ℝ} (hg : IsLogconcave g) (h
     have hg'_int : Integrable g' := hgi.comp_neg
     have hg'_1 : ∫ t, g' t = 1 := (integral_neg_eq_self g volume).trans hg1
     have hg'_mean : ∫ t, t * g' t = 0 := by
-      have heq := integral_neg_eq_self (fun t => (-t) * g t) volume
-      simp only [neg_mul, neg_neg, integral_neg] at heq
       have h0 : ∫ t, t * g (-t) = -∫ t, t * g t := by
         have := integral_neg_eq_self (fun t => t * g (-t)) volume
         simpa [neg_mul, integral_neg] using this.symm
-      rw [h0, hmean, neg_zero]
+      rw [show (fun t => t * g' t) = fun t => t * g (-t) from rfl, h0, hmean, neg_zero]
     have hg'_var : ∫ t, t ^ 2 * g' t ≤ 1 := by
       have heq : ∫ t, t ^ 2 * g (-t) = ∫ t, t ^ 2 * g t := by
         have h := integral_neg_eq_self (fun t : ℝ => t ^ 2 * g (-t)) volume
