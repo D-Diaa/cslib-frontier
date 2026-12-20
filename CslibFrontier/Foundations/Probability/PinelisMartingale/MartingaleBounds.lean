@@ -9,10 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Probability.PinelisMartingale.Smoothness
-public import Mathlib.MeasureTheory.Function.LpSpace.Basic
-public import Mathlib.Probability.Martingale.Basic
 
-import CslibFrontier.Tactic.RealLog
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Series
@@ -24,9 +21,10 @@ import Mathlib.Tactic.Ring
 /-!
 # Maximal martingale tail inequalities in `(2, D)`-smooth Banach spaces
 
-Proves Theorems 3.1, 3.3 (corrected Bernstein denominator `B² + Γ r + B √(B² + 2 Γ r)`),
-3.4 (Bennett), and 3.5 (Hoeffding) from [Pinelis1994], together with `L^q` (`q ≥ 2`) martingale
-specializations.
+Proves finite-horizon (`sup_{k ≤ n}`, matching `f^* := sup_{j ≥ 0} ‖f_j‖` up to horizon
+truncation) versions of Theorems 3.2 `(3.1)–(3.2)`, 3.3 (corrected Bernstein denominator
+`B² + Γ r + B √(B² + 2 Γ r)`, [Pinelis1999]), 3.4 `(3.4)–(3.5)` (Bennett), and 3.5 (Hoeffding)
+from [Pinelis1994] (*Ann. Probab.* 22(4), Section 3, pp. 1684–1687).
 -/
 
 public section
@@ -42,10 +40,13 @@ open PinelisInternal
 
 /-! ### Maximal exponential, Bernstein, Bennett, and Hoeffding bounds -/
 
-private lemma cosh_ge_half_exp (t : ℝ) : exp t / 2 ≤ cosh t := by
-  rw [Real.cosh_eq]
-  have := (Real.exp_pos (-t)).le
-  linarith
+private lemma inv_cosh_le_two_mul_exp (t : ℝ) : (cosh t)⁻¹ ≤ 2 * exp (-t) := by
+  have hhalf : exp t / 2 ≤ cosh t := by
+    rw [Real.cosh_eq]
+    have := (Real.exp_pos (-t)).le
+    linarith
+  rw [Real.exp_neg]
+  exact (inv_anti₀ (div_pos (exp_pos _) zero_lt_two) hhalf).trans_eq (by ring)
 
 private noncomputable def normHittingTime {Ω E : Type*} [NormedAddCommGroup E]
     (M : ℕ → Ω → E) (r : ℝ) (n : ℕ) (ω : Ω) : ℕ :=
@@ -70,17 +71,6 @@ private lemma min_coe_untopA (a b : ℕ) :
     rw [min_eq_left h', untopA_coe_nat, min_eq_left h]
   · have h' : (b : WithTop ℕ) ≤ a := Nat.cast_le.mpr h
     rw [min_eq_right h', untopA_coe_nat, min_eq_right h]
-
-private lemma prod_one_le_of_one_le {n : ℕ} {f : ℕ → ℝ} (hf : ∀ j ∈ Finset.range n, 1 ≤ f j) :
-    1 ≤ ∏ j ∈ Finset.range n, f j := by
-  induction n with
-  | zero => simp
-  | succ k ih =>
-    rw [Finset.prod_range_succ]
-    have h1 := ih fun j hj =>
-      hf j (Finset.mem_range.mpr ((Finset.mem_range.mp hj).trans (Nat.lt_succ_self k)))
-    have h2 := hf k (Finset.mem_range.mpr (Nat.lt_succ_self k))
-    nlinarith
 
 private lemma stopped_diff_eq_indicator {Ω E : Type*} [NormedAddCommGroup E]
     (M : ℕ → Ω → E) (τ : Ω → ℕ) (k : ℕ) :
@@ -112,7 +102,7 @@ private lemma cosh_stopped_le_of_lt {Ω E : Type*} [NormedAddCommGroup E]
   intro M'
   have hnot : ‖M k ω‖ < r :=
     not_le.mp (Function.notMem_of_lt_hittingBtwn (Nat.zero_le k) hlt)
-  have hM' : M' k ω = M k ω := by simp [M', stoppedProcess, hlt.le, untopA_coe_nat]
+  have hM' : M' k ω = M k ω := by simp [M', stoppedProcess, hlt.le]
   rw [hM', Real.cosh_le_cosh, abs_of_nonneg (mul_nonneg hlam (norm_nonneg _)),
     abs_of_nonneg (mul_nonneg hlam hr)]
   exact mul_le_mul_of_nonneg_left hnot.le hlam
@@ -129,56 +119,26 @@ private lemma cosh_stopped_norm_le_sum {Ω E : Type*} [NormedAddCommGroup E]
   by_cases hlt : k < normHittingTime M r n ω
   · exact (cosh_stopped_le_of_lt M hlam hr n k hlt).trans
       (le_mul_of_one_le_right (Real.cosh_pos _).le (by linarith))
-  · have hle : normHittingTime M r n ω ≤ k := not_lt.mp hlt
-    have hM' : M' k ω = M (normHittingTime M r n ω) ω := by
-      simp [M', stoppedProcess, hle, untopA_coe_nat]
-    cases ht : normHittingTime M r n ω with
-    | zero =>
-      have hc1 : 1 ≤ cosh (lam * r) := by
-        rw [← Real.cosh_zero, Real.cosh_le_cosh, abs_zero, abs_of_nonneg (mul_nonneg hlam hr)]
-        exact mul_nonneg hlam hr
-      rw [hM', ht, h0, norm_zero, mul_zero, Real.cosh_zero]
-      nlinarith
-    | succ j =>
-      have hjk : j < k := by rw [ht] at hle; exact hle
-      have hjlt : j < normHittingTime M r n ω := by rw [ht]; exact Nat.lt_succ_self j
-      have hnot : ‖M j ω‖ < r :=
-        not_le.mp (Function.notMem_of_lt_hittingBtwn (Nat.zero_le j) hjlt)
-      have hnorm : ‖M' k ω‖ ≤ r + ‖M (j + 1) ω - M j ω‖ := by
-        rw [hM', ht]
-        calc ‖M (j + 1) ω‖ = ‖M j ω + (M (j + 1) ω - M j ω)‖ := by simp
-          _ ≤ ‖M j ω‖ + ‖M (j + 1) ω - M j ω‖ := norm_add_le _ _
-          _ ≤ r + ‖M (j + 1) ω - M j ω‖ := by linarith
-      have hc : cosh (lam * ‖M' k ω‖) ≤
-          cosh (lam * r) * exp (lam * ‖M (j + 1) ω - M j ω‖) := by
-        calc cosh (lam * ‖M' k ω‖) ≤ cosh (lam * (r + ‖M (j + 1) ω - M j ω‖)) := by
-              rw [Real.cosh_le_cosh, abs_of_nonneg (mul_nonneg hlam (norm_nonneg _)),
-                abs_of_nonneg (mul_nonneg hlam (add_nonneg hr (norm_nonneg _)))]
-              exact mul_le_mul_of_nonneg_left hnorm hlam
-          _ = cosh (lam * r + lam * ‖M (j + 1) ω - M j ω‖) := by ring_nf
-          _ ≤ cosh (lam * r) * exp (lam * ‖M (j + 1) ω - M j ω‖) :=
-              cosh_add_le_cosh_mul_exp (mul_nonneg hlam hr) (mul_nonneg hlam (norm_nonneg _))
-      have hmem : exp (lam * ‖M (j + 1) ω - M j ω‖) ≤
-          1 + ∑ i ∈ Finset.range k, exp (lam * ‖M (i + 1) ω - M i ω‖) := by
-        have hsingle := Finset.single_le_sum (f := fun i => exp (lam * ‖M (i + 1) ω - M i ω‖))
-          (fun i _ => (exp_pos _).le) (Finset.mem_range.mpr hjk)
-        linarith
-      exact hc.trans (mul_le_mul_of_nonneg_left hmem (Real.cosh_pos _).le)
-
-private lemma integrable_sum_range_exp {Ω E : Type*} {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsFiniteMeasure P] [NormedAddCommGroup E]
-    (M : ℕ → Ω → E) (lam r : ℝ) (n : ℕ)
-    (hexp : ∀ j < n, Integrable (fun ω => exp (lam * ‖M (j + 1) ω - M j ω‖)) P) :
-    ∀ k ≤ n, Integrable (fun ω =>
-      cosh (lam * r) * (1 + ∑ j ∈ Finset.range k, exp (lam * ‖M (j + 1) ω - M j ω‖))) P := by
-  have hsum : ∀ k ≤ n, Integrable (fun ω => ∑ j ∈ Finset.range k,
-      exp (lam * ‖M (j + 1) ω - M j ω‖)) P := fun k hk => by
-    induction k with
-    | zero => simp
-    | succ k ih =>
-      simp_rw [Finset.sum_range_succ]
-      exact (ih (Nat.le_of_succ_le hk)).add (hexp k hk)
-  exact fun k hk => ((integrable_const 1).add (hsum k hk)).const_mul _
+  have hle : normHittingTime M r n ω ≤ k := not_lt.mp hlt
+  have hM' : M' k ω = M (normHittingTime M r n ω) ω := by simp [M', stoppedProcess, hle]
+  cases ht : normHittingTime M r n ω with
+  | zero =>
+    rw [hM', ht, h0, norm_zero, mul_zero, Real.cosh_zero]
+    nlinarith [Real.one_le_cosh (lam * r)]
+  | succ j =>
+    have hjlt : j < normHittingTime M r n ω := by rw [ht]; exact j.lt_succ_self
+    have hnot : ‖M j ω‖ < r := not_le.mp (Function.notMem_of_lt_hittingBtwn (Nat.zero_le j) hjlt)
+    have hadd : ‖M (j + 1) ω‖ ≤ ‖M j ω‖ + ‖M (j + 1) ω - M j ω‖ := by
+      simpa using norm_add_le (M j ω) (M (j + 1) ω - M j ω)
+    have hc : cosh (lam * ‖M' k ω‖) ≤
+        cosh (lam * r) * exp (lam * ‖M (j + 1) ω - M j ω‖) := by
+      rw [hM', ht]
+      refine (Real.cosh_le_cosh.mpr ?_).trans (cosh_add_le_cosh_mul_exp (by positivity))
+      rw [abs_of_nonneg (by positivity), abs_of_nonneg (by positivity), ← mul_add]
+      exact mul_le_mul_of_nonneg_left (by linarith) hlam
+    have hmem := Finset.single_le_sum (f := fun i => exp (lam * ‖M (i + 1) ω - M i ω‖))
+      (fun _ _ => (exp_pos _).le) (Finset.mem_range.mpr (ht ▸ hle))
+    exact hc.trans (mul_le_mul_of_nonneg_left (by linarith) (Real.cosh_pos _).le)
 
 private lemma cosh_stopped_integrable {Ω E : Type*} {mΩ : MeasurableSpace Ω}
     {P : Measure Ω} [IsFiniteMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
@@ -193,43 +153,35 @@ private lemma cosh_stopped_integrable {Ω E : Type*} {mΩ : MeasurableSpace Ω}
   have hM'_sm : ∀ k, StronglyMeasurable[ℱ k] (M' k) := fun k =>
     hM.stronglyAdapted.stoppedProcess_of_discrete
       (isStoppingTime_normHittingTime hM.stronglyAdapted r n) k
-  have hint_sum := integrable_sum_range_exp M lam r n hexp
-  refine ⟨fun k hk => (hint_sum k hk).mono' ((Real.continuous_cosh.comp
-      (continuous_const.mul continuous_norm)).comp_stronglyMeasurable
-      ((hM'_sm k).mono (ℱ.le k))).aestronglyMeasurable ?_, fun k hk =>
-      (hint_sum (k + 1) hk).mono' ?_ ?_⟩
+  have hcosh_sm : ∀ k, StronglyMeasurable (fun ω => cosh (lam * ‖M' k ω‖)) := fun k =>
+    (Real.continuous_cosh.comp (continuous_const.mul continuous_norm)).comp_stronglyMeasurable
+      ((hM'_sm k).mono (ℱ.le k))
+  have hint_sum : ∀ k ≤ n, Integrable (fun ω =>
+      cosh (lam * r) * (1 + ∑ j ∈ Finset.range k, exp (lam * ‖M (j + 1) ω - M j ω‖))) P :=
+    fun k hk => ((integrable_const 1).add (integrable_finsetSum (Finset.range k) fun j hj =>
+      hexp j ((Finset.mem_range.mp hj).trans_le hk))).const_mul _
+  refine ⟨fun k hk => (hint_sum k hk).mono' (hcosh_sm k).aestronglyMeasurable ?_,
+    fun k hk => (hint_sum (k + 1) hk).mono' ((hcosh_sm k).aestronglyMeasurable.mul
+      ((Real.continuous_exp.comp (continuous_const.mul continuous_norm)).comp_stronglyMeasurable
+        (((hM'_sm (k + 1)).mono (ℱ.le (k + 1))).sub
+          ((hM'_sm k).mono (ℱ.le k)))).aestronglyMeasurable) ?_⟩
   · filter_upwards [hM0] with ω h0
     rw [Real.norm_of_nonneg (Real.cosh_pos _).le]
     exact cosh_stopped_norm_le_sum M hlam hr n h0 k hk
-  · exact ((Real.continuous_cosh.comp
-        (continuous_const.mul continuous_norm)).comp_stronglyMeasurable
-        ((hM'_sm k).mono (ℱ.le k))).aestronglyMeasurable.mul
-      ((Real.continuous_exp.comp (continuous_const.mul continuous_norm)).comp_stronglyMeasurable
-        (((hM'_sm (k + 1)).mono (ℱ.le (k + 1))).sub
-          ((hM'_sm k).mono (ℱ.le k)))).aestronglyMeasurable
   · filter_upwards [hM0] with ω h0
     have hd := congrFun (stopped_diff_eq_indicator M (normHittingTime M r n) k) ω
-    rw [Real.norm_of_nonneg (mul_nonneg (Real.cosh_pos _).le (exp_pos _).le), hd]
+    rw [Real.norm_of_nonneg (by positivity), hd]
     by_cases hlt : k < normHittingTime M r n ω
-    · have hhc : cosh (lam * ‖M' k ω‖) ≤ cosh (lam * r) :=
-        cosh_stopped_le_of_lt M hlam hr n k hlt
-      have hmem : exp (lam * ‖M (k + 1) ω - M k ω‖) ≤
-          1 + ∑ j ∈ Finset.range (k + 1), exp (lam * ‖M (j + 1) ω - M j ω‖) := by
-        have := Finset.single_le_sum (f := fun j => exp (lam * ‖M (j + 1) ω - M j ω‖))
-          (fun j _ => (exp_pos _).le) (Finset.mem_range.mpr (Nat.lt_succ_self k))
-        linarith [Finset.sum_nonneg (s := Finset.range (k + 1))
-          fun j _ => (exp_pos (lam * ‖M (j + 1) ω - M j ω‖)).le]
-      have hmem_s : ω ∈ {ω | (k : WithTop ℕ) < (normHittingTime M r n ω : WithTop ℕ)} := by
-        simpa [Nat.cast_lt] using hlt
-      rw [Set.indicator_of_mem hmem_s]
-      exact mul_le_mul hhc hmem (exp_pos _).le (Real.cosh_pos _).le
+    · rw [Set.indicator_of_mem (by simpa [Nat.cast_lt] using hlt)]
+      have hmem := Finset.single_le_sum (f := fun j => exp (lam * ‖M (j + 1) ω - M j ω‖))
+        (fun _ _ => (exp_pos _).le) (Finset.mem_range.mpr (Nat.lt_succ_self k))
+      exact mul_le_mul (cosh_stopped_le_of_lt M hlam hr n k hlt) (by linarith)
+        (exp_pos _).le (Real.cosh_pos _).le
     · rw [Set.indicator_of_notMem (by simpa [Nat.cast_lt] using hlt), norm_zero, mul_zero,
         exp_zero, mul_one]
-      have hle_sum : ∑ j ∈ Finset.range k, exp (lam * ‖M (j + 1) ω - M j ω‖) ≤
-          ∑ j ∈ Finset.range (k + 1), exp (lam * ‖M (j + 1) ω - M j ω‖) := by
-        rw [Finset.sum_range_succ]; linarith [(exp_pos (lam * ‖M (k + 1) ω - M k ω‖)).le]
-      exact (cosh_stopped_norm_le_sum M hlam hr n h0 k hk.le).trans
-        (mul_le_mul_of_nonneg_left (by linarith) (Real.cosh_pos _).le)
+      exact (cosh_stopped_norm_le_sum M hlam hr n h0 k hk.le).trans (mul_le_mul_of_nonneg_left
+        (by rw [Finset.sum_range_succ]; linarith [(exp_pos (lam * ‖M (k + 1) ω - M k ω‖)).le])
+        (Real.cosh_pos _).le)
 
 private lemma stopped_inv_prod_integrable {Ω E : Type*} {mΩ : MeasurableSpace Ω}
     {P : Measure Ω} [NormedAddCommGroup E] [NormedSpace ℝ E]
@@ -244,7 +196,7 @@ private lemma stopped_inv_prod_integrable {Ω E : Type*} {mΩ : MeasurableSpace 
         (fun ω' => (normHittingTime M r n ω' : WithTop ℕ)) k ω‖)) P := by
   have hτ := isStoppingTime_normHittingTime hM.stronglyAdapted r n
   have hP_ge1 : ∀ ω, 1 ≤ ∏ j ∈ Finset.range k, (1 + max (e j ω) 0) := fun ω =>
-    prod_one_le_of_one_le fun j _ => by linarith [le_max_right (e j ω) 0]
+    Finset.one_le_prod₀ fun j _ => by linarith [le_max_right (e j ω) 0]
   have hP_sm : StronglyMeasurable (fun ω => ∏ j ∈ Finset.range k, (1 + max (e j ω) 0)) :=
     Finset.stronglyMeasurable_fun_prod _ fun j hj => stronglyMeasurable_const.add
       (((continuous_id.max continuous_const).comp_stronglyMeasurable
@@ -268,7 +220,6 @@ private lemma stopped_cosh_inv_prod_step {Ω E : Type*} {mΩ : MeasurableSpace �
       Integrable (fun ω => cosh (lam * ‖x ω‖)) P →
       Integrable (fun ω =>
         cosh (lam * ‖x ω‖) * exp (lam * ‖s.indicator (fun ω' => M (j + 1) ω' - M j ω') ω‖)) P →
-      (∀ ω ∈ s, ‖x ω‖ ≤ r) →
       P[fun ω => cosh (lam * ‖x ω + s.indicator (fun ω' => M (j + 1) ω' - M j ω') ω‖) | ℱ j] ≤ᵐ[P]
         fun ω => (1 + e j ω) * cosh (lam * ‖x ω‖)) :
     let M' := stoppedProcess M (fun ω' => (normHittingTime M r n ω' : WithTop ℕ))
@@ -281,56 +232,31 @@ private lemma stopped_cosh_inv_prod_step {Ω E : Type*} {mΩ : MeasurableSpace �
         ∫ ω, (Pprod k ω)⁻¹ * cosh (lam * ‖M' k ω‖) ∂P := by
   intro M' Pprod hcosh_int hprod_int k hk
   have hτ := isStoppingTime_normHittingTime hM.stronglyAdapted r n
-  have hP_ge1 : ∀ m ω, 1 ≤ Pprod m ω := fun m ω =>
-    prod_one_le_of_one_le fun j _ => by linarith [le_max_right (e j ω) 0]
-  have hP_sm : StronglyMeasurable[ℱ k] (fun ω => (Pprod (k + 1) ω)⁻¹) := by
-    have h1 : StronglyMeasurable[ℱ k] (Pprod (k + 1)) :=
-      Finset.stronglyMeasurable_fun_prod _ fun j hj => by
-        have hjk : j ≤ k := Nat.lt_succ_iff.mp (Finset.mem_range.mp hj)
-        exact stronglyMeasurable_const.add
-          (((continuous_id.max continuous_const).comp_stronglyMeasurable
-            (he_sm j (hjk.trans_lt hk))).mono (ℱ.mono hjk))
-    exact h1.measurable.inv.stronglyMeasurable
+  have hP_sm : StronglyMeasurable[ℱ k] (fun ω => (Pprod (k + 1) ω)⁻¹) :=
+    (Finset.stronglyMeasurable_fun_prod _ fun j hj => stronglyMeasurable_const.add
+      (((continuous_id.max continuous_const).comp_stronglyMeasurable
+        (he_sm j ((Nat.lt_succ_iff.mp (Finset.mem_range.mp hj)).trans_lt hk))).mono
+        (ℱ.mono (Nat.lt_succ_iff.mp (Finset.mem_range.mp hj))))).measurable.inv.stronglyMeasurable
   let s : Set Ω := {ω | (k : WithTop ℕ) < (normHittingTime M r n ω : WithTop ℕ)}
-  have hs_meas : MeasurableSet[ℱ k] s := by
-    rw [show s = {ω | (normHittingTime M r n ω : WithTop ℕ) ≤ (k : WithTop ℕ)}ᶜ from
-      Set.ext fun ω => by simp [s, not_le]]
-    exact (hτ k).compl
-  have hs_bd : ∀ ω ∈ s, ‖M' k ω‖ ≤ r := fun ω hω => by
-    have hlt : k < normHittingTime M r n ω := by simpa [s] using hω
-    have hM' : M' k ω = M k ω := by simp [M', stoppedProcess, hlt.le, untopA_coe_nat]
-    exact hM' ▸ (not_le.mp (Function.notMem_of_lt_hittingBtwn (Nat.zero_le k) hlt)).le
-  have hprod_k : Integrable (fun ω => cosh (lam * ‖M' k ω‖) *
-      exp (lam * ‖s.indicator (fun ω' => M (k + 1) ω' - M k ω') ω‖)) P :=
-    (hprod_int k hk).congr (Filter.Eventually.of_forall fun ω => by
-      dsimp only [M', s]
-      rw [congrFun (stopped_diff_eq_indicator M (normHittingTime M r n) k) ω])
+  have hind : ∀ ω, M' (k + 1) ω - M' k ω = s.indicator (fun ω' => M (k + 1) ω' - M k ω') ω :=
+    fun ω => congrFun (stopped_diff_eq_indicator M (normHittingTime M r n) k) ω
   have hstep_k := hstep k hk (M' k) s (hM.stronglyAdapted.stoppedProcess_of_discrete hτ k)
-    hs_meas (hcosh_int k hk.le) hprod_k hs_bd
-  have hsum_fn :
-      (fun ω => cosh (lam * ‖M' k ω + s.indicator (fun ω' => M (k + 1) ω' - M k ω') ω‖)) =
-      fun ω => cosh (lam * ‖M' (k + 1) ω‖) := funext fun ω => by
-    dsimp only [M', s]
-    rw [← congrFun (stopped_diff_eq_indicator M (normHittingTime M r n) k) ω, add_sub_cancel]
-  rw [hsum_fn] at hstep_k
-  have hGk1 := stopped_inv_prod_integrable hM n he_sm (k := k + 1) hk (hcosh_int (k + 1) hk)
-  have hGk := stopped_inv_prod_integrable hM n he_sm (k := k) hk.le (hcosh_int k hk.le)
+    (by simpa [s, Set.compl_ofPred] using (hτ k).compl) (hcosh_int k hk.le)
+    ((hprod_int k hk).congr (.of_forall fun ω => by simp only [hind ω]))
+  simp only [← hind, add_sub_cancel] at hstep_k
   have hpull := condExp_mul_of_stronglyMeasurable_left (m := ℱ k) (mΩ := mΩ) (μ := P)
-    hP_sm hGk1 (hcosh_int (k + 1) hk)
-  have hle_cond : P[fun ω => (Pprod (k + 1) ω)⁻¹ * cosh (lam * ‖M' (k + 1) ω‖) | ℱ k] ≤ᵐ[P]
-      fun ω => (Pprod k ω)⁻¹ * cosh (lam * ‖M' k ω‖) := by
-    filter_upwards [hpull, hstep_k, he_nn k hk] with ω hp1 hp2 hnn
-    change P[fun ω => (Pprod (k + 1) ω)⁻¹ * cosh (lam * ‖M' (k + 1) ω‖) | ℱ k] ω =
-      (Pprod (k + 1) ω)⁻¹ * P[fun ω => cosh (lam * ‖M' (k + 1) ω‖) | ℱ k] ω at hp1
-    rw [hp1]
-    have hmul := mul_le_mul_of_nonneg_left hp2
-      (inv_nonneg.mpr (show 0 ≤ Pprod (k + 1) ω by linarith [hP_ge1 (k + 1) ω]))
-    have hPr : Pprod (k + 1) ω = Pprod k ω * (1 + e k ω) := by
-      simp only [Pprod, Finset.prod_range_succ, max_eq_left hnn]
-    refine hmul.trans_eq ?_
-    rw [hPr, mul_inv, mul_assoc, inv_mul_cancel_left₀ (by linarith)]
-  exact (integral_condExp (ℱ.le k)).symm.trans_le
-    (integral_mono_ae integrable_condExp hGk hle_cond)
+    hP_sm (stopped_inv_prod_integrable hM n he_sm (k := k + 1) hk (hcosh_int (k + 1) hk))
+    (hcosh_int (k + 1) hk)
+  refine (integral_condExp (ℱ.le k)).symm.trans_le (integral_mono_ae integrable_condExp
+    (stopped_inv_prod_integrable hM n he_sm (k := k) hk.le (hcosh_int k hk.le)) ?_)
+  filter_upwards [hpull, hstep_k, he_nn k hk] with ω hp1 hp2 hnn
+  have hP1 : 1 ≤ Pprod (k + 1) ω :=
+    Finset.one_le_prod₀ fun j _ => by linarith [le_max_right (e j ω) 0]
+  have hPr : Pprod (k + 1) ω = Pprod k ω * (1 + e k ω) := by
+    simp [Pprod, Finset.prod_range_succ, hnn]
+  refine (hp1.trans_le (mul_le_mul_of_nonneg_left hp2 (inv_nonneg.mpr (by linarith)))).trans_eq ?_
+  dsimp only
+  rw [hPr, mul_inv, mul_assoc, inv_mul_cancel_left₀ (by linarith)]
 
 private lemma markov_cosh_stopped_tail_le {Ω E : Type*} {mΩ : MeasurableSpace Ω}
     {P : Measure Ω} [IsFiniteMeasure P] [NormedAddCommGroup E] (M : ℕ → Ω → E)
@@ -344,26 +270,16 @@ private lemma markov_cosh_stopped_tail_le {Ω E : Type*} {mΩ : MeasurableSpace 
   let M' := stoppedProcess M (fun ω' => (normHittingTime M r n ω' : WithTop ℕ))
   have hsub : {ω | ∃ k ≤ n, r ≤ ‖M k ω‖} ⊆ {ω | cosh (lam * r) ≤ cosh (lam * ‖M' n ω‖)} := by
     rintro ω ⟨k, hkn, hkr⟩
-    have hit := Function.hittingBtwn_mem (f := fun i => ‖M i ω‖)
-      ⟨k, ⟨Nat.zero_le k, hkn⟩, show (fun i => ‖M i ω‖) k ∈ Set.Ici r from hkr⟩
-    have hτn : normHittingTime M r n ω ≤ n :=
-      Function.hittingBtwn_le (f := fun i => ‖M i ω‖) (Set.Ici r) 0 n
-    have hM'n : M' n ω = M (normHittingTime M r n ω) ω := by
-      dsimp only [M']; simp [stoppedProcess, hτn, untopA_coe_nat]
-    simp only [Set.mem_ofPred_eq, hM'n, Real.cosh_le_cosh, abs_of_nonneg (mul_nonneg hlam hr),
-      abs_of_nonneg (mul_nonneg hlam (norm_nonneg _))]
-    exact mul_le_mul_of_nonneg_left hit hlam
-  have hmarkov := mul_meas_ge_le_integral_of_nonneg (ae_of_all _ fun ω => (Real.cosh_pos _).le)
-    hcosh (cosh (lam * r))
-  have hc_pos : 0 < cosh (lam * r) := Real.cosh_pos _
-  have hinv_le : (cosh (lam * r))⁻¹ ≤ 2 * exp (-lam * r) := by
-    rw [show -lam * r = -(lam * r) by ring, Real.exp_neg]
-    exact (inv_anti₀ (div_pos (exp_pos _) zero_lt_two) (cosh_ge_half_exp (lam * r))).trans_eq
-      (by ring)
-  have hmeas_le : P.real {ω | ∃ k ≤ n, r ≤ ‖M k ω‖} ≤ K * (cosh (lam * r))⁻¹ := by
-    rw [← div_eq_mul_inv, le_div_iff₀ hc_pos, mul_comm]
-    exact (mul_le_mul_of_nonneg_left (measureReal_mono hsub) hc_pos.le).trans (hmarkov.trans hInt)
-  exact (hmeas_le.trans (mul_le_mul_of_nonneg_left hinv_le hK0)).trans_eq (by ring)
+    simpa [M', stoppedProcess, normHittingTime, min_eq_right (Function.hittingBtwn_le _ _ 0 n),
+      Real.cosh_le_cosh, abs_of_nonneg (mul_nonneg hlam hr),
+      abs_of_nonneg (mul_nonneg hlam (norm_nonneg _))] using mul_le_mul_of_nonneg_left
+      (Set.mem_Ici.mp (Function.hittingBtwn_mem (f := fun i => ‖M i ω‖) (A := Set.Ici r)
+        ⟨k, ⟨Nat.zero_le k, hkn⟩, hkr⟩)) hlam
+  refine (((le_mul_inv_iff₀ (Real.cosh_pos _)).mpr (mul_comm (cosh (lam * r)) _ ▸
+    (mul_le_mul_of_nonneg_left (measureReal_mono hsub) (Real.cosh_pos _).le).trans
+      ((mul_meas_ge_le_integral_of_nonneg (.of_forall fun _ => (Real.cosh_pos _).le) hcosh _).trans
+        hInt))).trans (mul_le_mul_of_nonneg_left (inv_cosh_le_two_mul_exp (lam * r)) hK0)).trans_eq
+    (by rw [neg_mul, mul_comm K, mul_assoc])
 
 private lemma stopped_cosh_maximal_le {Ω E : Type*} {mΩ : MeasurableSpace Ω}
     {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
@@ -378,57 +294,38 @@ private lemma stopped_cosh_maximal_le {Ω E : Type*} {mΩ : MeasurableSpace Ω}
       Integrable (fun ω => cosh (lam * ‖x ω‖)) P →
       Integrable (fun ω =>
         cosh (lam * ‖x ω‖) * exp (lam * ‖s.indicator (fun ω' => M (j + 1) ω' - M j ω') ω‖)) P →
-      (∀ ω ∈ s, ‖x ω‖ ≤ r) →
       P[fun ω => cosh (lam * ‖x ω + s.indicator (fun ω' => M (j + 1) ω' - M j ω') ω‖) | ℱ j] ≤ᵐ[P]
         fun ω => (1 + e j ω) * cosh (lam * ‖x ω‖)) :
     P.real {ω | ∃ k ≤ n, r ≤ ‖M k ω‖} ≤ 2 * exp (-lam * r) * K := by
   let M' := stoppedProcess M (fun ω' => (normHittingTime M r n ω' : WithTop ℕ))
   let Pprod : ℕ → Ω → ℝ := fun k ω => ∏ j ∈ Finset.range k, (1 + max (e j ω) 0)
   obtain ⟨hcosh_int, hprod_int⟩ := cosh_stopped_integrable hM hM0 hlam hr n hexp
-  have hG_mono := stopped_cosh_inv_prod_step hM n he_sm he_nn hstep hcosh_int hprod_int
-  have hGn_le : ∫ ω, (Pprod n ω)⁻¹ * cosh (lam * ‖M' n ω‖) ∂P ≤ 1 := by
-    have hind : ∀ k ≤ n, ∫ ω, (Pprod k ω)⁻¹ * cosh (lam * ‖M' k ω‖) ∂P ≤
-        ∫ ω, (Pprod 0 ω)⁻¹ * cosh (lam * ‖M' 0 ω‖) ∂P := fun k hk => by
-      induction k with
-      | zero => exact le_rfl
-      | succ k ih => exact (hG_mono k hk).trans (ih (Nat.le_of_succ_le hk))
-    have hG0 : ∫ ω, (Pprod 0 ω)⁻¹ * cosh (lam * ‖M' 0 ω‖) ∂P = 1 := by
-      have hae : (fun ω => (Pprod 0 ω)⁻¹ * cosh (lam * ‖M' 0 ω‖)) =ᵐ[P] fun _ => (1 : ℝ) := by
-        filter_upwards [hM0] with ω h0
-        simp [Pprod, M', stoppedProcess, h0]
-      rw [integral_congr_ae hae, integral_const, smul_eq_mul, probReal_univ, mul_one]
-    exact (hind n le_rfl).trans_eq hG0
+  have hind : ∀ k ≤ n, ∫ ω, (Pprod k ω)⁻¹ * cosh (lam * ‖M' k ω‖) ∂P ≤ 1 := fun k hk => by
+    induction k with
+    | zero => rw [integral_congr_ae (hM0.mono fun ω h0 => show (Pprod 0 ω)⁻¹ * cosh (lam * ‖M' 0 ω‖)
+        = (1 : ℝ) by simp [Pprod, M', stoppedProcess, h0]), integral_const, smul_eq_mul,
+      probReal_univ, mul_one]
+    | succ k ih =>
+      exact (stopped_cosh_inv_prod_step hM n he_sm he_nn hstep hcosh_int hprod_int k hk).trans
+        (ih (Nat.le_of_succ_le hk))
   have hae_e : ∀ᵐ ω ∂P, ∀ j ∈ Finset.range n, max (e j ω) 0 = e j ω ∧ 0 ≤ e j ω :=
-    (ae_ball_iff (Finset.finite_toSet _).countable).mpr fun j hj => by
-      filter_upwards [he_nn j (Finset.mem_range.mp hj)] with ω hω
-      exact ⟨max_eq_left hω, hω⟩
-  have hK1 : 1 ≤ K := by
+    (ae_ball_iff (Finset.finite_toSet _).countable).mpr fun j hj =>
+      (he_nn j (Finset.mem_range.mp hj)).mono fun _ hω => ⟨max_eq_left hω, hω⟩
+  have hK0 : 0 ≤ K := by
     obtain ⟨ω, hω1, hω2⟩ := (hae_e.and hK).exists
-    have h1 : 1 ≤ ∏ j ∈ Finset.range n, (1 + e j ω) :=
-      prod_one_le_of_one_le fun j hj => by linarith [(hω1 j hj).2]
-    linarith
-  have hP_ge1 : ∀ ω, 1 ≤ Pprod n ω := fun ω =>
-    prod_one_le_of_one_le fun j _ => by linarith [le_max_right (e j ω) 0]
-  have hG_int_n := (stopped_inv_prod_integrable hM n he_sm le_rfl (hcosh_int n le_rfl)).const_mul K
-  have hGn_int_K : ∫ ω, cosh (lam * ‖M' n ω‖) ∂P ≤ K := by
-    have hle : (fun ω => cosh (lam * ‖M' n ω‖)) ≤ᵐ[P]
-        fun ω => K * ((Pprod n ω)⁻¹ * cosh (lam * ‖M' n ω‖)) := by
-      filter_upwards [hae_e, hK] with ω hωe hωK
-      have hP_eq : Pprod n ω = ∏ j ∈ Finset.range n, (1 + e j ω) :=
-        Finset.prod_congr rfl fun j hj => by simp [(hωe j hj).1]
-      have hP_pos : 0 < Pprod n ω := by linarith [hP_ge1 ω]
-      calc cosh (lam * ‖M' n ω‖)
-          = Pprod n ω * ((Pprod n ω)⁻¹ * cosh (lam * ‖M' n ω‖)) := by field_simp [hP_pos.ne']
-        _ ≤ K * ((Pprod n ω)⁻¹ * cosh (lam * ‖M' n ω‖)) :=
-            mul_le_mul_of_nonneg_right (hP_eq ▸ hωK)
-              (mul_nonneg (inv_nonneg.mpr hP_pos.le) (Real.cosh_pos _).le)
-    calc ∫ ω, cosh (lam * ‖M' n ω‖) ∂P
-        ≤ ∫ ω, K * ((Pprod n ω)⁻¹ * cosh (lam * ‖M' n ω‖)) ∂P :=
-          integral_mono_ae (hcosh_int n le_rfl) hG_int_n hle
-      _ = K * ∫ ω, (Pprod n ω)⁻¹ * cosh (lam * ‖M' n ω‖) ∂P := integral_const_mul K _
-      _ ≤ K * 1 := mul_le_mul_of_nonneg_left hGn_le (by linarith)
-      _ = K := mul_one K
-  exact markov_cosh_stopped_tail_le M n hlam hr (by linarith) (hcosh_int n le_rfl) hGn_int_K
+    exact (Finset.prod_nonneg fun j hj => by linarith [(hω1 j hj).2]).trans hω2
+  have hGn_int := integral_mono_ae (hcosh_int n le_rfl)
+    ((stopped_inv_prod_integrable hM n he_sm le_rfl (hcosh_int n le_rfl)).const_mul K) (by
+    filter_upwards [hae_e, hK] with ω hωe hωK
+    have hP_pos : 0 < Pprod n ω :=
+      (Finset.one_le_prod₀ fun j _ => by linarith [le_max_right (e j ω) 0]).trans_lt' zero_lt_one
+    have hP_eq : Pprod n ω = ∏ j ∈ Finset.range n, (1 + e j ω) :=
+      Finset.prod_congr rfl fun j hj => by simp [(hωe j hj).1]
+    exact (mul_le_mul_of_nonneg_right (hP_eq ▸ hωK) (by positivity)).trans_eq'
+      (by dsimp only [Pprod]; field_simp [hP_pos.ne']))
+  rw [integral_const_mul] at hGn_int
+  exact markov_cosh_stopped_tail_le M n hlam hr hK0 (hcosh_int n le_rfl)
+    (hGn_int.trans ((mul_le_mul_of_nonneg_left (hind n le_rfl) hK0).trans_eq (mul_one K)))
 
 private lemma condExp_indicator_martingale_diff_eq_zero {Ω E : Type*} {mΩ : MeasurableSpace Ω}
     {P : Measure Ω} [IsFiniteMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
@@ -436,21 +333,14 @@ private lemma condExp_indicator_martingale_diff_eq_zero {Ω E : Type*} {mΩ : Me
     (j : ℕ) {s : Set Ω} (hs : MeasurableSet[ℱ j] s) :
     P[s.indicator (fun ω => M (j + 1) ω - M j ω) | ℱ j] =ᵐ[P] 0 := by
   classical
-  let d : Ω → E := fun ω => M (j + 1) ω - M j ω
-  have hd_int : Integrable d P := (hM.integrable (j + 1)).sub (hM.integrable j)
-  have hd_cond : P[d | ℱ j] =ᵐ[P] 0 := by
-    have hsub := condExp_sub (hM.integrable (j + 1)) (hM.integrable j) (ℱ j)
-    have hmj := condExp_of_stronglyMeasurable (ℱ.le j) (hM.stronglyAdapted j) (hM.integrable j)
-    filter_upwards [hsub, hM.condExp_ae_eq (Nat.le_succ j)] with ω h1 h2
-    change P[d | ℱ j] ω = 0
-    change P[d | ℱ j] ω = P[M (j + 1) | ℱ j] ω - P[M j | ℱ j] ω at h1
-    rw [h1, h2, hmj, sub_self]
-  filter_upwards [condExp_indicator hd_int hs, hd_cond] with ω h1 h2
+  have hd_int : Integrable (fun ω => M (j + 1) ω - M j ω) P :=
+    (hM.integrable (j + 1)).sub (hM.integrable j)
+  filter_upwards [condExp_indicator hd_int hs, condExp_martingale_diff_eq_zero hM j] with ω h1 h2
   rw [h1, Set.indicator_apply]
   split_ifs <;> [exact h2; rfl]
 
-/-- **Pinelis (1994), Theorem 3.1 `(3.1)`** (p. 1684): for a martingale `M` with `M 0 = 0` a.s.
-in a `(2, D)`-smooth Banach space, if `e_j := D² 𝔼[exp(λ ‖d_{j+1}‖) - 1 - λ ‖d_{j+1}‖ | ℱ_j]`
+/-- **Pinelis (1994), Theorem 3.2 `(3.1)`** (pp. 1684–1685): for a martingale `M` with `M 0 = 0`
+a.s. in a `(2, D)`-smooth Banach space, if `e_j := D² 𝔼[exp(λ ‖d_{j+1}‖) - 1 - λ ‖d_{j+1}‖ | ℱ_j]`
 satisfies `∏_{j < n} (1 + e_j) ≤ K` a.s., then
 `P(sup_{k ≤ n} ‖M k‖ ≥ r) ≤ 2 exp (-λ r) K`. -/
 theorem IsTwoSmooth.measureReal_sup_norm_ge_le_exp_prod {Ω E : Type*} {mΩ : MeasurableSpace Ω}
@@ -474,7 +364,7 @@ theorem IsTwoSmooth.measureReal_sup_norm_ge_le_exp_prod {Ω E : Type*} {mΩ : Me
     filter_upwards [hnn] with ω hω
     exact mul_nonneg (sq_nonneg D) hω
   refine stopped_cosh_maximal_le hM hM0 n hlam hr he_sm he_nn hK hexp
-    fun j hj x s hx hs _ hint_prod _ => ?_
+    fun j hj x s hx hs _ hint_prod => ?_
   let d : Ω → E := fun ω => M (j + 1) ω - M j ω
   have hd_int : Integrable d P := (hM.integrable (j + 1)).sub (hM.integrable j)
   have hind_cond := condExp_indicator_martingale_diff_eq_zero hM j hs
@@ -504,7 +394,7 @@ theorem IsTwoSmooth.measureReal_sup_norm_ge_le_exp_prod {Ω E : Type*} {mΩ : Me
   exact ha.trans (mul_le_mul_of_nonneg_right (add_le_add le_rfl
     (mul_le_mul_of_nonneg_left hb (sq_nonneg D))) (Real.cosh_pos _).le)
 
-/-- **Pinelis (1994), Theorem 3.1 `(3.2)`** (p. 1684): for a martingale `M` with `M 0 = 0` a.s.
+/-- **Pinelis (1994), Theorem 3.2 `(3.2)`** (p. 1685): for a martingale `M` with `M 0 = 0` a.s.
 in a `(2, D)`-smooth Banach space, if `∑_{j < n} D² 𝔼[exp(λ ‖d_{j+1}‖) - 1 - λ ‖d_{j+1}‖ | ℱ_j] ≤ C`
 a.s., then `P(sup_{k ≤ n} ‖M k‖ ≥ r) ≤ 2 exp (-λ r + C)`. -/
 theorem IsTwoSmooth.measureReal_sup_norm_ge_le_exp {Ω E : Type*} {mΩ : MeasurableSpace Ω}
@@ -652,7 +542,7 @@ lemma pinelis_bennett_le_pow {a b r : ℝ} (ha : 0 < a) (hb : 0 < b) (hr : 0 < r
 
 /-- Integrability of a nonnegative function from integrability of its square. -/
 lemma integrable_of_sq_integrable_of_nonneg {Ω : Type*} {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] {Y : Ω → ℝ} (hY : ∀ ω, 0 ≤ Y ω)
+    {P : Measure Ω} [IsFiniteMeasure P] {Y : Ω → ℝ} (hY : ∀ ω, 0 ≤ Y ω)
     (hint2 : Integrable (fun ω => Y ω ^ 2) P) :
     Integrable Y P := by
   have hsm : AEStronglyMeasurable Y P := by
@@ -681,215 +571,174 @@ end PinelisInternal
 
 open PinelisInternal
 
-private lemma exp_sub_one_sub_series_summable {Ω : Type*} {m mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] (hm : m ≤ mΩ) {Y v : Ω → ℝ} (hY : ∀ ω, 0 ≤ Y ω)
+private lemma condExp_exp_sub_one_sub_eq_tsum {Ω : Type*} {mΩ : MeasurableSpace Ω}
+    {P : Measure Ω} [IsFiniteMeasure P] (m : MeasurableSpace Ω) {Y : Ω → ℝ} (hY : ∀ ω, 0 ≤ Y ω)
     {Γ M lam : ℝ} (hΓ : 0 < Γ) (hlam : 0 ≤ lam) (hlamΓ : lam * Γ < 1)
     (hint_m : ∀ k : ℕ, 2 ≤ k → Integrable (fun ω => Y ω ^ k) P)
-    (hmom : ∀ k : ℕ, 2 ≤ k →
-      P[fun ω => Y ω ^ k | m] ≤ᵐ[P] fun ω => (Nat.factorial k : ℝ) * Γ ^ (k - 2) * v ω / 2)
-    (hvM : ∀ᵐ ω ∂P, v ω ≤ M) :
-    let f : ℕ → Ω → ℝ := fun k ω => (lam * Y ω) ^ (k + 2) / (Nat.factorial (k + 2) : ℝ)
-    (∀ k, Integrable (f k) P) ∧ (∑' k : ℕ, ∫⁻ ω, ‖f k ω‖ₑ ∂P ≠ ∞) := by
-  intro f
-  have hf_nn : ∀ k ω, 0 ≤ f k ω := fun k ω => by
-    have := hY ω
-    positivity
-  have hf_eq : ∀ k, f k =
-      fun ω => (lam ^ (k + 2) / (Nat.factorial (k + 2) : ℝ)) * Y ω ^ (k + 2) :=
-    fun k => funext fun ω => by
-      dsimp only [f]
-      rw [mul_pow]
-      ring
-  have hf_int : ∀ k, Integrable (f k) P := fun k => by
-    rw [hf_eq k]
-    exact (hint_m (k + 2) (by omega)).const_mul _
+    (hInt_bd : ∀ k : ℕ, 2 ≤ k → ∫ ω, Y ω ^ k ∂P ≤ (Nat.factorial k : ℝ) * Γ ^ (k - 2) * M / 2) :
+    Integrable (fun ω => exp (lam * Y ω)) P ∧
+      P[fun ω => exp (lam * Y ω) - 1 - lam * Y ω | m] =ᵐ[P]
+        fun ω => ∑' k : ℕ, P[fun ω' =>
+          (lam ^ (k + 2) / (Nat.factorial (k + 2) : ℝ)) * Y ω' ^ (k + 2) | m] ω := by
+  let f : ℕ → Ω → ℝ := fun k ω => (lam ^ (k + 2) / (Nat.factorial (k + 2) : ℝ)) * Y ω ^ (k + 2)
+  have hY_int := integrable_of_sq_integrable_of_nonneg hY (hint_m 2 le_rfl)
+  have hf_nn : ∀ k ω, 0 ≤ f k ω := fun k ω =>
+    mul_nonneg (div_nonneg (pow_nonneg hlam _) (Nat.cast_nonneg _)) (pow_nonneg (hY ω) _)
+  have hf_int : ∀ k, Integrable (f k) P := fun k => (hint_m (k + 2) (by omega)).const_mul _
   have hInt_le : ∀ k, ∫ ω, f k ω ∂P ≤ (lam ^ 2 * M / 2) * (lam * Γ) ^ k := fun k => by
-    have hpow : k + 2 - 2 = k := Nat.add_sub_cancel k 2
-    have hle : P[fun ω => Y ω ^ (k + 2) | m] ≤ᵐ[P]
-        fun _ => (Nat.factorial (k + 2) : ℝ) * Γ ^ k * M / 2 := by
-      filter_upwards [hmom (k + 2) (by omega), hvM] with ω h1 h2
-      rw [hpow] at h1
-      have hc : 0 ≤ (Nat.factorial (k + 2) : ℝ) * Γ ^ k := by positivity
-      nlinarith
-    have hYk : ∫ ω, Y ω ^ (k + 2) ∂P ≤ (Nat.factorial (k + 2) : ℝ) * Γ ^ k * M / 2 :=
-      (integral_condExp hm).symm.trans_le
-        ((integral_mono_ae integrable_condExp (integrable_const _) hle).trans_eq (by simp))
-    rw [hf_eq k, integral_const_mul]
-    refine (mul_le_mul_of_nonneg_left hYk (by positivity)).trans_eq ?_
+    rw [integral_const_mul]
     have hfac : (Nat.factorial (k + 2) : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero _)
-    field_simp
-    rw [mul_pow, pow_add]
-    ring
-  refine ⟨hf_int, ?_⟩
+    refine (mul_le_mul_of_nonneg_left (hInt_bd (k + 2) (by omega)) (by positivity)).trans_eq ?_
+    rw [Nat.add_sub_cancel]; field_simp; rw [mul_pow, pow_add]; ring
   let r : ℕ → NNReal := fun k => (∫ ω, f k ω ∂P).toNNReal
   have hr_sum : Summable r := NNReal.summable_coe.mp <| by
     rw [show (fun k => (r k : ℝ)) = fun k => ∫ ω, f k ω ∂P from
       funext fun k => Real.coe_toNNReal _ (integral_nonneg (hf_nn k))]
     exact Summable.of_nonneg_of_le (fun k => integral_nonneg (hf_nn k)) hInt_le
       ((summable_geometric_of_lt_one (mul_nonneg hlam hΓ.le) hlamΓ).mul_left _)
-  rw [show (fun k => ∫⁻ ω, ‖f k ω‖ₑ ∂P) = fun k => (r k : ℝ≥0∞) from funext fun k => by
-    simp_rw [Real.eNorm_of_nonneg (hf_nn k _)]
-    exact (ofReal_integral_eq_lintegral_ofReal (hf_int k)
-      (Filter.Eventually.of_forall (hf_nn k))).symm]
-  exact ENNReal.tsum_coe_ne_top_iff_summable.mpr hr_sum
+  have hf_lint : ∑' k : ℕ, ∫⁻ ω, ‖f k ω‖ₑ ∂P ≠ ∞ := by
+    rw [show (fun k => ∫⁻ ω, ‖f k ω‖ₑ ∂P) = fun k => (r k : ℝ≥0∞) from funext fun k => by
+      simp_rw [Real.eNorm_of_nonneg (hf_nn k _)]
+      exact (ofReal_integral_eq_lintegral_ofReal (hf_int k)
+        (Filter.Eventually.of_forall (hf_nn k))).symm]
+    exact ENNReal.tsum_coe_ne_top_iff_summable.mpr hr_sum
+  have htsum_eq : (fun ω => ∑' k, f k ω) = fun ω => exp (lam * Y ω) - 1 - lam * Y ω :=
+    funext fun ω => by
+      have h1 : (fun k => f k ω) = fun k => (lam * Y ω) ^ (k + 2) / (Nat.factorial (k + 2) : ℝ) :=
+        funext fun k => by dsimp only [f]; rw [mul_pow]; ring
+      rw [h1, (exp_sub_one_sub_hasSum (lam * Y ω)).tsum_eq]
+  have hg_int : Integrable (fun ω => exp (lam * Y ω) - 1 - lam * Y ω) P := by
+    have hg_fin : ∫⁻ ω, ‖exp (lam * Y ω) - 1 - lam * Y ω‖ₑ ∂P < ⊤ := by
+      have hle : ∫⁻ ω, ‖exp (lam * Y ω) - 1 - lam * Y ω‖ₑ ∂P ≤ ∫⁻ ω, ∑' k, ‖f k ω‖ₑ ∂P :=
+        lintegral_mono fun ω => by rw [← congrFun htsum_eq ω]; exact eNorm_tsum_le_tsum_eNorm
+      rw [lintegral_tsum fun k => (hf_int k).aestronglyMeasurable.eNorm] at hle
+      exact hle.trans_lt (Ne.lt_top hf_lint)
+    exact ⟨(((Real.continuous_exp.comp (continuous_const.mul continuous_id)).sub
+      continuous_const).sub (continuous_const.mul continuous_id)).comp_aestronglyMeasurable
+      hY_int.aestronglyMeasurable, hg_fin⟩
+  have hcond := condExp_tsum (m := m) (fun k => (hf_int k).aestronglyMeasurable) hf_lint
+  rw [htsum_eq] at hcond
+  exact ⟨((hg_int.add (integrable_const 1)).add (hY_int.const_mul lam)).congr
+    (Filter.Eventually.of_forall fun ω => by simp only [Pi.add_apply]; ring), hcond⟩
 
 namespace PinelisInternal
 
-/-- Conditional Bernstein moment bound on `exp (λ Y) - 1 - λ Y`. -/
-lemma condExp_exp_sub_one_sub_le_of_moments {Ω : Type*} {m mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] (hm : m ≤ mΩ) {Y v : Ω → ℝ} (hY : ∀ ω, 0 ≤ Y ω)
+/-- Summed conditional Bernstein moment bound on `∑ j ∈ s, 𝔼[exp (λ Y j) - 1 - λ Y j | m j]`. -/
+lemma sum_condExp_exp_sub_one_sub_le_of_moments {ι Ω : Type*} {mΩ : MeasurableSpace Ω}
+    {P : Measure Ω} [IsProbabilityMeasure P] (s : Finset ι) (m : ι → MeasurableSpace Ω)
+    (hm : ∀ j ∈ s, m j ≤ mΩ) {Y : ι → Ω → ℝ} (hY : ∀ j ∈ s, ∀ ω, 0 ≤ Y j ω)
     {Γ M lam : ℝ} (hΓ : 0 < Γ) (hlam : 0 ≤ lam) (hlamΓ : lam * Γ < 1)
-    (hint_m : ∀ k : ℕ, 2 ≤ k → Integrable (fun ω => Y ω ^ k) P)
-    (hmom : ∀ k : ℕ, 2 ≤ k →
-      P[fun ω => Y ω ^ k | m] ≤ᵐ[P] fun ω => (Nat.factorial k : ℝ) * Γ ^ (k - 2) * v ω / 2)
-    (hvM : ∀ᵐ ω ∂P, v ω ≤ M) :
-    Integrable (fun ω => exp (lam * Y ω)) P ∧
-      P[fun ω => exp (lam * Y ω) - 1 - lam * Y ω | m] ≤ᵐ[P]
-        fun ω => (v ω / 2) * (lam ^ 2 / (1 - lam * Γ)) := by
-  let f : ℕ → Ω → ℝ := fun k ω => (lam * Y ω) ^ (k + 2) / (Nat.factorial (k + 2) : ℝ)
-  have hY_int := integrable_of_sq_integrable_of_nonneg hY (hint_m 2 le_rfl)
-  obtain ⟨hf_int, hf_lint⟩ := exp_sub_one_sub_series_summable hm hY hΓ hlam hlamΓ hint_m hmom hvM
-  have htsum_eq : (fun ω => ∑' k, f k ω) = fun ω => exp (lam * Y ω) - 1 - lam * Y ω :=
-    funext fun ω => (exp_sub_one_sub_hasSum (lam * Y ω)).tsum_eq
-  have hexp_int : Integrable (fun ω => exp (lam * Y ω)) P := by
-    let g : Ω → ℝ := fun ω => exp (lam * Y ω) - 1 - lam * Y ω
-    have hg_fin : ∫⁻ ω, ‖g ω‖ₑ ∂P < ⊤ := by
-      have hle : ∫⁻ ω, ‖g ω‖ₑ ∂P ≤ ∫⁻ ω, ∑' k, ‖f k ω‖ₑ ∂P := lintegral_mono fun ω => by
-        dsimp only [g]
-        rw [← congrFun htsum_eq ω]
-        exact eNorm_tsum_le_tsum_eNorm
-      rw [lintegral_tsum fun k => (hf_int k).aestronglyMeasurable.eNorm] at hle
-      exact hle.trans_lt (Ne.lt_top hf_lint)
-    have hg_int : Integrable g P :=
-      ⟨(((Real.continuous_exp.comp (continuous_const.mul continuous_id)).sub continuous_const).sub
-        (continuous_const.mul continuous_id)).comp_aestronglyMeasurable hY_int.aestronglyMeasurable,
-        hg_fin⟩
-    rw [show (fun ω => exp (lam * Y ω)) = fun ω => g ω + 1 + lam * Y ω from
-      funext fun ω => by dsimp only [g]; ring]
-    exact (hg_int.add (integrable_const 1)).add (hY_int.const_mul lam)
-  have hcond_tsum := condExp_tsum (m := m) (fun k => (hf_int k).aestronglyMeasurable) hf_lint
-  rw [htsum_eq] at hcond_tsum
-  have hae_k : ∀ᵐ ω ∂P, ∀ k : ℕ, 0 ≤ P[f k | m] ω ∧
-      P[f k | m] ω = (lam ^ (k + 2) / (Nat.factorial (k + 2) : ℝ)) *
-        P[fun ω => Y ω ^ (k + 2) | m] ω ∧
-      P[fun ω => Y ω ^ (k + 2) | m] ω ≤ (Nat.factorial (k + 2) : ℝ) * Γ ^ k * v ω / 2 :=
-    ae_all_iff.mpr fun k => by
-      have hf_nn : ∀ᵐ ω ∂P, 0 ≤ f k ω := Filter.Eventually.of_forall fun ω =>
-        div_nonneg (pow_nonneg (mul_nonneg hlam (hY ω)) _) (Nat.cast_nonneg _)
-      have hcs := condExp_smul (m₀ := mΩ) (μ := P)
-        (lam ^ (k + 2) / (Nat.factorial (k + 2) : ℝ)) (fun ω => Y ω ^ (k + 2)) m
-      rw [← show f k = (lam ^ (k + 2) / (Nat.factorial (k + 2) : ℝ)) • fun ω => Y ω ^ (k + 2) from
-        funext fun ω => by
-          dsimp only [f]
-          simp only [Pi.smul_apply, smul_eq_mul, mul_pow]
-          ring] at hcs
-      have hmk := hmom (k + 2) (by omega)
-      rw [show k + 2 - 2 = k from Nat.add_sub_cancel k 2] at hmk
-      filter_upwards [condExp_nonneg hf_nn, hcs, hmk] with ω h1 h2 h3
-      exact ⟨h1, h2, h3⟩
-  refine ⟨hexp_int, ?_⟩
-  filter_upwards [hcond_tsum, hae_k] with ω hts hk
-  rw [hts]
-  have hterm : ∀ k : ℕ, P[f k | m] ω ≤ (v ω / 2 * lam ^ 2) * (lam * Γ) ^ k := fun k => by
-    obtain ⟨_, h2, h3⟩ := hk k
+    (hint_m : ∀ k : ℕ, 2 ≤ k → ∀ j ∈ s, Integrable (fun ω => Y j ω ^ k) P)
+    (hmom : ∀ k : ℕ, 2 ≤ k → ∀ᵐ ω ∂P,
+      ∑ j ∈ s, P[fun ω' => Y j ω' ^ k | m j] ω ≤ (Nat.factorial k : ℝ) * Γ ^ (k - 2) * M / 2) :
+    (∀ j ∈ s, Integrable (fun ω => exp (lam * Y j ω)) P) ∧
+      ∀ᵐ ω ∂P, ∑ j ∈ s, P[fun ω' => exp (lam * Y j ω') - 1 - lam * Y j ω' | m j] ω ≤
+        (M / 2) * (lam ^ 2 / (1 - lam * Γ)) := by
+  let c : ℕ → ℝ := fun k => lam ^ (k + 2) / (Nat.factorial (k + 2) : ℝ)
+  let term : ℕ → ι → Ω → ℝ := fun k j ω => c k * Y j ω ^ (k + 2)
+  have hInt_bd : ∀ j ∈ s, ∀ k : ℕ, 2 ≤ k →
+      ∫ ω, Y j ω ^ k ∂P ≤ (Nat.factorial k : ℝ) * Γ ^ (k - 2) * M / 2 := fun j hj k hk => by
+    have hae_nn : ∀ᵐ ω ∂P, ∀ i ∈ s, 0 ≤ P[fun ω' => Y i ω' ^ k | m i] ω :=
+      (ae_ball_iff s.finite_toSet.countable).mpr fun i hi =>
+        condExp_nonneg (Filter.Eventually.of_forall fun ω => pow_nonneg (hY i hi ω) k)
+    have hle_j : P[fun ω => Y j ω ^ k | m j] ≤ᵐ[P]
+        fun _ => (Nat.factorial k : ℝ) * Γ ^ (k - 2) * M / 2 := by
+      filter_upwards [hae_nn, hmom k hk] with ω hnn hsum
+      exact (Finset.single_le_sum hnn hj).trans hsum
+    exact (integral_condExp (hm j hj)).symm.trans_le
+      ((integral_mono_ae integrable_condExp (integrable_const _) hle_j).trans_eq (by simp))
+  have hsingle := fun j hj => condExp_exp_sub_one_sub_eq_tsum (m j) (hY j hj) hΓ hlam hlamΓ
+    (fun k hk => hint_m k hk j hj) (hInt_bd j hj)
+  refine ⟨fun j hj => (hsingle j hj).1, ?_⟩
+  have hae_k : ∀ᵐ ω ∂P, ∀ k : ℕ,
+      (∀ j ∈ s, 0 ≤ P[term k j | m j] ω ∧
+        P[term k j | m j] ω = c k * P[fun ω' => Y j ω' ^ (k + 2) | m j] ω) ∧
+      ∑ j ∈ s, P[fun ω' => Y j ω' ^ (k + 2) | m j] ω ≤
+        (Nat.factorial (k + 2) : ℝ) * Γ ^ k * M / 2 := ae_all_iff.mpr fun k => by
+    refine ((ae_ball_iff s.finite_toSet.countable).mpr fun j hj => ?_).and
+      ((hmom (k + 2) (by omega)).mono fun ω h => by simpa [Nat.add_sub_cancel] using h)
+    exact (condExp_nonneg (m := m j) (μ := P) (Filter.Eventually.of_forall fun ω =>
+      mul_nonneg (div_nonneg (pow_nonneg hlam _) (Nat.cast_nonneg _))
+        (pow_nonneg (hY j hj ω) (k + 2)))).and
+      (condExp_smul (m₀ := mΩ) (μ := P) (c k) (fun ω => Y j ω ^ (k + 2)) (m j))
+  filter_upwards [(ae_ball_iff s.finite_toSet.countable).mpr fun j hj => (hsingle j hj).2, hae_k]
+    with ω hts hk
+  have hsum_k : ∀ k : ℕ, ∑ j ∈ s, P[term k j | m j] ω ≤ (M / 2 * lam ^ 2) * (lam * Γ) ^ k := by
+    intro k
     have hfac : (Nat.factorial (k + 2) : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero _)
-    calc P[f k | m] ω
-        = (lam ^ (k + 2) / (Nat.factorial (k + 2) : ℝ)) * P[fun ω => Y ω ^ (k + 2) | m] ω := h2
-      _ ≤ (lam ^ (k + 2) / (Nat.factorial (k + 2) : ℝ)) *
-          ((Nat.factorial (k + 2) : ℝ) * Γ ^ k * v ω / 2) :=
-          mul_le_mul_of_nonneg_left h3 (by positivity)
-      _ = (v ω / 2 * lam ^ 2) * (lam * Γ) ^ k := by
+    calc ∑ j ∈ s, P[term k j | m j] ω
+        = ∑ j ∈ s, c k * P[fun ω' => Y j ω' ^ (k + 2) | m j] ω :=
+          Finset.sum_congr rfl fun j hj => ((hk k).1 j hj).2
+      _ = c k * ∑ j ∈ s, P[fun ω' => Y j ω' ^ (k + 2) | m j] ω := (Finset.mul_sum _ _ _).symm
+      _ ≤ c k * ((Nat.factorial (k + 2) : ℝ) * Γ ^ k * M / 2) :=
+          mul_le_mul_of_nonneg_left (hk k).2 (div_nonneg (pow_nonneg hlam _) (Nat.cast_nonneg _))
+      _ = (M / 2 * lam ^ 2) * (lam * Γ) ^ k := by
+          dsimp only [c]
           field_simp
           rw [mul_pow, pow_add]
           ring
   have hgeo := (hasSum_geometric_of_lt_one (mul_nonneg hlam hΓ.le) hlamΓ).mul_left
-    (v ω / 2 * lam ^ 2)
-  have hsum_lhs : Summable fun k => P[f k | m] ω :=
-    Summable.of_nonneg_of_le (fun k => (hk k).1) hterm hgeo.summable
-  calc ∑' k, P[f k | m] ω
-      ≤ ∑' k, (v ω / 2 * lam ^ 2) * (lam * Γ) ^ k :=
-        hsum_lhs.tsum_le_tsum hterm hgeo.summable
-    _ = (v ω / 2) * (lam ^ 2 / (1 - lam * Γ)) := by
+    (M / 2 * lam ^ 2)
+  have hsumm_j : ∀ j ∈ s, Summable fun k : ℕ => P[term k j | m j] ω := fun j hj =>
+    Summable.of_nonneg_of_le (fun k => ((hk k).1 j hj).1)
+      (fun k => (Finset.single_le_sum (fun i hi => ((hk k).1 i hi).1) hj).trans (hsum_k k))
+      hgeo.summable
+  calc ∑ j ∈ s, P[fun ω' => exp (lam * Y j ω') - 1 - lam * Y j ω' | m j] ω
+      = ∑ j ∈ s, ∑' k : ℕ, P[term k j | m j] ω := Finset.sum_congr rfl fun j hj => hts j hj
+    _ = ∑' k : ℕ, ∑ j ∈ s, P[term k j | m j] ω := (Summable.tsum_finsetSum hsumm_j).symm
+    _ ≤ ∑' k : ℕ, (M / 2 * lam ^ 2) * (lam * Γ) ^ k :=
+        (Summable.of_nonneg_of_le (fun k => Finset.sum_nonneg fun j hj => ((hk k).1 j hj).1)
+          hsum_k hgeo.summable).tsum_le_tsum hsum_k hgeo.summable
+    _ = (M / 2) * (lam ^ 2 / (1 - lam * Γ)) := by
         rw [hgeo.tsum_eq]
         ring
 
 end PinelisInternal
 
-/-- **Pinelis (1994), Theorem 3.3 `(3.5)`** (p. 1685, corrected Bernstein denominator):
-for a martingale `M` with `M 0 = 0` a.s. in a `(2, D)`-smooth Banach space, if for every `m ≥ 2`
-and `j < n` the differences satisfy `𝔼[‖d_{j+1}‖^m | ℱ_j] ≤ (m!/2) Γ^{m-2} v_j` a.s. with
-`∑_{j < n} v_j ≤ b^2` a.s. (`Γ > 0`, `b > 0`, `B := D * b`), then
+/-- **Pinelis (1994), Theorem 3.3** (p. 1686, with corrected Bernstein denominator
+`B² + Γ r + B √(B² + 2 Γ r)`, [Pinelis1999], p. 2119): for a martingale `M` with `M 0 = 0` a.s.
+in a `(2, D)`-smooth Banach space, if for every `m ≥ 2` the conditional moments satisfy
+`∑_{j < n} 𝔼[‖d_{j+1}‖^m | ℱ_j] ≤ (m!/2) Γ^{m-2} b^2` a.s. (`Γ > 0`, `b > 0`, `B := D * b`), then
 `P(sup_{k ≤ n} ‖M_k‖ ≥ r) ≤ 2 exp (-r^2 / (B^2 + Γ r + B √(B^2 + 2 Γ r)))`.
 
-The published print text omits the `+ Γ r` term in `(3.5)`, writing `B² + B √(B² + 2 Γ r)` instead
-of `B² + Γ r + B √(B² + 2 Γ r)`, which comes from the exact minimization of `(3.2)` over
-`λ ∈ [0, 1 / Γ)`. -/
+The 1994 print text omits the `+ Γ r` term, writing `B² + B √(B² + 2 Γ r)` instead of
+`B² + Γ r + B √(B² + 2 Γ r)`, which arises from minimizing `(3.2)` over `λ ∈ [0, 1 / Γ)`. -/
 theorem IsTwoSmooth.measureReal_sup_norm_ge_le_bernstein {Ω E : Type*} {mΩ : MeasurableSpace Ω}
     {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
     [CompleteSpace E] {D : ℝ} (hD : IsTwoSmooth E D) {ℱ : Filtration ℕ mΩ} {M : ℕ → Ω → E}
-    (hM : Martingale M ℱ P) (hM0 : ∀ᵐ ω ∂P, M 0 ω = 0) (n : ℕ) {v : ℕ → Ω → ℝ}
+    (hM : Martingale M ℱ P) (hM0 : ∀ᵐ ω ∂P, M 0 ω = 0) (n : ℕ)
     {Γ b r : ℝ} (hΓ : 0 < Γ) (hb : 0 < b) (hr : 0 ≤ r)
     (hint_m : ∀ m : ℕ, 2 ≤ m → ∀ j < n, Integrable (fun ω => ‖M (j + 1) ω - M j ω‖ ^ m) P)
-    (hmom : ∀ m : ℕ, 2 ≤ m → ∀ j < n,
-      P[fun ω => ‖M (j + 1) ω - M j ω‖ ^ m | ℱ j] ≤ᵐ[P]
-        fun ω => (Nat.factorial m : ℝ) * Γ ^ (m - 2) * v j ω / 2)
-    (hv_sum : ∀ᵐ ω ∂P, ∑ j ∈ Finset.range n, v j ω ≤ b ^ 2) :
+    (hmom : ∀ m : ℕ, 2 ≤ m → ∀ᵐ ω ∂P,
+      ∑ j ∈ Finset.range n, P[fun ω' => ‖M (j + 1) ω' - M j ω'‖ ^ m | ℱ j] ω ≤
+        (Nat.factorial m : ℝ) * Γ ^ (m - 2) * b ^ 2 / 2) :
     let B := D * b
     P.real {ω | ∃ k ≤ n, r ≤ ‖M k ω‖} ≤
       2 * exp (-(r ^ 2 / (B ^ 2 + Γ * r + B * √(B ^ 2 + 2 * Γ * r)))) := by
   intro B
-  have hD_pos : 0 < D := hD.1
-  have hB_pos : 0 < B := mul_pos hD_pos hb
+  have hB_pos : 0 < B := mul_pos hD.1 hb
   obtain ⟨hlam_nn, hlamΓ, hopt⟩ := pinelis_bernstein_min_eq hB_pos hΓ hr
   set lam := (√(B ^ 2 + 2 * Γ * r) - B) / (Γ * √(B ^ 2 + 2 * Γ * r))
-  have hv_nn : ∀ j < n, ∀ᵐ ω ∂P, 0 ≤ v j ω := fun j hj => by
-    have h2 : P[fun ω => ‖M (j + 1) ω - M j ω‖ ^ 2 | ℱ j] ≤ᵐ[P] v j := by
-      filter_upwards [hmom 2 le_rfl j hj] with ω hω
-      simpa using hω
-    filter_upwards [condExp_nonneg (Filter.Eventually.of_forall fun ω =>
-      sq_nonneg ‖M (j + 1) ω - M j ω‖), h2] with ω h1 h2
-    exact h1.trans h2
-  have hae_v_nn : ∀ᵐ ω ∂P, ∀ j ∈ Finset.range n, 0 ≤ v j ω :=
-    (ae_ball_iff (Finset.finite_toSet _).countable).mpr fun j hj =>
-      hv_nn j (Finset.mem_range.mp hj)
-  have hstep : ∀ j < n, Integrable (fun ω => exp (lam * ‖M (j + 1) ω - M j ω‖)) P ∧
-      P[fun ω => exp (lam * ‖M (j + 1) ω - M j ω‖) - 1 - lam * ‖M (j + 1) ω - M j ω‖ | ℱ j] ≤ᵐ[P]
-        fun ω => (v j ω / 2) * (lam ^ 2 / (1 - lam * Γ)) := fun j hj => by
-    have hvM : ∀ᵐ ω ∂P, v j ω ≤ b ^ 2 := by
-      filter_upwards [hv_sum, hae_v_nn] with ω hs hnn
-      exact (Finset.single_le_sum (fun i hi => hnn i hi) (Finset.mem_range.mpr hj)).trans hs
-    exact condExp_exp_sub_one_sub_le_of_moments (ℱ.le j) (fun ω => norm_nonneg _) hΓ
-      hlam_nn hlamΓ (fun m hm => hint_m m hm j hj) (fun m hm => hmom m hm j hj) hvM
+  obtain ⟨hexp', hsum_cond⟩ := sum_condExp_exp_sub_one_sub_le_of_moments (Finset.range n)
+    (fun j => ℱ j) (fun j _ => ℱ.le j) (fun _ _ _ => norm_nonneg _) hΓ hlam_nn hlamΓ
+    (fun m hm j hj => hint_m m hm j (Finset.mem_range.mp hj)) hmom
   have hexp : ∀ j < n, Integrable (fun ω => exp (lam * ‖M (j + 1) ω - M j ω‖)) P :=
-    fun j hj => (hstep j hj).1
-  have hae_cond : ∀ᵐ ω ∂P, ∀ j ∈ Finset.range n,
-      P[fun ω' => exp (lam * ‖M (j + 1) ω' - M j ω'‖) - 1 -
-          lam * ‖M (j + 1) ω' - M j ω'‖ | ℱ j] ω ≤
-        (v j ω / 2) * (lam ^ 2 / (1 - lam * Γ)) :=
-    (ae_ball_iff (Finset.finite_toSet _).countable).mpr fun j hj =>
-      (hstep j (Finset.mem_range.mp hj)).2
+    fun j hj => hexp' j (Finset.mem_range.mpr hj)
   have hC : ∀ᵐ ω ∂P, ∑ j ∈ Finset.range n, D ^ 2 * P[fun ω' =>
       exp (lam * ‖M (j + 1) ω' - M j ω'‖) - 1 - lam * ‖M (j + 1) ω' - M j ω'‖ | ℱ j] ω ≤
-      B ^ 2 * lam ^ 2 / (2 * (1 - lam * Γ)) := by
-    filter_upwards [hae_cond, hv_sum] with ω hc hs
-    calc ∑ j ∈ Finset.range n, D ^ 2 * P[fun ω' =>
-          exp (lam * ‖M (j + 1) ω' - M j ω'‖) - 1 - lam * ‖M (j + 1) ω' - M j ω'‖ | ℱ j] ω
-        ≤ ∑ j ∈ Finset.range n, D ^ 2 * ((v j ω / 2) * (lam ^ 2 / (1 - lam * Γ))) :=
-          Finset.sum_le_sum fun j hj => mul_le_mul_of_nonneg_left (hc j hj) (sq_nonneg D)
-      _ = (D ^ 2 * lam ^ 2 / (2 * (1 - lam * Γ))) * ∑ j ∈ Finset.range n, v j ω := by
-          have hden : 1 - lam * Γ ≠ 0 := (sub_pos.mpr hlamΓ).ne'
-          rw [Finset.mul_sum]
-          exact Finset.sum_congr rfl fun j _ => by field_simp
-      _ ≤ (D ^ 2 * lam ^ 2 / (2 * (1 - lam * Γ))) * b ^ 2 := by
-          have hfac : 0 ≤ D ^ 2 * lam ^ 2 / (2 * (1 - lam * Γ)) := by
-            have : 0 < 1 - lam * Γ := sub_pos.mpr hlamΓ
-            positivity
-          exact mul_le_mul_of_nonneg_left hs hfac
-      _ = B ^ 2 * lam ^ 2 / (2 * (1 - lam * Γ)) := by dsimp only [B]; ring
+      B ^ 2 * lam ^ 2 / (2 * (1 - lam * Γ)) :=
+    hsum_cond.mono fun ω hω => by
+      rw [← Finset.mul_sum]
+      calc D ^ 2 * ∑ j ∈ Finset.range n, P[fun ω' => exp (lam * ‖M (j + 1) ω' - M j ω'‖) - 1 -
+            lam * ‖M (j + 1) ω' - M j ω'‖ | ℱ j] ω
+          ≤ D ^ 2 * (b ^ 2 / 2 * (lam ^ 2 / (1 - lam * Γ))) :=
+            mul_le_mul_of_nonneg_left hω (sq_nonneg D)
+        _ = B ^ 2 * lam ^ 2 / (2 * (1 - lam * Γ)) := by dsimp only [B]; field_simp
   have htail := hD.measureReal_sup_norm_ge_le_exp hM hM0 n hlam_nn hr hexp hC
-  simpa only [← hopt] using htail
+  rw [hopt] at htail
+  exact htail
 
-/-- **Pinelis (1994), Theorem 3.4 `(3.7)`** (p. 1686, Bennett inequality):
+/-- **Pinelis (1994), Theorem 3.4 `(3.4)`** (p. 1686, Bennett inequality):
 for a martingale `M` with `M 0 = 0` a.s. in a `(2, D)`-smooth Banach space, if `‖d_{j+1}‖ ≤ a` a.s.
 for `j < n` and `∑_{j < n} 𝔼[‖d_{j+1}‖² | ℱ_j] ≤ b²` a.s. (`a > 0`, `b > 0`, `B := D * b`), then
 `P(sup_{k ≤ n} ‖M_k‖ ≥ r) ≤ 2 exp (r / a - (r / a + B² / a²) log (1 + r a / B²))`. -/
@@ -954,9 +803,11 @@ theorem IsTwoSmooth.measureReal_sup_norm_ge_le_bennett {Ω E : Type*} {mΩ : Mea
       _ ≤ (D ^ 2 * c) * b ^ 2 := mul_le_mul_of_nonneg_left hs (mul_nonneg (sq_nonneg D) hc0)
       _ = (exp (lam * a) - 1 - lam * a) * (B ^ 2 / a ^ 2) := by dsimp only [c, B]; ring
   have htail := hD.measureReal_sup_norm_ge_le_exp hM hM0 n hlam_nn hr hexp hC
-  simpa only [← hopt] using htail
+  rw [hopt] at htail
+  exact htail
 
-/-- **Pinelis (1994), Theorem 3.4 `(3.8)`** (p. 1686, power-form Bennett inequality for `r > 0`). -/
+/-- **Pinelis (1994), Theorem 3.4 `(3.5)`** (pp. 1686–1687, power-form Bennett inequality for
+`r > 0`). -/
 theorem IsTwoSmooth.measureReal_sup_norm_ge_le_bennett_pow {Ω E : Type*} {mΩ : MeasurableSpace Ω}
     {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
     [CompleteSpace E] {D : ℝ} (hD : IsTwoSmooth E D) {ℱ : Filtration ℕ mΩ} {M : ℕ → Ω → E}
@@ -973,35 +824,7 @@ theorem IsTwoSmooth.measureReal_sup_norm_ge_le_bennett_pow {Ω E : Type*} {mΩ :
   exact (hD.measureReal_sup_norm_ge_le_bennett hM hM0 n ha hb hr.le hda hsum).trans
     (mul_le_mul_of_nonneg_left (pinelis_bennett_le_pow ha hB_pos hr) zero_le_two)
 
-private lemma measureReal_sup_norm_ge_le_zero_diffs {Ω E : Type*} {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E]
-    (M : ℕ → Ω → E) (hM0 : ∀ᵐ ω ∂P, M 0 ω = 0) (n : ℕ) {r : ℝ} (hr : 0 ≤ r)
-    (hdiff : ∀ j < n, ∀ᵐ ω ∂P, ‖M (j + 1) ω - M j ω‖ ≤ 0) :
-    P.real {ω | ∃ k ≤ n, r ≤ ‖M k ω‖} ≤ 2 * exp 0 := by
-  rcases eq_or_lt_of_le hr with rfl | hr_pos
-  · rw [Real.exp_zero, mul_one]
-    exact (measureReal_le_one).trans (by norm_num)
-  have hk_zero : ∀ k ≤ n, ∀ᵐ ω ∂P, M k ω = 0 := fun k hk => by
-    induction k with
-    | zero => exact hM0
-    | succ k ih =>
-      filter_upwards [ih (Nat.le_of_succ_le hk), hdiff k hk] with ω h1 h2
-      have hsub : M (k + 1) ω - M k ω = 0 := norm_le_zero_iff.mp h2
-      rwa [h1, sub_zero] at hsub
-  have hall : ∀ᵐ ω ∂P, ∀ k ∈ Finset.range (n + 1), M k ω = 0 :=
-    (ae_ball_iff (Finset.finite_toSet _).countable).mpr fun k hk =>
-      hk_zero k (Nat.lt_succ_iff.mp (Finset.mem_range.mp hk))
-  have hsub : {ω | ∃ k ≤ n, r ≤ ‖M k ω‖} ⊆ {ω | ¬ ∀ k ∈ Finset.range (n + 1), M k ω = 0} := by
-    rintro ω ⟨k, hk, hkr⟩ h0
-    have := h0 k (Finset.mem_range.mpr (Nat.lt_succ_of_le hk))
-    rw [this, norm_zero] at hkr
-    linarith
-  have hzero : P {ω | ∃ k ≤ n, r ≤ ‖M k ω‖} = 0 :=
-    measure_mono_null hsub (ae_iff.mp hall)
-  rw [measureReal_def, hzero, ENNReal.toReal_zero]
-  positivity
-
-/-- **Pinelis (1994), Theorem 3.5 `(3.9)`** (p. 1687, martingale Hoeffding / Azuma inequality):
+/-- **Pinelis (1994), Theorem 3.5** (p. 1687, martingale Hoeffding / Azuma inequality):
 for a martingale `M` with `M 0 = 0` a.s. in a `(2, D)`-smooth Banach space, if `‖d_{j+1}‖ ≤ c_j`
 a.s. for each `j < n` and `0 ≤ r`, then
 `P(sup_{k ≤ n} ‖M_k‖ ≥ r) ≤ 2 exp (-r² / (2 D² ∑_{j < n} c_j²))`. -/
@@ -1015,14 +838,7 @@ theorem IsTwoSmooth.measureReal_sup_norm_ge_le_hoeffding {Ω E : Type*} {mΩ : M
   set S := ∑ j ∈ Finset.range n, c j ^ 2
   have hS0 : 0 ≤ S := Finset.sum_nonneg fun _ _ => sq_nonneg _
   rcases eq_or_lt_of_le hS0 with hS_eq | hS_pos
-  · have hc_zero : ∀ j < n, c j = 0 := fun j hj => by
-      have hsq : c j ^ 2 = 0 :=
-        (Finset.sum_eq_zero_iff_of_nonneg fun i _ => sq_nonneg (c i)).mp hS_eq.symm j
-          (Finset.mem_range.mpr hj)
-      exact sq_eq_zero_iff.mp hsq
-    have hdiff : ∀ j < n, ∀ᵐ ω ∂P, ‖M (j + 1) ω - M j ω‖ ≤ 0 := fun j hj => by
-      simpa [hc_zero j hj] using hdc j hj
-    simpa [← hS_eq] using measureReal_sup_norm_ge_le_zero_diffs M hM0 n hr hdiff
+  · simpa [← hS_eq] using measureReal_le_one.trans (by norm_num : (1 : ℝ) ≤ 2 * exp 0)
   have hD_pos : 0 < D := hD.1
   set lam := r / (D ^ 2 * S)
   have hlam : 0 ≤ lam := div_nonneg hr (mul_nonneg (sq_nonneg D) hS0)
@@ -1052,10 +868,9 @@ theorem IsTwoSmooth.measureReal_sup_norm_ge_le_hoeffding {Ω E : Type*} {mΩ : M
       Integrable (fun ω => cosh (lam * ‖x ω‖)) P →
       Integrable (fun ω =>
         cosh (lam * ‖x ω‖) * exp (lam * ‖s.indicator (fun ω' => M (j + 1) ω' - M j ω') ω‖)) P →
-      (∀ ω ∈ s, ‖x ω‖ ≤ r) →
       P[fun ω => cosh (lam * ‖x ω + s.indicator (fun ω' => M (j + 1) ω' - M j ω') ω‖) | ℱ j] ≤ᵐ[P]
         fun ω => (1 + e j ω) * cosh (lam * ‖x ω‖) := by
-    intro j hj x s hx hs hcx _ _
+    intro j hj x s hx hs hcx _
     let d := fun ω => M (j + 1) ω - M j ω
     have hind_int : Integrable (s.indicator d) P :=
       ((hM.integrable (j + 1)).sub (hM.integrable j)).indicator (ℱ.le j s hs)
@@ -1072,32 +887,164 @@ theorem IsTwoSmooth.measureReal_sup_norm_ge_le_hoeffding {Ω E : Type*} {mΩ : M
     ring
   rwa [mul_assoc, ← Real.exp_add, hexp_eq] at htail
 
-/-- For `2 ≤ q`, an `L^q(μ)`-valued martingale `M` satisfies the Pinelis variance bound
-`𝔼‖M n‖² ≤ 𝔼‖M 0‖² + (q - 1) ∑_{k < n} 𝔼‖M (k + 1) - M k‖²`
-([Pinelis1994], Proposition 2.1 & 2.5). -/
-theorem lp_martingale_integral_norm_sq_le {Ω α : Type*} [MeasurableSpace α] (μ : Measure α)
-    {q : ℝ} (hq : 2 ≤ q) [Fact (1 ≤ ENNReal.ofReal q)] {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsFiniteMeasure P] {ℱ : Filtration ℕ mΩ}
-    {M : ℕ → Ω → Lp ℝ (ENNReal.ofReal q) μ} (hM : Martingale M ℱ P) (n : ℕ)
-    (hL2 : ∀ k ≤ n, Integrable (fun ω => ‖M k ω‖ ^ 2) P) :
-    ∫ ω, ‖M n ω‖ ^ 2 ∂P ≤
-      ∫ ω, ‖M 0 ω‖ ^ 2 ∂P + (q - 1) * ∑ k ∈ Finset.range n, ∫ ω, ‖M (k + 1) ω - M k ω‖ ^ 2 ∂P := by
-  have h := (isTwoSmooth_lp μ hq).integral_norm_sq_le hM n hL2
-  rwa [Real.sq_sqrt (by linarith : 0 ≤ q - 1)] at h
+/-! ### Counterexample to the omitted `+ Γ r` term in printed Theorem 3.3 -/
 
-/-- **Pinelis (1994), Theorem 3.5 for `L^q(μ)` (`2 ≤ q`) martingales**:
-if `‖M (j + 1) - M j‖ ≤ c_j` a.s. and `M 0 = 0` a.s., then
-`P(sup_{k ≤ n} ‖M_k‖ ≥ r) ≤ 2 exp (-r² / (2 (q - 1) ∑_{j < n} c_j²))`. -/
-theorem lp_martingale_measureReal_sup_norm_ge_le_hoeffding {Ω α : Type*} [MeasurableSpace α]
-    (μ : Measure α) {q : ℝ} (hq : 2 ≤ q) [Fact (1 ≤ ENNReal.ofReal q)] {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] {ℱ : Filtration ℕ mΩ}
-    {M : ℕ → Ω → Lp ℝ (ENNReal.ofReal q) μ} (hM : Martingale M ℱ P) (hM0 : ∀ᵐ ω ∂P, M 0 ω = 0)
-    (n : ℕ) {c : ℕ → ℝ} {r : ℝ} (hr : 0 ≤ r)
-    (hdc : ∀ j < n, ∀ᵐ ω ∂P, ‖M (j + 1) ω - M j ω‖ ≤ c j) :
-    P.real {ω | ∃ k ≤ n, r ≤ ‖M k ω‖} ≤
-      2 * exp (-(r ^ 2 / (2 * (q - 1) * ∑ j ∈ Finset.range n, c j ^ 2))) := by
-  have h := (isTwoSmooth_lp μ hq).measureReal_sup_norm_ge_le_hoeffding hM hM0 n hr hdc
-  rwa [Real.sq_sqrt (by linarith : 0 ≤ q - 1)] at h
+private noncomputable def discrete3Measure (w : Fin 3 → ℝ) : Measure (Fin 3) :=
+  Measure.sum fun i : Fin 3 => ENNReal.ofReal (w i) • Measure.dirac i
 
+private lemma discrete3Measure_isProbability (w : Fin 3 → ℝ) (hw0 : ∀ i, 0 ≤ w i)
+    (hw1 : ∑ i : Fin 3, w i = 1) :
+    IsProbabilityMeasure (discrete3Measure w) := by
+  refine ⟨?_⟩
+  simp only [discrete3Measure, Measure.sum_apply _ MeasurableSet.univ, FunLike.coe_smul,
+    Pi.smul_apply, smul_eq_mul, Measure.dirac_apply_of_mem (Set.mem_univ _), mul_one,
+    tsum_fintype]
+  rw [← ENNReal.ofReal_sum_of_nonneg (fun i _ => hw0 i), hw1, ENNReal.ofReal_one]
+
+private lemma discrete3Measure_real_singleton (w : Fin 3 → ℝ) (hw0 : ∀ i, 0 ≤ w i) (i : Fin 3) :
+    (discrete3Measure w).real {i} = w i := by
+  rw [measureReal_def, discrete3Measure, Measure.sum_apply _ (measurableSet_singleton i),
+    tsum_fintype]
+  have hsum : ∑ j : Fin 3, (ENNReal.ofReal (w j) • Measure.dirac j) {i} = ENNReal.ofReal (w i) := by
+    rw [Finset.sum_eq_single i]
+    · simp
+    · intro j _ hj; simp [hj]
+    · intro hi; exact absurd (Finset.mem_univ i) hi
+  rw [hsum, ENNReal.toReal_ofReal (hw0 i)]
+
+private def discrete3Filtration : Filtration ℕ (inferInstance : MeasurableSpace (Fin 3)) where
+  seq k := if k = 0 then ⊥ else ⊤
+  mono' i j hij := by
+    dsimp only
+    split_ifs <;> [exact le_rfl; exact bot_le; omega; exact le_rfl]
+  le' _ := by split_ifs <;> [exact bot_le; exact le_top]
+
+private lemma discrete3Measure_martingale (w X : Fin 3 → ℝ) (hw0 : ∀ i, 0 ≤ w i)
+    (hw1 : ∑ i : Fin 3, w i = 1) (hEX : ∑ i : Fin 3, w i * X i = 0) :
+    Martingale (fun k ω => if k = 0 then (0 : ℝ) else X ω)
+      discrete3Filtration (discrete3Measure w) := by
+  let P := discrete3Measure w
+  have : IsProbabilityMeasure P := discrete3Measure_isProbability w hw0 hw1
+  let M : ℕ → Fin 3 → ℝ := fun k ω => if k = 0 then 0 else X ω
+  have hadapt : StronglyAdapted discrete3Filtration M := fun k => by
+    rcases k with _ | k
+    · simpa [M] using stronglyMeasurable_const
+    · change StronglyMeasurable[if k + 1 = 0 then ⊥ else ⊤]
+        (fun ω => if k + 1 = 0 then 0 else X ω)
+      simp only [Nat.succ_ne_zero, ↓reduceIte]
+      exact Measurable.stronglyMeasurable (fun _ _ => trivial)
+  refine ⟨hadapt, fun {i j} hij => ?_⟩
+  rcases eq_or_ne i 0 with rfl | hi
+  · rcases eq_or_ne j 0 with rfl | hj
+    · exact Filter.EventuallyEq.of_eq
+        (condExp_of_stronglyMeasurable (discrete3Filtration.le 0) (hadapt 0)
+          (Integrable.of_finite (μ := P)))
+    · have hMj : (fun ω => if j = 0 then (0 : ℝ) else X ω) = X := funext fun ω => by simp [hj]
+      have hM0 : (fun ω => if (0 : ℕ) = 0 then (0 : ℝ) else X ω) = 0 := funext fun _ => by simp
+      have hint : ∫ ω, X ω ∂P = 0 := by
+        rw [integral_fintype (Integrable.of_finite (μ := P))]
+        simp only [smul_eq_mul, P, discrete3Measure_real_singleton w hw0, hEX]
+      change P[fun ω => if j = 0 then (0 : ℝ) else X ω | discrete3Filtration 0] =ᵐ[P]
+        fun ω => if (0 : ℕ) = 0 then (0 : ℝ) else X ω
+      rw [hMj, hM0]
+      simp only [discrete3Filtration, ↓reduceIte, condExp_bot, hint]
+      exact Filter.Eventually.of_forall fun _ => rfl
+  · have hj : j ≠ 0 := by omega
+    have heq : (fun ω => if j = 0 then (0 : ℝ) else X ω) = M i :=
+      funext fun ω => by simp [M, hi, hj]
+    rw [heq]
+    exact Filter.EventuallyEq.of_eq
+      (condExp_of_stronglyMeasurable (discrete3Filtration.le i) (hadapt i)
+        (Integrable.of_finite (μ := P)))
+
+private lemma counterexample_pow_le_fact (m : ℕ) (hm : 2 ≤ m) :
+    (10 : ℝ) ^ m ≤ 3000 * (Nat.factorial m : ℝ) := by
+  rcases lt_or_ge m 10 with hm10 | hm10
+  · interval_cases m <;> norm_num [Nat.factorial]
+  · induction m, hm10 using Nat.le_induction with
+    | base => norm_num [Nat.factorial]
+    | succ k hk ih =>
+      have hk' : (10 : ℝ) ≤ k := by simpa using (Nat.cast_le (α := ℝ)).mpr hk
+      rw [pow_succ', Nat.factorial_succ, Nat.cast_mul, Nat.cast_add, Nat.cast_one]
+      nlinarith [ih (by omega), show (0 : ℝ) ≤ (Nat.factorial k : ℝ) by positivity]
+
+private lemma discrete3_bernstein_counterexample_prob_lt :
+    2 * exp (-((10 : ℝ) ^ 2 / (2 + √2 * √(2 + 2 * 1 * 10)))) < (1 / 3000 : ℝ) := by
+  have h22 : (2 + 2 * 1 * 10 : ℝ) = 22 := by norm_num
+  have hsq : √2 * √(2 + 2 * 1 * 10) < 7 := by
+    rw [h22]
+    have hs1 : √2 ^ 2 = 2 := Real.sq_sqrt (by norm_num)
+    have hs2 : √22 ^ 2 = 22 := Real.sq_sqrt (by norm_num)
+    nlinarith [Real.sqrt_nonneg 2, Real.sqrt_nonneg 22,
+      show (√2 * √22) ^ 2 = 44 by linear_combination 22 * hs1 + √2 ^ 2 * hs2]
+  have hden_pos : 0 < 2 + √2 * √(2 + 2 * 1 * 10) := by positivity
+  have hexp11 : 11 < (10 : ℝ) ^ 2 / (2 + √2 * √(2 + 2 * 1 * 10)) := by
+    rw [lt_div_iff₀ hden_pos]; linarith
+  have he52 : (5 / 2 : ℝ) ≤ exp 1 := by
+    have hs := Real.sum_le_exp_of_nonneg (zero_le_one : (0 : ℝ) ≤ 1) 3
+    norm_num [Finset.sum_range_succ, Nat.factorial] at hs; exact hs
+  have he11 : (6000 : ℝ) < exp 11 := by
+    have hp := pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 5 / 2) he52 11
+    rw [← Real.exp_natCast_mul, Nat.cast_ofNat, mul_one] at hp
+    linarith [show (6000 : ℝ) < (5 / 2 : ℝ) ^ 11 by norm_num]
+  have hlt_exp : (6000 : ℝ) < exp ((10 : ℝ) ^ 2 / (2 + √2 * √(2 + 2 * 1 * 10))) :=
+    he11.trans (Real.exp_lt_exp.mpr hexp11)
+  rw [Real.exp_neg, ← div_eq_mul_inv, div_lt_div_iff₀ (exp_pos _) (by norm_num)]
+  linarith
+
+private example :
+    ∃ (P : Measure (Fin 3)) (_ : IsProbabilityMeasure P)
+      (ℱ : Filtration ℕ (inferInstance : MeasurableSpace (Fin 3)))
+      (M : ℕ → Fin 3 → ℝ),
+      Martingale M ℱ P ∧ (∀ᵐ ω ∂P, M 0 ω = 0) ∧
+      (∀ m : ℕ, 2 ≤ m → ∀ᵐ ω ∂P,
+        ∑ j ∈ Finset.range 1, P[fun ω' => ‖M (j + 1) ω' - M j ω'‖ ^ m | ℱ j] ω ≤
+          (Nat.factorial m : ℝ) * (1 : ℝ) ^ (m - 2) * (√2) ^ 2 / 2) ∧
+      P.real {ω | ∃ k ≤ 1, (10 : ℝ) ≤ ‖M k ω‖} = 1 / 3000 ∧
+      2 * exp (-((10 : ℝ) ^ 2 / (2 + √2 * √(2 + 2 * 1 * 10)))) <
+        P.real {ω | ∃ k ≤ 1, (10 : ℝ) ≤ ‖M k ω‖} := by
+  let w : Fin 3 → ℝ := ![1 / 6000, 1 - 1 / 3000, 1 / 6000]
+  let X : Fin 3 → ℝ := ![(-10 : ℝ), 0, 10]
+  have hw0 : ∀ i, 0 ≤ w i := fun i => by fin_cases i <;> norm_num [w]
+  have hw1 : ∑ i : Fin 3, w i = 1 := by simp [w, Fin.sum_univ_three]; norm_num
+  have hEX : ∑ i : Fin 3, w i * X i = 0 := by simp [w, X, Fin.sum_univ_three]
+  let P := discrete3Measure w
+  have : IsProbabilityMeasure P := discrete3Measure_isProbability w hw0 hw1
+  let M : ℕ → Fin 3 → ℝ := fun k ω => if k = 0 then 0 else X ω
+  have hM : Martingale M discrete3Filtration P := discrete3Measure_martingale w X hw0 hw1 hEX
+  have hmom : ∀ m : ℕ, 2 ≤ m → ∀ᵐ ω ∂P,
+      ∑ j ∈ Finset.range 1, P[fun ω' => ‖M (j + 1) ω' - M j ω'‖ ^ m | discrete3Filtration j] ω ≤
+        (Nat.factorial m : ℝ) * (1 : ℝ) ^ (m - 2) * (√2) ^ 2 / 2 := fun m hm => by
+    have hpow := counterexample_pow_le_fact m hm
+    have hint : ∫ ω, ‖M 1 ω - M 0 ω‖ ^ m ∂P = (10 : ℝ) ^ m / 3000 := by
+      rw [integral_fintype Integrable.of_finite, Fin.sum_univ_three]
+      have hp0 : P.real {0} = 1 / 6000 := discrete3Measure_real_singleton w hw0 0
+      have hp1 : P.real {1} = 1 - 1 / 3000 := discrete3Measure_real_singleton w hw0 1
+      have hp2 : P.real {2} = 1 / 6000 := discrete3Measure_real_singleton w hw0 2
+      have hv0 : X 0 = -10 := rfl
+      have hv1 : X 1 = 0 := rfl
+      have hv2 : X 2 = 10 := rfl
+      dsimp only [M]
+      simp only [smul_eq_mul, Nat.one_ne_zero, ↓reduceIte, sub_zero, Real.norm_eq_abs, hp0, hp1,
+        hp2, hv0, hv1, hv2, abs_neg, abs_zero]
+      rw [abs_of_pos (by norm_num : (0 : ℝ) < 10), zero_pow (by omega)]
+      ring
+    simp only [Finset.range_one, Finset.sum_singleton, discrete3Filtration, ↓reduceIte, condExp_bot,
+      hint, one_pow, mul_one, Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2)]
+    exact Filter.Eventually.of_forall fun _ => by linarith
+  have hprob : P.real {ω | ∃ k ≤ 1, (10 : ℝ) ≤ ‖M k ω‖} = 1 / 3000 := by
+    have hset : {ω | ∃ k ≤ 1, (10 : ℝ) ≤ ‖M k ω‖} = ({0} : Set (Fin 3)) ∪ {2} := by
+      ext ω; fin_cases ω <;> simp only [Set.mem_ofPred_eq, Set.mem_union, Set.mem_singleton_iff]
+      · refine iff_of_true ⟨1, le_rfl, by simp [M, X]⟩ (Or.inl rfl)
+      · refine iff_of_false ?_ (by simp)
+        rintro ⟨k, hk, h⟩; interval_cases k <;> simp [M, X] at h <;> norm_num at h
+      · refine iff_of_true ⟨1, le_rfl, by simp [M, X]⟩ (Or.inr rfl)
+    rw [hset, measureReal_union (by simp) (measurableSet_singleton 2),
+      discrete3Measure_real_singleton w hw0 0, discrete3Measure_real_singleton w hw0 2]
+    norm_num [w]
+  refine ⟨P, inferInstance, discrete3Filtration, M, hM,
+    Filter.Eventually.of_forall fun _ => rfl, hmom, hprob, ?_⟩
+  rw [hprob]
+  exact discrete3_bernstein_counterexample_prob_lt
 
 end Cslib.ForMathlib.Probability

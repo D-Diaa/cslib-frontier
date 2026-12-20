@@ -18,10 +18,10 @@ register_result "pinelis-two-smoothness" where
   topic := "probability"
   sources := [
     { paper := Pinelis1994,
-      theorem := "Proposition 2.1, Proposition 2.5, and Theorem 3.1 / 3.5 step lemmas",
-      locator := "Ann. Probab. 22(4) (1994): Section 2 (2.1), Proposition 2.1, and (2.3) \
-        pp. 1680–1681; Proposition 2.5 p. 1683; Section 3 & 5 one-step cosh bounds pp. 1685, \
-        1687, 1692–1694" }
+      theorem := "Proposition 2.1, Proposition 2.5, and Theorem 3.2 / 3.5 step lemmas",
+      locator := "Ann. Probab. 22(4) (1994): Section 2 pp. 1680–1683 (definition (2.1) and \
+        Proposition 2.1 pp. 1680–1681, Proposition 2.5 pp. 1682–1683); Section 3 & 5 one-step \
+        cosh bounds pp. 1684–1687, 1690–1691" }
   ]
   theorems := [
     Cslib.ForMathlib.Probability.isTwoSmooth_of_innerProductSpace,
@@ -34,17 +34,22 @@ register_result "pinelis-two-smoothness" where
   review := .recorded
   scope := "Defines (2, D)-uniform smoothness via (2.1) (IsTwoSmooth), proves Hilbert spaces \
     are (2, 1)-smooth and L^q spaces (2 ≤ q) are (2, √(q - 1))-smooth via PinelisTwoSmooth, \
-    constructs the D²-Lipschitz Fréchet derivative of x ↦ ‖x‖² / 2, and proves Proposition 2.5 \
-    (L² martingale bound) and the one-step conditional cosh inequalities."
+    constructs the D²-Lipschitz Fréchet derivative of x ↦ ‖x‖² / 2, and proves finite-horizon \
+    Proposition 2.5 (L² martingale bound) and the one-step conditional cosh inequalities."
 
 register_result "pinelis-martingale-bounds" where
   title := "2-smooth Banach-space martingale exponential, Bernstein, Bennett, and Hoeffding bounds"
   topic := "probability"
   sources := [
     { paper := Pinelis1994,
-      theorem := "Theorems 3.1, 3.3, 3.4, and 3.5",
-      locator := "Ann. Probab. 22(4) (1994): Section 3 pp. 1684–1686 (with variational \
-        Bernstein denominator B² + Γ r + B √(B² + 2 Γ r) in Theorem 3.3)" }
+      theorem := "Theorems 3.2, 3.3, 3.4, and 3.5",
+      locator := "Ann. Probab. 22(4) (1994): Section 3 pp. 1684–1687 (Theorem 3.2 (3.1)–(3.3) \
+        pp. 1684–1685; Theorem 3.3 p. 1686; Theorem 3.4 (3.4)–(3.5) pp. 1686–1687; \
+        Theorem 3.5 p. 1687)" },
+    { paper := Pinelis1999,
+      theorem := "Correction to Theorem 3.3 Bernstein denominator",
+      locator := "Ann. Probab. 27(4) (1999), p. 2119 (variational denominator \
+        B² + Γ r + B √(B² + 2 Γ r))" }
   ]
   theorems := [
     Cslib.ForMathlib.Probability.IsTwoSmooth.measureReal_sup_norm_ge_le_exp_prod,
@@ -52,34 +57,47 @@ register_result "pinelis-martingale-bounds" where
     Cslib.ForMathlib.Probability.IsTwoSmooth.measureReal_sup_norm_ge_le_bernstein,
     Cslib.ForMathlib.Probability.IsTwoSmooth.measureReal_sup_norm_ge_le_bennett,
     Cslib.ForMathlib.Probability.IsTwoSmooth.measureReal_sup_norm_ge_le_bennett_pow,
-    Cslib.ForMathlib.Probability.IsTwoSmooth.measureReal_sup_norm_ge_le_hoeffding,
-    Cslib.ForMathlib.Probability.lp_martingale_integral_norm_sq_le,
-    Cslib.ForMathlib.Probability.lp_martingale_measureReal_sup_norm_ge_le_hoeffding
+    Cslib.ForMathlib.Probability.IsTwoSmooth.measureReal_sup_norm_ge_le_hoeffding
   ]
   review := .recorded
-  scope := "Maximal martingale tail inequalities for (2, D)-smooth Banach spaces (Theorems 3.1, \
-    3.3–3.5) and L^q (2 ≤ q) specializations, using the variational Bernstein denominator \
-    B² + Γ r + B √(B² + 2 Γ r) rather than the misprinted B² + B √(B² + 2 Γ r)."
+  scope := "Finite-horizon maximal martingale tail inequalities (sup_{k ≤ n}, generalizing \
+    infinite-horizon f^* by bounding each finite truncation) for (2, D)-smooth Banach spaces \
+    (Theorems 3.2 (3.1)–(3.3), 3.3, 3.4 (3.4)–(3.5), and 3.5). Theorem 3.3 uses summed \
+    conditional-moment hypotheses and proves the corrected variational Bernstein denominator \
+    B² + Γ r + B √(B² + 2 Γ r) from [Pinelis1999], while a private 3-point martingale example \
+    in MartingaleBounds.lean witnesses that the misprinted 1994 denominator fails."
 
 register_result "pinelis-yurinskii-bounds" where
-  title := "Separable Banach-space Yurinskii exponential, Bernstein, Bennett, and Hoeffding bounds"
+  title := "Non-maximal independent-sum Yurinskii exponential, Bernstein, Bennett, and Hoeffding \
+    bounds"
   topic := "probability"
   sources := [
     { paper := Pinelis1994,
-      theorem := "Theorems 8.5, 8.6, and 8.7",
-      locator := "Ann. Probab. 22(4) (1994): Section 8 p. 1700 (with arXiv:1208.2200v2 Lemma 5.2 \
-        and variational Bernstein denominator b² + Γ r + b √(b² + 2 Γ r) in Theorem 8.6)" }
+      theorem := "Section 5 and Section 8 (Theorems 8.5, 8.6, and 8.7) one-step MGF bounds \
+        for x = 0",
+      locator := "Ann. Probab. 22(4) (1994): Section 5 pp. 1690–1691 and Section 8 Theorems \
+        8.5–8.7 pp. 1703–1704 (with arXiv:1208.2200v2 Lemma 5.2 pp. 16–17)" },
+    { paper := Pinelis1999,
+      theorem := "Correction to Theorem 8.6 Bernstein denominator",
+      locator := "Ann. Probab. 27(4) (1999), p. 2119 (variational denominator \
+        b² + Γ r + b √(b² + 2 Γ r))" }
   ]
   theorems := [
     Cslib.ForMathlib.Probability.yurinskii_integral_exp_sub_mean_le,
     Cslib.ForMathlib.Probability.yurinskii_measureReal_abs_sub_ge_le_exp,
     Cslib.ForMathlib.Probability.yurinskii_measureReal_abs_sub_ge_le_bernstein,
     Cslib.ForMathlib.Probability.yurinskii_measureReal_abs_sub_ge_le_bennett,
-    Cslib.ForMathlib.Probability.yurinskii_measureReal_abs_sub_ge_le_bennett_pow,
+    Cslib.ForMathlib.Probability.yurinskii_measureReal_abs_sub_ge_le_bennett_pow
+  ]
+  corollaries := [
     Cslib.ForMathlib.Probability.yurinskii_measureReal_abs_sub_ge_le_hoeffding
   ]
   review := .recorded
-  scope := "Two-sided Yurinskii concentration inequalities for |‖∑_i X_i‖ - 𝔼‖∑_i X_i‖| of \
-    independent vectors in an arbitrary separable Banach space (Theorems 8.5–8.7 and Hoeffding). \
-    Theorem 8.6 proves the variational denominator b² + Γ r + b √(b² + 2 Γ r), and a private \
-    3-point martingale example witnesses that the printed denominator fails."
+  scope := "Two-sided non-maximal concentration inequalities for |‖∑_i X_i‖ - 𝔼‖∑_i X_i‖| of \
+    independent vectors in an arbitrary separable Banach space (without smoothness assumptions), \
+    corresponding to the x = 0 independent-sum special case combining Section 5 / \
+    arXiv:1208.2200v2 Lemma 5.2 with the Section 8 (Theorems 8.5–8.7) one-step MGF method, \
+    rather than general martingale Theorems 8.5–8.7. Bernstein uses summed moment bounds with \
+    the corrected denominator b² + Γ r + b √(b² + 2 Γ r) from [Pinelis1999]. The Hoeffding \
+    bound yurinskii_measureReal_abs_sub_ge_le_hoeffding is included under corollaries as a \
+    McDiarmid/Hoeffding consequence outside Section 8."

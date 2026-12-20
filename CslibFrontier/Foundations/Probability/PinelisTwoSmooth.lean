@@ -622,17 +622,13 @@ theorem eLpNorm_add_sq_add_sub_sq_le_pinelis {Ω : Type*} [MeasurableSpace Ω] {
   rcases eq_or_lt_of_le hq with rfl | hq_lt
   · have hq2 : ENNReal.ofReal 2 = 2 := by norm_num
     rw [hq2] at hf hg ⊢
-    have hf2 : Integrable (fun x => f x ^ 2) μ := by
-      simpa [Real.norm_eq_abs, sq_abs] using hf.integrable_norm_pow two_ne_zero
-    have hg2 : Integrable (fun x => g x ^ 2) μ := by
-      simpa [Real.norm_eq_abs, sq_abs] using hg.integrable_norm_pow two_ne_zero
     have hexp : ∫ x, (f + g) x ^ 2 ∂μ + ∫ x, (f - g) x ^ 2 ∂μ =
         2 * ∫ x, f x ^ 2 ∂μ + 2 * ∫ x, g x ^ 2 ∂μ := by
       rw [← integral_add ((hf.add hg).integrable_sq) ((hf.sub hg).integrable_sq)]
       have heq : (fun x => (f + g) x ^ 2 + (f - g) x ^ 2) = fun x => 2 * f x ^ 2 + 2 * g x ^ 2 := by
         ext x; simp only [Pi.add_apply, Pi.sub_apply]; ring
-      rw [heq, integral_add (hf2.const_mul 2) (hg2.const_mul 2), integral_const_mul,
-        integral_const_mul]
+      rw [heq, integral_add (hf.integrable_sq.const_mul 2) (hg.integrable_sq.const_mul 2),
+        integral_const_mul, integral_const_mul]
     rw [eLpNorm_two_sq_eq_integral (hf.add hg), eLpNorm_two_sq_eq_integral (hf.sub hg),
       eLpNorm_two_sq_eq_integral hf, eLpNorm_two_sq_eq_integral hg]
     linarith [hexp]

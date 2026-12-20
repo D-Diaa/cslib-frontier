@@ -9,30 +9,29 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Analysis.Complex.Exponential
-public import Mathlib.Analysis.Normed.Module.Basic
 public import Mathlib.MeasureTheory.Function.L1Space.Integrable
 public import Mathlib.MeasureTheory.Integral.Bochner.Basic
 public import Mathlib.Probability.Independence.Basic
 
 import CslibFrontier.Foundations.MeasureTheory.Integral.PiUpdate
 import CslibFrontier.Foundations.Probability.PinelisMartingale.MartingaleBounds
-import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.SpecialFunctions.Exponential
 import Mathlib.Analysis.SpecialFunctions.Sqrt
 import Mathlib.MeasureTheory.Integral.Prod
-import Mathlib.Probability.Martingale.Basic
 import Mathlib.Probability.Moments.SubGaussian
 import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
-# Yurinskii concentration inequalities and discrete Bernstein counterexample
+# Two-sided Yurinskii-type concentration inequalities for independent random vectors
 
-Proves Theorem 8.5 (`arXiv:1208.2200v2`, Lemma 5.2) and Theorems 8.6–8.7 / Hoeffding for
-`|‖∑_i X_i‖ - 𝔼‖∑_i X_i‖|` of independent random vectors in separable Banach spaces from
-[Pinelis1994], along with the discrete 3-point martingale counterexample to the printed Bernstein
-denominator `B² + B √(B² + 2 Γ r)`.
+Proves two-sided non-maximal concentration inequalities for `|‖∑_i X_i‖ - 𝔼‖∑_i X_i‖|` (the
+`x = 0` independent-sum special case) of independent random vectors in an arbitrary separable
+Banach space (without smoothness assumptions), combining Pinelis's Doob-martingale / conditional
+exponential estimate ([Pinelis1994], Section 5, pp. 1690–1691; `arXiv:1208.2200v2`, Lemma 5.2,
+pp. 16–17) with the one-step MGF series/variational method of [Pinelis1994], Section 3 and
+Section 8 (Theorems 8.5–8.7, pp. 1703–1704). Also proves a McDiarmid/Hoeffding corollary for
+`‖∑_i X_i‖` under a.s. norm bounds.
 -/
 
 public section
@@ -40,13 +39,13 @@ public section
 noncomputable section
 
 open MeasureTheory ProbabilityTheory Real Finset Filter
-open scoped ENNReal Topology
+open scoped ENNReal NNReal Topology
 
 namespace Cslib.ForMathlib.Probability
 
 open PinelisInternal
 
-/-! ### Yurinskii inequalities in separable Banach spaces (Section 8 / Lemma 5.2) -/
+/-! ### Doob-martingale one-step exponential bounds in separable Banach spaces -/
 
 private noncomputable def tailAvg {E : Type*} [MeasurableSpace E] {n : ℕ}
     (μ : ∀ _ : Fin n, Measure E) (g : (∀ _ : Fin n, E) → ℝ) :
@@ -84,70 +83,25 @@ private lemma abs_sub_le_sum_norm_of_coord_lip {E : Type*} [NormedAddCommGroup E
     (hF : ∀ (j : Fin n) v x y, |F (Function.update v j x) - F (Function.update v j y)| ≤ ‖x - y‖)
     (u w : ∀ _ : Fin n, E) :
     |F u - F w| ≤ ∑ j : Fin n, ‖u j - w j‖ := by
-  let patch : ℕ → ∀ _ : Fin n, E := fun k j => if j.val < k then u j else w j
-  have hstep : ∀ k ≤ n, |F (patch k) - F w| ≤
-      ∑ j ∈ Finset.univ.filter (fun j : Fin n => j.val < k), ‖u j - w j‖ := fun k hk => by
-    induction k with
-    | zero =>
-      have hp0 : patch 0 = w := funext fun j => by simp [patch]
-      simp [hp0]
-    | succ k ih =>
-      have hkn : k < n := hk
-      let j0 : Fin n := ⟨k, hkn⟩
-      have hupd : patch (k + 1) = Function.update (patch k) j0 (u j0) := by
-        ext i
-        by_cases hi : i = j0
-        · subst hi; simp [patch, j0]
-        · have hne : i.val ≠ k := fun h => hi (Fin.ext h)
-          have hiff : i.val < k + 1 ↔ i.val < k := by omega
-          simp [patch, hi, hiff]
-      have hwk : patch k = Function.update (patch k) j0 (w j0) := by
-        ext i
-        by_cases hi : i = j0
-        · subst hi; simp [patch, j0]
-        · simp [Function.update_of_ne hi]
-      have hloc : |F (patch (k + 1)) - F (patch k)| ≤ ‖u j0 - w j0‖ := by
-        have hF0 := hF j0 (patch k) (u j0) (w j0)
-        rwa [← hupd, ← hwk] at hF0
-      have hfil : Finset.univ.filter (fun j : Fin n => j.val < k + 1) =
-          insert j0 (Finset.univ.filter (fun j : Fin n => j.val < k)) := by
-        ext i; simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert]
-        constructor
-        · intro hi
-          rcases Nat.lt_succ_iff_lt_or_eq.mp hi with h1 | h1
-          · exact Or.inr h1
-          · exact Or.inl (Fin.ext h1)
-        · rintro (rfl | hi) <;> [exact Nat.lt_succ_self k; exact hi.trans (Nat.lt_succ_self k)]
-      have hj0 : j0 ∉ Finset.univ.filter (fun j : Fin n => j.val < k) := by simp [j0]
-      rw [hfil, Finset.sum_insert hj0]
-      exact (abs_sub_le (F (patch (k + 1))) (F (patch k)) (F w)).trans
-        (add_le_add hloc (ih (Nat.le_of_succ_le hk)))
-  have hpn : patch n = u := funext fun j => by simp [patch, j.isLt]
-  have hfn : Finset.univ.filter (fun j : Fin n => j.val < n) = Finset.univ := by
-    ext j; simp
-  simpa [hpn, hfn] using hstep n le_rfl
-
-private lemma continuous_of_sum_norm_lip {E : Type*} [NormedAddCommGroup E] {n : ℕ}
-    {F : (∀ _ : Fin n, E) → ℝ} (hF : ∀ u w, |F u - F w| ≤ ∑ i : Fin n, ‖u i - w i‖) :
-    Continuous F := by
-  rw [Metric.continuous_iff]
-  intro w ε hε
-  refine ⟨ε / (n + 1 : ℝ), div_pos hε (by positivity), fun u hu => ?_⟩
-  have hsum : ∑ i : Fin n, ‖u i - w i‖ ≤ n * (dist u w) := by
-    calc ∑ i : Fin n, ‖u i - w i‖
-        ≤ ∑ _i : Fin n, dist u w :=
-          Finset.sum_le_sum fun i _ => (dist_eq_norm (u i) (w i)) ▸ dist_le_pi_dist u w i
-      _ = n * dist u w := by simp
-  have hbd : n * dist u w < ε := by
-    rcases eq_or_ne n 0 with rfl | hn
-    · simpa using hε
-    have hn_pos : (0 : ℝ) < n := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn)
-    calc (n : ℝ) * dist u w < n * (ε / (n + 1 : ℝ)) := mul_lt_mul_of_pos_left hu hn_pos
-      _ < ε := by
-          rw [mul_div_assoc', div_lt_iff₀ (by positivity)]
-          nlinarith
-  rw [Real.dist_eq]
-  exact (hF u w).trans_lt (hsum.trans_lt hbd)
+  classical
+  have hstep : ∀ s : Finset (Fin n),
+      |F (fun i => if i ∈ s then u i else w i) - F w| ≤ ∑ j ∈ s, ‖u j - w j‖ := by
+    intro s
+    induction s using Finset.induction_on with
+    | empty => simp
+    | insert j s hj ih =>
+      let p : ∀ _ : Fin n, E := fun i => if i ∈ s then u i else w i
+      have hupd : (fun i => if i ∈ insert j s then u i else w i) = Function.update p j (u j) :=
+        funext fun i => by by_cases hi : i = j <;> simp [p, hi]
+      have hp : p = Function.update p j (w j) :=
+        funext fun i => by by_cases hi : i = j <;> simp [p, hi, hj]
+      have hloc : |F (Function.update p j (u j)) - F p| ≤ ‖u j - w j‖ := by
+        have hF0 := hF j p (u j) (w j)
+        rwa [← hp] at hF0
+      rw [hupd, Finset.sum_insert hj]
+      exact (abs_sub_le (F (Function.update p j (u j))) (F p) (F w)).trans
+        (add_le_add hloc ih)
+  simpa using hstep Finset.univ
 
 private lemma integrable_update_of_sum_norm_lip {E : Type*} [NormedAddCommGroup E]
     [MeasurableSpace E] [OpensMeasurableSpace E] {n : ℕ} {F : (∀ _ : Fin n, E) → ℝ}
@@ -216,7 +170,14 @@ private lemma tailAvg_lip {E : Type*} [NormedAddCommGroup E] [MeasurableSpace E]
               by_cases hi : i = j <;> simp [hi]
           _ = ∑ i : Fin n, ‖u i - w i‖ := by simp
       · exact hlip_t u w
-    have hcont := continuous_of_sum_norm_lip hlip
+    have hcont : Continuous (tailAvg μ g (t + 1)) :=
+      (LipschitzWith.of_dist_le_mul (K := (n : ℝ≥0)) fun u w => by
+        rw [NNReal.coe_natCast, Real.dist_eq]
+        calc |tailAvg μ g (t + 1) u - tailAvg μ g (t + 1) w|
+            ≤ ∑ i : Fin n, ‖u i - w i‖ := hlip u w
+          _ ≤ ∑ _i : Fin n, dist u w :=
+              Finset.sum_le_sum fun i _ => (dist_eq_norm (u i) (w i)) ▸ dist_le_pi_dist u w i
+          _ = n * dist u w := by simp).continuous
     exact ⟨hlip, hcont, fun j v => integrable_update_of_sum_norm_lip hcont hlip (hnorm j) v j⟩
 
 private lemma tailAvg_coord_continuous_lip {E : Type*} [NormedAddCommGroup E] [MeasurableSpace E]
@@ -240,7 +201,7 @@ private lemma tailAvg_coord_continuous_lip {E : Type*} [NormedAddCommGroup E] [M
     · intro k _ hk; simp [hk]
     · intro hi; exact absurd (Finset.mem_univ i) hi
 
-private lemma tailAvg_integral_eq {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+private lemma tailAvg_integral_eq {E : Type*} [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E] {n : ℕ}
     (μ : ∀ _ : Fin n, Measure E) [∀ i, IsProbabilityMeasure (μ i)]
     (hnorm : ∀ i, Integrable (fun z : E => ‖z‖) (μ i))
@@ -276,7 +237,7 @@ private lemma tailAvg_integral_eq {E : Type*} [NormedAddCommGroup E] [NormedSpac
       rw [integral_integral_update μ ih_int j, ih_eq]
     · exact ⟨ih_int, ih_eq⟩
 
-private lemma tailAvg_top_eq_integral {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+private lemma tailAvg_top_eq_integral {E : Type*} [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E] {n : ℕ}
     (μ : ∀ _ : Fin n, Measure E) [∀ i, IsProbabilityMeasure (μ i)]
     (hnorm : ∀ i, Integrable (fun z : E => ‖z‖) (μ i))
@@ -309,7 +270,7 @@ private lemma tailAvg_top_eq_integral {E : Type*} [NormedAddCommGroup E] [Normed
     _ = ∫ w, tailAvg μ g n w ∂Measure.pi μ := by
         refine integral_congr_ae (Filter.Eventually.of_forall fun w => (hconst w).symm)
 
-private lemma dPi_sum_eq_sub_integral {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+private lemma dPi_sum_eq_sub_integral {E : Type*} [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E] {n : ℕ}
     (μ : ∀ _ : Fin n, Measure E) [∀ i, IsProbabilityMeasure (μ i)]
     (hnorm : ∀ i, Integrable (fun z : E => ‖z‖) (μ i))
@@ -366,6 +327,17 @@ private lemma exp_le_one_add_add_exp_sub {u M : ℝ} (hu : |u| ≤ M) :
     exact div_le_div_of_nonneg_right hpow (Nat.cast_nonneg _)
   linarith
 
+private lemma integrable_of_lip_zero {E : Type*} [NormedAddCommGroup E] [MeasurableSpace E]
+    [OpensMeasurableSpace E] {ν : Measure E} [IsFiniteMeasure ν] {H : E → ℝ}
+    (hH_cont : Continuous H) (hH_lip : ∀ z, |H z - H 0| ≤ ‖z‖)
+    (hnorm : Integrable (fun z => ‖z‖) ν) :
+    Integrable (fun z => H z - H 0) ν ∧ Integrable H ν := by
+  have hH0 : Integrable (fun z => H z - H 0) ν :=
+    hnorm.mono' (hH_cont.sub continuous_const).aestronglyMeasurable
+      (Filter.Eventually.of_forall fun z => by simpa [Real.norm_eq_abs] using hH_lip z)
+  exact ⟨hH0, (hH0.add (integrable_const (H 0))).congr
+    (Filter.Eventually.of_forall fun _ => sub_add_cancel _ _)⟩
+
 private lemma exp_lip_step_le_exp_sub {E : Type*} [NormedAddCommGroup E] [MeasurableSpace E]
     [OpensMeasurableSpace E] {ν : Measure E} [IsProbabilityMeasure ν]
     {H : E → ℝ} (hH_cont : Continuous H) (hH_lip : ∀ z, |H z - H 0| ≤ ‖z‖)
@@ -374,12 +346,7 @@ private lemma exp_lip_step_le_exp_sub {E : Type*} [NormedAddCommGroup E] [Measur
     (hnorm : Integrable (fun z => ‖z‖) ν) :
     ∫ z, exp (lam * (H z - ∫ x, H x ∂ν)) ∂ν ≤
       exp (∫ z, (exp (lam * ‖z‖) - 1 - lam * ‖z‖) ∂ν) := by
-  have hH0_int : Integrable (fun z => H z - H 0) ν :=
-    hnorm.mono' ((hH_cont.sub continuous_const).aestronglyMeasurable)
-      (Filter.Eventually.of_forall fun z => by simpa [Real.norm_eq_abs] using hH_lip z)
-  have hH_int : Integrable H ν := by
-    have heq : H = fun z => (H z - H 0) + H 0 := funext fun z => by ring
-    rw [heq]; exact hH0_int.add (integrable_const (H 0))
+  obtain ⟨hH0_int, hH_int⟩ := integrable_of_lip_zero hH_cont hH_lip hnorm
   let b : ℝ := lam * ∫ x, (H x - H 0) ∂ν
   let a : ℝ := ∫ x, (exp (lam * ‖x‖) - 1 - lam * ‖x‖) ∂ν
   have heq_mean : ∀ z, lam * (H z - ∫ x, H x ∂ν) = lam * (H z - H 0) - b := fun z => by
@@ -484,27 +451,21 @@ private lemma yurinskii_pi_d_le {E : Type*} [NormedAddCommGroup E] [MeasurableSp
   obtain ⟨hH_cont, hH_lip⟩ :=
     tailAvg_coord_continuous_lip μ hnorm hg_cont hg_lip (n - 1 - i.val) i v
   let H : E → ℝ := fun z => tailAvg μ g (n - 1 - i.val) (Function.update v i z)
-  have hH0_int : Integrable (fun z => H z - H 0) (μ i) :=
-    (hnorm i).mono' (hH_cont.sub continuous_const).aestronglyMeasurable
-      (Filter.Eventually.of_forall fun z => by simpa [Real.norm_eq_abs] using hH_lip z)
-  have hH_int : Integrable H (μ i) := by
-    have heq : H = fun z => (H z - H 0) + H 0 := funext fun z => by ring
-    rw [heq]; exact hH0_int.add (integrable_const (H 0))
-  have hsub_int : ∫ z, H z ∂μ i - H 0 = ∫ z, (H z - H 0) ∂μ i := by
-    rw [integral_sub hH_int (integrable_const (H 0))]; simp
+  obtain ⟨hH0_int, hH_int⟩ := integrable_of_lip_zero hH_cont hH_lip (hnorm i)
+  have hsub_int : ∫ z, (H z - H 0) ∂μ i = ∫ z, H z ∂μ i - H 0 := by
+    have hH' : Integrable H (μ i) := hH_int
+    rw [integral_sub hH' (integrable_const (H 0)), integral_const, smul_eq_mul,
+      probReal_univ, one_mul]
   have h1 : H (v i) - H 0 ≤ ‖v i‖ := (le_abs_self _).trans (hH_lip (v i))
   have h2 : H 0 - ∫ z, H z ∂μ i ≤ ∫ z, ‖z‖ ∂μ i := by
-    rw [← neg_sub, hsub_int]
-    calc -∫ z, (H z - H 0) ∂μ i ≤ |∫ z, (H z - H 0) ∂μ i| := neg_le_abs _
-      _ ≤ ∫ z, |H z - H 0| ∂μ i := by
-          simpa [Real.norm_eq_abs] using norm_integral_le_integral_norm (fun z => H z - H 0)
-      _ ≤ ∫ z, ‖z‖ ∂μ i := integral_mono hH0_int.abs (hnorm i) hH_lip
-  have hHv : tailAvg μ g (n - 1 - i.val) v = H (v i) := by simp [H]
-  rw [hHv, tailAvg_succ_eval μ g i v]
+    rw [← neg_sub, ← hsub_int]
+    refine (neg_le_abs _).trans (le_trans ?_ (integral_mono hH0_int.abs (hnorm i) hH_lip))
+    simpa [Real.norm_eq_abs] using norm_integral_le_integral_norm (fun z => H z - H 0)
+  rw [show tailAvg μ g (n - 1 - i.val) v = H (v i) by simp [H], tailAvg_succ_eval μ g i v]
   change H (v i) - ∫ z, H z ∂μ i ≤ _
   linarith
 
-private lemma yurinskii_pi_exp_sub_mean_le {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+private lemma yurinskii_pi_exp_sub_mean_le {E : Type*} [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E] {n : ℕ}
     (μ : ∀ _ : Fin n, Measure E) [∀ i, IsProbabilityMeasure (μ i)]
     {g : (∀ _ : Fin n, E) → ℝ} (hg_cont : Continuous g)
@@ -565,7 +526,7 @@ private lemma yurinskii_pi_exp_sub_mean_le {E : Type*} [NormedAddCommGroup E] [N
   rwa [heq_fn]
 
 private lemma yurinskii_lip_tail_le {Ω E : Type*} {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E]
     {n : ℕ} {X : Fin n → Ω → E}
     (hX_meas : ∀ i, AEMeasurable (X i) P) (hX_indep : iIndepFun X P)
@@ -650,20 +611,36 @@ private lemma norm_sum_coord_lip {E : Type*} [NormedAddCommGroup E] {n : ℕ}
   · intro i _ hi; simp [hi]
   · intro hj; exact absurd (Finset.mem_univ j) hj
 
-/-- **Pinelis (1994), Theorem 8.5** (`arXiv:1208.2200v2`, Lemma 5.2): in an arbitrary separable
-Banach space `E`, if `X₀, …, X_{n-1}` are independent random vectors with
-`𝔼[exp(λ ‖X_i‖)] < ∞` and `𝔼‖X_i‖ < ∞` (`0 ≤ λ`), then
+private lemma integrable_norm_of_integrable_exp_mul_norm {Ω E : Type*} {mΩ : MeasurableSpace Ω}
+    {P : Measure Ω} [NormedAddCommGroup E] [MeasurableSpace E] [OpensMeasurableSpace E]
+    {X : Ω → E} (hX : AEMeasurable X P)
+    {lam : ℝ} (hlam : 0 < lam) (hexp : Integrable (fun ω => exp (lam * ‖X ω‖)) P) :
+    Integrable (fun ω => ‖X ω‖) P := by
+  refine (hexp.const_mul lam⁻¹).mono'
+    (continuous_norm.measurable.comp_aemeasurable hX).aestronglyMeasurable
+    (Filter.Eventually.of_forall fun ω => ?_)
+  rw [Real.norm_of_nonneg (norm_nonneg _)]
+  exact (le_inv_mul_iff₀ hlam).mpr (by linarith [Real.add_one_le_exp (lam * ‖X ω‖)])
+
+/-- Exponential moment bound for `‖∑_i X_i‖ - 𝔼‖∑_i X_i‖` of independent random vectors in an
+arbitrary separable Banach space `E` (non-maximal `x = 0` special case combining
+`arXiv:1208.2200v2`, Lemma 5.2, pp. 16–17, and [Pinelis1994], Section 5, pp. 1690–1691, with the
+Section 8 conditional-step MGF method, pp. 1703–1704): if `X₀, …, X_{n-1}` are independent with
+`𝔼[exp(λ ‖X_i‖)] < ∞` (`0 ≤ λ`), then
 `𝔼[exp(λ (‖∑_i X_i‖ - 𝔼‖∑_i X_i‖))] ≤ exp (∑_i 𝔼[exp(λ ‖X_i‖) - 1 - λ ‖X_i‖])`. -/
 theorem yurinskii_integral_exp_sub_mean_le {Ω E : Type*} {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E]
     {n : ℕ} {X : Fin n → Ω → E}
     (hX_meas : ∀ i, AEMeasurable (X i) P) (hX_indep : iIndepFun X P)
     {lam : ℝ} (hlam : 0 ≤ lam)
-    (hX_exp : ∀ i, Integrable (fun ω => exp (lam * ‖X i ω‖)) P)
-    (hX_norm : ∀ i, Integrable (fun ω => ‖X i ω‖) P) :
+    (hX_exp : ∀ i, Integrable (fun ω => exp (lam * ‖X i ω‖)) P) :
     ∫ ω, exp (lam * (‖∑ i, X i ω‖ - ∫ ω', ‖∑ i, X i ω'‖ ∂P)) ∂P ≤
       exp (∑ i, ∫ ω, (exp (lam * ‖X i ω‖) - 1 - lam * ‖X i ω‖) ∂P) := by
+  rcases eq_or_lt_of_le hlam with rfl | hlam_pos
+  · simp
+  have hX_norm : ∀ i, Integrable (fun ω => ‖X i ω‖) P := fun i =>
+    integrable_norm_of_integrable_exp_mul_norm (hX_meas i) hlam_pos (hX_exp i)
   let Φ : Ω → (∀ _ : Fin n, E) := fun ω i => X i ω
   let μ : ∀ _ : Fin n, Measure E := fun i => P.map (X i)
   have : ∀ i, IsProbabilityMeasure (μ i) := fun i =>
@@ -704,7 +681,7 @@ theorem yurinskii_integral_exp_sub_mean_le {Ω E : Type*} {mΩ : MeasurableSpace
     _ = exp (∑ i, ∫ ω, (exp (lam * ‖X i ω‖) - 1 - lam * ‖X i ω‖) ∂P) := hrhs
 
 private lemma yurinskii_measureReal_abs_sub_ge_le_of_step {Ω E : Type*} {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E]
     {n : ℕ} {X : Fin n → Ω → E}
     (hX_meas : ∀ i, AEMeasurable (X i) P) (hX_indep : iIndepFun X P)
@@ -754,19 +731,25 @@ private lemma yurinskii_measureReal_abs_sub_ge_le_of_step {Ω E : Type*} {mΩ : 
       exp (-lam * r) * ∏ i : Fin n, B i := by simpa [gneg] using hneg
   linarith
 
-/-- Two-sided Yurinskii exponential tail bound ([Pinelis1994], Theorem 8.5 & `arXiv:1208.2200v2`,
-Lemma 5.2): for independent random vectors `X₀, …, X_{n-1}` in a separable Banach space `E`,
+/-- Two-sided non-maximal Yurinskii exponential tail bound ([Pinelis1994], Section 5,
+pp. 1690–1691; `arXiv:1208.2200v2`, Lemma 5.2, pp. 16–17; Section 8 one-step MGF method,
+pp. 1703–1704): for independent random vectors `X₀, …, X_{n-1}` in a separable Banach space `E`,
 `P(|‖∑_i X_i‖ - 𝔼‖∑_i X_i‖| ≥ r) ≤ 2 exp (-λ r + ∑_i 𝔼[exp(λ ‖X_i‖) - 1 - λ ‖X_i‖])`. -/
 theorem yurinskii_measureReal_abs_sub_ge_le_exp {Ω E : Type*} {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E]
     {n : ℕ} {X : Fin n → Ω → E}
     (hX_meas : ∀ i, AEMeasurable (X i) P) (hX_indep : iIndepFun X P)
-    {lam r : ℝ} (hlam : 0 ≤ lam) (_hr : 0 ≤ r)
-    (hX_exp : ∀ i, Integrable (fun ω => exp (lam * ‖X i ω‖)) P)
-    (hX_norm : ∀ i, Integrable (fun ω => ‖X i ω‖) P) :
+    {lam r : ℝ} (hlam : 0 ≤ lam)
+    (hX_exp : ∀ i, Integrable (fun ω => exp (lam * ‖X i ω‖)) P) :
     P.real {ω | r ≤ |‖∑ i, X i ω‖ - ∫ ω', ‖∑ i, X i ω'‖ ∂P|} ≤
       2 * exp (-lam * r + ∑ i, ∫ ω, (exp (lam * ‖X i ω‖) - 1 - lam * ‖X i ω‖) ∂P) := by
+  rcases eq_or_lt_of_le hlam with rfl | hlam_pos
+  · simp only [zero_mul, neg_zero, Real.exp_zero, mul_one, sub_self, integral_zero,
+      Finset.sum_const_zero, add_zero]
+    exact measureReal_le_one.trans (by norm_num)
+  have hX_norm : ∀ i, Integrable (fun ω => ‖X i ω‖) P := fun i =>
+    integrable_norm_of_integrable_exp_mul_norm (hX_meas i) hlam_pos (hX_exp i)
   let μ : ∀ _ : Fin n, Measure E := fun i => P.map (X i)
   have : ∀ i, IsProbabilityMeasure (μ i) := fun i =>
     (Measure.isProbabilityMeasure_map_iff (hX_meas i)).mpr inferInstance
@@ -789,63 +772,50 @@ theorem yurinskii_measureReal_abs_sub_ge_le_exp {Ω E : Type*} {mΩ : Measurable
       continuous_const).sub (continuous_const.mul continuous_norm)).aestronglyMeasurable
   rwa [hrhs, ← Real.exp_add] at h
 
-/-- **Pinelis (1994), Theorem 8.6** (p. 1700, Yurinskii–Bernstein inequality, corrected Bernstein
-denominator): if independent vectors `X₀, …, X_{n-1}` in a separable Banach space `E` satisfy
-`𝔼‖X_i‖^m ≤ (m!/2) Γ^{m-2} v_i` for all `m ≥ 2` with `∑_i v_i ≤ b²` (`Γ > 0`, `b > 0`), then
+/-- Two-sided non-maximal Yurinskii–Bernstein inequality for independent random vectors in a
+separable Banach space (non-maximal `x = 0` counterpart of [Pinelis1994], Section 8 / Theorem 8.6,
+pp. 1703–1704, via `arXiv:1208.2200v2`, Lemma 5.2, pp. 16–17, with the corrected Bernstein
+denominator from [Pinelis1999], p. 2119): if `∑_i 𝔼‖X_i‖^m ≤ (m!/2) Γ^{m-2} b²` for all `m ≥ 2`
+(`Γ > 0`, `b > 0`), then
 `P(|‖∑_i X_i‖ - 𝔼‖∑_i X_i‖| ≥ r) ≤ 2 exp (-r² / (b² + Γ r + b √(b² + 2 Γ r)))`. -/
 theorem yurinskii_measureReal_abs_sub_ge_le_bernstein {Ω E : Type*} {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E]
     {n : ℕ} {X : Fin n → Ω → E}
     (hX_meas : ∀ i, AEMeasurable (X i) P) (hX_indep : iIndepFun X P)
-    {v : Fin n → ℝ} {Γ b r : ℝ} (hΓ : 0 < Γ) (hb : 0 < b) (hr : 0 ≤ r)
+    {Γ b r : ℝ} (hΓ : 0 < Γ) (hb : 0 < b) (hr : 0 ≤ r)
     (hint_m : ∀ m : ℕ, 2 ≤ m → ∀ i, Integrable (fun ω => ‖X i ω‖ ^ m) P)
-    (hmom : ∀ m : ℕ, 2 ≤ m → ∀ i,
-      ∫ ω, ‖X i ω‖ ^ m ∂P ≤ (Nat.factorial m : ℝ) * Γ ^ (m - 2) * v i / 2)
-    (hv_sum : ∑ i, v i ≤ b ^ 2) :
+    (hmom : ∀ m : ℕ, 2 ≤ m →
+      ∑ i : Fin n, ∫ ω, ‖X i ω‖ ^ m ∂P ≤ (Nat.factorial m : ℝ) * Γ ^ (m - 2) * b ^ 2 / 2) :
     P.real {ω | r ≤ |‖∑ i, X i ω‖ - ∫ ω', ‖∑ i, X i ω'‖ ∂P|} ≤
       2 * exp (-(r ^ 2 / (b ^ 2 + Γ * r + b * √(b ^ 2 + 2 * Γ * r)))) := by
   obtain ⟨hlam_nn, hlamΓ, hopt⟩ := pinelis_bernstein_min_eq hb hΓ hr
   set lam := (√(b ^ 2 + 2 * Γ * r) - b) / (Γ * √(b ^ 2 + 2 * Γ * r))
-  have hstep : ∀ i, Integrable (fun ω => exp (lam * ‖X i ω‖)) P ∧
-      ∫ ω, (exp (lam * ‖X i ω‖) - 1 - lam * ‖X i ω‖) ∂P ≤
-        (v i / 2) * (lam ^ 2 / (1 - lam * Γ)) := fun i => by
-    have hmom_bot : ∀ m : ℕ, 2 ≤ m → P[fun ω => ‖X i ω‖ ^ m | ⊥] ≤ᵐ[P]
-        fun _ => (Nat.factorial m : ℝ) * Γ ^ (m - 2) * v i / 2 := fun m hm => by
-      rw [condExp_bot]
-      exact Filter.Eventually.of_forall fun _ => hmom m hm i
-    obtain ⟨hexp_i, hcond_i⟩ := condExp_exp_sub_one_sub_le_of_moments (m := ⊥) (mΩ := mΩ) bot_le
-      (fun ω => norm_nonneg (X i ω)) hΓ hlam_nn hlamΓ
-      (fun m hm => hint_m m hm i) hmom_bot (Filter.Eventually.of_forall fun _ => le_rfl)
-    rw [condExp_bot] at hcond_i
-    obtain ⟨_, hval⟩ := hcond_i.exists
-    exact ⟨hexp_i, hval⟩
-  have hX_norm : ∀ i, Integrable (fun ω => ‖X i ω‖) P := fun i =>
-    integrable_of_sq_integrable_of_nonneg (fun ω => norm_nonneg _) (hint_m 2 le_rfl i)
-  have htail := yurinskii_measureReal_abs_sub_ge_le_exp hX_meas hX_indep hlam_nn hr
-    (fun i => (hstep i).1) hX_norm
-  have hsum_le : ∑ i, ∫ ω, (exp (lam * ‖X i ω‖) - 1 - lam * ‖X i ω‖) ∂P ≤
-      b ^ 2 * lam ^ 2 / (2 * (1 - lam * Γ)) := by
-    have hden : 1 - lam * Γ ≠ 0 := (sub_pos.mpr hlamΓ).ne'
-    have hfac : 0 ≤ lam ^ 2 / (2 * (1 - lam * Γ)) := by
-      have : 0 < 1 - lam * Γ := sub_pos.mpr hlamΓ; positivity
-    calc ∑ i, ∫ ω, (exp (lam * ‖X i ω‖) - 1 - lam * ‖X i ω‖) ∂P
-        ≤ ∑ i, (v i / 2) * (lam ^ 2 / (1 - lam * Γ)) :=
-          Finset.sum_le_sum fun i _ => (hstep i).2
-      _ = (lam ^ 2 / (2 * (1 - lam * Γ))) * ∑ i, v i := by
-          rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun i _ => by field_simp
-      _ ≤ (lam ^ 2 / (2 * (1 - lam * Γ))) * b ^ 2 := mul_le_mul_of_nonneg_left hv_sum hfac
-      _ = b ^ 2 * lam ^ 2 / (2 * (1 - lam * Γ)) := by ring
+  have hmom_bot : ∀ k : ℕ, 2 ≤ k → ∀ᵐ _ω ∂P,
+      ∑ i ∈ Finset.univ, P[fun ω' => ‖X i ω'‖ ^ k | (⊥ : MeasurableSpace Ω)] _ω ≤
+        (Nat.factorial k : ℝ) * Γ ^ (k - 2) * b ^ 2 / 2 := fun k hk => by
+    simp only [condExp_bot]
+    exact Filter.Eventually.of_forall fun _ => hmom k hk
+  obtain ⟨hexp_all, hsum_le⟩ := sum_condExp_exp_sub_one_sub_le_of_moments Finset.univ
+    (fun _ => ⊥) (fun _ _ => bot_le) (fun _ _ ω => norm_nonneg _) hΓ hlam_nn hlamΓ
+    (fun m hm i _ => hint_m m hm i) hmom_bot
+  have htail := yurinskii_measureReal_abs_sub_ge_le_exp (r := r) hX_meas hX_indep hlam_nn
+    fun i => hexp_all i (Finset.mem_univ i)
+  obtain ⟨_, hsum⟩ := hsum_le.exists
+  simp only [condExp_bot] at hsum
   refine htail.trans ?_
   rw [← hopt]
-  exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (by linarith)) zero_le_two
+  exact mul_le_mul_of_nonneg_left
+    (Real.exp_le_exp.mpr (add_le_add le_rfl (hsum.trans_eq
+      (by field_simp [(sub_pos.mpr hlamΓ).ne'])))) zero_le_two
 
-/-- **Pinelis (1994), Theorem 8.7** (p. 1700, Yurinskii–Bennett inequality):
-if independent random vectors `X₀, …, X_{n-1}` in a separable Banach space `E` satisfy
-`‖X_i‖ ≤ a` a.s. and `∑_i 𝔼‖X_i‖² ≤ b²` (`a > 0`, `b > 0`), then
+/-- Two-sided non-maximal Yurinskii–Bennett inequality for independent random vectors in a
+separable Banach space (non-maximal `x = 0` counterpart of [Pinelis1994], Section 8 / Theorem 8.7,
+pp. 1703–1704, via `arXiv:1208.2200v2`, Lemma 5.2, pp. 16–17): if `‖X_i‖ ≤ a` a.s. and
+`∑_i 𝔼‖X_i‖² ≤ b²` (`a > 0`, `b > 0`), then
 `P(|‖∑_i X_i‖ - 𝔼‖∑_i X_i‖| ≥ r) ≤ 2 exp (r / a - (r / a + b² / a²) log (1 + r a / b²))`. -/
 theorem yurinskii_measureReal_abs_sub_ge_le_bennett {Ω E : Type*} {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E]
     {n : ℕ} {X : Fin n → Ω → E}
     (hX_meas : ∀ i, AEMeasurable (X i) P) (hX_indep : iIndepFun X P)
@@ -871,7 +841,7 @@ theorem yurinskii_measureReal_abs_sub_ge_le_bennett {Ω E : Type*} {mΩ : Measur
         filter_upwards [hda i] with ω hω
         rw [Real.norm_of_nonneg (sq_nonneg _)]
         exact pow_le_pow_left₀ (norm_nonneg _) hω 2)
-  have htail := yurinskii_measureReal_abs_sub_ge_le_exp hX_meas hX_indep hlam_nn hr hX_exp hX_norm
+  have htail := yurinskii_measureReal_abs_sub_ge_le_exp (r := r) hX_meas hX_indep hlam_nn hX_exp
   have hsum_le : ∑ i, ∫ ω, (exp (lam * ‖X i ω‖) - 1 - lam * ‖X i ω‖) ∂P ≤
       (exp (lam * a) - 1 - lam * a) * (b ^ 2 / a ^ 2) := by
     calc ∑ i, ∫ ω, (exp (lam * ‖X i ω‖) - 1 - lam * ‖X i ω‖) ∂P
@@ -887,11 +857,12 @@ theorem yurinskii_measureReal_abs_sub_ge_le_bennett {Ω E : Type*} {mΩ : Measur
       _ = (exp (lam * a) - 1 - lam * a) * (b ^ 2 / a ^ 2) := by dsimp only [c]; ring
   refine htail.trans ?_
   rw [← hopt]
-  exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (by linarith)) zero_le_two
+  exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (add_le_add le_rfl hsum_le)) zero_le_two
 
-/-- **Pinelis (1994), Theorem 8.7** (power-form Yurinskii–Bennett inequality for `r > 0`). -/
+/-- Power-form two-sided non-maximal Yurinskii–Bennett inequality for `r > 0` (non-maximal `x = 0`
+counterpart of [Pinelis1994], Section 8 / Theorem 8.7, pp. 1703–1704). -/
 theorem yurinskii_measureReal_abs_sub_ge_le_bennett_pow {Ω E : Type*} {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E]
     {n : ℕ} {X : Fin n → Ω → E}
     (hX_meas : ∀ i, AEMeasurable (X i) P) (hX_indep : iIndepFun X P)
@@ -903,41 +874,13 @@ theorem yurinskii_measureReal_abs_sub_ge_le_bennett_pow {Ω E : Type*} {mΩ : Me
   (yurinskii_measureReal_abs_sub_ge_le_bennett hX_meas hX_indep ha hb hr.le hda hsum).trans
     (mul_le_mul_of_nonneg_left (pinelis_bennett_le_pow ha hb hr) zero_le_two)
 
-private lemma yurinskii_measureReal_abs_sub_ge_le_hoeffding_zero {Ω E : Type*}
-    {mΩ : MeasurableSpace Ω} {P : Measure Ω} [IsProbabilityMeasure P]
-    [NormedAddCommGroup E] {n : ℕ} {X : Fin n → Ω → E} {r : ℝ} (hr : 0 ≤ r)
-    (hdiff : ∀ i, ∀ᵐ ω ∂P, ‖X i ω‖ ≤ 0) :
-    P.real {ω | r ≤ |‖∑ i, X i ω‖ - ∫ ω', ‖∑ i, X i ω'‖ ∂P|} ≤ 2 * exp 0 := by
-  rcases eq_or_lt_of_le hr with rfl | hr_pos
-  · rw [Real.exp_zero, mul_one]
-    exact (measureReal_le_one).trans (by norm_num)
-  have hae : ∀ᵐ ω ∂P, ∀ i : Fin n, X i ω = 0 :=
-    ae_all_iff.mpr fun i => by
-      filter_upwards [hdiff i] with ω hω
-      exact norm_le_zero_iff.mp hω
-  have hsum_zero : (fun ω => ‖∑ i, X i ω‖) =ᵐ[P] 0 := by
-    filter_upwards [hae] with ω hω
-    simp [hω]
-  have hint_zero : ∫ ω', ‖∑ i, X i ω'‖ ∂P = 0 := by
-    rw [integral_congr_ae hsum_zero]; simp
-  have hsub : {ω | r ≤ |‖∑ i, X i ω‖ - ∫ ω', ‖∑ i, X i ω'‖ ∂P|} ⊆
-      {ω | ¬ ∀ i : Fin n, X i ω = 0} := by
-    intro ω hω h0
-    simp only [Set.mem_ofPred_eq, hint_zero, sub_zero] at hω
-    have hs : ∑ i, X i ω = 0 := Finset.sum_eq_zero fun i _ => h0 i
-    rw [hs, norm_zero, abs_zero] at hω
-    linarith
-  have hzero : P {ω | r ≤ |‖∑ i, X i ω‖ - ∫ ω', ‖∑ i, X i ω'‖ ∂P|} = 0 :=
-    measure_mono_null hsub (ae_iff.mp hae)
-  rw [measureReal_def, hzero, ENNReal.toReal_zero]
-  positivity
-
-/-- Yurinskii–Hoeffding concentration inequality for sums of bounded independent random vectors
-in an arbitrary separable Banach space `E` ([Pinelis1994] / McDiarmid via Theorem 8.5 Doob
-martingale + Hoeffding's lemma): if `‖X_i‖ ≤ c_i` a.s. and `0 ≤ r`, then
+/-- McDiarmid / Hoeffding concentration corollary for sums of bounded independent random vectors in
+an arbitrary separable Banach space `E` (derived from the Doob-martingale one-step MGF bound and
+Hoeffding's lemma via `hasSubgaussianMGF_of_mem_Icc`; outside Theorems 8.5–8.7 of [Pinelis1994]):
+if `‖X_i‖ ≤ c_i` a.s. and `0 ≤ r`, then
 `P(|‖∑_i X_i‖ - 𝔼‖∑_i X_i‖| ≥ r) ≤ 2 exp (-r² / (2 ∑_i c_i²))`. -/
 theorem yurinskii_measureReal_abs_sub_ge_le_hoeffding {Ω E : Type*} {mΩ : MeasurableSpace Ω}
-    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {P : Measure Ω} [IsProbabilityMeasure P] [NormedAddCommGroup E]
     [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E]
     {n : ℕ} {X : Fin n → Ω → E}
     (hX_meas : ∀ i, AEMeasurable (X i) P) (hX_indep : iIndepFun X P)
@@ -951,13 +894,7 @@ theorem yurinskii_measureReal_abs_sub_ge_le_hoeffding {Ω E : Type*} {mΩ : Meas
     exact (norm_nonneg _).trans hω
   have hS0 : 0 ≤ S := Finset.sum_nonneg fun _ _ => sq_nonneg _
   rcases eq_or_lt_of_le hS0 with hS_eq | hS_pos
-  · have hc_zero : ∀ i, c i = 0 := fun i => by
-      have hsq : c i ^ 2 = 0 :=
-        (Finset.sum_eq_zero_iff_of_nonneg fun j _ => sq_nonneg (c j)).mp hS_eq.symm i
-          (Finset.mem_univ i)
-      exact sq_eq_zero_iff.mp hsq
-    have hdiff : ∀ i, ∀ᵐ ω ∂P, ‖X i ω‖ ≤ 0 := fun i => by simpa [hc_zero i] using hdc i
-    simpa [← hS_eq] using yurinskii_measureReal_abs_sub_ge_le_hoeffding_zero hr hdiff
+  · simpa [← hS_eq] using measureReal_le_one.trans (by norm_num : (1 : ℝ) ≤ 2 * exp 0)
   set lam := r / S
   have hlam : 0 ≤ lam := div_nonneg hr hS0
   have hX_exp : ∀ i, Integrable (fun ω => exp (lam * ‖X i ω‖)) P := fun i =>
@@ -988,208 +925,35 @@ theorem yurinskii_measureReal_abs_sub_ge_le_hoeffding {Ω E : Type*} {mΩ : Meas
     dsimp only [lam]; field_simp [hS_pos.ne']; ring
   rwa [hprod_eq, ← Real.exp_add, hexp_eq] at htail
 
-/-! ### Non-vacuity witnesses and counterexample to printed Theorem 3.3 -/
+/-! ### Non-vacuous tail witness -/
 
-private noncomputable def discrete3Measure (w : Fin 3 → ℝ) : Measure (Fin 3) :=
-  Measure.sum fun i : Fin 3 => ENNReal.ofReal (w i) • Measure.dirac i
-
-private lemma discrete3Measure_isProbability (w : Fin 3 → ℝ) (hw0 : ∀ i, 0 ≤ w i)
-    (hw1 : ∑ i : Fin 3, w i = 1) :
-    IsProbabilityMeasure (discrete3Measure w) := by
-  refine ⟨?_⟩
-  simp only [discrete3Measure, Measure.sum_apply _ MeasurableSet.univ, FunLike.coe_smul,
-    Pi.smul_apply, smul_eq_mul, Measure.dirac_apply_of_mem (Set.mem_univ _), mul_one,
-    tsum_fintype]
-  rw [← ENNReal.ofReal_sum_of_nonneg (fun i _ => hw0 i), hw1, ENNReal.ofReal_one]
-
-private lemma discrete3Measure_real_singleton (w : Fin 3 → ℝ) (hw0 : ∀ i, 0 ≤ w i) (i : Fin 3) :
-    (discrete3Measure w).real {i} = w i := by
-  rw [measureReal_def, discrete3Measure, Measure.sum_apply _ (measurableSet_singleton i),
-    tsum_fintype]
-  have hsum : ∑ j : Fin 3, (ENNReal.ofReal (w j) • Measure.dirac j) {i} = ENNReal.ofReal (w i) := by
-    rw [Finset.sum_eq_single i]
-    · simp
-    · intro j _ hj; simp [hj]
-    · intro hi; exact absurd (Finset.mem_univ i) hi
-  rw [hsum, ENNReal.toReal_ofReal (hw0 i)]
-
-private def discrete3Filtration : Filtration ℕ (inferInstance : MeasurableSpace (Fin 3)) where
-  seq k := if k = 0 then ⊥ else ⊤
-  mono' i j hij := by
-    dsimp only
-    split_ifs <;> [exact le_rfl; exact bot_le; omega; exact le_rfl]
-  le' _ := by split_ifs <;> [exact bot_le; exact le_top]
-
-private lemma discrete3Measure_martingale (w X : Fin 3 → ℝ) (hw0 : ∀ i, 0 ≤ w i)
-    (hw1 : ∑ i : Fin 3, w i = 1) (hEX : ∑ i : Fin 3, w i * X i = 0) :
-    Martingale (fun k ω => if k = 0 then (0 : ℝ) else X ω)
-      discrete3Filtration (discrete3Measure w) := by
-  let P := discrete3Measure w
-  have : IsProbabilityMeasure P := discrete3Measure_isProbability w hw0 hw1
-  let M : ℕ → Fin 3 → ℝ := fun k ω => if k = 0 then 0 else X ω
-  have hadapt : StronglyAdapted discrete3Filtration M := fun k => by
-    rcases k with _ | k
-    · simpa [M] using stronglyMeasurable_const
-    · change StronglyMeasurable[if k + 1 = 0 then ⊥ else ⊤]
-        (fun ω => if k + 1 = 0 then 0 else X ω)
-      simp only [Nat.succ_ne_zero, ↓reduceIte]
-      exact Measurable.stronglyMeasurable (fun _ _ => trivial)
-  refine ⟨hadapt, fun {i j} hij => ?_⟩
-  rcases eq_or_ne i 0 with rfl | hi
-  · rcases eq_or_ne j 0 with rfl | hj
-    · exact Filter.EventuallyEq.of_eq
-        (condExp_of_stronglyMeasurable (discrete3Filtration.le 0) (hadapt 0)
-          (Integrable.of_finite (μ := P)))
-    · have hMj : (fun ω => if j = 0 then (0 : ℝ) else X ω) = X := funext fun ω => by simp [hj]
-      have hM0 : (fun ω => if (0 : ℕ) = 0 then (0 : ℝ) else X ω) = 0 := funext fun _ => by simp
-      have hint : ∫ ω, X ω ∂P = 0 := by
-        rw [integral_fintype (Integrable.of_finite (μ := P))]
-        simp only [smul_eq_mul, P, discrete3Measure_real_singleton w hw0, hEX]
-      change P[fun ω => if j = 0 then (0 : ℝ) else X ω | discrete3Filtration 0] =ᵐ[P]
-        fun ω => if (0 : ℕ) = 0 then (0 : ℝ) else X ω
-      rw [hMj, hM0]
-      simp only [discrete3Filtration, ↓reduceIte, condExp_bot, hint]
-      exact Filter.Eventually.of_forall fun _ => rfl
-  · have hj : j ≠ 0 := by omega
-    have heq : (fun ω => if j = 0 then (0 : ℝ) else X ω) = M i :=
-      funext fun ω => by simp [M, hi, hj]
-    rw [heq]
-    exact Filter.EventuallyEq.of_eq
-      (condExp_of_stronglyMeasurable (discrete3Filtration.le i) (hadapt i)
-        (Integrable.of_finite (μ := P)))
-
-private lemma counterexample_pow_le_fact (m : ℕ) (hm : 2 ≤ m) :
-    (10 : ℝ) ^ m ≤ 3000 * (Nat.factorial m : ℝ) := by
-  rcases lt_or_ge m 10 with hm10 | hm10
-  · interval_cases m <;> norm_num [Nat.factorial]
-  · induction m, hm10 using Nat.le_induction with
-    | base => norm_num [Nat.factorial]
-    | succ k hk ih =>
-      rw [pow_succ', Nat.factorial_succ, Nat.cast_mul, Nat.cast_add, Nat.cast_one]
-      cast_nlinarith [hk, ih (by omega), show (0 : ℝ) ≤ (Nat.factorial k : ℝ) by positivity]
-
-private lemma discrete3_bernstein_counterexample_prob_lt :
-    2 * exp (-((10 : ℝ) ^ 2 / (2 + √2 * √(2 + 2 * 1 * 10)))) < (1 / 3000 : ℝ) := by
-  have h22 : (2 + 2 * 1 * 10 : ℝ) = 22 := by norm_num
-  have hsq : √2 * √(2 + 2 * 1 * 10) < 7 := by
-    rw [h22]
-    have hs1 : √2 ^ 2 = 2 := Real.sq_sqrt (by norm_num)
-    have hs2 : √22 ^ 2 = 22 := Real.sq_sqrt (by norm_num)
-    nlinarith [Real.sqrt_nonneg 2, Real.sqrt_nonneg 22,
-      show (√2 * √22) ^ 2 = 44 by linear_combination 22 * hs1 + √2 ^ 2 * hs2]
-  have hden_pos : 0 < 2 + √2 * √(2 + 2 * 1 * 10) := by positivity
-  have hexp11 : 11 < (10 : ℝ) ^ 2 / (2 + √2 * √(2 + 2 * 1 * 10)) := by
-    rw [lt_div_iff₀ hden_pos]; linarith
+private example :
+    let ν : Measure ℝ := (1 / 2 : ℝ≥0∞) • Measure.dirac (-1 : ℝ) +
+      (1 / 2 : ℝ≥0∞) • Measure.dirac 1
+    let P := Measure.pi (fun _ : Fin 2 => ν)
+    let X : Fin 2 → (∀ _ : Fin 2, ℝ) → ℝ := fun i ω => ω i
+    P.real {ω | (2 : ℝ) ≤ |‖∑ i, X i ω‖ - ∫ ω', ‖∑ i, X i ω'‖ ∂P|} ≤ 2 * exp (-1) ∧
+      2 * exp (-1) < (1 : ℝ) := by
+  intro ν P X
+  have hprob : IsProbabilityMeasure ν := ⟨by
+    simp only [ν, add_apply, FunLike.coe_smul, Pi.smul_apply, smul_eq_mul,
+      Measure.dirac_apply_of_mem (Set.mem_univ _), mul_one, one_div, ← two_mul]
+    exact ENNReal.mul_inv_cancel (by simp) (by simp)⟩
+  have hmeas : ∀ i, AEMeasurable (X i) P := fun i => (measurable_pi_apply i).aemeasurable
+  have hindep : iIndepFun X P := iIndepFun_pi (X := fun _ => id) fun _ => aemeasurable_id
+  have hν : ∀ᵐ z ∂ν, ‖z‖ ≤ (1 : ℝ) := ae_iff.mpr (by simp [ν])
+  have hdc : ∀ i, ∀ᵐ ω ∂P, ‖X i ω‖ ≤ (1 : ℝ) := fun i =>
+    (Measure.quasiMeasurePreserving_eval (fun _ : Fin 2 => ν) i).ae hν
+  have htail := yurinskii_measureReal_abs_sub_ge_le_hoeffding hmeas hindep (c := fun _ => 1)
+    (r := 2) (by norm_num) hdc
+  have hsum_c : (-(2 ^ 2 / (2 * ∑ _i : Fin 2, (1 : ℝ) ^ 2)) : ℝ) = -1 := by norm_num
   have he52 : (5 / 2 : ℝ) ≤ exp 1 := by
     have hs := Real.sum_le_exp_of_nonneg (zero_le_one : (0 : ℝ) ≤ 1) 3
-    norm_num [Finset.sum_range_succ, Nat.factorial] at hs; exact hs
-  have he11 : (6000 : ℝ) < exp 11 := by
-    have hp := pow_le_pow_left₀ (by norm_num : (0 : ℝ) ≤ 5 / 2) he52 11
-    rw [← Real.exp_natCast_mul, Nat.cast_ofNat, mul_one] at hp
-    linarith [show (6000 : ℝ) < (5 / 2 : ℝ) ^ 11 by norm_num]
-  have hlt_exp : (6000 : ℝ) < exp ((10 : ℝ) ^ 2 / (2 + √2 * √(2 + 2 * 1 * 10))) :=
-    he11.trans (Real.exp_lt_exp.mpr hexp11)
-  rw [Real.exp_neg, ← div_eq_mul_inv, div_lt_div_iff₀ (exp_pos _) (by norm_num)]
-  linarith
-
-example :
-    ∃ (P : Measure (Fin 3)) (_ : IsProbabilityMeasure P)
-      (ℱ : Filtration ℕ (inferInstance : MeasurableSpace (Fin 3)))
-      (M : ℕ → Fin 3 → ℝ),
-      Martingale M ℱ P ∧ (∀ᵐ ω ∂P, M 0 ω = 0) ∧
-      (∀ m : ℕ, 2 ≤ m → ∀ j < 1,
-        P[fun ω => ‖M (j + 1) ω - M j ω‖ ^ m | ℱ j] ≤ᵐ[P]
-          fun _ => (Nat.factorial m : ℝ) * (1 : ℝ) ^ (m - 2) * 2 / 2) ∧
-      P.real {ω | ∃ k ≤ 1, (10 : ℝ) ≤ ‖M k ω‖} = 1 / 3000 ∧
-      2 * exp (-((10 : ℝ) ^ 2 / (2 + √2 * √(2 + 2 * 1 * 10)))) <
-        P.real {ω | ∃ k ≤ 1, (10 : ℝ) ≤ ‖M k ω‖} := by
-  let w : Fin 3 → ℝ := ![1 / 6000, 1 - 1 / 3000, 1 / 6000]
-  let X : Fin 3 → ℝ := ![(-10 : ℝ), 0, 10]
-  have hw0 : ∀ i, 0 ≤ w i := fun i => by fin_cases i <;> norm_num [w]
-  have hw1 : ∑ i : Fin 3, w i = 1 := by simp [w, Fin.sum_univ_three]; norm_num
-  have hEX : ∑ i : Fin 3, w i * X i = 0 := by simp [w, X, Fin.sum_univ_three]
-  let P := discrete3Measure w
-  have : IsProbabilityMeasure P := discrete3Measure_isProbability w hw0 hw1
-  let M : ℕ → Fin 3 → ℝ := fun k ω => if k = 0 then 0 else X ω
-  have hM : Martingale M discrete3Filtration P := discrete3Measure_martingale w X hw0 hw1 hEX
-  have hmom : ∀ m : ℕ, 2 ≤ m → ∀ j < 1,
-      P[fun ω => ‖M (j + 1) ω - M j ω‖ ^ m | discrete3Filtration j] ≤ᵐ[P]
-        fun _ => (Nat.factorial m : ℝ) * (1 : ℝ) ^ (m - 2) * 2 / 2 := fun m hm j hj => by
-    obtain rfl : j = 0 := Nat.lt_one_iff.mp hj
-    have hpow := counterexample_pow_le_fact m hm
-    have hint : ∫ ω, ‖M 1 ω - M 0 ω‖ ^ m ∂P = (10 : ℝ) ^ m / 3000 := by
-      rw [integral_fintype Integrable.of_finite, Fin.sum_univ_three]
-      have hp0 : P.real {0} = 1 / 6000 := discrete3Measure_real_singleton w hw0 0
-      have hp1 : P.real {1} = 1 - 1 / 3000 := discrete3Measure_real_singleton w hw0 1
-      have hp2 : P.real {2} = 1 / 6000 := discrete3Measure_real_singleton w hw0 2
-      have hv0 : X 0 = -10 := rfl
-      have hv1 : X 1 = 0 := rfl
-      have hv2 : X 2 = 10 := rfl
-      dsimp only [M]
-      simp only [smul_eq_mul, Nat.one_ne_zero, ↓reduceIte, sub_zero, Real.norm_eq_abs, hp0, hp1,
-        hp2, hv0, hv1, hv2, abs_neg, abs_zero]
-      rw [abs_of_pos (by norm_num : (0 : ℝ) < 10), zero_pow (by omega)]
-      ring
-    simp only [discrete3Filtration, ↓reduceIte, condExp_bot, hint]
-    refine Filter.Eventually.of_forall fun _ => ?_
-    simp only [one_pow, mul_one]
+    norm_num [Finset.sum_range_succ, Nat.factorial] at hs
+    exact hs
+  have hlt1 : 2 * exp (-1) < (1 : ℝ) := by
+    rw [Real.exp_neg, ← div_eq_mul_inv, div_lt_one (exp_pos _)]
     linarith
-  have hprob : P.real {ω | ∃ k ≤ 1, (10 : ℝ) ≤ ‖M k ω‖} = 1 / 3000 := by
-    have hset : {ω | ∃ k ≤ 1, (10 : ℝ) ≤ ‖M k ω‖} = ({0} : Set (Fin 3)) ∪ {2} := by
-      ext ω; fin_cases ω <;> simp only [Set.mem_ofPred_eq, Set.mem_union, Set.mem_singleton_iff]
-      · refine iff_of_true ⟨1, le_rfl, by simp [M, X]⟩ (Or.inl rfl)
-      · refine iff_of_false ?_ (by simp)
-        rintro ⟨k, hk, h⟩; interval_cases k <;> simp [M, X] at h <;> norm_num at h
-      · refine iff_of_true ⟨1, le_rfl, by simp [M, X]⟩ (Or.inr rfl)
-    rw [hset, measureReal_union (by simp) (measurableSet_singleton 2),
-      discrete3Measure_real_singleton w hw0 0, discrete3Measure_real_singleton w hw0 2]
-    norm_num [w]
-  refine ⟨P, inferInstance, discrete3Filtration, M, hM,
-    Filter.Eventually.of_forall fun _ => rfl, hmom, hprob, ?_⟩
-  rw [hprob]
-  exact discrete3_bernstein_counterexample_prob_lt
-
-private example :
-    let w : Fin 3 → ℝ := ![1 / 4, 1 / 2, 1 / 4]
-    let X : Fin 3 → ℝ := ![(-1 : ℝ), 0, 1]
-    let P := discrete3Measure w
-    let M : ℕ → Fin 3 → ℝ := fun k ω => if k = 0 then 0 else X ω
-    P.real {ω | ∃ k ≤ 1, (1 : ℝ) ≤ ‖M k ω‖} ≤ 2 * exp (-((1 : ℝ) ^ 2 / (2 * 1 ^ 2 * 1 ^ 2))) := by
-  intro w X P M
-  have hw0 : ∀ i, 0 ≤ w i := fun i => by fin_cases i <;> norm_num [w]
-  have hw1 : ∑ i : Fin 3, w i = 1 := by simp [w, Fin.sum_univ_three]; norm_num
-  have : IsProbabilityMeasure P := discrete3Measure_isProbability w hw0 hw1
-  have hM := discrete3Measure_martingale w X hw0 hw1 (by simp [w, X, Fin.sum_univ_three])
-  have h := (isTwoSmooth_of_innerProductSpace ℝ).measureReal_sup_norm_ge_le_hoeffding
-    hM (Filter.Eventually.of_forall fun _ => rfl) 1 (c := fun _ => 1) zero_le_one
-    fun j hj => Filter.Eventually.of_forall fun ω => by
-      obtain rfl : j = 0 := Nat.lt_one_iff.mp hj
-      fin_cases ω <;> simp [X]
-  simpa using h
-
-private example :
-    let w : Fin 3 → ℝ := ![1 / 4, 1 / 2, 1 / 4]
-    let X0 : Fin 3 → ℝ := ![(-1 : ℝ), 0, 1]
-    let P := discrete3Measure w
-    let X : Fin 1 → Fin 3 → ℝ := fun _ => X0
-    P.real {ω | (1 : ℝ) ≤ |‖∑ i, X i ω‖ - ∫ ω', ‖∑ i, X i ω'‖ ∂P|} ≤
-      2 * exp (-((1 : ℝ) ^ 2 / (2 * ∑ _i : Fin 1, (1 : ℝ) ^ 2))) := by
-  intro w X0 P X
-  have hw0 : ∀ i, 0 ≤ w i := fun i => by fin_cases i <;> norm_num [w]
-  have hw1 : ∑ i : Fin 3, w i = 1 := by simp [w, Fin.sum_univ_three]; norm_num
-  have : IsProbabilityMeasure P := discrete3Measure_isProbability w hw0 hw1
-  have hmeas : ∀ i : Fin 1, AEMeasurable (X i) P := fun i =>
-    (measurable_of_finite (X i)).aemeasurable
-  have hindep : iIndepFun X P := by
-    rw [iIndepFun_iff]
-    intro s f _
-    rcases s.eq_empty_or_nonempty with rfl | ⟨i, hi⟩
-    · simp
-    · have hs : s = {i} :=
-        Finset.eq_singleton_iff_unique_mem.mpr ⟨hi, fun j _ => Subsingleton.elim j i⟩
-      subst hs; simp
-  exact yurinskii_measureReal_abs_sub_ge_le_hoeffding hmeas hindep (c := fun _ => 1) zero_le_one
-    fun _ => Filter.Eventually.of_forall fun ω => by fin_cases ω <;> simp [X, X0]
-
+  exact ⟨hsum_c ▸ htail, hlt1⟩
 
 end Cslib.ForMathlib.Probability

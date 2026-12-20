@@ -13,6 +13,7 @@ public import Mathlib.Analysis.InnerProductSpace.Basic
 public import Mathlib.MeasureTheory.Function.LpSpace.Basic
 public import Mathlib.Probability.Martingale.Basic
 
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.Hyperbolic
 import CslibFrontier.Foundations.Probability.PinelisTwoSmooth
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.Analysis.Calculus.MeanValue
@@ -25,7 +26,6 @@ import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Series
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Indicator
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.PullOut
-import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -34,9 +34,10 @@ import Mathlib.Tactic.Ring
 # `(2, D)`-smooth Banach spaces and one-step martingale inequalities
 
 Defines `(2, D)`-uniform smoothness (`IsTwoSmooth`), proves Hilbert spaces are `(2, 1)`-smooth
-and `L^q` spaces (`q ≥ 2`) are `(2, √(q - 1))`-smooth, constructs the `D²`-Lipschitz Fréchet
-derivative of `x ↦ ‖x‖² / 2`, and proves Proposition 2.5 (`L²` martingale bound) and the one-step
-conditional `cosh` inequalities from [Pinelis1994] (Sections 2–3 and 5).
+and `L^q` spaces (`q ≥ 2`) are `(2, √(q - 1))`-smooth, constructs a direct unsmoothed
+`D²`-Lipschitz Fréchet derivative of `x ↦ ‖x‖² / 2` (substituting for Pinelis's
+finite-dimensional Gaussian mollification reduction), and proves Proposition 2.5 (`L²` martingale
+bound) and the one-step conditional `cosh` inequalities from [Pinelis1994] (Sections 2–3).
 -/
 
 public section
@@ -56,6 +57,8 @@ namespace Cslib.ForMathlib.Probability
 def IsTwoSmooth (E : Type*) [SeminormedAddCommGroup E] (D : ℝ) : Prop :=
   0 < D ∧ ∀ x y : E, ‖x + y‖ ^ 2 + ‖x - y‖ ^ 2 ≤ 2 * ‖x‖ ^ 2 + 2 * D ^ 2 * ‖y‖ ^ 2
 
+/-- Monotonicity of `(2, D)`-uniform smoothness in `D`: if `E` is `(2, D)`-smooth and `D ≤ D'`,
+then `E` is `(2, D')`-smooth. -/
 lemma IsTwoSmooth.mono {E : Type*} [SeminormedAddCommGroup E] {D D' : ℝ}
     (h : IsTwoSmooth E D) (hle : D ≤ D') : IsTwoSmooth E D' := by
   refine ⟨lt_of_lt_of_le h.1 hle, fun x y => (h.2 x y).trans ?_⟩
@@ -414,10 +417,35 @@ private lemma pinelisGrad_lip {E : Type*} [NormedAddCommGroup E] [NormedSpace �
       nlinarith
   exact hbound
 
-/-- In a `(2, D)`-smooth normed space, `z ↦ ‖z‖ ^ 2 / 2` is Fréchet differentiable everywhere with a
-`D ^ 2`-Lipschitz derivative `L` satisfying `‖L x‖ ≤ ‖x‖`, `L x x = ‖x‖ ^ 2`, and the Taylor
-sandwich `0 ≤ ‖x + y‖ ^ 2 / 2 - ‖x‖ ^ 2 / 2 - L x y ≤ D ^ 2 / 2 * ‖y‖ ^ 2`
-([Pinelis1994], Lemma 2.2 and Remark 2.4, p. 1682). -/
+private lemma continuous_pinelisGrad {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {D : ℝ} (hD : IsTwoSmooth E D) : Continuous (pinelisGrad : E → StrongDual ℝ E) :=
+  (LipschitzWith.of_dist_le_mul (K := NNReal.mk (D ^ 2) (sq_nonneg D)) fun x y => by
+    simpa [dist_eq_norm, norm_sub_rev, NNReal.coe_mk] using pinelisGrad_lip hD x y).continuous
+
+private lemma hasFDerivAt_half_sq_norm {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    {D : ℝ} (hD : IsTwoSmooth E D) (x : E) :
+    HasFDerivAt (fun z : E => ‖z‖ ^ 2 / 2) (pinelisGrad x) x := by
+  rw [hasFDerivAt_iff_isLittleO_nhds_zero, Asymptotics.isLittleO_iff]
+  intro c hc
+  filter_upwards [Metric.ball_mem_nhds (0 : E) (show 0 < 2 * c / (D ^ 2 + 1) by positivity)]
+    with h hh
+  rw [mem_ball_zero_iff] at hh
+  have ht := half_norm_sq_taylor_bounds hD x h
+  have hnorm : ‖‖x + h‖ ^ 2 / 2 - ‖x‖ ^ 2 / 2 - pinelisGrad x h‖ ≤ D ^ 2 / 2 * ‖h‖ * ‖h‖ := by
+    rw [Real.norm_of_nonneg ht.1]; linarith [ht.2]
+  have hcoef : D ^ 2 / 2 * ‖h‖ ≤ c := by
+    have hhle : D ^ 2 / 2 * ‖h‖ ≤ (D ^ 2 + 1) / 2 * (2 * c / (D ^ 2 + 1)) :=
+      mul_le_mul (div_le_div_of_nonneg_right (by linarith) zero_le_two) hh.le
+        (norm_nonneg h) (by positivity)
+    exact hhle.trans_eq (by field_simp)
+  exact hnorm.trans (mul_le_mul_of_nonneg_right hcoef (norm_nonneg h))
+
+/-- Direct unsmoothed convex-analytic substitute for Pinelis's finite-dimensional Gaussian
+mollification reduction ([Pinelis1994], Section 2, Lemma 2.2 and Remark 2.4, pp. 1682–1683;
+`arXiv:1208.2200v2`, pp. 5, 7): in any `(2, D)`-smooth real normed space, `z ↦ ‖z‖ ^ 2 / 2` is
+Fréchet differentiable everywhere with a `D ^ 2`-Lipschitz derivative `L` satisfying
+`‖L x‖ ≤ ‖x‖`, `L x x = ‖x‖ ^ 2`, and
+`0 ≤ ‖x + y‖ ^ 2 / 2 - ‖x‖ ^ 2 / 2 - L x y ≤ D ^ 2 / 2 * ‖y‖ ^ 2`. -/
 theorem IsTwoSmooth.exists_hasFDerivAt_half_sq_norm {E : Type*} [NormedAddCommGroup E]
     [NormedSpace ℝ E] {D : ℝ} (hD : IsTwoSmooth E D) :
     ∃ L : E → StrongDual ℝ E,
@@ -425,26 +453,27 @@ theorem IsTwoSmooth.exists_hasFDerivAt_half_sq_norm {E : Type*} [NormedAddCommGr
       (∀ x, ‖L x‖ ≤ ‖x‖ ∧ L x x = ‖x‖ ^ 2) ∧
       (∀ x y, ‖L y - L x‖ ≤ D ^ 2 * ‖y - x‖) ∧
       (∀ x y, 0 ≤ ‖x + y‖ ^ 2 / 2 - ‖x‖ ^ 2 / 2 - L x y ∧
-        ‖x + y‖ ^ 2 / 2 - ‖x‖ ^ 2 / 2 - L x y ≤ D ^ 2 / 2 * ‖y‖ ^ 2) := by
-  refine ⟨pinelisGrad, fun x => ?_, pinelisGrad_spec, pinelisGrad_lip hD,
+        ‖x + y‖ ^ 2 / 2 - ‖x‖ ^ 2 / 2 - L x y ≤ D ^ 2 / 2 * ‖y‖ ^ 2) :=
+  ⟨pinelisGrad, hasFDerivAt_half_sq_norm hD, pinelisGrad_spec, pinelisGrad_lip hD,
     half_norm_sq_taylor_bounds hD⟩
-  rw [hasFDerivAt_iff_isLittleO_nhds_zero]
-  rw [Asymptotics.isLittleO_iff]
-  intro c hc
-  filter_upwards [Metric.ball_mem_nhds (0 : E) (show 0 < 2 * c / (D ^ 2 + 1) by positivity)]
-    with h hh
-  rw [mem_ball_zero_iff] at hh
-  have ht := half_norm_sq_taylor_bounds hD x h
-  have hnorm : ‖‖x + h‖ ^ 2 / 2 - ‖x‖ ^ 2 / 2 - pinelisGrad x h‖ ≤ D ^ 2 / 2 * ‖h‖ * ‖h‖ := by
-    rw [Real.norm_of_nonneg ht.1]
-    linarith [ht.2]
-  have hcoef : D ^ 2 / 2 * ‖h‖ ≤ c := by
-    have hD2 : D ^ 2 ≤ D ^ 2 + 1 := by linarith
-    have hhle : D ^ 2 / 2 * ‖h‖ ≤ (D ^ 2 + 1) / 2 * (2 * c / (D ^ 2 + 1)) :=
-      mul_le_mul (div_le_div_of_nonneg_right hD2 zero_le_two) hh.le (norm_nonneg h) (by positivity)
-    calc D ^ 2 / 2 * ‖h‖ ≤ (D ^ 2 + 1) / 2 * (2 * c / (D ^ 2 + 1)) := hhle
-      _ = c := by field_simp
-  exact hnorm.trans (mul_le_mul_of_nonneg_right hcoef (norm_nonneg h))
+
+namespace PinelisInternal
+
+/-- Conditional expectation of a martingale difference step vanishes a.e. -/
+lemma condExp_martingale_diff_eq_zero {Ω E : Type*} {mΩ : MeasurableSpace Ω}
+    {P : Measure Ω} [IsFiniteMeasure P] [NormedAddCommGroup E] [NormedSpace ℝ E]
+    [CompleteSpace E] {ℱ : Filtration ℕ mΩ} {M : ℕ → Ω → E} (hM : Martingale M ℱ P) (j : ℕ) :
+    P[fun ω => M (j + 1) ω - M j ω | ℱ j] =ᵐ[P] 0 := by
+  have hsub := condExp_sub (hM.integrable (j + 1)) (hM.integrable j) (ℱ j)
+  have hmj := condExp_of_stronglyMeasurable (ℱ.le j) (hM.stronglyAdapted j) (hM.integrable j)
+  filter_upwards [hsub, hM.condExp_ae_eq (Nat.le_succ j)] with ω h1 h2
+  change P[fun ω => M (j + 1) ω - M j ω | ℱ j] ω = 0
+  change P[fun ω => M (j + 1) ω - M j ω | ℱ j] ω = P[M (j + 1) | ℱ j] ω - P[M j | ℱ j] ω at h1
+  rw [h1, h2, hmj, sub_self]
+
+end PinelisInternal
+
+open PinelisInternal
 
 private lemma condExp_dual_apply_eq_zero {Ω E : Type*} {m : MeasurableSpace Ω}
     [mΩ : MeasurableSpace Ω] {μ : Measure Ω}
@@ -499,14 +528,7 @@ private lemma integral_norm_sq_step {Ω E : Type*} {mΩ : MeasurableSpace Ω}
       change _ ≤ ‖M k ω‖ ^ 2 + ‖M (k + 1) ω - M k ω‖ ^ 2
       nlinarith [sq_nonneg (‖M k ω‖ - ‖M (k + 1) ω - M k ω‖)])
   let d : Ω → E := fun ω => M (k + 1) ω - M k ω
-  have hd_cond : P[d | ℱ k] =ᵐ[P] 0 := by
-    have hm_sub := condExp_sub (hM.integrable (k + 1)) (hM.integrable k) (ℱ k)
-    have hmk := condExp_of_stronglyMeasurable (ℱ.le k) (hM.stronglyAdapted k) (hM.integrable k)
-    have hce := hM.condExp_ae_eq (Nat.le_succ k)
-    filter_upwards [hm_sub, hce] with ω h1 h3
-    change P[M (k + 1) - M k | ℱ k] ω = P[M (k + 1) | ℱ k] ω - P[M k | ℱ k] ω at h1
-    change P[M (k + 1) - M k | ℱ k] ω = 0
-    rw [h1, h3, hmk, sub_self]
+  have hd_cond : P[d | ℱ k] =ᵐ[P] 0 := condExp_martingale_diff_eq_zero hM k
   have hLint0 : ∫ ω, L (M k ω) (d ω) ∂P = 0 := by
     have h1_smk : StronglyMeasurable[ℱ k] (fun ω => L (M k ω)) :=
       hLcont.comp_stronglyMeasurable (hM.stronglyAdapted k)
@@ -540,24 +562,13 @@ theorem IsTwoSmooth.integral_norm_sq_le {Ω E : Type*}
     (hL2 : ∀ k ≤ n, Integrable (fun ω => ‖M k ω‖ ^ 2) P) :
     ∫ ω, ‖M n ω‖ ^ 2 ∂P ≤
       ∫ ω, ‖M 0 ω‖ ^ 2 ∂P + D ^ 2 * ∑ k ∈ Finset.range n, ∫ ω, ‖M (k + 1) ω - M k ω‖ ^ 2 ∂P := by
-  obtain ⟨L, _, hLnorm, hLlip, hLtaylor⟩ := hD.exists_hasFDerivAt_half_sq_norm
-  have hLcont : Continuous L := by
-    rw [Metric.continuous_iff]
-    intro x ε hε
-    refine ⟨ε / (D ^ 2 + 1), by positivity, fun y hy => ?_⟩
-    rw [dist_eq_norm] at hy ⊢
-    exact (hLlip x y).trans_lt (by
-      have hpos : 0 < D ^ 2 + 1 := by positivity
-      calc D ^ 2 * ‖y - x‖ ≤ (D ^ 2 + 1) * ‖y - x‖ :=
-          mul_le_mul_of_nonneg_right (by linarith) (norm_nonneg _)
-        _ < (D ^ 2 + 1) * (ε / (D ^ 2 + 1)) := by gcongr
-        _ = ε := mul_div_cancel₀ _ hpos.ne')
   induction n with
   | zero => simp
   | succ n ih =>
     have h1 := ih (fun k hk => hL2 k (Nat.le_succ_of_le hk))
-    have h2 := integral_norm_sq_step hM L (fun x => (hLnorm x).1) hLcont
-      (fun x y => (hLtaylor x y).2) n (hL2 n (Nat.le_succ n)) (hL2 (n + 1) le_rfl)
+    have h2 := integral_norm_sq_step hM pinelisGrad (fun x => (pinelisGrad_spec x).1)
+      (continuous_pinelisGrad hD) (fun x y => (half_norm_sq_taylor_bounds hD x y).2) n
+      (hL2 n (Nat.le_succ n)) (hL2 (n + 1) le_rfl)
     rw [Finset.sum_range_succ, mul_add]
     linarith
 
@@ -565,43 +576,19 @@ theorem IsTwoSmooth.integral_norm_sq_le {Ω E : Type*}
 
 namespace PinelisInternal
 
-/-- Elementary bound `cosh (a + b) ≤ cosh a * exp b` for `0 ≤ a` and `0 ≤ b`. -/
-lemma cosh_add_le_cosh_mul_exp {a b : ℝ} (_ha : 0 ≤ a) (hb : 0 ≤ b) :
+/-- Elementary bound `cosh (a + b) ≤ cosh a * exp b` for `0 ≤ b` (and any `a : ℝ`). -/
+lemma cosh_add_le_cosh_mul_exp {a b : ℝ} (hb : 0 ≤ b) :
     cosh (a + b) ≤ cosh a * exp b := by
-  have hs_a : sinh a ≤ cosh a := by
-    rw [Real.sinh_eq, Real.cosh_eq]
-    have := Real.exp_pos (-a)
-    linarith
-  have hs_b : 0 ≤ sinh b := by
-    rw [Real.sinh_eq]
-    have : exp (-b) ≤ exp b := Real.exp_le_exp.mpr (by linarith)
-    linarith
+  have hs_b : 0 ≤ sinh b := Real.sinh_nonneg_iff.mpr hb
   rw [Real.cosh_add]
   calc cosh a * cosh b + sinh a * sinh b
-      ≤ cosh a * cosh b + cosh a * sinh b := by gcongr
+      ≤ cosh a * cosh b + cosh a * sinh b := by gcongr; exact (Real.sinh_lt_cosh a).le
     _ = cosh a * (cosh b + sinh b) := by ring
     _ = cosh a * exp b := by rw [Real.cosh_add_sinh]
 
 end PinelisInternal
 
 open PinelisInternal
-
-private lemma mul_cosh_sub_sinh_nonneg {v : ℝ} (hv : 0 ≤ v) : 0 ≤ v * cosh v - sinh v := by
-  let g : ℝ → ℝ := fun t => t * cosh t - sinh t
-  have hg : ∀ t, HasDerivAt g (t * sinh t) t := fun t => by
-    have h1 := ((hasDerivAt_id t).fun_mul (Real.hasDerivAt_cosh t)).fun_sub (Real.hasDerivAt_sinh t)
-    exact h1.congr_deriv (by simp only [id_eq]; ring)
-  have hmono : MonotoneOn g (Set.Ici 0) := by
-    refine monotoneOn_of_deriv_nonneg (convex_Ici 0)
-      (fun t _ => (hg t).continuousAt.continuousWithinAt)
-      (fun t _ => (hg t).differentiableAt.differentiableWithinAt) fun t ht => ?_
-    rw [(hg t).deriv]
-    have ht0 : 0 < t := by simpa [interior_Ici] using ht
-    have hsn : 0 ≤ sinh t := by
-      rw [Real.sinh_eq]
-      exact div_nonneg (sub_nonneg.mpr (Real.exp_le_exp.mpr (by linarith))) zero_le_two
-    exact mul_nonneg ht0.le hsn
-  simpa [g] using hmono Set.self_mem_Ici hv hv
 
 private noncomputable def pinelisCoshGrad {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     (lam : ℝ) (x : E) : StrongDual ℝ E :=
@@ -619,16 +606,13 @@ private lemma continuous_pinelisCoshGrad {E : Type*} [NormedAddCommGroup E] [Nor
     have hcont : ContinuousAt (fun y : E => |lam| * |sinh (lam * ‖y‖)|) 0 :=
       (continuous_const.mul ((Real.continuous_sinh.comp
         (continuous_const.mul continuous_norm)).abs)).continuousAt
-    rw [Metric.continuousAt_iff] at hcont
-    obtain ⟨δ, hδ, hball⟩ := hcont ε hε
+    obtain ⟨δ, hδ, hball⟩ := Metric.continuousAt_iff.mp hcont ε hε
     refine ⟨δ, hδ, fun y hy => ?_⟩
-    have h0 : pinelisCoshGrad lam (0 : E) = 0 := by simp [pinelisCoshGrad]
-    rw [dist_eq_norm, h0, sub_zero]
+    rw [dist_eq_norm, show pinelisCoshGrad lam (0 : E) = 0 by simp [pinelisCoshGrad], sub_zero]
     have hbound : ‖pinelisCoshGrad lam y‖ ≤ |lam| * |sinh (lam * ‖y‖)| := by
       by_cases hy0 : ‖y‖ = 0
-      · have hgn : pinelisGrad y = 0 := by
-          rw [← norm_eq_zero]
-          exact le_antisymm ((pinelisGrad_spec y).1.trans_eq hy0) (norm_nonneg _)
+      · have hgn : pinelisGrad y = 0 :=
+          norm_eq_zero.mp (le_antisymm ((pinelisGrad_spec y).1.trans_eq hy0) (norm_nonneg _))
         simp [pinelisCoshGrad, hgn, hy0]
       · calc ‖pinelisCoshGrad lam y‖
             = |lam * sinh (lam * ‖y‖) / ‖y‖| * ‖pinelisGrad y‖ := by
@@ -641,32 +625,18 @@ private lemma continuous_pinelisCoshGrad {E : Type*} [NormedAddCommGroup E] [Nor
     rw [norm_zero, mul_zero, Real.sinh_zero, abs_zero, mul_zero, Real.dist_eq, sub_zero,
       abs_of_nonneg (by positivity)] at hby
     exact hbound.trans_lt hby
-  · have hnx : ‖x‖ ≠ 0 := norm_ne_zero_iff.mpr hx
-    have hLcont : Continuous (pinelisGrad : E → StrongDual ℝ E) := by
-      rw [Metric.continuous_iff]
-      intro a ε hε
-      refine ⟨ε / (D ^ 2 + 1), by positivity, fun b hb => ?_⟩
-      rw [dist_eq_norm] at hb ⊢
-      exact (pinelisGrad_lip hD a b).trans_lt (by
-        have hpos : 0 < D ^ 2 + 1 := by positivity
-        calc D ^ 2 * ‖b - a‖ ≤ (D ^ 2 + 1) * ‖b - a‖ :=
-            mul_le_mul_of_nonneg_right (by linarith) (norm_nonneg _)
-          _ < (D ^ 2 + 1) * (ε / (D ^ 2 + 1)) := by gcongr
-          _ = ε := mul_div_cancel₀ _ hpos.ne')
-    have hs : ContinuousAt (fun y : E => lam * sinh (lam * ‖y‖) / ‖y‖) x :=
+  · have hs : ContinuousAt (fun y : E => lam * sinh (lam * ‖y‖) / ‖y‖) x :=
       ((continuous_const.mul (Real.continuous_sinh.comp
         (continuous_const.mul continuous_norm))).continuousAt).div
-        continuous_norm.continuousAt hnx
-    exact hs.smul hLcont.continuousAt
+        continuous_norm.continuousAt (norm_ne_zero_iff.mpr hx)
+    exact hs.smul (continuous_pinelisGrad hD).continuousAt
 
 private lemma line_half_sq_hasDerivAt {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
-    {L : E → StrongDual ℝ E}
-    (hLderiv : ∀ z, HasFDerivAt (fun w : E => ‖w‖ ^ 2 / 2) (L z) z)
-    (a b : E) (s : ℝ) :
-    HasDerivAt (fun w : ℝ => ‖a + w • b‖ ^ 2 / 2) (L (a + s • b) b) s := by
-  have hl : HasDerivAt (fun w : ℝ => a + w • b) b s :=
-    (((hasDerivAt_id s).smul_const b).const_add a).congr_deriv (one_smul ℝ b)
-  exact (hLderiv (a + s • b)).comp_hasDerivAt s hl
+    {D : ℝ} (hD : IsTwoSmooth E D) (a b : E) (s : ℝ) :
+    HasDerivAt (fun w : ℝ => ‖a + w • b‖ ^ 2 / 2) (pinelisGrad (a + s • b) b) s := by
+  have hcomp := (hasFDerivAt_half_sq_norm hD (a + s • b)).comp_hasDerivAt s
+    ((((hasDerivAt_id s).smul_const b).const_add a).congr_deriv (one_smul ℝ b))
+  simpa only [Function.comp_def, id_eq] using hcomp
 
 private lemma cosh_line_hasDeriv_zero_case {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     {D : ℝ} (hD : IsTwoSmooth E D) {lam : ℝ} (hlam : 0 < lam) {x y : E} (hy : y ≠ 0)
@@ -675,137 +645,61 @@ private lemma cosh_line_hasDeriv_zero_case {E : Type*} [NormedAddCommGroup E] [N
       (∀ t, HasDerivAt (fun s => cosh (lam * ‖x + s • y‖)) (ψ' t) t) ∧
       (∀ t : ℝ, ∀ M, D ^ 2 * lam ^ 2 * ‖y‖ ^ 2 * cosh (lam * ‖x + t • y‖) < M →
         ∀ᶠ z in 𝓝[>] t, slope ψ' t z < M) := by
-  have h1D : 1 ≤ D := hD.one_le_of_norm_ne_zero (norm_ne_zero_iff.mpr hy)
-  have hx : x = (-t₀) • y := by
-    rw [neg_smul]
-    exact eq_neg_of_add_eq_zero_left ht₀
   have hnorm_eq : ∀ s, ‖x + s • y‖ = |s - t₀| * ‖y‖ := fun s => by
-    rw [show x + s • y = (s - t₀) • y by rw [hx]; module, norm_smul, Real.norm_eq_abs]
+    rw [show x + s • y = (s - t₀) • y by rw [eq_neg_of_add_eq_zero_left ht₀]; module,
+      norm_smul, Real.norm_eq_abs]
   have hcosh_eq : ∀ s, cosh (lam * ‖x + s • y‖) = cosh (lam * (s - t₀) * ‖y‖) := fun s => by
-    rw [hnorm_eq]
-    rcases le_total (s - t₀) 0 with h | h
-    · rw [abs_of_nonpos h, show lam * (-(s - t₀) * ‖y‖) = -(lam * (s - t₀) * ‖y‖) by ring,
-        Real.cosh_neg]
-    · rw [abs_of_nonneg h, mul_assoc]
+    rw [hnorm_eq, ← Real.cosh_abs (lam * (s - t₀) * ‖y‖), abs_mul, abs_mul,
+      abs_of_pos hlam, abs_of_nonneg (norm_nonneg y), mul_assoc]
   let ψ' : ℝ → ℝ := fun s => lam * ‖y‖ * sinh (lam * (s - t₀) * ‖y‖)
-  have hlin : ∀ t, HasDerivAt (fun s => lam * (s - t₀) * ‖y‖) (lam * ‖y‖) t := fun t => by
-    have h1 : HasDerivAt (fun s : ℝ => s - t₀) 1 t :=
-      ((hasDerivAt_id t).sub (hasDerivAt_const t t₀)).congr_deriv (by ring)
-    exact ((h1.const_mul lam).mul_const ‖y‖).congr_deriv (by ring)
+  have hlin : ∀ t, HasDerivAt (fun s => lam * (s - t₀) * ‖y‖) (lam * ‖y‖) t := fun t =>
+    (((hasDerivAt_id t).sub_const t₀).const_mul lam |>.mul_const ‖y‖).congr_deriv (by ring)
   refine ⟨ψ', by continuity, ?_, fun t => ?_, fun t M hM => ?_⟩
   · by_cases h0 : t₀ = 0
-    · subst h0
-      simp [ψ', show x = 0 by simpa using hx, pinelisCoshGrad, pinelisGrad]
-    · have hy_pos : 0 < ‖y‖ := norm_pos_iff.mpr hy
-      have hx_norm : ‖x‖ = |t₀| * ‖y‖ := by simpa using hnorm_eq 0
-      have hx_pos : 0 < ‖x‖ := by
-        rw [hx_norm]
-        positivity
-      have hg : pinelisGrad x y = -t₀ * ‖y‖ ^ 2 := by
-        rw [← line_deriv_zero_eq_pinelisGrad hD x y]
-        have hf : (fun s : ℝ => ‖x + s • y‖ ^ 2 / 2) = fun s => (s - t₀) ^ 2 * ‖y‖ ^ 2 / 2 := by
-          ext s
-          rw [hnorm_eq, mul_pow, sq_abs]
-        have hd : HasDerivAt (fun s : ℝ => (s - t₀) ^ 2 * ‖y‖ ^ 2 / 2) (-t₀ * ‖y‖ ^ 2) 0 := by
-          have hsub : HasDerivAt (fun s : ℝ => s - t₀) 1 0 :=
-            ((hasDerivAt_id 0).sub (hasDerivAt_const 0 t₀)).congr_deriv (by ring)
-          exact (((hsub.pow 2).mul_const (‖y‖ ^ 2)).div_const 2).congr_deriv (by ring)
-        rw [hf, hd.deriv]
+    · subst h0; simp [ψ', show x = 0 by simpa using ht₀, pinelisCoshGrad, pinelisGrad]
+    · have hg : pinelisGrad x y = -t₀ * ‖y‖ ^ 2 := by
+        rw [← line_deriv_zero_eq_pinelisGrad hD x y,
+          show (fun s : ℝ => ‖x + s • y‖ ^ 2 / 2) = fun s => (s - t₀) ^ 2 * ‖y‖ ^ 2 / 2 from
+            funext fun s => by rw [hnorm_eq, mul_pow, sq_abs]]
+        exact ((((hasDerivAt_id 0).sub_const t₀).pow 2).mul_const (‖y‖ ^ 2) |>.div_const
+          2).congr_deriv (by simp; ring) |>.deriv
       change lam * ‖y‖ * sinh (lam * (0 - t₀) * ‖y‖) =
         (lam * sinh (lam * ‖x‖) / ‖x‖) * pinelisGrad x y
-      rw [hg, hx_norm]
+      rw [hg, show ‖x‖ = |t₀| * ‖y‖ by simpa using hnorm_eq 0,
+        show lam * (0 - t₀) * ‖y‖ = -(lam * t₀ * ‖y‖) by ring, Real.sinh_neg]
       rcases lt_or_gt_of_ne h0 with ht | ht
-      · rw [abs_of_neg ht, show lam * (0 - t₀) * ‖y‖ = lam * (-t₀ * ‖y‖) by ring, mul_assoc]
-        field_simp
-      · rw [abs_of_pos ht, show lam * (0 - t₀) * ‖y‖ = -(lam * (t₀ * ‖y‖)) by ring,
-          Real.sinh_neg, mul_assoc]
-        field_simp
+      · rw [abs_of_neg ht]; field_simp [norm_ne_zero_iff.mpr hy]; rw [Real.sinh_neg]
+      · rw [abs_of_pos ht]; field_simp [norm_ne_zero_iff.mpr hy]
   · simp_rw [hcosh_eq]
-    exact ((Real.hasDerivAt_cosh _).comp t (hlin t)).congr_deriv (by
-      dsimp [ψ']
-      ring)
+    exact ((Real.hasDerivAt_cosh _).comp t (hlin t)).congr_deriv (by dsimp [ψ']; ring)
   · have hdψ' : HasDerivAt ψ' (lam ^ 2 * ‖y‖ ^ 2 * cosh (lam * ‖x + t • y‖)) t := by
-      have hd := ((Real.hasDerivAt_sinh _).comp t (hlin t)).const_mul (lam * ‖y‖)
       rw [hcosh_eq]
-      exact hd.congr_deriv (by ring)
-    have hle : lam ^ 2 * ‖y‖ ^ 2 * cosh (lam * ‖x + t • y‖) ≤
-        D ^ 2 * lam ^ 2 * ‖y‖ ^ 2 * cosh (lam * ‖x + t • y‖) := by
-      have hD2 : 1 ≤ D ^ 2 := by nlinarith
-      nlinarith [mul_nonneg (show 0 ≤ D ^ 2 - 1 by linarith)
-        (show 0 ≤ lam ^ 2 * ‖y‖ ^ 2 * cosh (lam * ‖x + t • y‖) by positivity)]
+      exact (((Real.hasDerivAt_sinh _).comp t (hlin t)).const_mul (lam * ‖y‖)).congr_deriv (by ring)
     exact ((hasDerivAt_iff_tendsto_slope.mp hdψ').mono_left
-      (nhdsWithin_mono t (show Set.Ioi t ⊆ {t}ᶜ from fun _ hz => ne_of_gt hz))).eventually_lt_const
-      (hle.trans_lt hM)
-
-private lemma cosh_line_pos_f'_bounds {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
-    {D : ℝ} (hD : IsTwoSmooth E D) (L : E → StrongDual ℝ E)
-    (hLderiv : ∀ z, HasFDerivAt (fun w : E => ‖w‖ ^ 2 / 2) (L z) z)
-    (hLnorm : ∀ z, ‖L z‖ ≤ ‖z‖) (hLlip : ∀ a b, ‖L b - L a‖ ≤ D ^ 2 * ‖b - a‖)
-    (x y : E) :
-    Continuous (fun (s : ℝ) => L (x + s • y) y) ∧
-      (∀ t z : ℝ, t < z → slope (fun (s : ℝ) => L (x + s • y) y) t z ≤ D ^ 2 * ‖y‖ ^ 2) ∧
-      (∀ (t : ℝ), (L (x + t • y) y) ^ 2 ≤ ‖x + t • y‖ ^ 2 * ‖y‖ ^ 2) ∧
-      L x = pinelisGrad x := by
-  let f' : ℝ → ℝ := fun (s : ℝ) => L (x + s • y) y
-  have hL_eq : ∀ z, L z = pinelisGrad z := fun z => by
-    ext v
-    have h1 : deriv (fun w : ℝ => ‖z + w • v‖ ^ 2 / 2) 0 = (L z) v := by
-      simpa only [zero_smul, add_zero] using (line_half_sq_hasDerivAt hLderiv z v 0).deriv
-    exact h1.symm.trans (line_deriv_zero_eq_pinelisGrad hD z v)
-  have hcont : Continuous f' := by
-    refine (LipschitzWith.of_dist_le_mul (K := ⟨D ^ 2 * ‖y‖ ^ 2, by positivity⟩)
-      fun s t => ?_).continuous
-    rw [Real.dist_eq, Real.dist_eq]
-    change |(L (x + s • y) - L (x + t • y)) y| ≤ D ^ 2 * ‖y‖ ^ 2 * |s - t|
-    calc |(L (x + s • y) - L (x + t • y)) y|
-        ≤ ‖L (x + s • y) - L (x + t • y)‖ * ‖y‖ := (L _ - L _).le_opNorm y
-      _ ≤ (D ^ 2 * ‖(x + s • y) - (x + t • y)‖) * ‖y‖ :=
-          mul_le_mul_of_nonneg_right (hLlip _ _) (norm_nonneg y)
-      _ = D ^ 2 * ‖y‖ ^ 2 * |s - t| := by
-          rw [show (x + s • y) - (x + t • y) = (s - t) • y by module,
-            norm_smul, Real.norm_eq_abs]
-          ring
-  refine ⟨hcont, fun t z hz => ?_, fun t => ?_, hL_eq x⟩
-  · have hbd := (line_half_norm_sq_deriv_bounds hD x y hz.le).2
-    rw [(line_half_sq_hasDerivAt hLderiv x y z).deriv,
-      (line_half_sq_hasDerivAt hLderiv x y t).deriv] at hbd
-    rw [slope_def_field]
-    exact (div_le_iff₀ (sub_pos.mpr hz)).mpr hbd
-  · have h1 : |f' t| ≤ ‖x + t • y‖ * ‖y‖ :=
-      (L (x + t • y)).le_opNorm y |>.trans (mul_le_mul_of_nonneg_right (hLnorm _) (norm_nonneg y))
-    rw [← sq_abs (f' t)]
-    nlinarith [abs_nonneg (f' t), mul_nonneg (norm_nonneg (x + t • y)) (norm_nonneg y),
-      show (‖x + t • y‖ * ‖y‖) ^ 2 = ‖x + t • y‖ ^ 2 * ‖y‖ ^ 2 by ring]
+      (nhdsWithin_mono t fun _ hz => ne_of_gt hz)).eventually_lt_const
+      ((show lam ^ 2 * ‖y‖ ^ 2 * cosh (lam * ‖x + t • y‖) ≤
+          D ^ 2 * lam ^ 2 * ‖y‖ ^ 2 * cosh (lam * ‖x + t • y‖) by
+        nlinarith [mul_nonneg (show (0 : ℝ) ≤ D ^ 2 - 1 by
+          nlinarith [hD.one_le_of_norm_ne_zero (norm_ne_zero_iff.mpr hy)])
+          (show 0 ≤ lam ^ 2 * ‖y‖ ^ 2 * cosh (lam * ‖x + t • y‖) by positivity)]).trans_lt hM)
 
 private lemma cosh_line_pos_lim_le {D lam u f' ny : ℝ} (h1D : 1 ≤ D) (hlam : 0 < lam)
     (hu : 0 < u) (hf2 : f' ^ 2 ≤ u ^ 2 * ny ^ 2) :
     (lam * (lam * u * cosh (lam * u) - sinh (lam * u)) / u ^ 2 * (f' / u)) * f' +
         (lam * sinh (lam * u) / u) * (D ^ 2 * ny ^ 2) ≤
       D ^ 2 * lam ^ 2 * ny ^ 2 * cosh (lam * u) := by
-  have hdiff_nn : 0 ≤ lam * u * cosh (lam * u) - sinh (lam * u) :=
-    mul_cosh_sub_sinh_nonneg (by positivity)
-  let A := lam * sinh (lam * u) / u
-  have ht1 : lam * (lam * u * cosh (lam * u) - sinh (lam * u)) / u ^ 2 * (f' / u) * f' ≤
-      lam ^ 2 * ny ^ 2 * cosh (lam * u) - A * ny ^ 2 := by
-    have hrew : lam * (lam * u * cosh (lam * u) - sinh (lam * u)) / u ^ 2 * (f' / u) * f' =
-        (lam * (lam * u * cosh (lam * u) - sinh (lam * u)) / u ^ 3) * f' ^ 2 := by
-      field_simp
-    rw [hrew]
-    have hmul := mul_le_mul_of_nonneg_left hf2 (show 0 ≤
-      lam * (lam * u * cosh (lam * u) - sinh (lam * u)) / u ^ 3 by positivity)
-    refine hmul.trans_eq ?_
-    dsimp only [A]; field_simp [hu.ne']
-  have hA_le : A ≤ lam ^ 2 * cosh (lam * u) := by
-    dsimp only [A]; rw [div_le_iff₀ hu]; nlinarith
-  have hD2 : 0 ≤ D ^ 2 - 1 := by nlinarith
-  have ht2 : A * (D ^ 2 * ny ^ 2) - A * ny ^ 2 ≤
-      (D ^ 2 - 1) * lam ^ 2 * cosh (lam * u) * ny ^ 2 := by
-    have : A * (D ^ 2 * ny ^ 2) - A * ny ^ 2 = (D ^ 2 - 1) * A * ny ^ 2 := by ring
-    rw [this]
-    refine (mul_le_mul_of_nonneg_right
-      (mul_le_mul_of_nonneg_left hA_le hD2) (sq_nonneg ny)).trans_eq (by ring)
-  dsimp only [A] at ht1 ht2 ⊢
-  linarith
+  have hs_le : sinh (lam * u) ≤ lam * u * cosh (lam * u) := Real.sinh_le_mul_cosh (by positivity)
+  have h1 : lam * (lam * u * cosh (lam * u) - sinh (lam * u)) / u ^ 2 * (f' / u) * f' ≤
+      lam ^ 2 * ny ^ 2 * cosh (lam * u) - lam * sinh (lam * u) / u * ny ^ 2 :=
+    ((mul_le_mul_of_nonneg_left (a := lam * (lam * u * cosh (lam * u) - sinh (lam * u)) / u ^ 3)
+      hf2 (by have := sub_nonneg.mpr hs_le; positivity)).trans_eq' (by ring)).trans_eq
+      (by field_simp [hu.ne'])
+  have h2 : (lam * sinh (lam * u) / u) * ny ^ 2 ≤ lam ^ 2 * ny ^ 2 * cosh (lam * u) := by
+    rw [div_mul_eq_mul_div, div_le_iff₀ hu]
+    nlinarith [mul_le_mul_of_nonneg_right hs_le (mul_nonneg hlam.le (sq_nonneg ny))]
+  linarith [h1, mul_le_mul_of_nonneg_left h2 (show 0 ≤ D ^ 2 - 1 by nlinarith),
+    show (lam * sinh (lam * u) / u) * (D ^ 2 * ny ^ 2) - lam * sinh (lam * u) / u * ny ^ 2 =
+      (D ^ 2 - 1) * (lam * sinh (lam * u) / u * ny ^ 2) by ring]
 
 private lemma cosh_line_hasDeriv_pos_case {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     {D : ℝ} (hD : IsTwoSmooth E D) {lam : ℝ} (hlam : 0 < lam) {x y : E} (hy : y ≠ 0)
@@ -814,65 +708,52 @@ private lemma cosh_line_hasDeriv_pos_case {E : Type*} [NormedAddCommGroup E] [No
       (∀ t, HasDerivAt (fun s => cosh (lam * ‖x + s • y‖)) (ψ' t) t) ∧
       (∀ t : ℝ, ∀ M, D ^ 2 * lam ^ 2 * ‖y‖ ^ 2 * cosh (lam * ‖x + t • y‖) < M →
         ∀ᶠ z in 𝓝[>] t, slope ψ' t z < M) := by
-  have h1D : 1 ≤ D := hD.one_le_of_norm_ne_zero (norm_ne_zero_iff.mpr hy)
-  obtain ⟨L, hLderiv, hLnorm, hLlip, _⟩ := hD.exists_hasFDerivAt_half_sq_norm
-  obtain ⟨hf'_cont, hf'_lip, hf'2, hL0⟩ :=
-    cosh_line_pos_f'_bounds hD L hLderiv (fun z => (hLnorm z).1) hLlip x y
   let u : ℝ → ℝ := fun s => ‖x + s • y‖
-  let f' : ℝ → ℝ := fun (s : ℝ) => L (x + s • y) y
+  let f' : ℝ → ℝ := fun s => pinelisGrad (x + s • y) y
   let A : ℝ → ℝ := fun s => lam * sinh (lam * u s) / u s
   let ψ' : ℝ → ℝ := fun s => A s * f' s
   have hu_pos : ∀ s, 0 < u s := fun s => norm_pos_iff.mpr (hpos s)
+  have hf'_cont : Continuous f' := ((continuous_pinelisGrad hD).comp
+    (continuous_const.add (continuous_id.smul continuous_const))).clm_apply continuous_const
+  have hf'_lip : ∀ t z : ℝ, t < z → slope f' t z ≤ D ^ 2 * ‖y‖ ^ 2 := fun t z hz => by
+    have hbd := (line_half_norm_sq_deriv_bounds hD x y hz.le).2
+    rw [(line_half_sq_hasDerivAt hD x y z).deriv, (line_half_sq_hasDerivAt hD x y t).deriv] at hbd
+    rw [slope_def_field]; exact (div_le_iff₀ (sub_pos.mpr hz)).mpr hbd
+  have hf'2 : ∀ t, f' t ^ 2 ≤ u t ^ 2 * ‖y‖ ^ 2 := fun t => by
+    have h1 : |f' t| ≤ u t * ‖y‖ := (pinelisGrad (x + t • y)).le_opNorm y |>.trans
+      (mul_le_mul_of_nonneg_right (pinelisGrad_spec (x + t • y)).1 (norm_nonneg y))
+    nlinarith [sq_abs (f' t), abs_nonneg (f' t), norm_nonneg (x + t • y), norm_nonneg y]
   have hu_diff : ∀ s, HasDerivAt u (f' s / u s) s := fun s => by
     have h2f : HasDerivAt (fun t => ‖x + t • y‖ ^ 2) (2 * f' s) s := by
       simpa only [mul_div_cancel₀ _ (two_ne_zero : (2 : ℝ) ≠ 0)] using
-        (line_half_sq_hasDerivAt hLderiv x y s).const_mul 2
-    have hsq := (Real.hasDerivAt_sqrt (pow_pos (hu_pos s) 2).ne').comp s h2f
-    have hfun : (Real.sqrt ∘ fun t => ‖x + t • y‖ ^ 2) = u := by
-      ext t
-      simp [u, Real.sqrt_sq (norm_nonneg _)]
-    rw [hfun] at hsq
-    exact hsq.congr_deriv (by
-      rw [Real.sqrt_sq (norm_nonneg _)]
-      change 1 / (2 * u s) * (2 * f' s) = f' s / u s
-      field_simp)
-  have hu_cont : Continuous u := by continuity
-  have hA_cont : Continuous A :=
-    ((continuous_const.mul (Real.continuous_sinh.comp
-      (continuous_const.mul hu_cont))).div hu_cont fun s => (hu_pos s).ne')
-  refine ⟨ψ', hA_cont.mul hf'_cont, ?_, fun t => ?_, fun t M hM => ?_⟩
-  · simp [ψ', A, f', u, pinelisCoshGrad, hL0]
-  · have hc := (Real.hasDerivAt_cosh (lam * u t)).comp t ((hu_diff t).const_mul lam)
-    simpa [Function.comp_def, u] using
-      hc.congr_deriv (by dsimp only [ψ', A]; field_simp [(hu_pos t).ne'])
-  · have hA_diff : HasDerivAt A
-        (lam * (lam * u t * cosh (lam * u t) - sinh (lam * u t)) / u t ^ 2 * (f' t / u t)) t := by
-      have hnum : HasDerivAt (fun s => lam * sinh (lam * u s))
-          (lam * (cosh (lam * u t) * (lam * (f' t / u t)))) t := by
-        simpa [mul_assoc] using
-          ((Real.hasDerivAt_sinh (lam * u t)).comp t ((hu_diff t).const_mul lam)).const_mul lam
-      exact (hnum.div (hu_diff t) (hu_pos t).ne').congr_deriv (by field_simp [(hu_pos t).ne'])
-    have hA_nn : 0 ≤ A t := div_nonneg (mul_nonneg hlam.le
-      (Real.sinh_nonneg_iff.mpr (mul_nonneg hlam.le (hu_pos t).le))) (hu_pos t).le
-    have hlim_bd := cosh_line_pos_lim_le h1D hlam (hu_pos t) (hf'2 t)
-    have hupper_lim : Tendsto
-        (fun z => slope A t z * f' z + A t * (D ^ 2 * ‖y‖ ^ 2)) (𝓝[>] t)
-        (𝓝 ((lam * (lam * u t * cosh (lam * u t) - sinh (lam * u t)) / u t ^ 2 *
-          (f' t / u t)) * f' t + A t * (D ^ 2 * ‖y‖ ^ 2))) := by
-      have hA_t := (hasDerivAt_iff_tendsto_slope.mp hA_diff).mono_left
-        (nhdsWithin_mono t (show Set.Ioi t ⊆ {t}ᶜ from fun _ hz => ne_of_gt hz))
-      exact (hA_t.mul ((hf'_cont.continuousAt (x := t)).tendsto.mono_left
-        nhdsWithin_le_nhds)).add tendsto_const_nhds
-    filter_upwards [hupper_lim.eventually_lt_const (hlim_bd.trans_lt hM), self_mem_nhdsWithin]
-      with z hz_upper hzt
-    have hzt' : t < z := hzt
-    have hdec : slope ψ' t z = slope A t z * f' z + A t * slope f' t z := by
-      dsimp only [ψ']
-      simp only [slope_def_field]
-      field_simp [sub_ne_zero.mpr hzt'.ne']
-      ring
-    rw [hdec]
-    exact (add_le_add le_rfl (mul_le_mul_of_nonneg_left (hf'_lip t z hzt') hA_nn)).trans_lt hz_upper
+        (line_half_sq_hasDerivAt hD x y s).const_mul 2
+    have hsq : HasDerivAt (Real.sqrt ∘ fun t => ‖x + t • y‖ ^ 2) (f' s / u s) s :=
+      ((Real.hasDerivAt_sqrt (pow_pos (hu_pos s) 2).ne').comp s h2f).congr_deriv (by
+        rw [Real.sqrt_sq (norm_nonneg _)]; change 1 / (2 * u s) * (2 * f' s) = _; field_simp)
+    simpa only [Function.comp_def, u, Real.sqrt_sq (norm_nonneg _)] using hsq
+  have hA_cont : Continuous A := (continuous_const.mul (Real.continuous_sinh.comp
+    (by continuity))).div (by continuity) fun s => (hu_pos s).ne'
+  refine ⟨ψ', hA_cont.mul hf'_cont, by simp [ψ', A, f', u, pinelisCoshGrad], fun t => ?_,
+      fun t M hM => ?_⟩
+  · simpa [Function.comp_def, u] using ((Real.hasDerivAt_cosh (lam * u t)).comp t
+      ((hu_diff t).const_mul lam)).congr_deriv (by dsimp only [ψ', A]; field_simp [(hu_pos t).ne'])
+  · have hnum :=
+      ((Real.hasDerivAt_sinh (lam * u t)).comp t ((hu_diff t).const_mul lam)).const_mul lam
+    change HasDerivAt (fun s => lam * sinh (lam * u s)) _ t at hnum
+    have hA_diff : HasDerivAt A
+        (lam * (lam * u t * cosh (lam * u t) - sinh (lam * u t)) / u t ^ 2 * (f' t / u t)) t :=
+      (hnum.div (hu_diff t) (hu_pos t).ne').congr_deriv (by field_simp [(hu_pos t).ne'])
+    filter_upwards [((((hasDerivAt_iff_tendsto_slope.mp hA_diff).mono_left
+          (nhdsWithin_mono t fun _ (hz : _ ∈ Set.Ioi t) => ne_of_gt hz)).mul
+          ((hf'_cont.continuousAt (x := t)).tendsto.mono_left nhdsWithin_le_nhds)).add
+          (tendsto_const_nhds (x := A t * (D ^ 2 * ‖y‖ ^ 2)))).eventually_lt_const
+        ((cosh_line_pos_lim_le (hD.one_le_of_norm_ne_zero (norm_ne_zero_iff.mpr hy))
+          hlam (hu_pos t) (hf'2 t)).trans_lt hM), self_mem_nhdsWithin] with z hz_up hzt
+    rw [show slope ψ' t z = slope A t z * f' z + A t * slope f' t z by
+      simp only [ψ', slope_def_field]; field_simp [(sub_pos.mpr hzt).ne']; ring]
+    exact (add_le_add le_rfl (mul_le_mul_of_nonneg_left (hf'_lip t z hzt)
+      (div_nonneg (mul_nonneg hlam.le (Real.sinh_nonneg_iff.mpr (mul_nonneg hlam.le
+        (hu_pos t).le))) (hu_pos t).le))).trans_lt hz_up
 
 private lemma cosh_line_step_hasDerivAt {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     {D : ℝ} (hD : IsTwoSmooth E D) {lam : ℝ} (hlam : 0 < lam) {x y : E} (hy : y ≠ 0) :
@@ -902,8 +783,7 @@ private lemma cosh_norm_add_le {E : Type*} [NormedAddCommGroup E] [NormedSpace �
     have hl : HasDerivAt (fun s => lam * s * ‖y‖) (lam * ‖y‖) t :=
       ((hasDerivAt_id t).const_mul lam |>.mul_const ‖y‖).congr_deriv (by ring)
     exact ((((Real.hasDerivAt_exp _).comp t hl).sub_const 1).const_mul
-      (D ^ 2 * lam * ‖y‖ * cosh (lam * ‖x‖))).const_add (ψ' 0)
-      |>.congr_deriv (by dsimp [B']; ring)
+      (D ^ 2 * lam * ‖y‖ * cosh (lam * ‖x‖))).const_add (ψ' 0) |>.congr_deriv (by dsimp [B']; ring)
   have hψ'_le : ∀ t ∈ Set.Icc (0 : ℝ) 1, ψ' t ≤ B t := by
     refine image_le_of_liminf_slope_right_le_deriv_boundary hψ'_cont.continuousOn
       (by simp [B]) (continuous_iff_continuousAt.mpr fun t => (hB_diff t).continuousAt).continuousOn
@@ -916,37 +796,28 @@ private lemma cosh_norm_add_le {E : Type*} [NormedAddCommGroup E] [NormedSpace �
           ≤ cosh (lam * ‖x‖ + lam * t * ‖y‖) := by
             rw [Real.cosh_le_cosh, abs_of_nonneg (by positivity), abs_of_nonneg (by positivity)]
             linarith [mul_le_mul_of_nonneg_left hnorm_t hlam_pos.le]
-        _ ≤ cosh (lam * ‖x‖) * exp (lam * t * ‖y‖) :=
-            cosh_add_le_cosh_mul_exp (by positivity) (by positivity)
+        _ ≤ cosh (lam * ‖x‖) * exp (lam * t * ‖y‖) := cosh_add_le_cosh_mul_exp (by positivity)
     have hB_eq : B' t = D ^ 2 * lam ^ 2 * ‖y‖ ^ 2 * (cosh (lam * ‖x‖) * exp (lam * t * ‖y‖)) := by
-      dsimp [B']
-      ring
+      dsimp [B']; ring
     exact (hψ'_slope t M ((mul_le_mul_of_nonneg_left hcosh_t (by positivity)).trans_lt
       (hB_eq ▸ hBM))).frequently
-  have hB_int : ∀ s : ℝ, HasDerivAt
-      (fun t => ψ' 0 * t + D ^ 2 * cosh (lam * ‖x‖) * (exp (lam * t * ‖y‖) - 1 - lam * t * ‖y‖))
-      (B s) s := fun s => by
-    have h1 := (hasDerivAt_id s).const_mul (ψ' 0)
-    have hl : HasDerivAt (fun t => lam * t * ‖y‖) (lam * ‖y‖) s :=
-      ((hasDerivAt_id s).const_mul lam |>.mul_const ‖y‖).congr_deriv (by ring)
-    have h2 := (((Real.hasDerivAt_exp _).comp s hl).sub_const 1).sub hl
-    exact (h1.fun_add (h2.const_mul (D ^ 2 * cosh (lam * ‖x‖)))).congr_deriv (by
-      dsimp only [B]; ring)
-  have hB_int_01 : IntervalIntegrable B volume 0 1 := by
-    have hcont : Continuous B := by continuity
-    exact hcont.intervalIntegrable 0 1
-  have him := intervalIntegral.integral_mono_on zero_le_one (hψ'_cont.intervalIntegrable 0 1)
-    hB_int_01 hψ'_le
-  rw [intervalIntegral.integral_eq_sub_of_hasDerivAt (fun s _ => hψ_diff s)
-      (hψ'_cont.intervalIntegrable 0 1),
-    intervalIntegral.integral_eq_sub_of_hasDerivAt (fun s _ => hB_int s) hB_int_01] at him
-  simp only [zero_smul, add_zero, one_smul, mul_one, mul_zero, zero_mul, exp_zero,
-    sub_self, sub_zero] at him
-  rw [hψ'0] at him
+  let F : ℝ → ℝ := fun t => cosh (lam * ‖x + t • y‖) -
+    (ψ' 0 * t + D ^ 2 * cosh (lam * ‖x‖) * (exp (lam * t * ‖y‖) - 1 - lam * t * ‖y‖))
+  have hF_diff : ∀ t, HasDerivAt F (ψ' t - B t) t := fun t => by
+    have hl : HasDerivAt (fun s => lam * s * ‖y‖) (lam * ‖y‖) t :=
+      ((hasDerivAt_id t).const_mul lam |>.mul_const ‖y‖).congr_deriv (by ring)
+    have h2 := (((Real.hasDerivAt_exp _).comp t hl).sub_const 1).sub hl
+    exact ((hψ_diff t).sub (((hasDerivAt_id t).const_mul (ψ' 0)).add
+      (h2.const_mul (D ^ 2 * cosh (lam * ‖x‖))))).congr_deriv (by dsimp [B]; ring)
+  have hF_anti : AntitoneOn F (Set.Icc 0 1) :=
+    antitoneOn_of_hasDerivWithinAt_nonpos (convex_Icc 0 1)
+    (continuous_iff_continuousAt.mpr fun t => (hF_diff t).continuousAt).continuousOn
+    (fun t _ => (hF_diff t).hasDerivWithinAt)
+    fun t ht => sub_nonpos.mpr (hψ'_le t (interior_subset ht))
+  have h01 := hF_anti (by simp) (by simp) zero_le_one
+  simp only [F, zero_smul, add_zero, one_smul, mul_one, mul_zero, zero_mul, exp_zero,
+    sub_self, sub_zero, hψ'0] at h01
   linarith
-
-private noncomputable def pinelisHoeffdingGradFactor (K : ℝ) : ℝ :=
-  cosh K * ∫ t in (0 : ℝ)..1, (cosh (K * t))⁻¹ ^ 2
 
 private lemma hoeffding_W_le {ψ ψ' : ℝ → ℝ} {D lam ny c K : ℝ}
     (hD : 0 < D) (hlam : 0 < lam)
@@ -955,103 +826,81 @@ private lemma hoeffding_W_le {ψ ψ' : ℝ → ℝ} {D lam ny c K : ℝ}
       ∀ᶠ z in 𝓝[>] t, slope ψ' t z < M) (hny0 : 0 ≤ ny) (hny : ny ≤ c) (hK : K = lam * D * c) :
     ∀ t ∈ Set.Icc (0 : ℝ) 1, ψ' t * cosh (K * t) - K * ψ t * sinh (K * t) ≤ ψ' 0 := by
   let W : ℝ → ℝ := fun s => ψ' s * cosh (K * s) - K * ψ s * sinh (K * s)
-  have hW_cont : Continuous W :=
-    (hψ'_cont.mul (by continuity)).sub
-      ((continuous_const.mul (continuous_iff_continuousAt.mpr fun s =>
-        (hψ_diff s).continuousAt)).mul (by continuity))
+  have hW_cont : Continuous W := (hψ'_cont.mul (by continuity)).sub ((continuous_const.mul
+    (continuous_iff_continuousAt.mpr fun s => (hψ_diff s).continuousAt)).mul (by continuity))
   refine image_le_of_liminf_slope_right_le_deriv_boundary hW_cont.continuousOn
     (by simp [W]) continuousOn_const (fun t _ => hasDerivWithinAt_const t _ (ψ' 0))
     fun t _ M hM => ?_
-  let M₁ := K ^ 2 * ψ t + M / (2 * cosh (K * t) + 2)
-  have hK_ge : D ^ 2 * lam ^ 2 * ny ^ 2 * ψ t < M₁ := by
-    have hsq : D ^ 2 * lam ^ 2 * ny ^ 2 ≤ K ^ 2 := by
-      have h2 : D * lam * ny ≤ K := by rw [hK]; nlinarith [mul_pos hlam hD]
-      nlinarith [sq_nonneg (K - D * lam * ny), show 0 ≤ D * lam * ny by positivity]
-    have h1 := mul_le_mul_of_nonneg_right hsq (hψ_pos t).le
-    have h2 : 0 < M / (2 * cosh (K * t) + 2) := div_pos hM (by linarith [Real.cosh_pos (K * t)])
-    linarith
-  have hc_deriv : HasDerivAt (fun s => cosh (K * s)) (K * sinh (K * t)) t :=
-    ((Real.hasDerivAt_cosh (K * t)).comp t ((hasDerivAt_id t).const_mul K)).congr_deriv (by ring)
-  have hs_deriv : HasDerivAt (fun s => sinh (K * s)) (K * cosh (K * t)) t :=
-    ((Real.hasDerivAt_sinh (K * t)).comp t ((hasDerivAt_id t).const_mul K)).congr_deriv (by ring)
-  have hIoi : 𝓝[>] t ≤ 𝓝[≠] t := nhdsWithin_mono t fun _ hz => ne_of_gt hz
+  let M₁ := K ^ 2 * ψ t + M / (2 * cosh (K * t))
+  have hsq : D ^ 2 * lam ^ 2 * ny ^ 2 ≤ K ^ 2 :=
+    (pow_le_pow_left₀ (by positivity) (by rw [hK]; nlinarith [mul_pos hlam hD] :
+      D * lam * ny ≤ K) 2).trans_eq' (by ring)
+  have hIoi : 𝓝[>] t ≤ 𝓝[≠] t := nhdsWithin_mono t fun _ (hz : _ ∈ Set.Ioi t) => ne_of_gt hz
+  let hs_lim (g : ℝ → ℝ) (g' : ℝ) (hg : HasDerivAt g g' t) :
+      Tendsto (slope g t) (𝓝[>] t) (𝓝 g') := (hasDerivAt_iff_tendsto_slope.mp hg).mono_left hIoi
   have hlim_rhs : Tendsto (fun z => M₁ * cosh (K * z) +
         ψ' t * slope (fun s => cosh (K * s)) t z - K * slope ψ t z * sinh (K * z) -
-        K * ψ t * slope (fun s => sinh (K * s)) t z) (𝓝[>] t)
-      (𝓝 (M₁ * cosh (K * t) + ψ' t * (K * sinh (K * t)) -
-        K * ψ' t * sinh (K * t) - K * ψ t * (K * cosh (K * t)))) := by
-    have hc_t : Continuous fun s : ℝ => cosh (K * s) := by continuity
-    exact (((tendsto_const_nhds.mul (hc_t.continuousAt.tendsto.mono_left
-        nhdsWithin_le_nhds)).add
-      (tendsto_const_nhds.mul ((hasDerivAt_iff_tendsto_slope.mp hc_deriv).mono_left hIoi))).sub
-      ((tendsto_const_nhds.mul ((hasDerivAt_iff_tendsto_slope.mp (hψ_diff t)).mono_left hIoi)).mul
-        ((by continuity : Continuous fun s => sinh (K * s)).continuousAt.tendsto.mono_left
-          nhdsWithin_le_nhds))).sub
-      (tendsto_const_nhds.mul ((hasDerivAt_iff_tendsto_slope.mp hs_deriv).mono_left hIoi))
-  have hlim_lt : M₁ * cosh (K * t) + ψ' t * (K * sinh (K * t)) -
-      K * ψ' t * sinh (K * t) - K * ψ t * (K * cosh (K * t)) < M := by
-    rw [show M₁ * cosh (K * t) + ψ' t * (K * sinh (K * t)) -
-        K * ψ' t * sinh (K * t) - K * ψ t * (K * cosh (K * t)) =
-        M * (cosh (K * t) / (2 * cosh (K * t) + 2)) by dsimp [M₁]; ring]
-    have hfrac : cosh (K * t) / (2 * cosh (K * t) + 2) < 1 := by
-      rw [div_lt_one (by linarith [Real.cosh_pos (K * t)])]; linarith [Real.cosh_pos (K * t)]
-    nlinarith
-  refine ((hψ'_slope t M₁ hK_ge).and ((hlim_rhs.eventually_lt_const hlim_lt).and
-      self_mem_nhdsWithin)).frequently.mono fun z ⟨hz1, hz2, hzt⟩ => ?_
-  have hz0 : z - t ≠ 0 := sub_ne_zero.mpr (ne_of_gt hzt)
-  have hslope_eq : slope W t z = slope ψ' t z * cosh (K * z) +
-      ψ' t * slope (fun s => cosh (K * s)) t z - K * slope ψ t z * sinh (K * z) -
-      K * ψ t * slope (fun s => sinh (K * s)) t z := by
-    dsimp only [W]; simp only [slope_def_field]; field_simp [hz0]; ring
-  rw [hslope_eq]
+        K * ψ t * slope (fun s => sinh (K * s)) t z) (𝓝[>] t) (𝓝 (M / 2)) := by
+    rw [← show M₁ * cosh (K * t) + ψ' t * (K * sinh (K * t)) - K * ψ' t * sinh (K * t) -
+        K * ψ t * (K * cosh (K * t)) = M / 2 by
+      dsimp [M₁]; field_simp [(Real.cosh_pos (K * t)).ne']; ring]
+    exact (((tendsto_const_nhds.mul ((by continuity : Continuous fun s =>
+        cosh (K * s)).continuousAt.tendsto.mono_left nhdsWithin_le_nhds)).add
+      (tendsto_const_nhds.mul (hs_lim _ _ (((Real.hasDerivAt_cosh (K * t)).comp t
+        ((hasDerivAt_id t).const_mul K)).congr_deriv (by ring))))).sub
+      ((tendsto_const_nhds.mul (hs_lim _ _ (hψ_diff t))).mul ((by continuity : Continuous fun s =>
+        sinh (K * s)).continuousAt.tendsto.mono_left nhdsWithin_le_nhds))).sub
+      (tendsto_const_nhds.mul (hs_lim _ _ (((Real.hasDerivAt_sinh (K * t)).comp t
+        ((hasDerivAt_id t).const_mul K)).congr_deriv (by ring))))
+  refine ((hψ'_slope t M₁ (by linarith [div_pos hM (show 0 < 2 * cosh (K * t) by positivity),
+      mul_le_mul_of_nonneg_right hsq (hψ_pos t).le])).and
+    ((hlim_rhs.eventually_lt_const (half_lt_self hM)).and self_mem_nhdsWithin)).frequently.mono
+    fun z ⟨hz1, hz2, hzt⟩ => ?_
+  rw [show slope W t z = slope ψ' t z * cosh (K * z) + ψ' t * slope (fun s => cosh (K * s)) t z -
+      K * slope ψ t z * sinh (K * z) - K * ψ t * slope (fun s => sinh (K * s)) t z by
+    dsimp only [W]; simp only [slope_def_field]; field_simp [(sub_pos.mpr hzt).ne']; ring]
   nlinarith [mul_le_mul_of_nonneg_right hz1.le (Real.cosh_pos (K * z)).le]
 
 private lemma cosh_norm_add_le_hoeffding {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     {D : ℝ} (hD : IsTwoSmooth E D) {lam c : ℝ} (hlam : 0 ≤ lam) {x y : E} (hyc : ‖y‖ ≤ c) :
     cosh (lam * ‖x + y‖) ≤ cosh (lam * D * c) * cosh (lam * ‖x‖) +
-      pinelisHoeffdingGradFactor (lam * D * c) * pinelisCoshGrad lam x y := by
-  have hc0 : 0 ≤ c := (norm_nonneg y).trans hyc
+      (sinh (lam * D * c) / (lam * D * c)) * pinelisCoshGrad lam x y := by
   rcases eq_or_lt_of_le hlam with rfl | hlam_pos
-  · simp [pinelisHoeffdingGradFactor, pinelisCoshGrad]
+  · simp [pinelisCoshGrad]
   by_cases hy : y = 0
-  · simp only [hy, add_zero, map_zero, mul_zero]
+  · simp [hy, pinelisCoshGrad]
     nlinarith [Real.one_le_cosh (lam * D * c), Real.cosh_pos (lam * ‖x‖)]
+  have hK_pos : 0 < lam * D * c :=
+    mul_pos (mul_pos hlam_pos hD.1) ((norm_pos_iff.mpr hy).trans_le hyc)
   obtain ⟨ψ', hψ'_cont, hψ'0, hψ_diff, hψ'_slope⟩ := cosh_line_step_hasDerivAt hD hlam_pos hy
   set K := lam * D * c
   let ψ : ℝ → ℝ := fun s => cosh (lam * ‖x + s • y‖)
-  let W : ℝ → ℝ := fun s => ψ' s * cosh (K * s) - K * ψ s * sinh (K * s)
-  have hW_le := hoeffding_W_le hD.1 hlam_pos (fun s => Real.cosh_pos _) hψ_diff
-    hψ'_cont hψ'_slope (norm_nonneg y) hyc rfl
-  have hW_cont : Continuous W :=
-    (hψ'_cont.mul (by continuity)).sub
-      ((continuous_const.mul (continuous_iff_continuousAt.mpr fun s =>
-        (hψ_diff s).continuousAt)).mul (by continuity))
-  have hQ_diff : ∀ t, HasDerivAt (fun s => ψ s / cosh (K * s)) (W t / cosh (K * t) ^ 2) t :=
-    fun t => by
-      have hc : HasDerivAt (fun s => cosh (K * s)) (K * sinh (K * t)) t :=
-        ((Real.hasDerivAt_cosh (K * t)).comp t ((hasDerivAt_id t).const_mul K)).congr_deriv
-          (by ring)
-      exact ((hψ_diff t).div hc (Real.cosh_pos _).ne').congr_deriv (by dsimp [W]; ring)
-  have hint_l : IntervalIntegrable (fun s => W s / cosh (K * s) ^ 2) MeasureTheory.volume 0 1 :=
-    (hW_cont.div (by continuity)
-      fun s => pow_ne_zero 2 (Real.cosh_pos _).ne').intervalIntegrable 0 1
-  have hint_r : IntervalIntegrable (fun s => ψ' 0 * (cosh (K * s))⁻¹ ^ 2)
-      MeasureTheory.volume 0 1 :=
-    (continuous_const.mul (((by continuity : Continuous fun s => cosh (K * s)).inv₀
-      fun s => (Real.cosh_pos _).ne').pow 2)).intervalIntegrable 0 1
-  have him := intervalIntegral.integral_mono_on zero_le_one hint_l hint_r fun s hs => by
-    have hs1 : W s / cosh (K * s) ^ 2 ≤ ψ' 0 / cosh (K * s) ^ 2 :=
-      div_le_div_of_nonneg_right (hW_le s hs) (sq_nonneg _)
-    simpa only [div_eq_mul_inv, inv_pow] using hs1
-  rw [intervalIntegral.integral_eq_sub_of_hasDerivAt (fun s _ => hQ_diff s) hint_l,
-    intervalIntegral.integral_const_mul] at him
-  simp only [ψ, zero_smul, add_zero, one_smul, mul_zero, cosh_zero, div_one, mul_one] at him
-  have hcK : 0 < cosh K := Real.cosh_pos _
-  have hmul := mul_le_mul_of_nonneg_left him hcK.le
-  rw [mul_sub, mul_div_cancel₀ _ hcK.ne'] at hmul
-  dsimp only [pinelisHoeffdingGradFactor]
-  rw [hψ'0] at hmul
-  linarith
+  let Q : ℝ → ℝ := fun s => (ψ s - (ψ' 0 / K) * sinh (K * s)) / cosh (K * s)
+  have hQ_diff : ∀ t, HasDerivAt Q
+      ((ψ' t * cosh (K * t) - K * ψ t * sinh (K * t) - ψ' 0) / cosh (K * t) ^ 2) t := fun t => by
+    have hs : HasDerivAt (fun s => ψ s - (ψ' 0 / K) * sinh (K * s))
+        (ψ' t - ψ' 0 * cosh (K * t)) t :=
+      ((hψ_diff t).sub (((Real.hasDerivAt_sinh (K * t)).comp t
+        ((hasDerivAt_id t).const_mul K)).const_mul (ψ' 0 / K))).congr_deriv
+        (by field_simp [hK_pos.ne'])
+    have hc : HasDerivAt (fun s => cosh (K * s)) (K * sinh (K * t)) t :=
+      ((Real.hasDerivAt_cosh (K * t)).comp t ((hasDerivAt_id t).const_mul K)).congr_deriv (by ring)
+    refine (hs.div hc (Real.cosh_pos _).ne').congr_deriv ?_
+    field_simp [(Real.cosh_pos _).ne', hK_pos.ne']
+    linear_combination -ψ' 0 * Real.cosh_sq_sub_sinh_sq (K * t)
+  have hQ_anti : AntitoneOn Q (Set.Icc 0 1) :=
+    antitoneOn_of_hasDerivWithinAt_nonpos (convex_Icc 0 1)
+      (continuous_iff_continuousAt.mpr fun t => (hQ_diff t).continuousAt).continuousOn
+      (fun t _ => (hQ_diff t).hasDerivWithinAt) fun t ht => div_nonpos_of_nonpos_of_nonneg
+        (sub_nonpos.mpr (hoeffding_W_le hD.1 hlam_pos (fun _ => Real.cosh_pos _) hψ_diff
+          hψ'_cont hψ'_slope (norm_nonneg y) hyc rfl t (interior_subset ht))) (sq_nonneg _)
+  have hmul := mul_le_mul_of_nonneg_left (hQ_anti (by simp) (by simp) zero_le_one)
+    (Real.cosh_pos K).le
+  simp only [Q, ψ, zero_smul, add_zero, one_smul, mul_zero, sinh_zero, mul_one, sub_zero,
+    cosh_zero, div_one] at hmul
+  rw [mul_div_cancel₀ _ (Real.cosh_pos K).ne', hψ'0] at hmul
+  nlinarith [show (pinelisCoshGrad lam x y / K) * sinh K = (sinh K / K) * pinelisCoshGrad lam x y by
+    ring]
 
 private lemma integrable_cosh_add_pieces {Ω E : Type*} {m : MeasurableSpace Ω}
     [mΩ : MeasurableSpace Ω] {P : Measure Ω}
@@ -1082,7 +931,7 @@ private lemma integrable_cosh_add_pieces {Ω E : Type*} {m : MeasurableSpace Ω}
           rw [Real.cosh_le_cosh, abs_of_nonneg (by positivity), abs_of_nonneg (by positivity)]
           linarith [mul_le_mul_of_nonneg_left (norm_add_le (x ω) (d ω)) hlam]
       _ ≤ cosh (lam * ‖x ω‖) * exp (lam * ‖d ω‖) :=
-          cosh_add_le_cosh_mul_exp (by positivity) (by positivity)
+          cosh_add_le_cosh_mul_exp (by positivity)
   have hint_grad : Integrable (fun ω => pinelisCoshGrad lam (x ω) (d ω)) P := by
     have hbilin : Continuous (Function.uncurry (fun (ℓ : StrongDual ℝ E) (v : E) => ℓ v)) :=
       (ContinuousLinearMap.id ℝ (StrongDual ℝ E)).continuous₂
@@ -1125,8 +974,8 @@ private lemma integrable_cosh_add_pieces {Ω E : Type*} {m : MeasurableSpace Ω}
   exact ⟨hint_cosh, hint_xd, hint_grad, hint_prod⟩
 
 /-- One-step conditional `cosh` inequality in any `(2, D)`-smooth Banach space
-([Pinelis1994], proof of Theorem 3.1, p. 1685): for a martingale difference step
-`d` (`𝔼[d | m] = 0`) and `m`-measurable `x`,
+([Pinelis1994], Theorem 3.2 proof step, pp. 1684–1685; `arXiv:1208.2200v2`, p. 9, from which
+Theorem 3.1 follows): for a martingale difference step `d` (`𝔼[d | m] = 0`) and `m`-measurable `x`,
 `𝔼[cosh (λ ‖x + d‖) | m] ≤ (1 + D² 𝔼[exp (λ ‖d‖) - 1 - λ ‖d‖ | m]) * cosh (λ ‖x‖)`. -/
 theorem IsTwoSmooth.condExp_cosh_norm_add_le {Ω E : Type*} {m : MeasurableSpace Ω}
     [mΩ : MeasurableSpace Ω] {P : Measure Ω} [IsFiniteMeasure P]
@@ -1179,9 +1028,10 @@ theorem IsTwoSmooth.condExp_cosh_norm_add_le {Ω E : Type*} {m : MeasurableSpace
   linarith
 
 /-- One-step conditional `cosh` Hoeffding inequality in any `(2, D)`-smooth Banach space
-([Pinelis1994], Theorem 3.5 proof step, pp. 1685 & 1687): if `‖d‖ ≤ c` a.s., `𝔼[d | m] = 0`,
-and `cosh (λ ‖x‖)` is integrable, then
-`𝔼[cosh (λ ‖x + d‖) | m] ≤ cosh (λ D c) * cosh (λ ‖x‖)`. -/
+(used here to prove Theorem 3.5, [Pinelis1994], p. 1687; `arXiv:1208.2200v2`, p. 12, where Pinelis
+cites Theorem 3 of Pinelis (1992) together with `(3.3)`, proved directly here via a Wronskian
+differential inequality): if `‖d‖ ≤ c` a.s., `𝔼[d | m] = 0`, and `cosh (λ ‖x‖)` is integrable,
+then `𝔼[cosh (λ ‖x + d‖) | m] ≤ cosh (λ D c) * cosh (λ ‖x‖)`. -/
 theorem IsTwoSmooth.condExp_cosh_norm_add_le_cosh {Ω E : Type*} {m : MeasurableSpace Ω}
     [mΩ : MeasurableSpace Ω] {P : Measure Ω} [IsFiniteMeasure P]
     [NormedAddCommGroup E] [NormedSpace ℝ E] [CompleteSpace E]
@@ -1191,53 +1041,32 @@ theorem IsTwoSmooth.condExp_cosh_norm_add_le_cosh {Ω E : Type*} {m : Measurable
     (hint : Integrable (fun ω => cosh (lam * ‖x ω‖)) P) :
     P[fun ω => cosh (lam * ‖x ω + d ω‖) | m] ≤ᵐ[P] fun ω =>
       cosh (lam * D * c) * cosh (lam * ‖x ω‖) := by
-  by_cases hm_le : m ≤ mΩ
-  swap
+  by_cases hm_le : m ≤ mΩ; swap
   · simp only [condExp_of_not_le hm_le]
     exact Filter.Eventually.of_forall fun ω => mul_nonneg (Real.cosh_pos _).le (Real.cosh_pos _).le
   have hx_cosh_sm : StronglyMeasurable[m] (fun ω => cosh (lam * ‖x ω‖)) :=
     (Real.continuous_cosh.comp (continuous_const.mul continuous_norm)).comp_stronglyMeasurable hx
-  have hint_exp : Integrable (fun ω => cosh (lam * ‖x ω‖) * exp (lam * ‖d ω‖)) P := by
-    refine (hint.const_mul (exp (lam * c))).mono'
-      ((hx_cosh_sm.mono hm_le).aestronglyMeasurable.mul
-        ((Real.continuous_exp.comp (continuous_const.mul continuous_norm)).comp_aestronglyMeasurable
-          hd_int.aestronglyMeasurable)) ?_
-    filter_upwards [hdc] with ω hω
-    rw [Real.norm_of_nonneg (mul_nonneg (Real.cosh_pos _).le (Real.exp_pos _).le)]
-    have hexp : exp (lam * ‖d ω‖) ≤ exp (lam * c) :=
-      Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left hω hlam)
-    nlinarith [Real.cosh_pos (lam * ‖x ω‖)]
-  obtain ⟨_, hint_xd, hint_grad, _⟩ :=
-    integrable_cosh_add_pieces hD hlam hm_le hx hd_int hint_exp
-  set C := pinelisHoeffdingGradFactor (lam * D * c)
-  have hint_rhs : Integrable (fun ω => cosh (lam * D * c) * cosh (lam * ‖x ω‖) +
-      C * pinelisCoshGrad lam (x ω) (d ω)) P :=
-    (hint.const_mul _).add (hint_grad.const_mul C)
-  have hpt : ∀ᵐ ω ∂P, cosh (lam * ‖x ω + d ω‖) ≤
-      cosh (lam * D * c) * cosh (lam * ‖x ω‖) + C * pinelisCoshGrad lam (x ω) (d ω) := by
-    filter_upwards [hdc] with ω hω
-    exact cosh_norm_add_le_hoeffding hD hlam hω
-  have hmono := condExp_mono (m := m) hint_xd hint_rhs hpt
-  have hadd := condExp_add (hint.const_mul (cosh (lam * D * c))) (hint_grad.const_mul C) m
-  have hcx := condExp_of_stronglyMeasurable hm_le hx_cosh_sm hint
-  have hsm1 := condExp_smul (m₀ := mΩ) (μ := P) (cosh (lam * D * c))
-    (fun ω => cosh (lam * ‖x ω‖)) m
-  have hsm2 := condExp_smul (m₀ := mΩ) (μ := P) C
-    (fun ω => pinelisCoshGrad lam (x ω) (d ω)) m
-  have hgrad0 := condExp_dual_apply_eq_zero (m := m) (mΩ := mΩ) (μ := P)
-    ((continuous_pinelisCoshGrad hD lam).comp_stronglyMeasurable hx) hint_grad hd_int hd_cond
-  filter_upwards [hmono, hadd, hsm1, hsm2, hgrad0] with ω h1 h2 h3 h4 h5
-  change P[fun ω => cosh (lam * ‖x ω + d ω‖) | m] ω ≤
-    P[(fun ω => cosh (lam * D * c) * cosh (lam * ‖x ω‖)) +
-      (fun ω => C * pinelisCoshGrad lam (x ω) (d ω)) | m] ω at h1
+  have hint_exp : Integrable (fun ω => cosh (lam * ‖x ω‖) * exp (lam * ‖d ω‖)) P :=
+    (hint.const_mul (exp (lam * c))).mono' ((hx_cosh_sm.mono hm_le).aestronglyMeasurable.mul
+      ((Real.continuous_exp.comp (continuous_const.mul continuous_norm)).comp_aestronglyMeasurable
+        hd_int.aestronglyMeasurable)) (hdc.mono fun ω hω => by
+      rw [Real.norm_of_nonneg (mul_nonneg (Real.cosh_pos _).le (Real.exp_pos _).le)]
+      exact (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left hω hlam))
+        (Real.cosh_pos _).le).trans_eq (mul_comm _ _))
+  obtain ⟨_, hint_xd, hint_grad, _⟩ := integrable_cosh_add_pieces hD hlam hm_le hx hd_int hint_exp
+  set C := sinh (lam * D * c) / (lam * D * c)
+  filter_upwards [condExp_mono (m := m) hint_xd
+      ((hint.const_mul (cosh (lam * D * c))).add (hint_grad.const_mul C))
+      (hdc.mono fun ω hω => cosh_norm_add_le_hoeffding hD hlam hω),
+    condExp_add (hint.const_mul (cosh (lam * D * c))) (hint_grad.const_mul C) m,
+    condExp_smul (m₀ := mΩ) (μ := P) (cosh (lam * D * c)) (fun ω => cosh (lam * ‖x ω‖)) m,
+    condExp_smul (m₀ := mΩ) (μ := P) C (fun ω => pinelisCoshGrad lam (x ω) (d ω)) m,
+    condExp_dual_apply_eq_zero (m := m) (mΩ := mΩ) (μ := P)
+      ((continuous_pinelisCoshGrad hD lam).comp_stronglyMeasurable hx) hint_grad hd_int hd_cond]
+    with ω h1 h2 h3 h4 h5
   rw [h2, Pi.add_apply] at h1
-  have h3' : P[fun ω => cosh (lam * D * c) * cosh (lam * ‖x ω‖) | m] ω =
-      cosh (lam * D * c) * cosh (lam * ‖x ω‖) := by
-    change P[cosh (lam * D * c) • (fun ω => cosh (lam * ‖x ω‖)) | m] ω = _
-    rw [h3, Pi.smul_apply, smul_eq_mul, hcx]
-  have h4' : P[fun ω => C * pinelisCoshGrad lam (x ω) (d ω) | m] ω = 0 := by
-    change P[C • (fun ω => pinelisCoshGrad lam (x ω) (d ω)) | m] ω = 0
-    rw [h4, Pi.smul_apply, smul_eq_mul, h5, Pi.zero_apply, mul_zero]
-  linarith [h1, h3', h4']
+  change _ ≤ P[(cosh (lam * D * c)) • (fun ω => cosh (lam * ‖x ω‖)) | m] ω +
+    P[C • (fun ω => pinelisCoshGrad lam (x ω) (d ω)) | m] ω at h1
+  simpa [h3, h4, h5, condExp_of_stronglyMeasurable hm_le hx_cosh_sm hint] using h1
 
 end Cslib.ForMathlib.Probability
