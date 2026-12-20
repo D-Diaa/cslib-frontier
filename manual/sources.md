@@ -5447,6 +5447,16 @@ John Gill.
 *SIAM Journal on Computing* 6(4), 675–695, 1977 (bibliography key `Gill1977`). https://doi.org/10.1137/0206049 . Bibliographic metadata checked via `references.bib` on 2026-12-07 UTC; the published journal PDF was not inspected firsthand on disk, so no internal theorem or section locators are asserted.
 Cited by [GapL.lean](../CslibFrontier/Computability/Complexity/Classes/LogSpace/GapL.lean) and [PL.lean](../CslibFrontier/Computability/Complexity/Classes/CatalyticSpace/PL.lean) for probabilistic Turing machines and unbounded-error probabilistic logarithmic space (`PL`; Lean's `Cslib.Complexity.PL` uses the all-branches-halting `PL(poly)` model of #474 rather than Gill's unbounded-time almost-surely-halting model, and `PL = PL(poly)` is not formalized here), and by [Quantum/Basic.lean](../CslibFrontier/Computability/Complexity/Classes/TimeSpace/Quantum/Basic.lean) and [ArithmeticNepomnjascii/CRT.lean](../CslibFrontier/Computability/Complexity/Classes/TimeSpace/ArithmeticNepomnjascii/CRT.lean) for the fair-coin strict-majority probabilistic acceptance convention.
 
+<a id="gilyensulowwiebe2019"></a>
+## gilyensulowwiebe2019
+
+András Gilyén, Yuan Su, Guang Hao Low and Nathan Wiebe.
+"Quantum singular value transformation and beyond: exponential improvements for quantum matrix arithmetics."
+*Proceedings of the 51st Annual ACM SIGACT Symposium on Theory of Computing (STOC 2019)*, 193–204, ACM, 2019 (bibliography key `GilyenSuLowWiebe2019`). https://doi.org/10.1145/3313276.3316366 ; preprint arXiv:1806.01838v1, https://arxiv.org/pdf/1806.01838.pdf (68 pp., SHA-256 `0326a3de56b10c9805074031a827b1ac4c5ee526c5ad362096adfbacc261c60d`).
+Checked firsthand against arXiv:1806.01838v1 on 2026-12-20 UTC: Theorems 3–5 and Corollaries 8 and 10 (pp. 7–14, quantum signal processing), Definitions 15–16, Theorem 17, and Corollary 18 (pp. 17–19, alternating phase modulation and singular value transformation), Lemma 22 (pp. 23–24, robustness of singular value transformation), and Definitions 43–44, Definition 51, and Lemmas 52–54 (pp. 41, 46–47, block-encodings, LCU, and products); the published STOC 2019 PDF was not inspected locally.
+Note that Lemma 52 prints `α ε₁ + α β ε₂` from an extra `α` factor in its third triangle-inequality step, whereas [BlockEncoding.lean](../CslibFrontier/Foundations/Quantum/QSVT/BlockEncoding.lean) proves the sharp bound `α ε₁ + β ε₂`.
+Cited by [BlockEncoding.lean](../CslibFrontier/Foundations/Quantum/QSVT/BlockEncoding.lean), [QSPPolynomials.lean](../CslibFrontier/Foundations/Quantum/QSVT/QSPPolynomials.lean), [QuantumSignalProcessing.lean](../CslibFrontier/Foundations/Quantum/QSVT/QuantumSignalProcessing.lean), [SingularValueTransformation.lean](../CslibFrontier/Foundations/Quantum/QSVT/SingularValueTransformation.lean), and [SingularValueRobustness.lean](../CslibFrontier/Foundations/Quantum/QSVT/SingularValueRobustness.lean).
+
 <a id="gkr15"></a>
 ## gkr15
 
