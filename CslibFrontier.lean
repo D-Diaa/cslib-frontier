@@ -329,6 +329,7 @@ public import CslibFrontier.Computability.QueryComplexity.SensitivitySeparation.
 public import CslibFrontier.Computability.LogSpaceDerandomization.Estimator.Decision
 public import CslibFrontier.Computability.Probabilistic.Oracle.Time.Clocked
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Interpreter.AccProg
+public import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.DobrowolskiVoutierFinite
 public import CslibFrontier.Logics.FirstOrder.Ordered.FullTuple
 public import CslibFrontier.Foundations.Combinatorics.AffineDisperser.Li.SumsetExtractor
 public import CslibFrontier.Crypto.Protocols.MPC.ICSignature
@@ -3888,6 +3889,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.D
 public import CslibFrontier.Foundations.Combinatorics.Sunflower
 public import CslibFrontier.Foundations.Geometry.CAT0.TangentCone
 public import CslibFrontier.Computability.Complexity.Problems.NCL.Gadgets.Conv
+public import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.DobrowolskiVoutier
 public import CslibFrontier.Computability.Complexity.Problems.SelfClosingDoor.Completeness
 public import CslibFrontier.Computability.Probabilistic.Oracle.Guard
 public import CslibFrontier.Foundations.Probability.Gaussian.Projection
@@ -11435,6 +11437,7 @@ public import CslibFrontier.Crypto.Computational.LWE.SearchToDecision.Efficient
 public import CslibFrontier.Computability.Circuit.Monotone.PolyTimeDepthHierarchy
 public import CslibFrontier.Computability.Complexity.Reduction
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Universal.SpaceBudget
+public import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.CantorStraus
 public import CslibFrontier.Computability.Complexity.RealAlgebraic.ControlledIndexedFeasibility
 public import CslibFrontier.Crypto.Protocols.DHPSI.Concrete
 public import CslibFrontier.Foundations.Data.Fin.Fold
