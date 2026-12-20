@@ -22,8 +22,8 @@ register_result "dedekind-zeta-continuation" where
   topic := "number theory"
   sources := [
     { paper := Hecke1917Zeta,
-      theorem := "§§3–4 (pp. 84–89, meromorphic continuation of Dedekind zeta)",
-      locator := "Nachr. Ges. Wiss. Göttingen, Math.-Phys. Kl. 1917, pp. 84–89" }
+      theorem := "p. 77 and §§3–4, pp. 84–88 (meromorphic continuation and entire (s - 1) ζ_k(s))",
+      locator := "Nachr. Ges. Wiss. Göttingen, Math.-Phys. Kl. 1917, p. 77 and pp. 84–88" }
   ]
   theorems := [
     zetaContinuation
@@ -36,15 +36,20 @@ register_result "dedekind-zeta-continuation" where
   review := .recorded
   reviewNote := "Primary source Hecke1917Zeta (GDZ scan PPN252457811_1917/LOG_0010.pdf, \
     SHA-256 7b66c08d545ef02194e0843355baba2f6c012a6c8419461e8a37cf7f82c28f7e, printed \
-    pp. 80–89 = PDF pp. 5–14) inspected page-by-page across §§2–4 pp. 84–89 (PDF pp. 9–14): \
-    §3 p. 84 decomposes zeta into ideal-class partial series over principal ideals; pp. 85–87 \
-    derive eqs. (4)–(5) radial-angular Mellin unfolding and Schlußformel (6) with poles at \
-    s = 0, 1; §4 pp. 88–89 state arbitrary-degree n = r₁ + 2r₂ completion Z(s) = \
-    s(1-s) A^s Γ(s)^{r₂} Γ(s/2)^{r₁} ζ_k(s) is entire. External agent review pending."
+    pp. 77–89 = PDF pp. 2–14) inspected page-by-page across p. 77 and §§2–4, pp. 80–88 \
+    (PDF pp. 2, 5–13): p. 77 states (s - 1) ζ_k(s) is entire; §3 pp. 84–88 decomposes zeta \
+    into ideal-class sums, derives radial-angular Mellin unfolding eqs. (4)–(5) and cubic \
+    Schlußformel (6) away from s = 0, 1; §4 p. 88 states arbitrary-degree n = r₁ + 2r₂ \
+    completion Z(s) = s(1-s) A^s Γ(s)^{r₂} Γ(s/2)^{r₁} ζ_k(s) is entire with (r₁ + r₂ - 1)-\
+    fold zero at s = 0. External agent review pending."
   scope := "For any number field K, zetaContinuation establishes existence of f : ℂ → ℂ \
-    holomorphic on ({1}ᶜ : Set ℂ) agreeing with NumberField.dedekindZeta K s for 1 < s.re, \
-    using Mathlib's WeakFEPair.Λ₀ and Complex.differentiableOn_dslope to cancel the simple pole \
-    at s = 0 via zetaGammaReciprocal K. Unlike Hecke1917Zeta §§3–4 eq. (6) and p. 89, the \
-    statement does not assert entirety of s(1-s) A^s Γ(s)^{r₂} Γ(s/2)^{r₁} f(s), the \
-    s ↔ 1 - s functional equation of the completed zeta function, nonvanishing or simple-pole \
-    residue at s = 1, or nonvanishing on Re(s) = 1."
+    holomorphic on ({1}ᶜ : Set ℂ), meromorphic at s = 1 (MeromorphicAt f 1), with an entire \
+    function g : ℂ → ℂ satisfying (s - 1) * f s = g s for all s ≠ 1 (matching Hecke1917Zeta \
+    p. 77), and agreeing with NumberField.dedekindZeta K s for 1 < s.re, using Mathlib's \
+    WeakFEPair.Λ₀ and Complex.differentiableOn_dslope to cancel the simple pole at s = 0 via \
+    zetaGammaReciprocal K. Unlike Hecke1917Zeta §§3–4 (eq. (6), p. 87; p. 88) and p. 89, the \
+    statement does not assert entirety or nonvanishing at s = 0, 1 of Z(s) = s(1-s) A^s \
+    Γ(s)^{r₂} Γ(s/2)^{r₁} f(s), the s ↔ 1 - s functional equation, the order bound |Z(s)| < \
+    exp (a |s| log |s|), transcendence or Hadamard factorization (p. 89), or an explicit \
+    residue formula at s = 1. Nonvanishing of ζ_K(s) on Re(s) = 1 (not treated in \
+    Hecke1917Zeta) is likewise out of scope."

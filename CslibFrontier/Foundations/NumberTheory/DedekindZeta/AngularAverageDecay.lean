@@ -59,41 +59,16 @@ variable (K : Type*) [Field K] [NumberField K]
 
 /-! ### Nonzero lattice decomposition and scaling bounds -/
 
-private lemma mixedThetaCovolume_pos (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ) :
-    0 < mixedThetaCovolume K I := by
-  have hn : (0 : ℝ) < FractionalIdeal.absNorm (I : FractionalIdeal (𝓞 K)⁰ K) := by
-    exact_mod_cast (FractionalIdeal.absNorm_nonneg _).lt_of_ne'
-      (FractionalIdeal.absNorm_eq_zero_iff.not.mpr (Units.ne_zero I))
-  have hd : 0 < Real.sqrt |(discr K : ℝ)| :=
-    Real.sqrt_pos.mpr (abs_pos.mpr (Int.cast_ne_zero.mpr (discr_ne_zero K)))
-  exact mul_pos hn hd
-
 open Classical in
-private theorem norm_sq_traceRadialScale_ge {q : InfinitePlace K → ℝ} (hq : ∀ w, q w ≠ 0)
-    {d : ℝ} (hd : 0 ≤ d) (hdq : ∀ w, d ≤ q w) (x : euclidean.mixedSpace K) :
-    d ^ 2 * ‖x‖ ^ 2 ≤ ‖traceRadialScale K q hq x‖ ^ 2 := by
-  have hfst (w : {w : InfinitePlace K // IsReal w}) :
-      (WithLp.fst (traceRadialScale K q hq x)).ofLp w = q w.val * (WithLp.fst x).ofLp w := by
-    have h := congrFun (congrArg Prod.fst (traceToMixed_traceRadialScale K q hq x)) w
-    simpa [traceToMixed, euclidean.toMixed, mixedSpaceOfRealSpace_apply] using h
-  have hsnd (w : {w : InfinitePlace K // IsComplex w}) :
-      (WithLp.snd (traceRadialScale K q hq x)).ofLp w = (q w.val : ℂ) * (WithLp.snd x).ofLp w := by
-    have h := congrFun (congrArg Prod.snd (traceToMixed_traceRadialScale K q hq x)) w
-    change divideBySqrtTwo ((WithLp.snd (traceRadialScale K q hq x)).ofLp w) =
-      (q w.val : ℂ) * divideBySqrtTwo ((WithLp.snd x).ofLp w) at h
-    exact divideBySqrtTwo.injective
-      (h.trans (by rw [← Complex.real_smul, ← map_smul, Complex.real_smul]))
-  rw [WithLp.prod_norm_sq_eq_of_L2, WithLp.prod_norm_sq_eq_of_L2,
-    PiLp.norm_sq_eq_of_L2, PiLp.norm_sq_eq_of_L2, PiLp.norm_sq_eq_of_L2, PiLp.norm_sq_eq_of_L2,
-    mul_add, Finset.mul_sum, Finset.mul_sum]
-  refine add_le_add (Finset.sum_le_sum fun w _ ↦ ?_) (Finset.sum_le_sum fun w _ ↦ ?_)
-  · rw [hfst, Real.norm_eq_abs, Real.norm_eq_abs, sq_abs, sq_abs, mul_pow]
-    exact mul_le_mul_of_nonneg_right
-      ((sq_le_sq₀ hd (hd.trans (hdq w.val))).mpr (hdq w.val)) (sq_nonneg _)
-  · rw [hsnd, norm_mul, Complex.norm_real, Real.norm_eq_abs,
-      abs_of_nonneg (hd.trans (hdq w.val)), mul_pow]
-    exact mul_le_mul_of_nonneg_right
-      ((sq_le_sq₀ hd (hd.trans (hdq w.val))).mpr (hdq w.val)) (sq_nonneg _)
+private theorem exists_min_on_compact {α : Type*} [TopologicalSpace α] {S : Set α}
+    (hSc : IsCompact S) (hSne : S.Nonempty) (f : α → InfinitePlace K → ℝ)
+    (hf : ContinuousOn f S) (hf_pos : ∀ x ∈ S, ∀ w, 0 < f x w) :
+    ∃ d : ℝ, 0 < d ∧ ∀ x ∈ S, ∀ w, d ≤ f x w := by
+  have hw_min (w : InfinitePlace K) : ∃ xmin ∈ S, ∀ x ∈ S, f xmin w ≤ f x w :=
+    hSc.exists_isMinOn hSne ((continuous_apply w).comp_continuousOn hf)
+  refine ⟨Finset.univ.inf' ⟨w₀, Finset.mem_univ _⟩ (fun w ↦ f (hw_min w).choose w),
+    (Finset.lt_inf'_iff _).mpr fun w _ ↦ hf_pos _ (hw_min w).choose_spec.left w, fun x hx w ↦ ?_⟩
+  exact (Finset.inf'_le _ (Finset.mem_univ w)).trans ((hw_min w).choose_spec.right x hx)
 
 open Classical in
 private theorem mixedRadialTheta_sub_one_eq_tsum_ne_zero
@@ -140,12 +115,6 @@ private theorem traceIdealLattice_ne_bot (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ)
   rw [hbot, Submodule.mem_bot] at hmem
   exact mixedEmbedding_injective K (by simpa [traceEmbedding] using congrArg (traceToMixed K) hmem)
 
-open Classical in
-private theorem volume_unitAngularParamSet :
-    (volume : Measure ({w : InfinitePlace K // w ≠ w₀} → ℝ)) (unitAngularParamSet K) = 1 := by
-  rw [unitAngularParamSet, MeasureTheory.volume_pi_pi]
-  simp [Real.volume_Ico]
-
 /-! ### Continuity and local integrability -/
 
 open Classical in
@@ -182,15 +151,8 @@ private theorem continuousOn_mixedRadialTheta_compact (I : (FractionalIdeal (�
     ContinuousOn (fun p : ℝ × ({w : InfinitePlace K // w ≠ w₀} → ℝ) ↦
       mixedRadialTheta K I p.fst p.snd) S := by
   have hshape := (continuousOn_mixedThetaShape K I).mono hS
-  have hw_min (w : InfinitePlace K) : ∃ pmin ∈ S, ∀ p ∈ S,
-      mixedThetaShape K I pmin.fst pmin.snd w ≤ mixedThetaShape K I p.fst p.snd w :=
-    hSc.exists_isMinOn hSne ((continuous_apply w).comp_continuousOn hshape)
-  let fmin : InfinitePlace K → ℝ := fun w ↦
-    mixedThetaShape K I (hw_min w).choose.fst (hw_min w).choose.snd w
-  let d := Finset.univ.inf' ⟨w₀, Finset.mem_univ _⟩ fmin
-  have hd : 0 < d := (Finset.lt_inf'_iff _).mpr fun w _ ↦ mixedThetaShape_pos K I _ _ w
-  have hd_le : ∀ p ∈ S, ∀ w, d ≤ mixedThetaShape K I p.fst p.snd w := fun p hp w ↦
-    (Finset.inf'_le fmin (Finset.mem_univ w)).trans ((hw_min w).choose_spec.right p hp)
+  obtain ⟨d, hd, hd_le⟩ := exists_min_on_compact K hSc hSne _ hshape fun p _ w ↦
+    mixedThetaShape_pos K I p.fst p.snd w
   have htsum : ContinuousOn (fun p : ℝ × ({w : InfinitePlace K // w ≠ w₀} → ℝ) ↦
       1 + ∑' v : {v : traceIdealLattice K I // v ≠ 0}, Complex.exp (-(Real.pi : ℂ) *
         (‖traceRadialScale K (mixedThetaShape K I p.fst p.snd)
@@ -268,7 +230,8 @@ theorem continuousOn_mixedAngularAverage (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ)
       fun _ _ ↦ ⟨le_rfl, zero_le_one⟩⟩⟩
   have hS : S ⊆ Set.Ioi 0 ×ˢ Set.univ := fun p hp ↦
     ⟨lt_of_lt_of_le (half_pos ht₀_pos) hp.left.left, Set.mem_univ _⟩
-  have hcont := continuousOn_mixedRadialTheta_compact K I S hSc hSne hS
+  have hcont : ContinuousOn (fun p : ℝ × ({w : InfinitePlace K // w ≠ w₀} → ℝ) ↦
+      mixedRadialTheta K I p.fst p.snd) S := (continuousOn_mixedRadialTheta K I).mono hS
   obtain ⟨pmax, _, hpmax⟩ := hSc.exists_isMaxOn hSne hcont.norm
   obtain ⟨M, hM⟩ : ∃ M : ℝ, ∀ p ∈ S, ‖mixedRadialTheta K I p.fst p.snd‖ ≤ M :=
     ⟨‖mixedRadialTheta K I pmax.fst pmax.snd‖, fun _ hp ↦ hpmax hp⟩
@@ -326,8 +289,6 @@ private theorem exists_pos_unitCube_thetaShape_bound :
     ∃ d₀ : ℝ, 0 < d₀ ∧ ∀ u ∈ Set.univ.pi (fun _ : {w : InfinitePlace K // w ≠ w₀} ↦
       Set.Icc (0 : ℝ) 1), ∀ w : InfinitePlace K, d₀ ≤ expMapBasis (unitSlabCoordinates 0 u) w := by
   let K₀ : Set ({w : InfinitePlace K // w ≠ w₀} → ℝ) := Set.univ.pi fun _ ↦ Set.Icc 0 1
-  have hKc : IsCompact K₀ := isCompact_univ_pi fun _ ↦ isCompact_Icc
-  have hKne : K₀.Nonempty := ⟨0, fun _ _ ↦ ⟨le_rfl, zero_le_one⟩⟩
   have hcont : Continuous (fun u : {w : InfinitePlace K // w ≠ w₀} → ℝ ↦
       expMapBasis (unitSlabCoordinates (K := K) 0 u)) := by
     refine (continuous_expMapBasis K).comp (continuous_pi fun w ↦ ?_)
@@ -335,13 +296,8 @@ private theorem exists_pos_unitCube_thetaShape_bound :
     · simpa [unitSlabCoordinates, unitRadialAngularEquiv, hw] using continuous_const
     · simpa [unitSlabCoordinates, unitRadialAngularEquiv, hw] using
         (continuous_apply (⟨w, hw⟩ : {w : InfinitePlace K // w ≠ w₀}))
-  have hw_min (w : InfinitePlace K) : ∃ umin ∈ K₀, ∀ u ∈ K₀,
-      expMapBasis (unitSlabCoordinates 0 umin) w ≤ expMapBasis (unitSlabCoordinates 0 u) w :=
-    hKc.exists_isMinOn hKne ((continuous_apply w).comp hcont).continuousOn
-  refine ⟨Finset.univ.inf' ⟨w₀, Finset.mem_univ _⟩
-      (fun w ↦ expMapBasis (unitSlabCoordinates 0 (hw_min w).choose) w),
-    (Finset.lt_inf'_iff _).mpr fun w _ ↦ expMapBasis_pos _ w, fun u hu w ↦ ?_⟩
-  exact (Finset.inf'_le _ (Finset.mem_univ w)).trans ((hw_min w).choose_spec.right u hu)
+  exact exists_min_on_compact K (isCompact_univ_pi fun _ ↦ isCompact_Icc)
+    ⟨0, fun _ _ ↦ ⟨le_rfl, zero_le_one⟩⟩ _ hcont.continuousOn fun _ _ w ↦ expMapBasis_pos _ w
 
 open Classical in
 private theorem mixedRadialTheta_sub_one_uniform_exp_bound (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ) :
@@ -392,22 +348,11 @@ private theorem mixedRadialTheta_sub_one_uniform_exp_bound (I : (FractionalIdeal
       (sq_le_sq₀ hm.le (norm_nonneg _)).mpr
         (ZLattice.minimum_le_norm v.val.property (Subtype.coe_ne_coe.mpr v.property))
     have ht_pow : 1 ≤ t ^ (2 / n) := Real.one_le_rpow ht (by positivity)
-    have h1 : c₁ * t ^ (2 / n) ≤
-        Real.pi / 2 * (a₀ * t ^ (2 / n)) * ‖(v.val : euclidean.mixedSpace K)‖ ^ 2 := by
-      rw [show c₁ * t ^ (2 / n) = Real.pi / 2 * (a₀ * t ^ (2 / n)) * m ^ 2 by simp [c₁]; ring]
-      gcongr
-    have h2 : c₂ * ‖(v.val : euclidean.mixedSpace K)‖ ^ 2 ≤
-        Real.pi / 2 * (a₀ * t ^ (2 / n)) * ‖(v.val : euclidean.mixedSpace K)‖ ^ 2 := by
-      rw [show c₂ * ‖(v.val : euclidean.mixedSpace K)‖ ^ 2 =
-        Real.pi / 2 * (a₀ * 1) * ‖(v.val : euclidean.mixedSpace K)‖ ^ 2 by simp [c₂]]
-      gcongr
-    have hpi := mul_le_mul_of_nonneg_left (hsq ▸ hge) Real.pi_pos.le
-    linarith
-  have hnorm_sum : Summable (fun v : {v : traceIdealLattice K I // v ≠ 0} ↦
-      ‖Complex.exp (-(Real.pi : ℂ) * (‖traceRadialScale K (mixedThetaShape K I t u)
-        (fun w ↦ ne_of_gt (mixedThetaShape_pos K I t u w))
-        (v.val : euclidean.mixedSpace K)‖ : ℂ) ^ 2)‖) :=
-    (htail_sum.mul_left _).of_nonneg_of_le (fun _ ↦ norm_nonneg _) hterm
+    dsimp only [c₁, c₂]
+    nlinarith [Real.pi_pos, show 0 ≤ Real.pi / 2 * a₀ by positivity, hsq ▸ hge,
+      mul_le_mul_of_nonneg_right hm_le (Real.rpow_nonneg ht_pos.le (2 / n)),
+      mul_le_mul_of_nonneg_right ht_pow (sq_nonneg ‖(v.val : euclidean.mixedSpace K)‖)]
+  have hnorm_sum := (htail_sum.mul_left _).of_nonneg_of_le (fun _ ↦ norm_nonneg _) hterm
   rw [mixedRadialTheta_sub_one_eq_tsum_ne_zero]
   refine (norm_tsum_le_tsum_norm hnorm_sum).trans
     ((hnorm_sum.tsum_le_tsum hterm (htail_sum.mul_left _)).trans_eq ?_)
@@ -419,30 +364,6 @@ for every real `r` ([Hecke1917Zeta, §3, pp. 86–87]). -/
 theorem mixedAngularAverage_sub_one_isBigO (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ) (r : ℝ) :
     (fun t ↦ mixedAngularAverage K I t - 1) =O[atTop] (fun t ↦ t ^ r) := by
   obtain ⟨c₁, C, hc₁, hC, hbound⟩ := mixedRadialTheta_sub_one_uniform_exp_bound K I
-  have hvol_real : (volume : Measure ({w : InfinitePlace K // w ≠ w₀} → ℝ)).real
-      (unitAngularParamSet K) = 1 := by
-    rw [Measure.real_def, volume_unitAngularParamSet, ENNReal.toReal_one]
-  have havg_bound : ∀ {t : ℝ}, 1 ≤ t →
-      ‖mixedAngularAverage K I t - 1‖ ≤
-        C * Real.exp (-c₁ * t ^ (2 / (Module.finrank ℚ K : ℝ))) := fun {t} ht ↦ by
-    have hone : (∫ _ in unitAngularParamSet K, (1 : ℂ)) = 1 := by
-      rw [setIntegral_const, hvol_real, one_smul]
-    have hsub : mixedAngularAverage K I t - 1 =
-        ∫ u in unitAngularParamSet K, (mixedRadialTheta K I t u - 1) := by
-      rw [integral_sub (integrableOn_mixedRadialTheta K I t) (integrableOn_const (hs := by
-        rw [volume_unitAngularParamSet]; exact ENNReal.one_ne_top)), hone, mixedAngularAverage]
-    rw [hsub]
-    calc
-      ‖∫ u in unitAngularParamSet K, (mixedRadialTheta K I t u - 1)‖ ≤
-          ∫ u in unitAngularParamSet K, ‖mixedRadialTheta K I t u - 1‖ :=
-        norm_integral_le_integral_norm _
-      _ ≤ ∫ _ in unitAngularParamSet K,
-            (C * Real.exp (-c₁ * t ^ (2 / (Module.finrank ℚ K : ℝ)))) :=
-        integral_mono_of_nonneg (ae_of_all _ fun _ ↦ norm_nonneg _)
-          (integrableOn_const (hs := by rw [volume_unitAngularParamSet]; exact ENNReal.one_ne_top))
-          (ae_restrict_of_forall_mem measurableSet_unitAngularParamSet fun u hu ↦ hbound ht u hu)
-      _ = C * Real.exp (-c₁ * t ^ (2 / (Module.finrank ℚ K : ℝ))) := by
-        rw [setIntegral_const, hvol_real, one_smul]
   have hn_pos : (0 : ℝ) < (Module.finrank ℚ K : ℝ) := Nat.cast_pos.mpr Module.finrank_pos
   have hexp_o : (fun t : ℝ ↦ Real.exp (-c₁ * t ^ (2 / (Module.finrank ℚ K : ℝ)))) =o[atTop]
       fun t : ℝ ↦ t ^ r := by
@@ -458,8 +379,13 @@ theorem mixedAngularAverage_sub_one_isBigO (I : (FractionalIdeal (𝓞 K)⁰ K)�
       fun t : ℝ ↦ C * Real.exp (-c₁ * t ^ (2 / (Module.finrank ℚ K : ℝ))) := by
     refine IsBigO.of_bound 1 ?_
     filter_upwards [eventually_ge_atTop (1 : ℝ)] with t ht
-    rw [one_mul, Real.norm_of_nonneg (mul_nonneg hC (Real.exp_pos _).le)]
-    exact havg_bound ht
+    rw [one_mul, Real.norm_of_nonneg (mul_nonneg hC (Real.exp_pos _).le),
+      mixedAngularAverage_sub_one_eq]
+    have hle := MeasureTheory.norm_setIntegral_le_of_norm_le_const
+      (μ := volume) (s := unitAngularParamSet K)
+      (by rw [volume_unitAngularParamSet]; exact ENNReal.one_lt_top)
+      (fun u hu ↦ hbound ht u hu)
+    simpa only [Measure.real_def, volume_unitAngularParamSet, ENNReal.toReal_one, mul_one] using hle
   exact h1.trans (hexp_o.isBigO.const_mul_left C)
 
 private example (r : ℝ) : (fun t ↦ mixedAngularAverage ℚ 1 t - 1) =O[atTop] (fun t ↦ t ^ r) :=

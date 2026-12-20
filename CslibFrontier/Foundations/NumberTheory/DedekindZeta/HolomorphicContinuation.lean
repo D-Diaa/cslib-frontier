@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Analysis.Complex.Basic
+public import Mathlib.Analysis.Meromorphic.Basic
 public import Mathlib.NumberTheory.NumberField.DedekindZeta
 
 import CslibFrontier.Foundations.NumberTheory.DedekindZeta.MixedThetaMellin
@@ -19,8 +20,8 @@ import Mathlib.Analysis.Complex.RemovableSingularity
 
 Uncompletes the ideal-class weak functional-equation pairs `classThetaPair` using the entire
 reciprocal factor `zetaGammaReciprocal K` and `dslope (zetaGammaReciprocal K) 0` to cancel the
-simple pole at `s = 0`, establishing holomorphic continuation of `NumberField.dedekindZeta K`
-to `ℂ \ {1}` ([Hecke1917Zeta, §§3–4, pp. 84–89]).
+simple pole at `s = 0`, establishing meromorphic continuation of `NumberField.dedekindZeta K`
+to `ℂ` with at most a simple pole at `s = 1` ([Hecke1917Zeta, p. 77 and §§3–4, pp. 84–88]).
 
 Adapted from `AxiomMath/DedekindZetaZeroFree`
 (`https://github.com/AxiomMath/DedekindZetaZeroFree`, commit
@@ -31,13 +32,14 @@ Adapted from `AxiomMath/DedekindZetaZeroFree`
 ## Main results
 
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.zetaContinuation`: there exists
-  `f : ℂ → ℂ` holomorphic on `{1}ᶜ` agreeing with `NumberField.dedekindZeta K` on `1 < s.re`
-  ([Hecke1917Zeta, §§3–4, pp. 84–89]).
+  `f : ℂ → ℂ` holomorphic on `{1}ᶜ`, meromorphic at `1` with `(s - 1) * f s` agreeing away from
+  `1` with an entire function `g`, and agreeing with `NumberField.dedekindZeta K` on `1 < s.re`
+  ([Hecke1917Zeta, p. 77 and §§3–4, pp. 84–88]).
 
 ## References
 
-* E. Hecke, *Über die Zetafunktion beliebiger algebraischer Zahlkörper* [Hecke1917Zeta], §§3–4,
-  pp. 84–89.
+* E. Hecke, *Über die Zetafunktion beliebiger algebraischer Zahlkörper* [Hecke1917Zeta], p. 77 and
+  §§3–4, pp. 84–88.
 -/
 
 public section
@@ -89,25 +91,21 @@ private theorem zetaGammaReciprocal_mul_factor {s : ℂ} (hs : 0 < s.re) :
     rw [← Complex.Gammaℝ_mul_Gammaℝ_add_one]
     exact mul_ne_zero hGr (Complex.Gammaℝ_ne_zero_of_re_pos (by simpa using add_pos hs zero_lt_one))
   unfold zetaGammaReciprocal zetaGammaFactor
-  have h1 : (Real.sqrt |(discr K : ℝ)| : ℂ) ^ (-s) *
-      (Real.sqrt |(discr K : ℝ)| : ℂ) ^ s = 1 := by
-    rw [← Complex.cpow_add _ _ hdisc, neg_add_cancel, Complex.cpow_zero]
-  have h2 : (Complex.Gammaℝ s)⁻¹ ^ nrRealPlaces K *
-      Complex.Gammaℝ s ^ nrRealPlaces K = 1 := by
-    rw [← mul_pow, inv_mul_cancel₀ hGr, one_pow]
-  have h3 : (Complex.Gammaℂ s)⁻¹ ^ nrComplexPlaces K *
-      Complex.Gammaℂ s ^ nrComplexPlaces K = 1 := by
-    rw [← mul_pow, inv_mul_cancel₀ hGc, one_pow]
-  calc
-    ((Real.sqrt |(discr K : ℝ)| : ℂ) ^ (-s) *
-        (Complex.Gammaℝ s)⁻¹ ^ nrRealPlaces K * (Complex.Gammaℂ s)⁻¹ ^ nrComplexPlaces K) *
+  rw [show (Real.sqrt |(discr K : ℝ)| : ℂ) ^ (-s) *
+        (Complex.Gammaℝ s)⁻¹ ^ nrRealPlaces K * (Complex.Gammaℂ s)⁻¹ ^ nrComplexPlaces K *
         ((Real.sqrt |(discr K : ℝ)| : ℂ) ^ s *
           Complex.Gammaℝ s ^ nrRealPlaces K * Complex.Gammaℂ s ^ nrComplexPlaces K) =
-        ((Real.sqrt |(discr K : ℝ)| : ℂ) ^ (-s) * (Real.sqrt |(discr K : ℝ)| : ℂ) ^ s) *
-          ((Complex.Gammaℝ s)⁻¹ ^ nrRealPlaces K * Complex.Gammaℝ s ^ nrRealPlaces K) *
-          ((Complex.Gammaℂ s)⁻¹ ^ nrComplexPlaces K * Complex.Gammaℂ s ^ nrComplexPlaces K) := by
-      ring
-    _ = 1 := by rw [h1, h2, h3, mul_one, mul_one]
+      ((Real.sqrt |(discr K : ℝ)| : ℂ) ^ (-s) * (Real.sqrt |(discr K : ℝ)| : ℂ) ^ s) *
+        (((Complex.Gammaℝ s)⁻¹ * Complex.Gammaℝ s) ^ nrRealPlaces K *
+          ((Complex.Gammaℂ s)⁻¹ * Complex.Gammaℂ s) ^ nrComplexPlaces K) by ring,
+    ← Complex.cpow_add _ _ hdisc, neg_add_cancel, Complex.cpow_zero,
+    inv_mul_cancel₀ hGr, inv_mul_cancel₀ hGc, one_pow, one_pow, mul_one, mul_one]
+
+private theorem differentiable_dslope_zetaGammaReciprocal :
+    Differentiable ℂ (dslope (zetaGammaReciprocal K) 0) :=
+  differentiableOn_univ.mp <|
+    (Complex.differentiableOn_dslope Filter.univ_mem).mpr
+      (zetaGammaReciprocal_differentiable K).differentiableOn
 
 private def zetaCompletionConst : ℂ :=
   (2 : ℂ) ^ (-(↑(nrRealPlaces K + nrComplexPlaces K) : ℤ)) *
@@ -126,12 +124,34 @@ private def classUncompletedZeta (C : ClassGroup (𝓞 K)) (s : ℂ) : ℂ :=
       dslope (zetaGammaReciprocal K) 0 s -
       zetaGammaReciprocal K s * (1 / (1 - s)))
 
+private def classUncompletedZetaTimesSubOne (C : ClassGroup (𝓞 K)) (s : ℂ) : ℂ :=
+  (zetaCompletionConst K)⁻¹ *
+    ((s - 1) *
+        (zetaGammaReciprocal K s *
+            (classThetaPair K (FractionalIdeal.mk0 K (inverseClassIdealRepresentative K C))).Λ₀
+              s -
+          dslope (zetaGammaReciprocal K) 0 s) +
+      zetaGammaReciprocal K s)
+
+private theorem differentiable_classUncompletedZetaTimesSubOne (C : ClassGroup (𝓞 K)) :
+    Differentiable ℂ (classUncompletedZetaTimesSubOne K C) := by
+  have hrec := zetaGammaReciprocal_differentiable K
+  have hdslope := differentiable_dslope_zetaGammaReciprocal K
+  have hlam₀ := (classThetaPair K
+    (FractionalIdeal.mk0 K (inverseClassIdealRepresentative K C))).differentiable_Λ₀
+  unfold classUncompletedZetaTimesSubOne
+  exact (((differentiable_id.sub_const 1).mul ((hrec.mul hlam₀).sub hdslope)).add hrec).const_mul _
+
+private theorem sub_one_mul_classUncompletedZeta (C : ClassGroup (𝓞 K)) {s : ℂ} (hs : s ≠ 1) :
+    (s - 1) * classUncompletedZeta K C s = classUncompletedZetaTimesSubOne K C s := by
+  have hs1 : (1 : ℂ) - s ≠ 0 := sub_ne_zero.mpr (Ne.symm hs)
+  unfold classUncompletedZeta classUncompletedZetaTimesSubOne
+  field_simp [hs1]
+  ring
+
 private theorem differentiableOn_classUncompletedZeta (C : ClassGroup (𝓞 K)) :
     DifferentiableOn ℂ (classUncompletedZeta K C) ({1}ᶜ : Set ℂ) := by
-  have hdslope : Differentiable ℂ (dslope (zetaGammaReciprocal K) 0) :=
-    differentiableOn_univ.mp <|
-      (Complex.differentiableOn_dslope Filter.univ_mem).mpr
-        (zetaGammaReciprocal_differentiable K).differentiableOn
+  have hdslope := differentiable_dslope_zetaGammaReciprocal K
   have hrec := zetaGammaReciprocal_differentiable K
   have hlam₀ := (classThetaPair K
     (FractionalIdeal.mk0 K (inverseClassIdealRepresentative K C))).differentiable_Λ₀
@@ -173,17 +193,37 @@ private theorem classUncompletedZeta_eq_partialDedekindZeta
     one_mul, one_mul]
 
 /-- Meromorphic continuation of `NumberField.dedekindZeta K` to the entire complex plane with at
-most a simple pole at `s = 1` ([Hecke1917Zeta, §§3–4, pp. 84–89]). -/
+most a simple pole at `s = 1`, proving `(s - 1) * f s` agrees away from `s = 1` with an entire
+function ([Hecke1917Zeta, p. 77 and §§3–4, pp. 84–88]). -/
 theorem zetaContinuation :
     ∃ f : ℂ → ℂ, DifferentiableOn ℂ f ({1}ᶜ : Set ℂ) ∧
+      MeromorphicAt f 1 ∧
+      (∃ g : ℂ → ℂ, Differentiable ℂ g ∧ ∀ s ≠ 1, (s - 1) * f s = g s) ∧
       ∀ s : ℂ, 1 < s.re → f s = NumberField.dedekindZeta K s := by
-  refine ⟨fun s ↦ ∑ C : ClassGroup (𝓞 K), classUncompletedZeta K C s, ?_, fun s hs ↦ ?_⟩
+  refine ⟨fun s ↦ ∑ C : ClassGroup (𝓞 K), classUncompletedZeta K C s, ?_, ?_, ?_, fun s hs ↦ ?_⟩
   · exact DifferentiableOn.fun_sum fun C _ ↦ differentiableOn_classUncompletedZeta K C
+  · have hg : Differentiable ℂ fun s ↦ ∑ C : ClassGroup (𝓞 K),
+        classUncompletedZetaTimesSubOne K C s :=
+      Differentiable.fun_sum fun C _ ↦ differentiable_classUncompletedZetaTimesSubOne K C
+    refine (((MeromorphicAt.id 1).sub (.const 1 1)).inv.mul (hg.analyticAt 1).meromorphicAt).congr
+      (Filter.eventuallyEq_of_mem self_mem_nhdsWithin fun s (hs : s ≠ 1) ↦ ?_)
+    change (s - 1)⁻¹ * ∑ C : ClassGroup (𝓞 K), classUncompletedZetaTimesSubOne K C s =
+      ∑ C : ClassGroup (𝓞 K), classUncompletedZeta K C s
+    simp_rw [← sub_one_mul_classUncompletedZeta K _ hs, ← Finset.mul_sum,
+      inv_mul_cancel_left₀ (sub_ne_zero.mpr hs)]
+  · refine ⟨fun s ↦ ∑ C : ClassGroup (𝓞 K), classUncompletedZetaTimesSubOne K C s,
+      Differentiable.fun_sum fun C _ ↦ differentiable_classUncompletedZetaTimesSubOne K C,
+      fun s hs ↦ ?_⟩
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun C _ ↦ sub_one_mul_classUncompletedZeta K C hs
   · simp_rw [classUncompletedZeta_eq_partialDedekindZeta K _ hs]
     exact sum_partialDedekindZeta K hs
 
-private example : ∃ f : ℂ → ℂ, DifferentiableOn ℂ f ({1}ᶜ : Set ℂ) ∧
-    ∀ s : ℂ, 1 < s.re → f s = NumberField.dedekindZeta ℚ s :=
+private example :
+    ∃ f : ℂ → ℂ, DifferentiableOn ℂ f ({1}ᶜ : Set ℂ) ∧
+      MeromorphicAt f 1 ∧
+      (∃ g : ℂ → ℂ, Differentiable ℂ g ∧ ∀ s ≠ 1, (s - 1) * f s = g s) ∧
+      ∀ s : ℂ, 1 < s.re → f s = NumberField.dedekindZeta ℚ s :=
   zetaContinuation ℚ
 
 end Cslib.ForMathlib.NumberTheory.DedekindZeta

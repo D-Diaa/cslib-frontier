@@ -21,7 +21,7 @@ import CslibFrontier.Foundations.NumberTheory.DedekindZeta.MixedConeMellin
 Packages `(mixedAngularAverage K I, mixedAngularAverage K (traceDualIdealUnit K I))` into
 Mathlib's `WeakFEPair ℂ` (`classThetaPair`), and identifies `(classThetaPair K (mk0 K J)).Λ s` on
 `1 < s.re` with the completed partial Dedekind zeta function
-([Hecke1917Zeta, §§3–4, pp. 86–88]).
+([Hecke1917Zeta, §§3–4, pp. 85–88]).
 
 Adapted from `AxiomMath/DedekindZetaZeroFree`
 (`https://github.com/AxiomMath/DedekindZetaZeroFree`, commit
@@ -40,12 +40,12 @@ Mathlib's `WeakFEPair`.
 
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.classThetaPair_lambda_eq_of_mk0`: evaluation of
   `(classThetaPair K (mk0 K J)).Λ s` on `1 < s.re` in terms of `zetaGammaFactor K s` and
-  `partialDedekindZeta K C s` ([Hecke1917Zeta, §3, pp. 86–88]).
+  `partialDedekindZeta K C s` ([Hecke1917Zeta, §§3–4, pp. 85–88]).
 
 ## References
 
 * E. Hecke, *Über die Zetafunktion beliebiger algebraischer Zahlkörper* [Hecke1917Zeta], §§3–4,
-  pp. 86–88.
+  pp. 85–88.
 -/
 
 public section
@@ -94,14 +94,11 @@ private lemma mixedThetaCovolume_mk0 (J : (Ideal (𝓞 K))⁰) :
   rw [mixedThetaCovolume, FractionalIdeal.coe_mk0, FractionalIdeal.coeIdeal_absNorm,
     Rat.cast_natCast]
 
-private lemma mixedThetaCovolume_pos (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ) :
-    0 < mixedThetaCovolume K I := by
-  have hn : (0 : ℝ) < FractionalIdeal.absNorm (I : FractionalIdeal (𝓞 K)⁰ K) := by
-    exact_mod_cast (FractionalIdeal.absNorm_nonneg _).lt_of_ne'
-      (FractionalIdeal.absNorm_eq_zero_iff.not.mpr (Units.ne_zero I))
-  have hd : 0 < Real.sqrt |(discr K : ℝ)| :=
-    Real.sqrt_pos.mpr (abs_pos.mpr (Int.cast_ne_zero.mpr (discr_ne_zero K)))
-  exact mul_pos hn hd
+private lemma fractionalShapeIdealTheta_congr (I : (FractionalIdeal (𝓞 K)⁰ K)ˣ)
+    {q₁ q₂ : InfinitePlace K → ℝ} {h₁ : ∀ w, q₁ w ≠ 0} {h₂ : ∀ w, q₂ w ≠ 0} (h : q₁ = q₂) :
+    fractionalShapeIdealTheta K I q₁ h₁ = fractionalShapeIdealTheta K I q₂ h₂ := by
+  cases h
+  rfl
 
 open Classical in
 private theorem mellin_mixedAngularAverage_sub_one
@@ -118,34 +115,24 @@ private theorem mellin_mixedAngularAverage_sub_one
   let cov : ℝ := mixedThetaCovolume K I
   have hn_pos : 0 < n := Nat.cast_pos.mpr Module.finrank_pos
   have hcov : 0 < cov := mixedThetaCovolume_pos K I
-  have hvol : (volume : Measure ({w : InfinitePlace K // w ≠ w₀} → ℝ))
-      (unitAngularParamSet K) = 1 := by
-    rw [unitAngularParamSet, MeasureTheory.volume_pi_pi]
-    simp [Real.volume_Ico]
-  have hvol_real : (volume : Measure ({w : InfinitePlace K // w ≠ w₀} → ℝ)).real
-      (unitAngularParamSet K) = 1 := by
-    rw [Measure.real_def, hvol, ENNReal.toReal_one]
   let g : ℝ → ℂ := fun x ↦
     Complex.exp (s * (x : ℂ)) * (mixedAngularAverage K I (Real.exp x) - 1)
   have hmellin_exp : mellin (fun t ↦ mixedAngularAverage K I t - 1) s = ∫ x : ℝ, g x := by
     rw [mellin, ← integral_comp_exp]
     refine integral_congr_ae (Filter.Eventually.of_forall fun x ↦ ?_)
+    have hpos : (Real.exp x : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr (Real.exp_pos x).ne'
     have hexp : (Real.exp x : ℂ) * (Real.exp x : ℂ) ^ (s - 1) = Complex.exp (s * (x : ℂ)) := by
-      have hpos : (Real.exp x : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr (Real.exp_pos x).ne'
-      conv_lhs =>
-        arg 1
-        rw [← Complex.cpow_one (Real.exp x : ℂ)]
-      rw [← Complex.cpow_add _ _ hpos, add_sub_cancel, Complex.cpow_def_of_ne_zero hpos,
-        ← Complex.ofReal_log (Real.exp_pos x).le, Real.log_exp, mul_comm (x : ℂ)]
-    dsimp only
+      rw [Complex.cpow_def_of_ne_zero hpos, ← Complex.ofReal_log (Real.exp_pos x).le, Real.log_exp,
+        Complex.ofReal_exp, ← Complex.exp_add]
+      congr 1
+      ring
+    dsimp only [g]
     rw [Complex.real_smul, smul_eq_mul, ← mul_assoc, hexp]
   have hshift : (∫ x : ℝ, g x) = (n : ℂ) * ∫ a : ℝ, g (n * a + Real.log cov) := by
-    rw [← integral_add_right_eq_self g (Real.log cov)]
-    have hscale := Measure.integral_comp_mul_left (fun x ↦ g (x + Real.log cov)) n
-    rw [abs_of_pos (inv_pos.mpr hn_pos)] at hscale
-    have h' := congrArg (fun z : ℂ ↦ n • z) hscale
-    rw [smul_smul, mul_inv_cancel₀ hn_pos.ne', one_smul] at h'
-    rw [← h', Complex.real_smul]
+    have hsc := Measure.integral_comp_mul_left (fun x ↦ g (x + Real.log cov)) n
+    rw [abs_of_pos (inv_pos.mpr hn_pos), Complex.real_smul, Complex.ofReal_inv] at hsc
+    rw [← integral_add_right_eq_self g (Real.log cov), hsc, ← mul_assoc,
+      mul_inv_cancel₀ (Complex.ofReal_ne_zero.mpr hn_pos.ne'), one_mul]
   have hang (a : ℝ) : g (n * a + Real.log cov) = (cov : ℂ) ^ s *
       ∫ u in unitAngularParamSet K,
         Complex.exp ((n : ℂ) * s * (a : ℂ)) *
@@ -153,43 +140,25 @@ private theorem mellin_mixedAngularAverage_sub_one
             (fun w ↦ ne_of_gt (expMapBasis_pos _ w)) - 1) := by
     have hcexp : Complex.exp (s * ((n * a + Real.log cov : ℝ) : ℂ)) =
         (cov : ℂ) ^ s * Complex.exp ((n : ℂ) * s * (a : ℂ)) := by
-      have h1 : Complex.exp (s * (Real.log cov : ℂ)) = (cov : ℂ) ^ s := by
-        rw [Complex.cpow_def_of_ne_zero (Complex.ofReal_ne_zero.mpr hcov.ne'),
-          ← Complex.ofReal_log hcov.le, mul_comm]
-      have h2 : Complex.exp (s * ((n : ℂ) * (a : ℂ))) = Complex.exp ((n : ℂ) * s * (a : ℂ)) := by
-        congr 1; ring
+      rw [Complex.cpow_def_of_ne_zero (Complex.ofReal_ne_zero.mpr hcov.ne'),
+        ← Complex.ofReal_log hcov.le, ← Complex.exp_add]
+      congr 1
       push_cast
-      rw [mul_add, Complex.exp_add, h1, h2, mul_comm]
+      ring
     have hshape (u : {w : InfinitePlace K // w ≠ w₀} → ℝ) :
-        mixedThetaShape K I (Real.exp (n * a + Real.log cov)) u =
-          expMapBasis (unitSlabCoordinates a u) := by
-      rw [mixedThetaShape, Real.log_exp]
-      congr 2
-      have : (n * a + Real.log cov - Real.log cov) / n = a := by
-        rw [add_sub_cancel_right, mul_div_cancel_left₀ _ hn_pos.ne']
-      rw [this]
-    have havg : mixedAngularAverage K I (Real.exp (n * a + Real.log cov)) - 1 =
-        ∫ u in unitAngularParamSet K,
-          (fractionalShapeIdealTheta K I (expMapBasis (unitSlabCoordinates a u))
-            (fun w ↦ ne_of_gt (expMapBasis_pos _ w)) - 1) := by
-      have hone : (∫ _ in unitAngularParamSet K, (1 : ℂ)) = 1 := by
-        rw [setIntegral_const, hvol_real, one_smul]
-      symm
-      rw [integral_sub _ (integrableOn_const (hs := by rw [hvol]; exact ENNReal.one_ne_top)),
-        hone, mixedAngularAverage]
-      · refine sub_left_inj.mpr (setIntegral_congr_fun measurableSet_unitAngularParamSet
-          fun u _ ↦ ?_)
-        rw [mixedRadialTheta]
-        simp_rw [hshape u]
-      · refine (integrableOn_mixedRadialTheta K I (Real.exp (n * a + Real.log cov))).congr_fun
-          (fun u _ ↦ ?_) measurableSet_unitAngularParamSet
-        rw [mixedRadialTheta]
-        simp_rw [hshape u]
+        mixedRadialTheta K I (Real.exp (n * a + Real.log cov)) u =
+          fractionalShapeIdealTheta K I (expMapBasis (unitSlabCoordinates a u))
+            (fun w ↦ ne_of_gt (expMapBasis_pos _ w)) := by
+      rw [mixedRadialTheta]
+      refine fractionalShapeIdealTheta_congr K I ?_
+      rw [mixedThetaShape, Real.log_exp, add_sub_cancel_right,
+        mul_div_cancel_left₀ _ hn_pos.ne']
     dsimp only [g]
-    rw [hcexp, havg, mul_assoc, ← integral_const_mul]
+    rw [hcexp, mixedAngularAverage_sub_one_eq, mul_assoc, ← integral_const_mul]
+    congr 1
+    exact setIntegral_congr_fun measurableSet_unitAngularParamSet fun u _ ↦ by rw [hshape u]
   rw [hmellin_exp, hshift]
-  simp_rw [hang, integral_const_mul]
-  rw [← mul_assoc]
+  simp_rw [hang, integral_const_mul, ← mul_assoc]
   congr 1
   symm
   convert setIntegral_unitFundamentalParamSet_eq_radialAngular _
@@ -202,7 +171,7 @@ private theorem mellin_mixedAngularAverage_sub_one
 
 /-- For `1 < s.re`, `(classThetaPair K (mk0 K J)).Λ s` equals a nonzero constant times
 `zetaGammaFactor K s * partialDedekindZeta K C s` whenever `ClassGroup.mk0 J = C⁻¹`
-([Hecke1917Zeta, §3, pp. 86–88]). -/
+([Hecke1917Zeta, §§3–4, pp. 85–88]). -/
 theorem classThetaPair_lambda_eq_of_mk0 (C : ClassGroup (𝓞 K)) (J : (Ideal (𝓞 K))⁰)
     (hJ : ClassGroup.mk0 J = C⁻¹) {s : ℂ} (hs : 1 < s.re) :
     (classThetaPair K (FractionalIdeal.mk0 K J)).Λ s =
