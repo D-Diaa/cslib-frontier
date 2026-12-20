@@ -7143,6 +7143,22 @@ Tarik Kaced and Andrei Romashchenko.
 Checked firsthand on 2026-12-07 UTC against arXiv:1207.5742v4 (23 pages, 479,721 bytes, SHA-256 `3f5baa370a0ad441c2d6e010a3afbfbed0a277d24733c6fecc45cf04a55135f8`): Section III-B, Corollary 1, `(I5')` (p. 8: if $I(C;D|A) = I(A;C|D) = 0$ then Ingleton's inequality $I(A;B) \le I(A;B|C) + I(A;B|D) + I(C;D)$ holds for all almost-entropic points) and Section IV-A, Theorem 3 & Claim 5, eq. (9) (pp. 9, 11: `(I5')` is essentially conditional — no linear combination $l_1 I(C;D|A) + l_2 I(A;C|D)$ with any real multipliers $l_1, l_2 \in \mathbb{R}$ makes Ingleton valid on all entropic tuples).
 Cited in [EntropicConeNonClosure.lean](../CslibFrontier/Probability/EntropicConeNonClosure.lean).
 
+<a id="kadiri2005lfunctions"></a>
+## kadiri2005lfunctions
+
+Habiba Kadiri.
+"An Explicit Zero-Free Region for the Dirichlet $L$-Functions."
+Preprint arXiv:math/0510570, 2005; later published in revised form as "Explicit zero-free regions for Dirichlet $L$-functions," *Mathematika* 64(2), 445–474, 2018 (bibliography key `Kadiri2005LFunctions`). https://arxiv.org/abs/math/0510570 ; https://doi.org/10.1112/S0025579318000037 . Checked firsthand on 2026-12-20 UTC against `Kadiri2005_Lfunc_math0510570.pdf` (`arXiv:math/0510570v2 [math.NT]`, 4 Mar 2019, 23 pages, 268,478 bytes, SHA-256 `774e5aa5e5ad96ce263df8ae7b02258cf9bb7ea2e8d6d0300b83b53bde7d8166`): §1, Theorem 1.1 / eq. (1.1) (p. 1: explicit zero-free region $\operatorname{Re} s \ge 1 - \frac{1}{5.60 \log(q\max(1,|\operatorname{Im} s|))}$ for primitive non-principal characters mod $q$ with $3 \le q \le 400000$), §1 (p. 2: unsmoothed $\kappa=\delta=0$, $f \equiv 1$ reduction and general nonnegative cosine polynomial trigonometric inequality for Dirichlet characters), §2.2, Theorem 2.2 (p. 3: McCurley's zero-free region for $\mathfrak{L}_q(s)=\prod_{\chi\bmod q} L(s,\chi)$ with at most one real simple exceptional zero), and §3.1, eq. (3.3) / §3.4, eq. (3.34) (pp. 4, 6: explicit smoothed/unsmoothed trigonometric positivity $\sum_{k=0}^{n_0} a_k S(\sigma + i k \gamma_0, \chi^k) \ge 0$).
+Cited in [TrigonometricPositivity.lean](../CslibFrontier/Foundations/NumberTheory/DirichletL/TrigonometricPositivity.lean) and [ZeroFreeRegion.lean](../CslibFrontier/Foundations/NumberTheory/DirichletL/ZeroFreeRegion.lean).
+
+<a id="kadiri2012"></a>
+## kadiri2012
+
+Habiba Kadiri.
+"Explicit Zero-Free Regions for Dedekind Zeta Functions."
+*International Journal of Number Theory* 8(1), 125–147, 2012 (bibliography key `Kadiri2012`). https://doi.org/10.1142/S1793042112500078 ; arXiv:1106.1868, https://arxiv.org/abs/1106.1868 . Checked firsthand on 2026-12-20 UTC against `Kadiri2012_arxiv1106_1868.pdf` (`arXiv:1106.1868v1 [math.NT]`, 9 Jun 2011, 19 pages, 256,168 bytes, SHA-256 `8c20f3fc7b27d080e97b1304bcf95f54cbf5905fba59fbf1a3f0dc4d3e78d368`): §1, eq. (1.2) (p. 1: McCurley's zero-free region for $\mathcal{L}_q(s)$ with at most one real simple exceptional zero), §2.1.1, eqs. (2.5)–(2.6) (p. 5: general nonnegative cosine-polynomial positivity and specializations $3+4\cos\theta+\cos(2\theta)$ and $P(\theta)=1$), and §2.2, eq. (2.2) (p. 4: $\kappa = 1/\sqrt{5}$, $\sigma_1 = (1 + \sqrt{1 + 4\sigma^2})/2$) and Lemma 2.1, eqs. (2.15)–(2.16) (p. 8: Stechkin's complex-pole positivity $F(s,z) - \kappa F(s_1,z) \ge 0$ and conjugate-pair inequality).
+Cited in [TrigonometricPositivity.lean](../CslibFrontier/Foundations/NumberTheory/DirichletL/TrigonometricPositivity.lean).
+
 <a id="kaibelweltge15"></a>
 ## kaibelweltge15
 
