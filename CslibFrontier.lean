@@ -8843,6 +8843,7 @@ public import CslibFrontier.Computability.Complexity.Classes.Space
 public import CslibFrontier.Foundations.LinearAlgebra.ReplacementDesign
 public import CslibFrontier.Computability.Probabilistic.Vector
 public import CslibFrontier.Computability.DecisionTree.QueryTree
+public import CslibFrontier.Foundations.NumberTheory.ZetaZeroCounting
 public import CslibFrontier.Foundations.Algebra.Polynomial.RealRoot.ParameterExclusion
 public import CslibFrontier.DataStructure.DisjointSet.InverseAckermannLowerBound.AckermannSandwich
 public import CslibFrontier.Computability.Complexity.FineGrained.ExhaustiveSearch
@@ -14034,6 +14035,7 @@ public import CslibFrontier.Foundations.Combinatorics.Words.FineWilfThueMorseMor
 public import CslibFrontier.Algorithms.WordRAM.DynamicMatching.EDCS.Maintenance
 public import CslibFrontier.Crypto.Protocols.AnonymousToken.DraftROBridge
 public import CslibFrontier.Foundations.Data.BitString.SubcubePartition.PointDeletion
+public import CslibFrontier.Foundations.NumberTheory.HadamardLogDerivative
 public import CslibFrontier.Foundations.Analysis.CompressedSensing.SharpRIPAndIterativeRecovery.DaviesGribonval
 public import CslibFrontier.Algorithms.WordRAM.CostScalingMinCostFlow.Internal.WordRAMRefine
 public import CslibFrontier.Computability.Circuit.Arithmetic.SDITToPIT
