@@ -40,8 +40,8 @@ version, §5.2).
   rapid-decay hypothesis of [LovaszVempala2007], Lemma 5.3(a), pp. 14–15).
 * `Cslib.ForMathlib.Convex.moment_antitone_sq_le`: log-convexity of the shifted sequence
   `M'_0(g) = g 0`, `M'_n(g) = n * M_{n-1}(g)` for antitone `g` on `[0, ∞)` with finite `(n + 1)`-th
-  moment on `(0, ∞)` (deriving nonnegativity and generalizing rapid decay without differentiability;
-  [LovaszVempala2007], Lemma 5.3(b), pp. 14–15).
+  moment on `(0, ∞)` (deriving nonnegativity and generalizing rapid decay while avoiding the
+  differentiability reduction used in the proof of [LovaszVempala2007], Lemma 5.3(b), pp. 14–15).
 * `Cslib.ForMathlib.Convex.moment_factorial_logconcave`: log-concavity of `M_n(g) / n!` for
   log-concave `g` on `(0, ∞)` ([LovaszVempala2007], Lemma 5.3(c), pp. 15–16).
 * `Cslib.ForMathlib.Convex.zero_mul_moment_one_le`: `g 0 * M_1(g) ≤ M_0(g) ^ 2` for log-concave
@@ -86,12 +86,6 @@ private theorem ae_eq_zero_of_moment_eq_zero {g : ℝ → ℝ} (hnn : ∀ t ∈ 
   filter_upwards [hae, ae_restrict_mem measurableSet_Ioi] with t ht ht0
   exact (mul_eq_zero.1 ht).resolve_left (pow_pos ht0 k).ne'
 
-private theorem integrableOn_pow_mul_exp {γ : ℝ} (hγ : 0 < γ) (n : ℕ) :
-    IntegrableOn (fun t : ℝ => t ^ n * exp (-γ * t)) (Ioi 0) := by
-  refine (integrableOn_rpow_mul_exp_neg_mul_rpow (p := 1) (s := (n : ℝ)) (b := γ)
-    (by linarith) one_pos hγ).congr_fun (fun t ht => ?_) measurableSet_Ioi
-  simp [rpow_natCast, rpow_one]
-
 private theorem moment_const_mul_exp {β γ : ℝ} (hγ : 0 < γ) (n : ℕ) :
     moment (fun t => β * exp (-γ * t)) n = β * (n.factorial : ℝ) / γ ^ (n + 1) := by
   have h1 : moment (fun t => β * exp (-γ * t)) n =
@@ -106,23 +100,6 @@ private theorem moment_const_mul_exp {β γ : ℝ} (hγ : 0 < γ) (n : ℕ) :
   rw [show -((n : ℝ) + 1) = -((n + 1 : ℕ) : ℝ) by push_cast; ring, rpow_neg hγ.le,
     rpow_natCast]
   ring
-
-private theorem integrableOn_pow_mul_Ioi {g : ℝ → ℝ}
-    (hg : IsLogconcave ((Ioi (0 : ℝ)).indicator g)) (hgi : IntegrableOn g (Ioi 0)) (n : ℕ) :
-    IntegrableOn (fun t => t ^ n * g t) (Ioi 0) := by
-  let g' : ℝ → ℝ := (Ioi (0 : ℝ)).indicator g
-  have hgi' : Integrable g' := (integrable_indicator_iff measurableSet_Ioi).2 hgi
-  obtain ⟨C, c, _, hc, hdec⟩ := hg.exists_exp_decay hgi'
-  refine ((integrableOn_pow_mul_exp hc n).const_mul C).mono'
-    ((continuous_pow n).aestronglyMeasurable.mul hgi.aestronglyMeasurable)
-    (ae_restrict_of_forall_mem measurableSet_Ioi fun t ht => ?_)
-  have hnn : 0 ≤ g t := by simpa [g', ht] using hg.nonneg t
-  rw [Real.norm_of_nonneg (mul_nonneg (pow_nonneg ht.le n) hnn)]
-  have hle : g t ≤ C * exp (-c * t) := by
-    simpa [g', ht, abs_of_pos ht] using hdec t
-  calc t ^ n * g t ≤ t ^ n * (C * exp (-c * t)) :=
-        mul_le_mul_of_nonneg_left hle (pow_nonneg ht.le n)
-    _ = C * (t ^ n * exp (-c * t)) := by ring
 
 private theorem moment_sq_le_on {s : Set ℝ} (hs : MeasurableSet s) {v ρ : ℝ → ℝ}
     (hv : ∀ t ∈ s, 0 ≤ v t) (hρ : ∀ t ∈ s, 0 ≤ ρ t) (n : ℕ)
@@ -296,10 +273,10 @@ private theorem moment_eq_layercake_antitone {g : ℝ → ℝ}
 /-- For an antitone function `g` on `[0, ∞)` with finite `(n + 1)`-th moment on `(0, ∞)`
 (`IntegrableOn (fun t => t ^ (n + 1) * g t) (Ioi 0)`), `g` is nonnegative on `[0, ∞)` and the
 shifted moment sequence `M'_0(g) = g 0`, `M'_k(g) = k * moment g (k - 1)` (`k ≥ 1`) is log-convex
-(generalizing the rapid-decay and differentiability assumptions of [LovaszVempala2007],
-Lemma 5.3(b), pp. 14–15; without the weighted-integrability hypothesis, Lean's totalized integral
-sets divergent moments to `0`, falsifying the inequality for e.g. `g t = (1 + t)⁻¹ ^ 2` at `n = 0`
-and `g t = (1 + t)⁻¹ ^ 3` at `n = 1`). -/
+(generalizing the rapid-decay assumption of [LovaszVempala2007], Lemma 5.3(b), pp. 14–15, and
+avoiding the differentiability reduction used in its proof; without the weighted-integrability
+hypothesis, Lean's totalized integral sets divergent moments to `0`, falsifying the inequality for
+e.g. `g t = (1 + t)⁻¹ ^ 2` at `n = 0` and `g t = (1 + t)⁻¹ ^ 3` at `n = 1`). -/
 theorem moment_antitone_sq_le {g : ℝ → ℝ} (n : ℕ) (hant : AntitoneOn g (Ici 0))
     (hint : IntegrableOn (fun t => t ^ (n + 1) * g t) (Ioi 0)) :
     let m : ℕ → ℝ := fun k => match k with | 0 => g 0 | j + 1 => (j + 1 : ℝ) * moment g j
@@ -373,8 +350,9 @@ private theorem integral_Ioi_pow_mul_diff_exp {g : ℝ → ℝ} (n : ℕ) {β γ
       ∫ t in Ioi (0 : ℝ), t ^ n * (β * exp (-γ * t) - g t) =
         moment (fun t => β * exp (-γ * t)) n - moment g n := by
   have hinh : IntegrableOn (fun t => t ^ n * (β * exp (-γ * t))) (Ioi 0) :=
-    IntegrableOn.congr_fun ((integrableOn_pow_mul_exp hγ n).const_mul β)
-      (fun t _ => by ring) measurableSet_Ioi
+    IntegrableOn.congr_fun ((integrableOn_rpow_mul_exp_neg_mul_rpow (p := 1) (s := (n : ℝ))
+      (b := γ) (neg_one_lt_zero.trans_le n.cast_nonneg) one_pos hγ).const_mul β)
+      (fun t _ => by simp only [rpow_natCast, rpow_one]; ring) measurableSet_Ioi
   have hsub : (fun t => t ^ n * (β * exp (-γ * t) - g t)) =
       (fun t => t ^ n * (β * exp (-γ * t))) - (fun t => t ^ n * g t) := by
     ext t
@@ -487,7 +465,7 @@ theorem moment_factorial_logconcave {g : ℝ → ℝ} (n : ℕ)
     (n + 1 : ℝ) * moment g n * moment g (n + 2) ≤ (n + 2 : ℝ) * moment g (n + 1) ^ 2 := by
   have hnn : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ g t := fun t ht => by simpa [ht] using hg.nonneg t
   have hint (k : ℕ) : IntegrableOn (fun t => t ^ k * g t) (Ioi 0) :=
-    integrableOn_pow_mul_Ioi hg hgi k
+    hg.integrableOn_pow_mul hgi k
   rcases (moment_nonneg hnn n).eq_or_lt with hn0 | hn_pos
   · rw [← hn0, mul_zero, zero_mul]
     positivity
@@ -541,7 +519,7 @@ theorem zero_mul_moment_one_le {g : ℝ → ℝ}
   have hg_oi : IsLogconcave ((Ioi (0 : ℝ)).indicator g) := isLogconcave_Ioi_of_Ici hg
   have hnn : ∀ t ∈ Ioi (0 : ℝ), 0 ≤ g t := fun t ht => by simpa [ht.le] using hg.nonneg t
   have hint (k : ℕ) : IntegrableOn (fun t => t ^ k * g t) (Ioi 0) :=
-    integrableOn_pow_mul_Ioi hg_oi hgi k
+    hg_oi.integrableOn_pow_mul hgi k
   rcases (by simpa using hg.nonneg 0 : 0 ≤ g 0).eq_or_lt with hg0 | hg0_pos
   · rw [← hg0, zero_mul]
     positivity
@@ -600,31 +578,6 @@ end Moments
 
 section Isotropic1D
 
-private theorem integrable_pow_mul_of_isLogconcave {g : ℝ → ℝ} (hg : IsLogconcave g)
-    (hgi : Integrable g) (k : ℕ) : Integrable (fun x => x ^ k * g x) := by
-  obtain ⟨C, c, _, hc, hdec⟩ := hg.exists_exp_decay hgi
-  have hexp : Integrable (fun x : ℝ => C * (|x| ^ k * exp (-c * |x|))) := by
-    refine Integrable.const_mul ?_ C
-    rw [← integrableOn_univ, ← Iic_union_Ioi (a := (0 : ℝ))]
-    refine IntegrableOn.union ?_ ?_
-    · have hio : IntegrableOn (fun x => (-x) ^ k * exp (-c * (-x))) (Iio (0 : ℝ)) := by
-        have hpre : (fun x : ℝ => -x) ⁻¹' Ioi (0 : ℝ) = Iio 0 := by
-          ext x
-          simp
-        have hmp := (Measure.measurePreserving_neg (volume : Measure ℝ)).integrableOn_comp_preimage
-          (MeasurableEquiv.neg ℝ).measurableEmbedding (f := fun t : ℝ => t ^ k * exp (-c * t))
-          (s := Ioi 0)
-        exact hpre ▸ hmp.2 (integrableOn_pow_mul_exp hc k)
-      refine (hio.congr_set_ae Iio_ae_eq_Iic.symm).congr_fun (fun x hx => ?_) measurableSet_Iic
-      have hx_le : x ≤ 0 := mem_Iic.1 hx
-      simp [abs_of_nonpos hx_le]
-    · exact (integrableOn_pow_mul_exp hc k).congr_fun
-        (fun x hx => by simp [abs_of_pos hx]) measurableSet_Ioi
-  refine hexp.mono' ((continuous_pow k).aestronglyMeasurable.mul hgi.aestronglyMeasurable)
-    (.of_forall fun x => ?_)
-  rw [norm_mul, Real.norm_eq_abs, abs_pow, Real.norm_of_nonneg (hg.nonneg x)]
-  exact (mul_le_mul_of_nonneg_left (hdec x) (pow_nonneg (abs_nonneg x) k)).trans_eq (by ring)
-
 private theorem shift_moments {g : ℝ → ℝ} (hg : IsLogconcave g) (hgi : Integrable g)
     (hg1 : ∫ x, g x = 1) (hmean : ∫ x, x * g x = 0) (z : ℝ) :
     let gp : ℝ → ℝ := fun t => g (z + t)
@@ -636,8 +589,8 @@ private theorem shift_moments {g : ℝ → ℝ} (hg : IsLogconcave g) (hgi : Int
       moment gp 2 + moment gm 2 = (∫ x, x ^ 2 * g x) + z ^ 2 := by
   intro gp gm
   have h1 : Integrable (fun x => x * g x) := by
-    simpa using integrable_pow_mul_of_isLogconcave hg hgi 1
-  have h2 := integrable_pow_mul_of_isLogconcave hg hgi 2
+    simpa using hg.integrable_pow_mul hgi 1
+  have h2 := hg.integrable_pow_mul hgi 2
   have hMp (k : ℕ) : moment gp k = ∫ x in Ioi z, (x - z) ^ k * g x := by
     have hmp := (measurePreserving_add_left volume z).setIntegral_preimage_emb
       (MeasurableEquiv.addLeft z).measurableEmbedding (fun x => (x - z) ^ k * g x) (Ioi z)
@@ -702,7 +655,7 @@ private theorem halfline_isotropic_bounds {f : ℝ → ℝ} (hf : IsLogconcave f
     have hm1_pos : 0 < moment f 1 := by
       rcases (moment_nonneg (fun t _ => hf.nonneg t) 1).eq_or_lt with hm1_0 | hm1_p
       · have hae := ae_eq_zero_of_moment_eq_zero (fun t _ => hf.nonneg t)
-          (by simpa using integrableOn_pow_mul_Ioi hf_oi hfi 1) hm1_0.symm
+          (hf_oi.integrableOn_pow_mul hfi 1) hm1_0.symm
         have hm0_0 : moment f 0 = 0 := integral_eq_zero_of_ae (hae.mono fun t ht => by simp [ht])
         linarith
       · exact hm1_p
@@ -756,25 +709,11 @@ private theorem exists_gt_zero_of_not_antitone {f : ℝ → ℝ} (hf : IsLogconc
     (hnant : ¬ AntitoneOn f (Ici 0)) : ∃ x > (0 : ℝ), f 0 < f x := by
   simp only [AntitoneOn, mem_Ici, not_forall, not_le] at hnant
   obtain ⟨x₁, hx₁, x₂, hx₂, hx12, hlt⟩ := hnant
-  rcases hx₁.eq_or_lt with rfl | hx₁_pos
-  · exact ⟨x₂, lt_of_le_of_ne hx12 (fun h => by rw [← h] at hlt; exact hlt.false), hlt⟩
-  · refine ⟨x₂, hx₁_pos.trans_le hx12, ?_⟩
-    by_contra! hle
-    let t : ℝ := x₁ / x₂
-    have ht : t ∈ Icc (0 : ℝ) 1 := ⟨div_nonneg hx₁ (hx₁.trans hx12),
-      (div_le_one (hx₁_pos.trans_le hx12)).2 hx12⟩
-    have hpt : (1 - t) • (0 : ℝ) + t • x₂ = x₁ := by
-      simp only [smul_eq_mul, mul_zero, zero_add, t]
-      exact div_mul_cancel₀ _ (hx₁_pos.trans_le hx12).ne'
-    have hmid := hf.rpow_mul_le 0 x₂ t ht
-    rw [hpt] at hmid
-    have hmin : f x₂ ≤ f 0 ^ (1 - t) * f x₂ ^ t := by
-      have h1 : f x₂ ^ (1 - t) ≤ f 0 ^ (1 - t) :=
-        rpow_le_rpow (hf.nonneg x₂) hle (sub_nonneg.2 ht.2)
-      have hmul := mul_le_mul_of_nonneg_right h1 (rpow_nonneg (hf.nonneg x₂) t)
-      rwa [← rpow_add_of_nonneg (hf.nonneg x₂) (sub_nonneg.2 ht.2) ht.1,
-        sub_add_cancel, rpow_one] at hmul
-    linarith
+  refine ⟨x₂, lt_of_le_of_ne hx₂ fun h => by
+    have : x₁ = 0 := le_antisymm (h ▸ hx12) hx₁
+    rw [← h, this] at hlt; exact hlt.false,
+    lt_of_not_ge fun hle => hlt.not_ge ((hf.convex_superlevel (f x₂)).ordConnected.out
+      (show f x₂ ≤ f 0 from hle) (le_rfl : f x₂ ≤ f x₂) ⟨hx₁, hx12⟩)⟩
 
 private theorem antitone_side_of_isLogconcave {g : ℝ → ℝ} (hg : IsLogconcave g) :
     AntitoneOn g (Ici 0) ∨ AntitoneOn (fun t => g (-t)) (Ici 0) := by
@@ -783,30 +722,18 @@ private theorem antitone_side_of_isLogconcave {g : ℝ → ℝ} (hg : IsLogconca
   have hg_neg : IsLogconcave (fun t => g (-t)) :=
     hg.comp_affineMap (-(LinearMap.id (R := ℝ) (M := ℝ))).toAffineMap
   obtain ⟨y, hy, hgy⟩ := exists_gt_zero_of_not_antitone hg_neg hnot.2
-  let t : ℝ := y / (x + y)
-  have ht0 : 0 < t := div_pos hy (by linarith)
-  have ht1 : t < 1 := (div_lt_one (by linarith)).2 (by linarith)
-  have hxy_pos : x + y ≠ 0 := by linarith
-  have hpt : (1 - t) • (-y) + t • x = 0 := by
-    simp only [smul_eq_mul, t]
-    field_simp
-    ring
-  have hmid := hg.rpow_mul_le (-y) x t ⟨ht0.le, ht1.le⟩
-  rw [hpt] at hmid
-  have hlt1 : g 0 ^ (1 - t) < g (-y) ^ (1 - t) :=
-    rpow_lt_rpow (hg.nonneg 0) (by simpa using hgy) (sub_pos.2 ht1)
-  have hlt2 : g 0 ^ t < g x ^ t := rpow_lt_rpow (hg.nonneg 0) hgx ht0
-  have hpow : g 0 = g 0 ^ (1 - t) * g 0 ^ t := by
-    rw [← rpow_add_of_nonneg (hg.nonneg 0) (sub_nonneg.2 ht1.le) ht0.le, sub_add_cancel, rpow_one]
-  have hm := mul_lt_mul'' hlt1 hlt2 (rpow_nonneg (hg.nonneg 0) _) (rpow_nonneg (hg.nonneg 0) _)
-  linarith
+  have hmin : min (g (-y)) (g x) ≤ g 0 :=
+    (hg.convex_superlevel (min (g (-y)) (g x))).ordConnected.out
+      (show min (g (-y)) (g x) ≤ g (-y) from min_le_left _ _)
+      (show min (g (-y)) (g x) ≤ g x from min_le_right _ _) ⟨neg_nonpos.2 hy.le, hx.le⟩
+  exact (lt_min (by simpa using hgy) hgx).not_ge hmin
 
 private theorem one_div_eight_le_of_antitone {g : ℝ → ℝ} (hg : IsLogconcave g) (hgi : Integrable g)
     (hg1 : ∫ x, g x = 1) (hmean : ∫ x, x * g x = 0) (hvar : ∫ x, x ^ 2 * g x ≤ 1)
     (hant : AntitoneOn g (Ici 0)) : (1 / 8 : ℝ) ≤ g 0 := by
-  have hint2 : Integrable (fun x => x ^ 2 * g x) := integrable_pow_mul_of_isLogconcave hg hgi 2
+  have hint2 : Integrable (fun x => x ^ 2 * g x) := hg.integrable_pow_mul hgi 2
   have hs0 := moment_antitone_sq_le 0 hant
-    (by simpa using (integrable_pow_mul_of_isLogconcave hg hgi 1).integrableOn)
+    (by simpa using (hg.integrable_pow_mul hgi 1).integrableOn)
   have hs1 := moment_antitone_sq_le 1 hant hint2.integrableOn
   dsimp only at hs0 hs1
   norm_num at hs0 hs1
@@ -873,11 +800,6 @@ theorem one_div_eight_le_of_isotropic {g : ℝ → ℝ} (hg : IsLogconcave g) (h
 end Isotropic1D
 
 section Witnesses
-
-private example (n : ℕ) : moment (fun t => exp (-t)) n = (n.factorial : ℝ) := by
-  have h1 : moment (fun t => exp (-t)) n = moment (fun t => (1 : ℝ) * exp (-1 * t)) n :=
-    setIntegral_congr_fun measurableSet_Ioi fun t _ => by simp
-  rw [h1, moment_const_mul_exp one_pos n, one_pow, one_mul, div_one]
 
 private example (n : ℕ) :
     let g := (Ici (0 : ℝ)).indicator (fun t => exp (-t))

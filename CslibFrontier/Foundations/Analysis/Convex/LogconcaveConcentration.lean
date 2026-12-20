@@ -16,6 +16,7 @@ import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Analysis.Convex.Continuous
 import Mathlib.Analysis.Convex.Measure
 import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
+import Mathlib.MeasureTheory.Integral.Gamma
 import Mathlib.MeasureTheory.Integral.Layercake
 
 /-!
@@ -33,7 +34,7 @@ measure concentration inequalities for log-concave functions from Lovász–Vemp
   ([LovaszVempala2007], Lemma 5.6(a), pp. 18–19).
 * `Cslib.ForMathlib.Convex.measure_superlevel_le`: superlevel volume scaling
   `μ {x | s ≤ f x} ≤ ENNReal.ofReal ((log (M / s) / log (M / t)) ^ finrank ℝ E) * μ {x | t ≤ f x}`
-  ([LovaszVempala2007], Lemma 5.19, p. 30).
+  when `BddAbove (Set.range f)` ([LovaszVempala2007], Lemma 5.19, p. 30).
 * `Cslib.ForMathlib.Convex.setIntegral_sublevel_exp_le`: high-dimensional sublevel measure bound
   `∫ x in {x | f x ≤ exp (-β * (n - 1)) * M}, f x ∂μ ≤ (exp (1 - β) * β) ^ (n - 1)` for `β ≥ 2`
   ([LovaszVempala2007], Lemma 5.16, pp. 27–28).
@@ -54,23 +55,12 @@ namespace Cslib.ForMathlib.Convex
 
 section Sublevel1D
 
-private theorem measure_superlevel_lt_top {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
-    [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] {f : E → ℝ} (hf : IsLogconcave f)
-    {μ : Measure E} [μ.IsAddHaarMeasure] (hfi : Integrable f μ) {c : ℝ} (hc : 0 < c) :
-    μ {y | c ≤ f y} < ⊤ := by
-  let S : Set E := {y | c ≤ f y}
-  have hS_meas : NullMeasurableSet S μ := (hf.convex_superlevel c).nullMeasurableSet μ
-  have hmul : ENNReal.ofReal c * μ S ≤ ∫⁻ y, ENNReal.ofReal (f y) ∂μ := by
-    rw [← setLIntegral_const S (ENNReal.ofReal c), ← lintegral_indicator₀ hS_meas]
-    refine lintegral_mono fun y => ?_
-    by_cases hy : y ∈ S
-    · simp [hy, ENNReal.ofReal_le_ofReal (show c ≤ f y from hy)]
-    · simp [hy]
-  have hlt := hmul.trans_lt hfi.lintegral_lt_top
-  by_contra htop
-  rw [not_lt, top_le_iff] at htop
-  rw [htop, ENNReal.mul_top (ENNReal.ofReal_pos.2 hc).ne'] at hlt
-  exact lt_irrefl _ hlt
+private theorem sSup_range_pos {E : Type*} [MeasurableSpace E] {μ : Measure E} {f : E → ℝ}
+    (hnn : ∀ x, 0 ≤ f x) (hbdd : BddAbove (Set.range f)) (hfpos : 0 < ∫ x, f x ∂μ) :
+    0 < sSup (Set.range f) := by
+  by_contra! hle
+  linarith [integral_eq_zero_of_ae (ae_of_all μ fun x =>
+    le_antisymm ((le_csSup hbdd (mem_range_self x)).trans hle) (hnn x))]
 
 private theorem measure_eq_level_zero {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] {f : E → ℝ} (hf : IsLogconcave f)
@@ -102,57 +92,6 @@ private theorem measure_eq_level_zero {E : Type*} [NormedAddCommGroup E] [Normed
         (rpow_nonneg (hf.nonneg z) _)
     linarith [show f x = c from hx]
   exact measure_mono_null hsub ((hf.convex_superlevel c).addHaar_frontier μ)
-
-private theorem bddAbove_of_isLogconcave {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
-    [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] {f : E → ℝ} (hf : IsLogconcave f)
-    {μ : Measure E} [μ.IsAddHaarMeasure] (hfi : Integrable f μ) (hfpos : 0 < ∫ x, f x ∂μ) :
-    BddAbove (Set.range f) ∧ 0 < sSup (Set.range f) := by
-  have hex_c : ∃ c > (0 : ℝ), 0 < μ {y | c ≤ f y} := by
-    by_contra! hno
-    have hzero (k : ℕ) : μ {y | (1 : ℝ) / (k + 1) ≤ f y} = 0 :=
-      nonpos_iff_eq_zero.1 (hno _ (by positivity))
-    have hae : f =ᵐ[μ] 0 := ae_iff.2 <| measure_mono_null (fun y hy => by
-      obtain ⟨k, hk⟩ := exists_nat_one_div_lt
-        (lt_of_le_of_ne (hf.nonneg y) (Ne.symm (by simpa using hy)))
-      exact mem_iUnion.2 ⟨k, hk.le⟩) (measure_iUnion_null hzero)
-    linarith [integral_eq_zero_of_ae hae]
-  obtain ⟨c, hc, hμpos⟩ := hex_c
-  let S : Set E := {y | c ≤ f y}
-  have hS_fin : μ S < ⊤ := measure_superlevel_lt_top hf hfi hc
-  have hbdd : BddAbove (Set.range f) := by
-    let r : ℝ := (2⁻¹ : ℝ) ^ Module.finrank ℝ E * μ.real S
-    have hr : 0 < r := mul_pos (pow_pos (by positivity) _) (ENNReal.toReal_pos hμpos.ne' hS_fin.ne)
-    refine ⟨((∫ w, f w ∂μ) / r) ^ 2 / c, ?_⟩
-    rintro _ ⟨x, rfl⟩
-    let T : Set E := (2⁻¹ : ℝ) • ((fun y => x + y) '' S)
-    have hT_meas : NullMeasurableSet T μ :=
-      (((hf.convex_superlevel c).translate x).smul (2⁻¹ : ℝ)).nullMeasurableSet μ
-    have hT_eq : μ T = ENNReal.ofReal ((2⁻¹ : ℝ) ^ Module.finrank ℝ E) * μ S := by
-      rw [Measure.addHaar_smul, Set.image_add_left, measure_preimage_add,
-        abs_of_pos (pow_pos (by positivity) _)]
-    have hT_fin : μ T < ⊤ := hT_eq ▸ ENNReal.mul_lt_top ENNReal.ofReal_lt_top hS_fin
-    have hT_vol : μ.real T = r := by
-      simp [measureReal_def, hT_eq, ENNReal.toReal_mul, r]
-    have hlow : ∀ w ∈ T, √(c * f x) ≤ f w := by
-      rintro w ⟨u, ⟨y, hy, rfl⟩, rfl⟩
-      have hmid := hf.rpow_mul_le x y (2⁻¹ : ℝ) (by norm_num)
-      rw [show (1 - (2⁻¹ : ℝ)) • x + (2⁻¹ : ℝ) • y = (2⁻¹ : ℝ) • (x + y) by module,
-        show 1 - (2⁻¹ : ℝ) = (2⁻¹ : ℝ) by norm_num] at hmid
-      rw [sqrt_eq_rpow, show (1 : ℝ) / 2 = 2⁻¹ by norm_num, mul_comm c (f x),
-        mul_rpow (hf.nonneg x) hc.le]
-      exact (mul_le_mul_of_nonneg_left (rpow_le_rpow hc.le hy (by norm_num))
-        (rpow_nonneg (hf.nonneg x) _)).trans hmid
-    have hintT : r * √(c * f x) ≤ ∫ w, f w ∂μ := by
-      calc r * √(c * f x) = ∫ _ in T, √(c * f x) ∂μ := by simp [hT_vol]
-        _ ≤ ∫ w, f w ∂μ := (setIntegral_mono_on₀ (integrableOn_const hT_fin.ne)
-            hfi.integrableOn hT_meas hlow).trans
-            (setIntegral_le_integral hfi (.of_forall hf.nonneg))
-    have hp := pow_le_pow_left₀ (sqrt_nonneg _) ((le_div_iff₀' hr).2 hintT) 2
-    rw [sq_sqrt (mul_nonneg hc.le (hf.nonneg x))] at hp
-    exact (le_div_iff₀' hc).2 hp
-  refine ⟨hbdd, by_contra fun hle => ?_⟩
-  linarith [integral_eq_zero_of_ae (ae_of_all μ fun x =>
-    le_antisymm ((le_csSup hbdd (mem_range_self x)).trans (not_lt.1 hle)) (hf.nonneg x))]
 
 private theorem superlevel_boundary_eq {g : ℝ → ℝ} (hg : IsLogconcave g) {c z x₀ : ℝ}
     (hc : 0 < c) (hgz : c < g z) (hbdd : BddAbove {x | c ≤ g x})
@@ -330,7 +269,8 @@ theorem setIntegral_le_div_sSup_mul {g : ℝ → ℝ} (hg : IsLogconcave g) (hgi
   rcases hint_nn.eq_or_lt with h0 | hpos
   · have hae : g =ᵐ[volume] 0 := (integral_eq_zero_iff_of_nonneg hg.nonneg hgi).1 h0.symm
     rw [← h0, mul_zero, integral_eq_zero_of_ae (ae_restrict_of_ae hae)]
-  obtain ⟨hbdd_range, hM_pos⟩ := bddAbove_of_isLogconcave hg hgi hpos
+  have hbdd_range := hg.bddAbove_range hgi
+  have hM_pos := sSup_range_pos hg.nonneg hbdd_range hpos
   let M := sSup (Set.range g)
   rcases hc.eq_or_lt with rfl | hc_pos
   · have h0 : ∫ x in {x | g x ≤ 0}, g x = 0 := setIntegral_eq_zero_of_forall_eq_zero
@@ -408,10 +348,10 @@ private theorem measure_superlevel_le_of_le {E : Type*} [NormedAddCommGroup E] [
     measure_preimage_add_right, abs_of_pos (pow_pos hr_pos _)]
 
 /-- Level-set volume scaling for finite-dimensional log-concave functions
-([LovaszVempala2007], Lemma 5.19, p. 30): for `0 < s < t < sSup (Set.range f)` and an additive
-Haar measure `μ` on a finite-dimensional real normed space `E`,
-`μ {x | s ≤ f x} ≤ ENNReal.ofReal ((log (M / s) / log (M / t)) ^ finrank ℝ E) * μ {x | t ≤ f x}`
-with `M = sSup (Set.range f)`. -/
+([LovaszVempala2007], Lemma 5.19, p. 30): for a log-concave function `f` with bounded range
+(`BddAbove (Set.range f)`), `0 < s < t < M := sSup (Set.range f)`, and an additive Haar measure
+`μ` on a finite-dimensional real normed space `E`,
+`μ {x | s ≤ f x} ≤ ENNReal.ofReal ((log (M / s) / log (M / t)) ^ finrank ℝ E) * μ {x | t ≤ f x}`. -/
 theorem measure_superlevel_le {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
     [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E] {f : E → ℝ} (hf : IsLogconcave f)
     {μ : Measure E} [μ.IsAddHaarMeasure] (hbdd : BddAbove (Set.range f)) {s t : ℝ}
@@ -447,7 +387,7 @@ private theorem measureReal_superlevel_le {E : Type*} [NormedAddCommGroup E] [No
     {s t : ℝ} (hs : 0 < s) (hst : s < t) (htM : t < sSup (Set.range f)) :
     Real.log (sSup (Set.range f) / t) ^ Module.finrank ℝ E * μ.real {x | s ≤ f x} ≤
       Real.log (sSup (Set.range f) / s) ^ Module.finrank ℝ E * μ.real {x | t ≤ f x} := by
-  have hfin : μ {x | t ≤ f x} ≠ ⊤ := (measure_superlevel_lt_top hf hfi (hs.trans hst)).ne
+  have hfin : μ {x | t ≤ f x} ≠ ⊤ := (hfi.measure_ge_lt_top (hs.trans hst)).ne
   have hlt : 0 < Real.log (sSup (Set.range f) / t) :=
     Real.log_pos ((one_lt_div (hs.trans hst)).2 htM)
   have hnn : 0 ≤ (Real.log (sSup (Set.range f) / s) / Real.log (sSup (Set.range f) / t)) ^
@@ -461,9 +401,9 @@ private theorem measureReal_superlevel_le {E : Type*} [NormedAddCommGroup E] [No
 
 private theorem integrableOn_Ioi_pow_mul_exp_neg {A : ℝ} (hA : 0 ≤ A) (k : ℕ) :
     IntegrableOn (fun y : ℝ => y ^ k * exp (-y)) (Ioi A) := by
-  refine ((integrableOn_rpow_mul_exp_neg_mul_rpow (p := 1) (s := (k : ℝ)) (b := 1)
-    (by linarith) one_pos one_pos).mono_set (Ioi_subset_Ioi hA)).congr_fun (fun y _ => ?_)
-    measurableSet_Ioi
+  refine ((integrableOn_rpow_mul_exp_neg_rpow (p := 1) (s := (k : ℝ))
+    (neg_one_lt_zero.trans_le k.cast_nonneg) one_pos).mono_set
+    (Ioi_subset_Ioi hA)).congr_fun (fun y _ => ?_) measurableSet_Ioi
   simp [rpow_natCast, rpow_one]
 
 private theorem integral_Ioi_pow_mul_exp_neg_succ (m : ℕ) {A : ℝ} (hA : 0 ≤ A) :
@@ -503,9 +443,10 @@ private theorem integral_Ioi_pow_mul_exp_neg (m : ℕ) {A : ℝ} (hA : 0 ≤ A) 
 
 private theorem integral_Ioi_pow_mul_exp_neg_zero (m : ℕ) :
     ∫ y in Ioi (0 : ℝ), y ^ m * exp (-y) = (m.factorial : ℝ) := by
-  have hsum : ∑ k ∈ Finset.range (m + 1), (0 : ℝ) ^ k / (k.factorial : ℝ) = 1 :=
-    (Finset.sum_eq_single 0 (fun _ _ h => by simp [h]) (by simp)).trans (by simp)
-  rw [integral_Ioi_pow_mul_exp_neg m le_rfl, neg_zero, exp_zero, mul_one, hsum, mul_one]
+  have h := integral_rpow_mul_exp_neg_rpow (p := 1) (q := (m : ℝ)) one_pos
+    (neg_one_lt_zero.trans_le m.cast_nonneg)
+  simp only [rpow_one, div_one, one_mul, Gamma_nat_eq_factorial] at h
+  simpa only [rpow_natCast] using h
 
 private theorem integral_Ioc_log_div_pow_Ioi (m : ℕ) {M a : ℝ} (hM : 0 < M) (ha : 0 ≤ a) :
     IntegrableOn (fun s => (Real.log (M / s)) ^ (m + 1)) (Ioc 0 (M * exp (-a))) ∧
@@ -558,7 +499,7 @@ private theorem exp_neg_sum_div_factorial_le (m : ℕ) {β : ℝ} (hβ : 2 ≤ �
   congr 2
   ring
 
-/-- Superlevel tail bound for finite-dimensional log-concave probability densities
+/-- Sublevel tail bound for finite-dimensional log-concave probability densities
 ([LovaszVempala2007], Lemma 5.16, pp. 27–28): for any integrable log-concave probability density
 `f` on a nontrivial finite-dimensional real normed space `E` with additive Haar measure `μ` and
 `β ≥ 2`, `∫ x in {x | f x ≤ exp (-β * (n - 1)) * M}, f x ∂μ ≤ (exp (1 - β) * β) ^ (n - 1)`
@@ -576,7 +517,8 @@ theorem setIntegral_sublevel_exp_le {E : Type*} [NormedAddCommGroup E] [NormedSp
     exact (setIntegral_le_integral hfi (.of_forall hf.nonneg)).trans_eq hf1
   let m : ℕ := n - 1
   have hnm : Module.finrank ℝ E = m + 1 := by omega
-  obtain ⟨hbdd, hM_pos⟩ := bddAbove_of_isLogconcave hf hfi (by linarith)
+  have hbdd := hf.bddAbove_range_of_integral_pos hfi (by linarith)
+  have hM_pos := sSup_range_pos hf.nonneg hbdd (by linarith)
   let A : ℝ := β * (m : ℝ)
   have hA_pos : 0 < A := mul_pos (by linarith) (Nat.cast_pos.2 (Nat.sub_pos_of_lt hn2))
   let c : ℝ := M * exp (-A)
@@ -611,7 +553,7 @@ theorem setIntegral_sublevel_exp_le {E : Type*} [NormedAddCommGroup E] [NormedSp
         measure_mono fun _ h => hst.trans h).ennreal_toReal.aestronglyMeasurable,
       (hasFiniteIntegral_iff_ofReal (.of_forall fun _ => measureReal_nonneg)).2 <|
         (setLIntegral_congr_fun measurableSet_Ioc fun s hs =>
-          ENNReal.ofReal_toReal (measure_superlevel_lt_top hf hfi hs.1).ne).trans_lt <|
+          ENNReal.ofReal_toReal (hfi.measure_ge_lt_top hs.1).ne).trans_lt <|
         (lintegral_mono_set Ioc_subset_Ioi_self).trans_lt <| (lintegral_eq_lintegral_meas_le μ
           (.of_forall hf.nonneg) (hf.nullMeasurable μ).aemeasurable).symm ▸ hfi.lintegral_lt_top⟩
   have hPQ : P + Q = 1 := by
@@ -622,8 +564,7 @@ theorem setIntegral_sublevel_exp_le {E : Type*} [NormedAddCommGroup E] [NormedSp
       (.of_forall hf.nonneg) (.of_forall fun x => le_csSup hbdd (mem_range_self x)), hf1] at hsplit
     linarith
   have hlogc : Real.log (M / c) = A := by
-    dsimp only [M, c]
-    rw [div_mul_eq_div_div, div_self hM_pos.ne', one_div, Real.log_inv, Real.log_exp, neg_neg]
+    simp [c, M, div_mul_eq_div_div, hM_pos.ne']
   let α : ℝ := V c / A ^ (m + 1)
   have hcV : c * V c = α * (M * A ^ (m + 1) * exp (-A)) := by
     dsimp only [α, c]
