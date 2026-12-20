@@ -21,9 +21,10 @@ public import Mathlib.Order.Filter.Defs
 public import Mathlib.Topology.Defs.Basic
 import CslibFrontier.Foundations.Analysis.Complex.StripPoissonExtension
 import Mathlib.Analysis.Calculus.Deriv.Shift
-import Mathlib.Analysis.Calculus.MeanValue
+import Mathlib.Analysis.Calculus.DerivativeTest
 import Mathlib.Analysis.Complex.PhragmenLindelof
 import Mathlib.Analysis.Complex.Trigonometric
+import Mathlib.Analysis.InnerProductSpace.Harmonic.Constructions
 import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Analysis.SpecialFunctions.Complex.LogBounds
 import Mathlib.Analysis.SpecialFunctions.Complex.LogDeriv
@@ -42,8 +43,10 @@ Formalizes Rademacher's Phragmén–Lindelöf strip convexity interpolation for 
 powers `‖Q + s‖ ^ α` ([Rademacher1959], §§2–4, pp. 192–197):
 
 * `Cslib.ForMathlib.Complex.rademacher_strip_interpolant`: Theorem 1 of [Rademacher1959] (§2,
-  eqs. (2.1)–(2.3)). For `a < b`, `0 < Q + a`, and `γ ≤ δ`, constructs an analytic interpolating
-  function `φ` on the strip with `‖φ(a + it)‖ = ‖Q + a + it‖ ^ γ`,
+  eqs. (2.1)–(2.3)). For `a < b`, `0 < Q + a`, and `γ ≤ δ`, constructs a strip interpolant `φ`
+  (`DiffContOnCl`, i.e., analytic on `a < s.re < b` and continuous on `a ≤ s.re ≤ b`; unlike
+  [Rademacher1959] §2 which calls `φ` regular analytic on the closed strip, boundary
+  analyticity is not needed for Theorems 2 and 2a) with `‖φ(a + it)‖ = ‖Q + a + it‖ ^ γ`,
   `‖φ(b + it)‖ = ‖Q + b + it‖ ^ δ`, `‖Q + s‖ ^ L(s.re) ≤ ‖φ(s)‖`, and logarithmic exponent growth.
 * `Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow`: Theorem 2 of [Rademacher1959]
   (§3, eqs. (3.1)–(3.4)) when `β ≤ α`.
@@ -58,136 +61,143 @@ powers `‖Q + s‖ ^ α` ([Rademacher1959], §§2–4, pp. 192–197):
 * [Rademacher1959], §§2–4, Theorems 1, 2, and 2a (pp. 192–197).
 -/
 
-open Complex Filter Real Set
-open scoped Asymptotics Topology
+open Complex Filter Real Set InnerProductSpace
+open scoped Asymptotics Topology Laplacian
 
 namespace Cslib.ForMathlib.Complex
 
 /-! ### Maximum principle and boundary data helpers -/
 
-private lemma second_deriv_nonpos_of_isLocalMax {φ φ' : ℝ → ℝ} {x₀ c : ℝ}
-    (hmax : IsLocalMax φ x₀) (h1 : ∀ᶠ x in 𝓝 x₀, HasDerivAt φ (φ' x) x)
-    (h2 : HasDerivAt φ' c x₀) : c ≤ 0 := by
-  by_contra hc
-  push Not at hc
-  have h0 : φ' x₀ = 0 := hmax.hasDerivAt_eq_zero h1.self_of_nhds
-  have hslope : Tendsto (fun t : ℝ => t⁻¹ * (φ' (x₀ + t) - φ' x₀)) (𝓝[>] 0) (𝓝 c) := by
-    simpa [smul_eq_mul] using h2.tendsto_slope_zero_right
-  have hpos_ev : ∀ᶠ t in 𝓝[>] 0, 0 < φ' (x₀ + t) := by
-    filter_upwards [hslope.eventually (Ioi_mem_nhds hc), self_mem_nhdsWithin] with t ht ht0
-    have hmul : 0 < t * (t⁻¹ * (φ' (x₀ + t) - φ' x₀)) := mul_pos (mem_Ioi.mp ht0) ht
-    rwa [← mul_assoc, mul_inv_cancel₀ (mem_Ioi.mp ht0).ne', one_mul, h0, sub_zero] at hmul
-  have hmax_ev : ∀ᶠ t in 𝓝[>] 0, φ (x₀ + t) ≤ φ x₀ :=
-    (tendsto_nhdsWithin_of_tendsto_nhds
-      (by simpa using (continuous_const_add x₀).tendsto 0)).eventually hmax
-  have hderiv_ev : ∀ᶠ t in 𝓝[>] 0, HasDerivAt φ (φ' (x₀ + t)) (x₀ + t) :=
-    (tendsto_nhdsWithin_of_tendsto_nhds
-      (by simpa using (continuous_const_add x₀).tendsto 0)).eventually h1
-  rcases Metric.mem_nhdsWithin_iff.mp (hpos_ev.and (hmax_ev.and hderiv_ev)) with ⟨δ, hδ, hδ_prop⟩
-  set t : ℝ := δ / 2
-  have ht_eq : t = δ / 2 := rfl
-  have hmem : ∀ s ∈ Ioo 0 δ,
-      0 < φ' (x₀ + s) ∧ φ (x₀ + s) ≤ φ x₀ ∧ HasDerivAt φ (φ' (x₀ + s)) (x₀ + s) := fun s hs =>
-    hδ_prop ⟨by rw [Metric.mem_ball, Real.dist_eq, sub_zero, abs_of_pos hs.1]; exact hs.2, hs.1⟩
-  have hderiv_icc : ∀ s ∈ Icc x₀ (x₀ + t), HasDerivAt φ (φ' s) s := fun s hs => by
-    rcases hs.1.eq_or_lt with rfl | hlt
-    · exact h1.self_of_nhds
-    · simpa [add_sub_cancel] using (hmem (s - x₀)
-        ⟨sub_pos.mpr hlt, by linarith [hs.2, half_lt_self hδ, ht_eq]⟩).2.2
-  have hmvt := exists_hasDerivAt_eq_slope φ φ' (by linarith : x₀ < x₀ + t)
-    (fun s hs => (hderiv_icc s hs).continuousAt.continuousWithinAt)
-    (fun s hs => hderiv_icc s ⟨hs.1.le, hs.2.le⟩)
-  rcases hmvt with ⟨ξ, hξ, hξ_eq⟩
-  have hξ_pos : 0 < φ' ξ := by
-    simpa [add_sub_cancel] using (hmem (ξ - x₀)
-      ⟨sub_pos.mpr hξ.1, by linarith [hξ.2, half_lt_self hδ, ht_eq]⟩).1
-  have ht_le : φ (x₀ + t) ≤ φ x₀ := (hmem t ⟨half_pos hδ, half_lt_self hδ⟩).2.1
-  have hslope_le : (φ (x₀ + t) - φ x₀) / (x₀ + t - x₀) ≤ 0 :=
-    div_nonpos_of_nonpos_of_nonneg (sub_nonpos.mpr ht_le) (by linarith [half_pos hδ])
+private lemma second_deriv_nonpos_of_isLocalMax {φ : ℝ → ℝ} {x₀ : ℝ}
+    (hc : ContDiffAt ℝ 2 φ x₀) (hmax : IsLocalMax φ x₀) : deriv (deriv φ) x₀ ≤ 0 := by
+  by_contra! hpos
+  have hmin : IsLocalMin φ x₀ := isLocalMin_of_deriv_deriv_pos hpos
+    (hmax.hasDerivAt_eq_zero (hc.differentiableAt two_ne_zero).hasDerivAt) hc.continuousAt
+  have hev : φ =ᶠ[𝓝 x₀] fun _ => φ x₀ := (hmax.and hmin).mono fun _ h => le_antisymm h.1 h.2
+  have hd : deriv φ =ᶠ[𝓝 x₀] fun _ => 0 := hev.deriv.trans (by simp [deriv_const'])
+  have h0 : deriv (deriv φ) x₀ = 0 := by rw [hd.deriv_eq, deriv_const']
   linarith
 
-private lemma laplacian_re_holom_zero {h : ℂ → ℂ} {U : Set ℂ} {s₀ : ℂ} (hU : IsOpen U)
-    (hs₀ : s₀ ∈ U) (hd : DifferentiableOn ℂ h U) :
-    ∃ L : ℝ,
-      (∀ᶠ (σ : ℝ) in 𝓝 s₀.re, HasDerivAt (fun x : ℝ => (h ((x : ℂ) + s₀.im * I)).re)
-        ((deriv h ((σ : ℂ) + s₀.im * I)).re) σ) ∧
-      HasDerivAt (fun x : ℝ => (deriv h ((x : ℂ) + s₀.im * I)).re) L s₀.re ∧
-      (∀ᶠ (τ : ℝ) in 𝓝 s₀.im, HasDerivAt (fun y : ℝ => (h ((s₀.re : ℂ) + (y : ℂ) * I)).re)
-        ((I * deriv h ((s₀.re : ℂ) + (τ : ℂ) * I)).re) τ) ∧
-      HasDerivAt (fun y : ℝ => (I * deriv h ((s₀.re : ℂ) + (y : ℂ) * I)).re) (-L) s₀.im := by
-  have hd' : DifferentiableOn ℂ (deriv h) U := hd.deriv hU
-  have hx_mem : ∀ᶠ (σ : ℝ) in 𝓝 s₀.re, (σ : ℂ) + s₀.im * I ∈ U :=
-    ((by fun_prop : Continuous fun x : ℝ => (x : ℂ) + s₀.im * I).continuousAt (x := s₀.re)
-      |>.preimage_mem_nhds (by simpa [Complex.re_add_im] using hU.mem_nhds hs₀))
-  have hy_mem : ∀ᶠ (τ : ℝ) in 𝓝 s₀.im, (s₀.re : ℂ) + (τ : ℂ) * I ∈ U :=
-    ((by fun_prop : Continuous fun y : ℝ => (s₀.re : ℂ) + (y : ℂ) * I).continuousAt (x := s₀.im)
-      |>.preimage_mem_nhds (by simpa [Complex.re_add_im] using hU.mem_nhds hs₀))
-  refine ⟨(deriv (deriv h) s₀).re, ?_, ?_, ?_, ?_⟩
-  · filter_upwards [hx_mem] with σ hσ
-    have hdh := (hd.differentiableAt (hU.mem_nhds hσ)).hasDerivAt
-    have hlin : HasDerivAt (fun x : ℝ => (x : ℂ) + s₀.im * I) 1 σ := by
-      simpa using ((hasDerivAt_id σ).ofReal_comp).add_const (s₀.im * I)
-    exact Complex.reCLM.hasFDerivAt.comp_hasDerivAt σ ((hdh.scomp σ hlin).congr_deriv (by simp))
-  · have hdd : HasDerivAt (deriv h) (deriv (deriv h) s₀) ((s₀.re : ℂ) + (s₀.im : ℂ) * I) := by
-      rw [Complex.re_add_im]; exact (hd'.differentiableAt (hU.mem_nhds hs₀)).hasDerivAt
-    have hlin : HasDerivAt (fun x : ℝ => (x : ℂ) + (s₀.im : ℂ) * I) 1 s₀.re := by
-      simpa using ((hasDerivAt_id s₀.re).ofReal_comp).add_const ((s₀.im : ℂ) * I)
-    have hcomp := (hdd.scomp s₀.re hlin).congr_deriv (one_smul _ _)
-    exact Complex.reCLM.hasFDerivAt.comp_hasDerivAt s₀.re hcomp
-  · filter_upwards [hy_mem] with τ hτ
-    have hdh := (hd.differentiableAt (hU.mem_nhds hτ)).hasDerivAt
-    have hlin : HasDerivAt (fun y : ℝ => (s₀.re : ℂ) + (y : ℂ) * I) I τ := by
-      simpa using (((hasDerivAt_id τ).ofReal_comp).mul_const I).const_add (s₀.re : ℂ)
-    exact Complex.reCLM.hasFDerivAt.comp_hasDerivAt τ
-      ((hdh.scomp τ hlin).congr_deriv (by rw [smul_eq_mul, mul_comm]))
-  · have hdd : HasDerivAt (deriv h) (deriv (deriv h) s₀) ((s₀.re : ℂ) + (s₀.im : ℂ) * I) := by
-      rw [Complex.re_add_im]; exact (hd'.differentiableAt (hU.mem_nhds hs₀)).hasDerivAt
-    have hlin : HasDerivAt (fun y : ℝ => (s₀.re : ℂ) + (y : ℂ) * I) I s₀.im := by
-      simpa using (((hasDerivAt_id s₀.im).ofReal_comp).mul_const I).const_add (s₀.re : ℂ)
-    have hcomp := ((hdd.scomp s₀.im hlin).congr_deriv
-      (smul_eq_mul I (deriv (deriv h) s₀))).const_mul I
-    have hre : (I * (I * deriv (deriv h) s₀)).re = -(deriv (deriv h) s₀).re := by
-      simp [← mul_assoc]
-    exact hre ▸ Complex.reCLM.hasFDerivAt.comp_hasDerivAt s₀.im hcomp
+private lemma line_second_deriv_eq_iteratedFDeriv {φ : ℂ → ℝ} {s₀ d : ℂ}
+    (hc : ContDiffAt ℝ 2 φ s₀) :
+    deriv (deriv (fun t : ℝ => φ (s₀ + t • d))) 0 = iteratedFDeriv ℝ 2 φ s₀ ![d, d] := by
+  let γ : ℝ → ℂ := fun t => s₀ + t • d
+  have hγ0 : γ 0 = s₀ := by simp [γ]
+  have hγ_d : ∀ t : ℝ, HasDerivAt γ d t := fun t => by
+    simpa [γ] using ((hasDerivAt_id t).smul_const d).const_add s₀
+  have hcont_t : Tendsto γ (𝓝 (0 : ℝ)) (𝓝 s₀) :=
+    hγ0 ▸ (by fun_prop : ContinuousAt γ 0).tendsto
+  have hderiv1 : deriv (φ ∘ γ) =ᶠ[𝓝 (0 : ℝ)] fun t => fderiv ℝ φ (γ t) d := by
+    filter_upwards [hcont_t.eventually (hc.eventually (by decide))] with t ht
+    exact ((ht.differentiableAt two_ne_zero).hasFDerivAt.comp_hasDerivAt t (hγ_d t)).deriv
+  have hf1 : DifferentiableAt ℝ (fun z => fderiv ℝ φ z d) (γ 0) := by
+    rw [hγ0]
+    exact ((hc.fderiv_right (m := 1) (by norm_num)).differentiableAt one_ne_zero).clm_apply
+      (differentiableAt_const d)
+  have hderiv2 : HasDerivAt (fun t : ℝ => fderiv ℝ φ (γ t) d)
+      (fderiv ℝ (fun z => fderiv ℝ φ z d) s₀ d) 0 := by
+    simpa only [Function.comp_def, hγ0] using hf1.hasFDerivAt.comp_hasDerivAt 0 (hγ_d 0)
+  have hf2 : fderiv ℝ (fun z => fderiv ℝ φ z d) s₀ d = iteratedFDeriv ℝ 2 φ s₀ ![d, d] := by
+    rw [iteratedFDeriv_two_apply]
+    have hfderiv_d : fderiv ℝ (fun z => fderiv ℝ φ z d) s₀ =
+        (ContinuousLinearMap.apply ℝ ℝ d).comp (fderiv ℝ (fderiv ℝ φ) s₀) :=
+      (((hc.fderiv_right (m := 1) (by norm_num)).differentiableAt
+        one_ne_zero).hasFDerivAt.clm_apply (hasFDerivAt_const d s₀)).fderiv.trans (by ext; simp)
+    rw [hfderiv_d]; rfl
+  exact hderiv1.deriv_eq.trans (hderiv2.deriv.trans hf2)
 
-private lemma hasDerivAt_linear_real (lam mu x : ℝ) :
-    HasDerivAt (fun t : ℝ => lam * t + mu) lam x := by
-  simpa using ((hasDerivAt_id x).const_mul lam).add_const mu
+private lemma iteratedFDeriv_two_nonpos_of_isLocalMax {φ : ℂ → ℝ} {s₀ : ℂ}
+    (hc : ContDiffAt ℝ 2 φ s₀) (hmax : IsLocalMax φ s₀) (d : ℂ) :
+    iteratedFDeriv ℝ 2 φ s₀ ![d, d] ≤ 0 := by
+  let γ : ℝ → ℂ := fun t => s₀ + t • d
+  have hγ : ContDiffAt ℝ 2 γ 0 :=
+    (contDiff_const.add (contDiff_id.smul contDiff_const)).contDiffAt.of_le le_top
+  rw [← line_second_deriv_eq_iteratedFDeriv hc]
+  exact second_deriv_nonpos_of_isLocalMax
+    ((by simpa [γ] using hc : ContDiffAt ℝ 2 φ (γ 0)).comp 0 hγ)
+    ((by simpa [γ] using hmax : IsLocalMax φ (γ 0)).comp_continuous
+      (by fun_prop : ContinuousAt γ 0))
 
-private lemma slice_isLocalMax {φ : ℂ → ℝ} {g : ℝ → ℂ} {t₀ : ℝ} {s₀ : ℂ}
-    (hmax : IsLocalMax φ s₀) (hg : Continuous g) (hg0 : g t₀ = s₀) :
-    IsLocalMax (fun t => φ (g t)) t₀ := by
-  have ht : Tendsto g (𝓝 t₀) (𝓝 s₀) := hg0 ▸ hg.continuousAt.tendsto
-  filter_upwards [ht.eventually hmax] with t hle
-  exact hle.trans_eq (congrArg φ hg0.symm)
+private lemma iteratedFDeriv_two_affine_re_mul {lam mu : ℝ} {u : ℂ → ℝ} {s₀ : ℂ}
+    (hu : ContDiffAt ℝ 2 u s₀) (d : ℂ) :
+    iteratedFDeriv ℝ 2 (fun s => (lam * s.re + mu) * u s) s₀ ![d, d] =
+      2 * (lam * d.re) * fderiv ℝ u s₀ d +
+        (lam * s₀.re + mu) * iteratedFDeriv ℝ 2 u s₀ ![d, d] := by
+  let ℓ : ℂ → ℝ := fun s => lam * s.re + mu
+  have hℓ : ContDiffAt ℝ 2 ℓ s₀ :=
+    ((contDiff_const.mul Complex.reCLM.contDiff).add contDiff_const).contDiffAt.of_le le_top
+  rw [← line_second_deriv_eq_iteratedFDeriv (hℓ.mul hu), ← line_second_deriv_eq_iteratedFDeriv hu]
+  let φ : ℝ → ℝ := fun t => u (s₀ + t • d)
+  have hφ : ContDiffAt ℝ 2 φ 0 :=
+    (by simpa [φ] using hu : ContDiffAt ℝ 2 u (s₀ + (0 : ℝ) • d)).comp 0
+      ((contDiff_const.add (contDiff_id.smul contDiff_const)).contDiffAt.of_le le_top)
+  have h1 : ∀ᶠ t in 𝓝 (0 : ℝ), HasDerivAt (fun x : ℝ => (lam * d.re * x + ℓ s₀) * φ x)
+      (lam * d.re * φ t + (lam * d.re * t + ℓ s₀) * deriv φ t) t := by
+    filter_upwards [hφ.eventually (by decide)] with t ht
+    exact ((((hasDerivAt_id t).const_mul (lam * d.re)).add_const (ℓ s₀)).mul
+      (ht.differentiableAt two_ne_zero).hasDerivAt).congr_deriv (by simp)
+  have heq : (fun t : ℝ => ℓ (s₀ + t • d) * u (s₀ + t • d)) =
+      fun t => (lam * d.re * t + ℓ s₀) * φ t := by
+    ext t; simp only [ℓ, φ, Complex.add_re, Complex.smul_re, smul_eq_mul]; ring
+  have hd1 : deriv (fun t => ℓ (s₀ + t • d) * u (s₀ + t • d)) =ᶠ[𝓝 (0 : ℝ)]
+      fun t => lam * d.re * φ t + (lam * d.re * t + ℓ s₀) * deriv φ t := by
+    rw [heq]; exact h1.mono fun t ht => ht.deriv
+  have hdφ : DifferentiableAt ℝ (deriv φ) 0 := by
+    have hfd : DifferentiableAt ℝ (fun x => fderiv ℝ φ x 1) 0 :=
+      ((hφ.fderiv_right (m := 1) (by norm_num)).differentiableAt one_ne_zero).clm_apply
+        (differentiableAt_const 1)
+    simpa [fderiv_eq_smul_deriv] using hfd
+  have hder0 : deriv φ 0 = fderiv ℝ u s₀ d := by
+    have hγ : HasDerivAt (fun t : ℝ => s₀ + t • d) d 0 := by
+      simpa using ((hasDerivAt_id (0 : ℝ)).smul_const d).const_add s₀
+    have hu0 : HasFDerivAt u (fderiv ℝ u s₀) (s₀ + (0 : ℝ) • d) := by
+      simpa using (hu.differentiableAt two_ne_zero).hasFDerivAt
+    exact (hu0.comp_hasDerivAt 0 hγ).deriv
+  have h2 := ((hφ.differentiableAt two_ne_zero).hasDerivAt.const_mul (lam * d.re)).add
+    ((((hasDerivAt_id (0 : ℝ)).const_mul (lam * d.re)).add_const (ℓ s₀)).mul hdφ.hasDerivAt)
+  have h2' : HasDerivAt (fun t : ℝ => lam * d.re * φ t + (lam * d.re * t + ℓ s₀) * deriv φ t)
+      (lam * d.re * deriv φ 0 + (lam * d.re * deriv φ 0 + ℓ s₀ * deriv (deriv φ) 0)) 0 :=
+    (h2.congr_of_eventuallyEq (Eventually.of_forall fun t => by simp)).congr_deriv (by simp)
+  rw [hd1.deriv_eq, h2'.deriv, hder0]; dsimp [ℓ, φ]; ring
+
+private lemma fderiv_re_clog_add_one_pos {Q : ℝ} {s₀ : ℂ} (hre : 0 < ((Q : ℂ) + s₀).re) :
+    0 < fderiv ℝ (fun s : ℂ => (Complex.log ((Q : ℂ) + s)).re) s₀ 1 := by
+  have hf := (Complex.reCLM.hasFDerivAt.comp s₀
+    ((((hasDerivAt_id' s₀).const_add (Q : ℂ)).clog
+      (Or.inl hre)).hasFDerivAt.restrictScalars ℝ)).fderiv
+  have hval : fderiv ℝ (fun s : ℂ => (Complex.log ((Q : ℂ) + s)).re) s₀ 1 =
+      ((1 : ℂ) / ((Q : ℂ) + s₀)).re := by
+    simpa [Function.comp_def] using ContinuousLinearMap.ext_iff.mp hf 1
+  rw [hval, one_div, Complex.inv_re]
+  exact div_pos hre (Complex.normSq_pos.mpr fun h => by simp [h] at hre)
 
 private lemma laplacian_linear_mul_log_contradiction {Q lam mu : ℝ} {H : ℂ → ℂ} {U : Set ℂ}
     {s₀ : ℂ} (hU : IsOpen U) (hs₀ : s₀ ∈ U) (hU_Q : ∀ s ∈ U, 0 < Q + s.re) (hlam : 0 < lam)
     (hdH : DifferentiableOn ℂ H U)
     (hmax : IsLocalMax (fun s : ℂ =>
       (lam * s.re + mu) * (Complex.log ((Q : ℂ) + s)).re - (H s).re) s₀) : False := by
-  let Lf : ℂ → ℂ := fun s => Complex.log ((Q : ℂ) + s)
-  obtain ⟨Lu, hux1, hux2, huy1, huy2⟩ := laplacian_re_holom_zero (h := Lf) hU hs₀ fun _ hs =>
+  let u : ℂ → ℝ := fun s => (Complex.log ((Q : ℂ) + s)).re
+  have hdLf : DifferentiableOn ℂ (fun s => Complex.log ((Q : ℂ) + s)) U := fun _ hs =>
     ((differentiableAt_id.const_add (Q : ℂ)).clog
       (Or.inl (by simpa using hU_Q _ hs))).differentiableWithinAt
-  obtain ⟨LH, hHx1, hHx2, hHy1, hHy2⟩ := laplacian_re_holom_zero hU hs₀ hdH
-  have hx_max := slice_isLocalMax hmax
-    (by fun_prop : Continuous fun x : ℝ => (x : ℂ) + s₀.im * I) (Complex.re_add_im s₀)
-  have hy_max := slice_isLocalMax hmax
-    (by fun_prop : Continuous fun y : ℝ => (s₀.re : ℂ) + y * I) (Complex.re_add_im s₀)
-  simp only [Complex.add_re, Complex.ofReal_re, Complex.mul_re, Complex.I_re, Complex.ofReal_im,
-    Complex.I_im, mul_zero, sub_zero, zero_mul, add_zero] at hx_max hy_max
-  have hcx := second_deriv_nonpos_of_isLocalMax hx_max ((hux1.and hHx1).mono fun σ h =>
-      (((hasDerivAt_linear_real lam mu σ).mul h.1).sub h.2).congr_deriv (by simp))
-    ((((hux1.self_of_nhds).const_mul lam).add ((hasDerivAt_linear_real lam mu s₀.re).mul
-      hux2)).sub hHx2 |>.congr_deriv (by rw [Complex.re_add_im]))
-  have hcy := second_deriv_nonpos_of_isLocalMax hy_max ((huy1.and hHy1).mono fun τ h =>
-    (h.1.const_mul (lam * s₀.re + mu)).sub h.2) ((huy2.const_mul _).sub hHy2)
-  have hre : 0 < ((Q : ℂ) + s₀).re := by simpa using hU_Q s₀ hs₀
-  have hder_pos : 0 < (deriv Lf s₀).re := by
-    rw [(((hasDerivAt_id' s₀).const_add _).clog (Or.inl hre)).deriv, one_div, Complex.inv_re]
-    exact div_pos hre (Complex.normSq_pos.mpr fun h => by simp [h] at hre)
-  nlinarith
+  have hu : HarmonicAt u s₀ := (hdLf.analyticAt (hU.mem_nhds hs₀)).harmonicAt_re
+  have hv : HarmonicAt (fun s => (H s).re) s₀ := (hdH.analyticAt (hU.mem_nhds hs₀)).harmonicAt_re
+  have hlu : ContDiffAt ℝ 2 (fun s => (lam * s.re + mu) * u s) s₀ :=
+    (((contDiff_const.mul Complex.reCLM.contDiff).add contDiff_const).contDiffAt.of_le
+      le_top).mul hu.1
+  have hΔ_max : Δ ((fun s => (lam * s.re + mu) * u s) - fun s => (H s).re) s₀ ≤ 0 := by
+    rw [laplacian_eq_iteratedFDeriv_complexPlane]
+    exact add_nonpos (iteratedFDeriv_two_nonpos_of_isLocalMax (hlu.sub hv.1) hmax 1)
+      (iteratedFDeriv_two_nonpos_of_isLocalMax (hlu.sub hv.1) hmax I)
+  have hΔu : iteratedFDeriv ℝ 2 u s₀ ![1, 1] + iteratedFDeriv ℝ 2 u s₀ ![I, I] = 0 := by
+    simpa [laplacian_eq_iteratedFDeriv_complexPlane] using hu.2.eq_of_nhds
+  rw [hlu.laplacian_sub hv.1, hv.2.eq_of_nhds, Pi.zero_apply, sub_zero,
+    laplacian_eq_iteratedFDeriv_complexPlane] at hΔ_max
+  dsimp only at hΔ_max
+  rw [iteratedFDeriv_two_affine_re_mul hu.1 1, iteratedFDeriv_two_affine_re_mul hu.1 I] at hΔ_max
+  simp only [Complex.one_re, Complex.I_re, mul_one, mul_zero, zero_mul, zero_add] at hΔ_max
+  have : 2 * lam * fderiv ℝ u s₀ 1 ≤ 0 := by linear_combination hΔ_max - (lam * s₀.re + mu) * hΔu
+  nlinarith [fderiv_re_clog_add_one_pos (by simpa using hU_Q s₀ hs₀ : 0 < ((Q : ℂ) + s₀).re)]
 
 private noncomputable def stripBoundaryBase (α₀ q₀ L y : ℝ) : ℝ :=
   (α₀ / 2) * Real.log (q₀ ^ 2 + (L * y) ^ 2)
@@ -250,19 +260,21 @@ private lemma abs_stripBoundaryBase_le {α₀ q₀ L : ℝ} (hq : 0 < q₀) (y :
 
 /-! ### Rademacher Theorem 1: Analytic Strip Interpolant -/
 
-private lemma norm_add_ofReal_bounds {a b Q : ℝ} (hab : a < b) (hQ : 0 < Q + a)
+private lemma norm_add_ofReal_pos {a Q : ℝ} (hQ : 0 < Q + a) {s : ℂ} (hsa : a ≤ s.re) :
+    0 < ‖(Q : ℂ) + s‖ :=
+  lt_of_lt_of_le hQ (by simpa [add_comm] using add_re_le_norm_add_ofReal (Q := Q) hsa)
+
+private lemma abs_log_norm_add_ofReal_le {a b Q : ℝ} (hQ : 0 < Q + a)
     {s : ℂ} (hsa : a ≤ s.re) (hsb : s.re ≤ b) :
-    Q + a ≤ ‖(Q : ℂ) + s‖ ∧ ‖(Q : ℂ) + s‖ ≤ (Q + b + 1) * (1 + |s.im|) ∧
-      |Real.log ‖(Q : ℂ) + s‖| ≤
-        (max |Real.log (Q + a)| |Real.log (Q + b + 1)| + 1) * (1 + Real.log (1 + |s.im|)) := by
-  have hre : Q + a ≤ ((Q : ℂ) + s).re := by simp [hsa]
-  have hlo : Q + a ≤ ‖(Q : ℂ) + s‖ := hre.trans (Complex.re_le_norm _)
+    |Real.log ‖(Q : ℂ) + s‖| ≤
+      (max |Real.log (Q + a)| |Real.log (Q + b + 1)| + 1) * (1 + Real.log (1 + |s.im|)) := by
+  have hlo : Q + a ≤ ‖(Q : ℂ) + s‖ := by
+    simpa [add_comm] using add_re_le_norm_add_ofReal (Q := Q) hsa
   have hhi : ‖(Q : ℂ) + s‖ ≤ (Q + b + 1) * (1 + |s.im|) := by
     have htri : ‖(Q : ℂ) + s‖ ≤ |Q + s.re| + |s.im| := by
       simpa using Complex.norm_le_abs_re_add_abs_im ((Q : ℂ) + s)
     rw [abs_of_pos (by linarith : 0 < Q + s.re)] at htri
     nlinarith [abs_nonneg s.im]
-  refine ⟨hlo, hhi, ?_⟩
   have h1 : Real.log (Q + a) ≤ Real.log ‖(Q : ℂ) + s‖ := Real.log_le_log hQ hlo
   have h2 : Real.log ‖(Q : ℂ) + s‖ ≤ Real.log (Q + b + 1) + Real.log (1 + |s.im|) :=
     (Real.log_le_log (lt_of_lt_of_le hQ hlo) hhi).trans_eq
@@ -367,15 +379,15 @@ private lemma rademacher_interpolant_core {a b Q γ δ : ℝ} (hab : a < b) (hQ 
   obtain ⟨h₁, h₁_cont, h₁_hol, h₁_0, h₁_1, K₁, hK₁, hK₁_bd⟩ := stripBoundary_half γ hQ hL
   obtain ⟨h₂, hc₂, hh₂, h₂₀, h₂₁, K₂, hK₂, hb₂⟩ := stripBoundary_half δ (by linarith : 0 < Q + b) hL
   let τ : ℂ → ℂ := fun s => (s - (a : ℂ)) / (L : ℂ)
-  have hopen : IsOpen {z : ℂ | 0 < z.re ∧ z.re < 1} := isOpen_Ioo.preimage Complex.continuous_re
   refine ⟨fun s => h₁ (τ s) + h₂ (1 - τ s), (h₁_cont.comp (by fun_prop)).add
     (hc₂.comp (by fun_prop)), fun s hs => ?_, fun s hs => ?_, fun s hs => ?_, ?_⟩
   · have hτd : DifferentiableAt ℂ τ s := (differentiableAt_id.sub_const _).div_const _
     have hτ_bd : 0 < (τ s).re ∧ (τ s).re < 1 := (show (τ s).re = (s.re - a) / L by simp [τ]) ▸
       ⟨div_pos (by linarith [hs.1]) hL, (div_lt_one hL).mpr (by linarith [hs.2])⟩
-    exact (((h₁_hol.differentiableAt (hopen.mem_nhds hτ_bd)).comp s hτd).add
-      ((hh₂.differentiableAt (hopen.mem_nhds
-          ⟨by simp; linarith [hτ_bd.2], by simp; linarith [hτ_bd.1]⟩)).comp s
+    exact (((h₁_hol.differentiableAt ((isOpen_Ioo.preimage Complex.continuous_re).mem_nhds
+        hτ_bd)).comp s hτd).add
+      ((hh₂.differentiableAt ((isOpen_Ioo.preimage Complex.continuous_re).mem_nhds
+        ⟨by simp; linarith [hτ_bd.2], by simp; linarith [hτ_bd.1]⟩)).comp s
         (differentiableAt_const 1 |>.sub hτd))).differentiableWithinAt
   · rw [Complex.add_re, show τ s = ((1 * s.im / L : ℝ) : ℂ) * I from Complex.ext (by simp [τ, hs])
         (by simp [τ]), show 1 - ((1 * s.im / L : ℝ) : ℂ) * I = 1 + ((-s.im / L : ℝ) : ℂ) * I from
@@ -431,7 +443,7 @@ private lemma strip_out_neg_of_cos {a b C₀ ε : ℝ} {u₀ : ℂ → ℝ} (hab
   have hlt : 16 * C₀ < |z.im| * (ε * κ ^ 2) := (div_lt_iff₀ (by positivity)).mp (by linarith)
   nlinarith [hu₀ z hza hzb, mul_le_mul_of_nonneg_left hlog hC₀, mul_nonneg hC₀ (abs_nonneg z.im)]
 
-private lemma diffContOnCl_add_cpow_const {a b Q : ℝ} (c : ℂ) (_hab : a < b) (hQ : 0 < Q + a) :
+private lemma diffContOnCl_add_cpow_const {a b Q : ℝ} (c : ℂ) (hQ : 0 < Q + a) :
     DiffContOnCl ℂ (fun s : ℂ => ((Q : ℂ) + s) ^ c) {s : ℂ | a < s.re ∧ s.re < b} := by
   have hcl : closure {s : ℂ | a < s.re ∧ s.re < b} ⊆ {s : ℂ | a ≤ s.re ∧ s.re ≤ b} :=
     closure_minimal (fun _ hs => ⟨hs.1.le, hs.2.le⟩)
@@ -460,15 +472,15 @@ private lemma strip_exists_localMax {a b T : ℝ} {g : ℂ → ℝ} {s : ℂ} (h
   exact if hzt : |z.im| ≤ T then hmax ⟨⟨hz.1.le, hz.2.le⟩, abs_le.mp hzt⟩
     else (hout z hz.1.le hz.2.le (not_le.mp hzt)).trans hpos.le
 
-private lemma norm_add_cpow_exp_log_bound {a b Q : ℝ} (c : ℝ) (hab : a < b) (hQ : 0 < Q + a)
+private lemma norm_add_cpow_exp_log_bound {a b Q : ℝ} (c : ℝ) (hQ : 0 < Q + a)
     {s : ℂ} (hsa : a ≤ s.re) (hsb : s.re ≤ b) :
     ‖((Q : ℂ) + s) ^ (c : ℂ)‖ ≤
       Real.exp (|c| * (max |Real.log (Q + a)| |Real.log (Q + b + 1)| + 1) *
         (1 + Real.log (1 + |s.im|))) := by
-  have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hsa hsb).1
+  have hpos := norm_add_ofReal_pos hQ hsa
   rw [Complex.norm_cpow_real, Real.rpow_def_of_pos hpos, mul_comm]
   exact Real.exp_le_exp.mpr ((le_abs_self _).trans ((abs_mul c (Real.log ‖(Q : ℂ) + s‖)).symm ▸
-    (mul_le_mul_of_nonneg_left (norm_add_ofReal_bounds hab hQ hsa hsb).2.2
+    (mul_le_mul_of_nonneg_left (abs_log_norm_add_ofReal_le hQ hsa hsb)
       (abs_nonneg _)).trans_eq (mul_assoc _ _ _).symm))
 
 private lemma strip_affine_mul_log_sub_le {a b Q γ δ lam mu K : ℝ} {H : ℂ → ℂ} (hab : a < b)
@@ -482,7 +494,7 @@ private lemma strip_affine_mul_log_sub_le {a b Q γ δ lam mu K : ℝ} {H : ℂ 
   intro z hza hzb
   have hb := (abs_mul (lam * z.re + mu) (Real.log ‖(Q : ℂ) + z‖)).symm ▸
     mul_le_mul (abs_strip_affine_le hab hlin hza hzb)
-      (norm_add_ofReal_bounds hab hQ hza hzb).2.2 (abs_nonneg _)
+      (abs_log_norm_add_ofReal_le hQ hza hzb) (abs_nonneg _)
       (le_trans (abs_nonneg _) (le_max_left _ _))
   rw [Complex.log_re]
   nlinarith [le_abs_self ((lam * z.re + mu) * Real.log ‖(Q : ℂ) + z‖),
@@ -528,7 +540,7 @@ private lemma rademacher_strip_interpolant_eq {a b Q γ : ℝ} (hab : a < b) (hQ
         ‖(Q : ℂ) + s‖ ^ (γ * ((b - s.re) / (b - a)) + γ * ((s.re - a) / (b - a))) ≤ ‖φ s‖) ∧
       ∃ K : ℝ, 0 ≤ K ∧ ∀ s : ℂ, a ≤ s.re → s.re ≤ b →
         ‖φ s‖ ≤ Real.exp (K * (1 + Real.log (1 + |s.im|))) :=
-  ⟨fun s => ((Q : ℂ) + s) ^ (γ : ℂ), diffContOnCl_add_cpow_const (γ : ℂ) hab hQ,
+  ⟨fun s => ((Q : ℂ) + s) ^ (γ : ℂ), diffContOnCl_add_cpow_const (γ : ℂ) hQ,
     fun s hsa _ => by dsimp only; rw [cpow_def_of_ne_zero (fun h => by
       have hre : ((Q : ℂ) + s).re = 0 := by simp [h]
       simp at hre; linarith)]; exact Complex.exp_ne_zero _,
@@ -537,7 +549,7 @@ private lemma rademacher_strip_interpolant_eq {a b Q γ : ℝ} (hab : a < b) (hQ
       show γ * ((b - s.re) / (b - a)) + γ * ((s.re - a) / (b - a)) = γ by
         field_simp [(sub_pos.mpr hab).ne']; ring],
     |γ| * (max |Real.log (Q + a)| |Real.log (Q + b + 1)| + 1), by positivity,
-    fun s hsa hsb => norm_add_cpow_exp_log_bound γ hab hQ hsa hsb⟩
+    fun s hsa hsb => norm_add_cpow_exp_log_bound γ hQ hsa hsb⟩
 
 /-- **Rademacher Strip Interpolant** ([Rademacher1959], Theorem 1, pp. 192–194, eqs. (2.1)–(2.3)).
 
@@ -545,7 +557,9 @@ For `a < b`, `0 < Q + a`, and `γ ≤ δ`, constructs a function `φ : ℂ → �
 `{a < s.re ∧ s.re < b}`, continuous on its closure `{a ≤ s.re ∧ s.re ≤ b}`, nonvanishing there,
 matching `‖Q + s‖ ^ γ` on `s.re = a` and `‖Q + s‖ ^ δ` on `s.re = b`, and satisfying
 `‖Q + s‖ ^ (γ * ((b - s.re) / (b - a)) + δ * ((s.re - a) / (b - a))) ≤ ‖φ s‖` together with
-exponential-logarithmic growth `‖φ s‖ ≤ Real.exp (K * (1 + Real.log (1 + |s.im|)))`. -/
+exponential-logarithmic growth `‖φ s‖ ≤ Real.exp (K * (1 + Real.log (1 + |s.im|)))`.
+(Unlike [Rademacher1959], §2, which states regularity on the closed strip, `DiffContOnCl` proves
+analyticity on the open strip and continuity on the closed strip, sufficing for Theorems 2/2a.) -/
 public theorem rademacher_strip_interpolant {a b Q γ δ : ℝ}
     (hab : a < b) (hQ : 0 < Q + a) (hγδ : γ ≤ δ) :
     ∃ φ : ℂ → ℂ,
@@ -560,14 +574,12 @@ public theorem rademacher_strip_interpolant {a b Q γ δ : ℝ}
   rcases hγδ.eq_or_lt with rfl | hlt
   · exact rademacher_strip_interpolant_eq hab hQ
   obtain ⟨H, hc, hh, ha, hb, K, hK, hbd⟩ := rademacher_interpolant_core (γ := γ) (δ := δ) hab hQ
-  have hpos_edge : ∀ {z : ℂ}, a ≤ z.re → z.re ≤ b → 0 < ‖(Q : ℂ) + z‖ := fun hza hzb =>
-    lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hza hzb).1
   refine ⟨fun s => Complex.exp (H s), ⟨fun s hs => (hh s hs).cexp,
     (Complex.continuous_exp.comp hc).continuousOn⟩, fun _ _ _ => Complex.exp_ne_zero _,
     fun s hs => by rw [Complex.norm_exp, ha s hs, mul_comm, ← Real.rpow_def_of_pos
-      (hpos_edge hs.symm.le (hs ▸ hab.le))],
+      (norm_add_ofReal_pos hQ hs.symm.le)],
     fun s hs => by rw [Complex.norm_exp, hb s hs, mul_comm, ← Real.rpow_def_of_pos
-      (hpos_edge (hs ▸ hab.le) hs.le)],
+      (norm_add_ofReal_pos hQ (hs ▸ hab.le))],
     fun s hsa hsb => ?_, K, hK, fun s hsa hsb => (Complex.norm_exp _).trans_le
       (Real.exp_le_exp.mpr ((le_abs_self _).trans (hbd s hsa hsb)))⟩
   by_contra hbad
@@ -581,7 +593,8 @@ public theorem rademacher_strip_interpolant {a b Q γ δ : ℝ}
   let u₀ : ℂ → ℝ := fun z => (lam * z.re + mu) * (Complex.log ((Q : ℂ) + z)).re - (H z).re
   let ψ : ℂ → ℝ := fun z => (Complex.cos ((κ : ℂ) * (z - (xm : ℂ)))).re
   have hu₀ : 0 < u₀ s := by
-    rw [Complex.norm_exp, Real.rpow_def_of_pos (hpos_edge hsa hsb), Real.exp_lt_exp] at hbad
+    rw [Complex.norm_exp, Real.rpow_def_of_pos (norm_add_ofReal_pos hQ hsa),
+      Real.exp_lt_exp] at hbad
     dsimp [u₀]; rw [Complex.log_re, hlin]; linarith
   let ε := u₀ s / (2 * max (ψ s) 1)
   have hε : 0 < ε := by positivity
@@ -595,7 +608,8 @@ public theorem rademacher_strip_interpolant {a b Q γ δ : ℝ}
   exact laplacian_linear_mul_log_contradiction (Q := Q) (lam := lam) (mu := mu)
     (H := fun z => H z + (ε : ℂ) * Complex.cos ((κ : ℂ) * (z - (xm : ℂ))))
     (isOpen_Ioo.preimage Complex.continuous_re) hs₀_int
-    (fun _ hz => by linarith [(hz.1 : a < _)]) (div_pos (sub_pos.mpr hlt) (sub_pos.mpr hab))
+    (fun _ hz => by linarith [(hz.1 : a < _)])
+    (div_pos (sub_pos.mpr hlt) (sub_pos.mpr hab))
     (hh.add (Differentiable.differentiableOn (by fun_prop)))
     (by simpa only [u₀, ψ, Complex.add_re, Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im,
       zero_mul, sub_zero, sub_add_eq_sub_sub] using hg_max_loc)
@@ -757,19 +771,19 @@ public theorem norm_le_on_closed_strip_of_convex_rpow {E : Type*}
   have hg_strip := PhragmenLindelof.vertical_strip (hw_dc.smul hhol)
     (isBigO_exp_exp_mul_log_growth hab hc hK hfO hw_bd fun z => norm_smul_le (w z) (f z))
     (fun z hz =>
-      have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hz.symm.le (hz ▸ hab.le)).1
+      have hpos := norm_add_ofReal_pos hQ hz.symm.le
       strip_edge_weight_le hE₀ hA' hpos (by dsimp [E₀, ν]; rw [hz, exp_strip_interp_eq hab.ne,
           sub_self, zero_div, zero_mul, add_zero, div_self hba_ne, one_mul, Real.exp_neg,
           Real.exp_log hA']) (hφ_a z hz) ((hleft z hz).trans
           (mul_le_mul_of_nonneg_right (le_max_left _ _) (Real.rpow_nonneg hpos.le _))))
     (fun z hz =>
-      have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ (hz ▸ hab.le) hz.le).1
+      have hpos := norm_add_ofReal_pos hQ (hz ▸ hab.le)
       strip_edge_weight_le hE₀ hB' hpos (by dsimp [E₀, ν]; rw [hz, exp_strip_interp_eq hab.ne,
           sub_self, div_self hba_ne, one_mul, zero_div, zero_mul, zero_add, Real.exp_neg,
           Real.exp_log hB']) (hφ_b z hz) ((hright z hz).trans
           (mul_le_mul_of_nonneg_right (le_max_left _ _) (Real.rpow_nonneg hpos.le _))))
     hsa hsb
-  have hpos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hsa hsb).1
+  have hpos := norm_add_ofReal_pos hQ hsa
   have hE_eq : E₀ * Real.exp (ν * s.re) =
       (max A ε) ^ ((b - s.re) / (b - a)) * (max B ε) ^ ((s.re - a) / (b - a)) := by
     rw [show E₀ * Real.exp (ν * s.re) = (E₀⁻¹ * Real.exp (-ν * s.re))⁻¹ by
@@ -841,8 +855,8 @@ private lemma norm_add_reflect_div_rpow_le {a b Q α β e : ℝ} (hab : a < b) (
   let refl : ℂ → ℂ := fun w => ((a + b : ℝ) : ℂ) - w
   have hrz_a : a ≤ (refl z).re := by simp [refl]; linarith
   have hrz_b : (refl z).re ≤ b := by simp [refl]; linarith
-  have hnz_pos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hza hzb).1
-  have hnr_pos := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hrz_a hrz_b).1
+  have hnz_pos := norm_add_ofReal_pos hQ hza
+  have hnr_pos := norm_add_ofReal_pos hQ hrz_a
   have h_le : ‖(Q : ℂ) + refl z‖ / ‖(Q : ℂ) + z‖ ≤ (Q + b) / (Q + a) :=
     (div_le_iff₀ hnz_pos).mpr (norm_add_reflect_le_ratio hab hQ hza hzb)
   have h_sym := norm_add_reflect_le_ratio hab hQ hrz_a hrz_b
@@ -865,9 +879,8 @@ private lemma norm_add_reflect_rpow_le {a b Q α β e : ℝ} (hab : a < b) (hQ :
     (hαe : α ≤ e) (heβ : e ≤ β) {z : ℂ} (hza : a ≤ z.re) (hzb : z.re ≤ b) :
     ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ^ e ≤
       max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β) * ‖(Q : ℂ) + z‖ ^ e := by
-  have hnz := lt_of_lt_of_le hQ (norm_add_ofReal_bounds hab hQ hza hzb).1
-  have hnr := lt_of_lt_of_le hQ (norm_add_ofReal_bounds (s := ((a + b : ℝ) : ℂ) - z) hab hQ
-    (by simp; linarith) (by simp; linarith)).1
+  have hnz := norm_add_ofReal_pos hQ hza
+  have hnr := norm_add_ofReal_pos hQ (s := ((a + b : ℝ) : ℂ) - z) (by simp; linarith)
   have hdiv : ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ^ e =
       (‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ / ‖(Q : ℂ) + z‖) ^ e * ‖(Q : ℂ) + z‖ ^ e := by
     rw [Real.div_rpow hnr.le hnz.le, div_mul_cancel₀ _ (Real.rpow_pos_of_pos hnz e).ne']

@@ -32,10 +32,14 @@ global order-one bound `Cslib.ForMathlib.NumberTheory.zeta_minus_pole_entire_gro
 
 ## Main results
 
-* `Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_LFunctionTrivChar₁_le_rademacher`,
-  `Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_sub_one_mul_riemannZeta_le_rademacher`,
-  and `Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_rademacher`:
-  [Rademacher1959], §7, Theorem 4 (case `K = ℚ`) on `-η ≤ s.re ≤ 1 + η` (`0 < η ≤ 1 / 2`).
+* `Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_LFunctionTrivChar₁_le_rademacher`
+  and `Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_rademacher`
+  (`s ≠ 1`): [Rademacher1959], §7, Theorem 4 (case `K = ℚ`) on `-η ≤ s.re ≤ 1 + η`
+  (`0 < η ≤ 1 / 2`). Here `DirichletCharacter.LFunctionTrivChar₁ 1` is the entire pole-removed
+  function with value `1` at `s = 1`, whereas Lean's raw product `(s - 1) * riemannZeta s`
+  evaluates to `0` at `s = 1`.
+* `Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_sub_one_mul_riemannZeta_le_rademacher`:
+  corollary for Lean's raw product `(s - 1) * riemannZeta s` (`0` at `s = 1`).
 * `Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_convex_log`:
   `‖ζ s‖ ≤ 72 * Real.log |s.im| * |s.im| ^ ((1 - s.re) / 2)` on `0 ≤ s.re ≤ 1`, `3 ≤ |s.im|`.
 * `Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_of_strip_eps`:
@@ -180,7 +184,9 @@ private lemma LFunctionTrivChar₁_quadratic_exp_growth {η : ℝ} (hη1 : η �
 /-- **Rademacher's convexity bound for `DirichletCharacter.LFunctionTrivChar₁ 1`**
 ([Rademacher1959], §7, Theorem 4, case `K = ℚ`): for `0 < η ≤ 1 / 2` and `-η ≤ s.re ≤ 1 + η`,
 `‖LFunctionTrivChar₁ 1 s‖ ≤ ((1 + η) / (1 - η)) ^ u * ‖ζ (1 + η)‖ * ‖1 + s‖ *`
-`(‖1 + s‖ / (2 * π)) ^ ((1 + η - s.re) / 2)`, where `u = (1 + η - s.re) / (1 + 2 * η)`. -/
+`(‖1 + s‖ / (2 * π)) ^ ((1 + η - s.re) / 2)`, where `u = (1 + η - s.re) / (1 + 2 * η)`.
+Here `LFunctionTrivChar₁ 1` is the entire pole-removed product coinciding with `(s - 1) * ζ s`
+for `s ≠ 1` and taking the analytic limit `1` at `s = 1`. -/
 theorem norm_LFunctionTrivChar₁_le_rademacher {η : ℝ} (hη0 : 0 < η) (hη1 : η ≤ 1 / 2)
     {s : ℂ} (hlo : -η ≤ s.re) (hhi : s.re ≤ 1 + η) :
     ‖DirichletCharacter.LFunctionTrivChar₁ 1 s‖ ≤
@@ -242,10 +248,12 @@ theorem norm_LFunctionTrivChar₁_le_rademacher {η : ℝ} (hη0 : 0 < η) (hη1
       linarith)
     ((1 + η - s.re) / (1 + 2 * η))).trans (by congr 2; field_simp [hden]))
 
-/-- **Rademacher's convexity bound for `(s - 1) * ζ s`** ([Rademacher1959], §7, Theorem 4,
-case `K = ℚ`): for `0 < η ≤ 1 / 2` and `-η ≤ s.re ≤ 1 + η`,
+/-- **Corollary: Rademacher's convexity bound for Lean's raw product `(s - 1) * ζ s`**
+([Rademacher1959], §7, Theorem 4, case `K = ℚ`): for `0 < η ≤ 1 / 2` and `-η ≤ s.re ≤ 1 + η`,
 `‖(s - 1) * ζ s‖ ≤ ((1 + η) / (1 - η)) ^ u * ‖ζ (1 + η)‖ * ‖1 + s‖ *`
-`(‖1 + s‖ / (2 * π)) ^ ((1 + η - s.re) / 2)`, where `u = (1 + η - s.re) / (1 + 2 * η)`. -/
+`(‖1 + s‖ / (2 * π)) ^ ((1 + η - s.re) / 2)`, where `u = (1 + η - s.re) / (1 + 2 * η)`.
+Note that `(s - 1) * ζ s` agrees with the entire function `LFunctionTrivChar₁ 1` for `s ≠ 1`,
+while evaluating to `0` at `s = 1` in Lean rather than the analytic value `1`. -/
 theorem norm_sub_one_mul_riemannZeta_le_rademacher {η : ℝ} (hη0 : 0 < η) (hη1 : η ≤ 1 / 2)
     {s : ℂ} (hlo : -η ≤ s.re) (hhi : s.re ≤ 1 + η) :
     ‖(s - 1) * riemannZeta s‖ ≤
@@ -260,7 +268,7 @@ theorem norm_sub_one_mul_riemannZeta_le_rademacher {η : ℝ} (hη0 : 0 < η) (h
     exact norm_LFunctionTrivChar₁_le_rademacher hη0 hη1 hlo hhi
 
 /-- **Rademacher's convexity bound for `ζ s`** ([Rademacher1959], §7, Theorem 4, case `K = ℚ`):
-for `0 < η ≤ 1 / 2`, `-η ≤ s.re ≤ 1 + η`, and `s ≠ 1`,
+for `0 < η ≤ 1 / 2`, `-η ≤ s.re ≤ 1 + η`, and `s ≠ 1` (excluding the pole at `s = 1`),
 `‖ζ s‖ ≤ ((1 + η) / (1 - η)) ^ u * ‖ζ (1 + η)‖ * (‖1 + s‖ / ‖s - 1‖) *
 (‖1 + s‖ / (2 * π)) ^ ((1 + η - s.re) / 2)`, where `u = (1 + η - s.re) / (1 + 2 * η)`. -/
 theorem norm_riemannZeta_le_rademacher {η : ℝ} (hη0 : 0 < η) (hη1 : η ≤ 1 / 2)
