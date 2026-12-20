@@ -1060,7 +1060,7 @@ private theorem chebyshevU_le {x : ℝ} (hx : 1 ≤ x) :
 /-- Internal companion Chebyshev 30-identity lower bound on `Chebyshev.psi x` for `1 ≤ x`, using
 `A = 7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5` (not stated in
 [RosserSchoenfeld1962], eq. (5.3), which states only the upper bound). -/
-private theorem chebyshevPsi_ge_chebyshev30 {x : ℝ} (hx : 1 ≤ x) :
+theorem chebyshevPsi_ge_chebyshev30 {x : ℝ} (hx : 1 ≤ x) :
     (7 / 15 * Real.log 2 + 3 / 10 * Real.log 3 + 1 / 6 * Real.log 5) * x -
         5 / 2 * Real.log x - 3 ≤ Chebyshev.psi x :=
   (chebyshevU_ge hx).trans (chebyshevU_le_chebyshevPsi (by linarith))

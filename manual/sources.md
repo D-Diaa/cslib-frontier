@@ -286,6 +286,15 @@ Cryptology ePrint Archive, Paper 2026/3025, 2026 (bibliography key `AkhavanMahda
 Bibliographic metadata only; the primary PDF was not locally inspected for internal theorem, lemma, or section locators.
 Cited as a background reference by [EpochPIR.lean](../CslibFrontier/Crypto/Protocols/PIR/Computational/EpochPIR.lean), [EpochPIR/Hints.lean](../CslibFrontier/Crypto/Protocols/PIR/Computational/EpochPIR/Hints.lean), [EpochPIR/Core.lean](../CslibFrontier/Crypto/Protocols/PIR/Computational/EpochPIR/Core.lean), and [EpochPIR/Security.lean](../CslibFrontier/Crypto/Protocols/PIR/Computational/EpochPIR/Security.lean) without primary-source theorem registration.
 
+<a id="akhtarivaaler2022"></a>
+## akhtarivaaler2022
+
+Shabnam Akhtari and Jeffrey D. Vaaler.
+"Lower Bounds for Regulators of Number Fields in Terms of Their Discriminants."
+Preprint `arXiv:2112.15268v2`, 2022 (bibliography key `AkhtariVaaler2022`), https://arxiv.org/abs/2112.15268v2.
+Checked firsthand on 2026-12-20 UTC against the rendered 16-page arXiv preprint (`arXiv:2112.15268v2`): Section 1 eq. `(1.2)` (p. 1), Silverman's inequality eqs. `(1.3)–(1.4)` (pp. 1–2), Theorem 1.1 eq. `(1.6)` (p. 2), the totally real quadratic bound `(1/2) log(D_k/4) ≤ Reg(k)` (p. 2), Section 3 Minkowski ball-volume bound eq. `(3.2)`, Section 5 Arakelov height/discriminant tower bounds (Lemma 5.2 eq. `(5.7)`, Lemma 5.3 eq. `(5.13)`, eqs. `(5.15)` and `(5.17)`), and Section 6 unit height-product bound eq. `(6.1)` together with Voutier's height lower bound eq. `(6.14)`.
+Formalized in [RegulatorLowerBound.lean](../CslibFrontier/Foundations/NumberTheory/RegulatorLowerBound.lean) (`akhtariVaaler_regulator_lower_bound`, `silverman_regulator_lower_bound`, `quadratic_totallyReal_regulator_ge`, `rank_lt_of_not_isCMField`, `maxSubfieldUnitRank`), [ArakelovDiscriminant.lean](../CslibFrontier/Foundations/NumberTheory/RegulatorLowerBound/ArakelovDiscriminant.lean), [DobrowolskiVoutier.lean](../CslibFrontier/Foundations/NumberTheory/RegulatorLowerBound/DobrowolskiVoutier.lean), [DobrowolskiVoutierFinite.lean](../CslibFrontier/Foundations/NumberTheory/RegulatorLowerBound/DobrowolskiVoutierFinite.lean), and [CantorStraus.lean](../CslibFrontier/Foundations/NumberTheory/RegulatorLowerBound/CantorStraus.lean).
+
 <a id="akiangaubertvannucci2023"></a>
 ## akiangaubertvannucci2023
 
@@ -12311,6 +12320,15 @@ Klaas Sikkel and Anton Nijholt.
 In Grzegorz Rozenberg and Arto Salomaa (eds.), *Handbook of Formal Languages, Volume 2: Linear Modeling: Background and Application*, pp. 61–100, Springer, 1997 (bibliography key `SikkelNijholt1997`). https://doi.org/10.1007/978-3-662-07675-0_2 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no internal theorem locators are attributed here.
 Cited in [Parsing/Schema.lean](../CslibFrontier/Algorithms/Lean/Parsing/Schema.lean), [Parsing/CYK.lean](../CslibFrontier/Algorithms/Lean/Parsing/CYK.lean), and [Parsing/Earley.lean](../CslibFrontier/Algorithms/Lean/Parsing/Earley.lean) for the parsing-schema framework, the CYK compatibility schema, and the derivation of Earley from CYK via bottom-up Earley and top-down filtering.
 
+<a id="silverman1984"></a>
+## silverman1984
+
+Joseph H. Silverman.
+"An Inequality Connecting the Regulator and Discriminant of a Number Field."
+*Journal of Number Theory* 19, 437–442, 1984 (bibliography key `Silverman1984`).
+Bibliographic metadata only; the 1984 journal PDF was not directly inspected locally, and the inequality statement (`c_d (log(γ_d D_k))^(r - ρ(k)) < Reg(k)` with `c_d = 2^(-4 d^2)` and `γ_d = d^(-d^log₂(8d))`) is verified via [akhtarivaaler2022](#akhtarivaaler2022) eqs. `(1.3)–(1.4)` (pp. 1–2).
+Formalized unconditionally for all number fields of degree `d ≥ 2` in [RegulatorLowerBound.lean](../CslibFrontier/Foundations/NumberTheory/RegulatorLowerBound.lean) (`silverman_regulator_lower_bound`).
+
 <a id="silverman2009"></a>
 ## silverman2009
 
@@ -13448,6 +13466,15 @@ Marc Voorhoeve.
 "A Lower Bound for the Permanents of Certain (0,1)-Matrices."
 *Indagationes Mathematicae* 41(1), 83–86, 1979 (bibliography key `Voorhoeve1979`). https://doi.org/10.1016/1385-7258(79)90012-X . The publisher journal copy was not inspected directly; Voorhoeve's cubic permanent bound `min_{A ∈ Λ(3, n)} per(A) ≥ 6 · (4/3)^(n-3)` and its recovery from Gurvits's theorem are verified in [gurvits2008](#gurvits2008) (Section 1, Remark 1.1 display (5), p. 3, and Section 2.1, Corollary 2.7(b) display (18), p. 8) and [schrijver1998](#schrijver1998) (Section 1, p. 1).
 Cited in [GurvitsMixedDiscriminant.lean](../CslibFrontier/Foundations/Combinatorics/GurvitsMixedDiscriminant.lean) for `Matrix.voorhoeve_gurvits_permanent_lower_bound_nat`.
+
+<a id="voutier1996"></a>
+## voutier1996
+
+Paul M. Voutier.
+"An Effective Lower Bound for the Height of Algebraic Numbers."
+*Acta Arithmetica* 74, 81–95, 1996 (bibliography key `Voutier1996`).
+Bibliographic metadata only; the 1996 journal PDF was not directly inspected locally, and the bound `(1/4) (log log d / log d)^3 ≤ d h(α)` is verified via [akhtarivaaler2022](#akhtarivaaler2022) eq. `(6.14)`.
+Formalized from scratch in [CantorStraus.lean](../CslibFrontier/Foundations/NumberTheory/RegulatorLowerBound/CantorStraus.lean), [DobrowolskiVoutierFinite.lean](../CslibFrontier/Foundations/NumberTheory/RegulatorLowerBound/DobrowolskiVoutierFinite.lean), and [DobrowolskiVoutier.lean](../CslibFrontier/Foundations/NumberTheory/RegulatorLowerBound/DobrowolskiVoutier.lean) (`absLogHeight₁_ge_voutier`).
 
 <a id="vrana-zuiddam26"></a>
 ## vrana-zuiddam26
