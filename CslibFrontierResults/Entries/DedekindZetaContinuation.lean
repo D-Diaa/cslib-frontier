@@ -36,12 +36,13 @@ register_result "dedekind-zeta-continuation" where
   review := .recorded
   reviewNote := "Primary source Hecke1917Zeta (GDZ scan PPN252457811_1917/LOG_0010.pdf, \
     SHA-256 7b66c08d545ef02194e0843355baba2f6c012a6c8419461e8a37cf7f82c28f7e, printed \
-    pp. 77–89 = PDF pp. 2–14) inspected page-by-page across p. 77 and §§2–4, pp. 80–88 \
+    pp. 77–89 = PDF pp. 2–14) inspected page-by-page across p. 77 and §§1–4, pp. 80–88 \
     (PDF pp. 2, 5–13): p. 77 states (s - 1) ζ_k(s) is entire; §3 pp. 84–88 decomposes zeta \
     into ideal-class sums, derives radial-angular Mellin unfolding eqs. (4)–(5) and cubic \
     Schlußformel (6) away from s = 0, 1; §4 p. 88 states arbitrary-degree n = r₁ + 2r₂ \
-    completion Z(s) = s(1-s) A^s Γ(s)^{r₂} Γ(s/2)^{r₁} ζ_k(s) is entire with (r₁ + r₂ - 1)-\
-    fold zero at s = 0. External agent review pending."
+    completion Z(s) = s(1-s) A^s Γ(s)^{r₂} Γ(s/2)^{r₁} ζ_k(s) is entire and nonzero at \
+    s = 0, 1, giving ζ_k(s) an (r₁ + r₂ - 1)-fold zero at s = 0. External agent review \
+    pending."
   scope := "For any number field K, zetaContinuation establishes existence of f : ℂ → ℂ \
     holomorphic on ({1}ᶜ : Set ℂ), meromorphic at s = 1 (MeromorphicAt f 1), with an entire \
     function g : ℂ → ℂ satisfying (s - 1) * f s = g s for all s ≠ 1 (matching Hecke1917Zeta \
@@ -50,6 +51,6 @@ register_result "dedekind-zeta-continuation" where
     zetaGammaReciprocal K. Unlike Hecke1917Zeta §§3–4 (eq. (6), p. 87; p. 88) and p. 89, the \
     statement does not assert entirety or nonvanishing at s = 0, 1 of Z(s) = s(1-s) A^s \
     Γ(s)^{r₂} Γ(s/2)^{r₁} f(s), the s ↔ 1 - s functional equation, the order bound |Z(s)| < \
-    exp (a |s| log |s|), transcendence or Hadamard factorization (p. 89), or an explicit \
-    residue formula at s = 1. Nonvanishing of ζ_K(s) on Re(s) = 1 (not treated in \
-    Hecke1917Zeta) is likewise out of scope."
+    exp (a |s| log |s|), or transcendence and Hadamard factorization (p. 89). An explicit \
+    general residue formula at s = 1 and nonvanishing of ζ_K(s) on Re(s) = 1 (not asserted \
+    in Hecke1917Zeta) are likewise out of scope."
