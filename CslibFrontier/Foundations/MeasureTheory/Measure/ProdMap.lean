@@ -23,8 +23,8 @@ import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
 * `MeasureTheory.Measure.map_map_prod_left` and `MeasureTheory.Measure.map_map_prod_right`:
   absorb a pushforward on either factor of a product measure into a post-composition.
 * `MeasureTheory.Measure.map_prod_eq_bind`: rewrite `(μ.prod ν).map f` as a Giry bind over `μ`.
-* `MeasureTheory.Measure.prod_bind_map`: commute `Measure.map F` into a Giry bind over a right
-  factor `ν.bind κ`.
+* `Cslib.ForMathlib.MeasureTheory.prod_bind_map`: commute `Measure.map F` into a Giry bind over a
+  right factor `ν.bind κ`.
 * `MeasureTheory.Measure.map_prod_eq_of_ae`: a pushforward of `μ.prod ν` equals `τ` whenever
   almost every fiber pushforward along `ν` equals `τ`.
 * `Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply` and
@@ -67,6 +67,22 @@ theorem map_prod_eq_bind (μ : Measure α) (ν : Measure β) [SFinite ν]
     Measure.map_bind Measurable.map_prodMk_left.aemeasurable hf.aemeasurable]
   exact Measure.bind_congr_right (.of_forall fun a => Measure.map_map hf measurable_prodMk_left)
 
+/-- If pushing `μ` forward along almost every section `f (·, y)` gives `τ`, then pushing `μ.prod ν`
+forward along `f` gives `τ`. -/
+theorem map_prod_eq_of_ae (μ : Measure α) [SFinite μ] (ν : Measure β) [IsProbabilityMeasure ν]
+    {f : α × β → γ} (hf : Measurable f) {τ : Measure γ}
+    (h : ∀ᵐ y ∂ν, μ.map (fun x => f (x, y)) = τ) : (μ.prod ν).map f = τ := by
+  rw [← Measure.prod_swap, Measure.map_map hf measurable_swap,
+    Measure.map_prod_eq_bind ν μ (hf.comp measurable_swap)]
+  simp only [Function.comp_apply, Prod.swap_prod_mk]
+  rw [Measure.bind_congr_right h, Measure.bind_const, measure_univ, one_smul]
+
+end MeasureTheory.Measure
+
+open MeasureTheory
+
+namespace Cslib.ForMathlib.MeasureTheory
+
 /-- Commutes `Measure.map F` into a `bind` over a Markov kernel on the right factor. -/
 theorem prod_bind_map {α β δ γ : Type*} [MeasurableSpace α] [MeasurableSpace β]
     [MeasurableSpace δ] [MeasurableSpace γ] (μ : Measure α) (ν : Measure β)
@@ -85,22 +101,6 @@ theorem prod_bind_map {α β δ γ : Type*} [MeasurableSpace α] [MeasurableSpac
   rw [Measure.bind_apply ((hmF hS).preimage measurable_prodMk_left) hmκ.aemeasurable]
   exact lintegral_congr fun _ =>
     (Measure.map_apply (hmF.comp (measurable_const.prodMk measurable_id)) hS).symm
-
-/-- If pushing `μ` forward along almost every section `f (·, y)` gives `τ`, then pushing `μ.prod ν`
-forward along `f` gives `τ`. -/
-theorem map_prod_eq_of_ae (μ : Measure α) [SFinite μ] (ν : Measure β) [IsProbabilityMeasure ν]
-    {f : α × β → γ} (hf : Measurable f) {τ : Measure γ}
-    (h : ∀ᵐ y ∂ν, μ.map (fun x => f (x, y)) = τ) : (μ.prod ν).map f = τ := by
-  rw [← Measure.prod_swap, Measure.map_map hf measurable_swap,
-    Measure.map_prod_eq_bind ν μ (hf.comp measurable_swap)]
-  simp only [Function.comp_apply, Prod.swap_prod_mk]
-  rw [Measure.bind_congr_right h, Measure.bind_const, measure_univ, one_smul]
-
-end MeasureTheory.Measure
-
-open MeasureTheory
-
-namespace Cslib.ForMathlib.MeasureTheory
 
 /-- Measure of `S` under mapping a product `μ.toMeasure.prod ν` as a finite weighted sum over
 the first coordinate. -/

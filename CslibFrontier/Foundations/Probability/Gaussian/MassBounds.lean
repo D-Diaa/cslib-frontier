@@ -16,7 +16,7 @@ public import CslibFrontier.Foundations.Probability.Gaussian.Poisson
 
 * `ZLattice.gaussianMass_zero_div_le`: increasing the width from `s` to `t` increases
   centered Gaussian mass by at most `(t / s) ^ dim`.
-* `ZLattice.div_covolume_le_gaussianMass_zero`: Poisson lower bound
+* `Cslib.ForMathlib.ZLattice.div_covolume_le_gaussianMass_zero`: Poisson lower bound
   `s ^ finrank ℝ E / covolume L ≤ gaussianMass L s 0`.
 
 ## References
@@ -81,14 +81,22 @@ theorem gaussianMass_zero_div_le (s : ℝ) (hs : 0 < s) (t : ℝ) (hst : s ≤ t
       rw [div_pow]
       field_simp
 
-/-- The centered lattice Gaussian mass is bounded below by `s ^ finrank ℝ E / covolume L`. -/
-theorem div_covolume_le_gaussianMass_zero (s : ℝ) (hs : 0 < s) :
-    s ^ finrank ℝ E / covolume L ≤ gaussianMass L s 0 := by
-  let D := LinearMap.BilinForm.dualSubmodule (innerₗ E) L
-  have : DiscreteTopology D := discreteTopology_dualSubmodule L
-  have h1 : 1 ≤ gaussianMass D (1 / s) 0 := by
-    linarith [gaussianMass_zero_sub_one_nonneg D (1 / s) (one_div_pos.mpr hs)]
-  rw [gaussianMass_zero_poisson_eq L s hs]
-  exact le_mul_of_one_le_right (div_nonneg (pow_nonneg hs.le _) (covolume_pos L volume).le) h1
-
 end ZLattice
+
+namespace Cslib.ForMathlib.ZLattice
+
+/-- The centered lattice Gaussian mass is bounded below by `s ^ finrank ℝ E / covolume L`. -/
+theorem div_covolume_le_gaussianMass_zero {E : Type*} [NormedAddCommGroup E]
+    [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
+    (L : Submodule ℤ E) [DiscreteTopology L] [IsZLattice ℝ L]
+    (s : ℝ) (hs : 0 < s) :
+    s ^ finrank ℝ E / _root_.ZLattice.covolume L ≤ _root_.ZLattice.gaussianMass L s 0 := by
+  let D := LinearMap.BilinForm.dualSubmodule (innerₗ E) L
+  have : DiscreteTopology D := _root_.ZLattice.discreteTopology_dualSubmodule L
+  have h1 : 1 ≤ _root_.ZLattice.gaussianMass D (1 / s) 0 := by
+    linarith [_root_.ZLattice.gaussianMass_zero_sub_one_nonneg D (1 / s) (one_div_pos.mpr hs)]
+  rw [_root_.ZLattice.gaussianMass_zero_poisson_eq L s hs]
+  exact le_mul_of_one_le_right
+    (div_nonneg (pow_nonneg hs.le _) (_root_.ZLattice.covolume_pos L volume).le) h1
+
+end Cslib.ForMathlib.ZLattice

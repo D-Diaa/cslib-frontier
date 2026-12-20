@@ -13,9 +13,8 @@ public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.FirstErrorless
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Kernel
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Quality
 
-import CslibFrontier.Foundations.MeasureTheory.Group.UnitAddCircle
 import CslibFrontier.Foundations.MeasureTheory.Measure.ProdMap
-import CslibFrontier.Probability.Product
+import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Extended LWE Reduction Helpers (Internal)
@@ -118,9 +117,10 @@ private lemma map_finProdTailSplit_uniform {α : Type*} [Fintype α] [Nonempty �
             (Cslib.Probability.PMF.uniformOfFintype α).toMeasure)) =
       (Cslib.Probability.PMF.uniformOfFintype (Fin m → α)).toMeasure := by
   rw [← Cslib.Probability.PMF.toMeasure_pi, Cslib.Probability.PMF.pi_uniformOfFintype,
-    ← Cslib.Probability.PMF.toMeasure_bind_pair, Cslib.Probability.PMF.uniformOfFintype_prod,
-    PMF.toMeasure_map _ _ (measurable_of_countable _),
-    Cslib.Probability.PMF.uniformOfFintype_map_equiv (finProdTailSplit (α := α) m)]
+    ← Cslib.Probability.PMF.toMeasure_bind_pair, PMF.toMeasure_map _ _ (measurable_of_countable _)]
+  exact congrArg PMF.toMeasure (by
+    rw [← PMF.map_id (Cslib.Probability.PMF.uniformOfFintype (Fin m → α))]
+    relabel_uniform (finProdTailSplit (α := α) m))
 
 /-- Pushed-forward product representation of `firstErrorlessRealVec m q s (torusGaussian α)`. -/
 lemma firstErrorlessRealVec_eq_map {n m q : ℕ} [NeZero q] [NeZero m]

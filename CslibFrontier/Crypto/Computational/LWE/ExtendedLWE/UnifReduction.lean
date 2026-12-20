@@ -14,7 +14,6 @@ public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Kernel
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Quality
 
 import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.EllipsoidTiling
-import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.ReductionHelpers
 import CslibFrontier.Foundations.MeasureTheory.Measure.ProdMap
 import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Map
 import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Prod
@@ -22,10 +21,9 @@ import CslibFrontier.Foundations.Probability.Gaussian.MassBounds
 import CslibFrontier.Foundations.Probability.Gaussian.Measure
 import CslibFrontier.Foundations.Probability.Gaussian.PeikertCoupling
 import CslibFrontier.Foundations.Probability.Gaussian.PeikertSample
-import CslibFrontier.Foundations.Probability.Gaussian.Periodization
-import CslibFrontier.Probability.Product
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 import CslibFrontier.Probability.Uniform
+import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
 
 /-!
@@ -375,9 +373,9 @@ private lemma unifOutMap_prod_redTail_eq {n m q : ℕ} [NeZero q] [NeZero m]
   have hshift : μ_u0.prod (unifRedTail q z ξ α U hU hs_p) =
       (μ_u0.prod (μ_ioc.prod ν_cont)).bind κ_u :=
     (prod_uniform_add_map ((μ_ioc.prod ν_cont).bind (unifRedFullKernel q z U hU hs_p))).symm.trans
-      (Measure.prod_bind_map μ_u0 (μ_ioc.prod ν_cont) (unifRedFullKernel q z U hU hs_p) hm_full
+      (prod_bind_map μ_u0 (μ_ioc.prod ν_cont) (unifRedFullKernel q z U hU hs_p) hm_full
         (fun p => (p.1 + p.2.1, p.2.2)) (measurable_of_countable _) hm_u)
-  rw [hshift, Measure.prod_bind_map μ_a (μ_u0.prod (μ_ioc.prod ν_cont)) κ_u hm_u
+  rw [hshift, prod_bind_map μ_a (μ_u0.prod (μ_ioc.prod ν_cont)) κ_u hm_u
     (unifOutMap q U hU.left) (measurable_of_countable _) (by
       simp only [κ_u, Measure.map_map (measurable_of_countable _) (measurable_of_countable _)]
       exact measurable_unifMidOutKernel q z U hU hs_p)]
@@ -399,8 +397,12 @@ private lemma extLWEUnifSample_eq_map {n m q : ℕ} [NeZero q] [NeZero m] {t : �
   let μ_u0 := (Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toMeasure
   let μ_v' := (Cslib.Probability.PMF.uniformOfFintype (Fin (m - 1) → ZMod q)).toMeasure
   let ν_g := (ZLattice.discreteGaussian (gridLattice m q) t ht 0).toMeasure
-  rw [extLWEUnifSample, ← Cslib.Probability.PMF.uniformOfFintype_map_equiv eAU,
-    ← PMF.toMeasure_map _ _ (measurable_of_countable _),
+  have hpmf : (Cslib.Probability.PMF.uniformOfFintype
+        ((Fin m → Fin n → ZMod q) × (ZMod q × (Fin (m - 1) → ZMod q)))).map eAU =
+      Cslib.Probability.PMF.uniformOfFintype (Fin m → (Fin n → ZMod q) × ZMod q) := by
+    rw [← PMF.map_id (Cslib.Probability.PMF.uniformOfFintype _)]
+    relabel_uniform eAU
+  rw [extLWEUnifSample, ← hpmf, ← PMF.toMeasure_map _ _ (measurable_of_countable _),
     Measure.map_map_prod_left _ _ (measurable_of_countable _) (measurable_of_countable _),
     ← Cslib.Probability.PMF.uniformOfFintype_prod, Cslib.Probability.PMF.toMeasure_bind_pair,
     ← Cslib.Probability.PMF.uniformOfFintype_prod, Cslib.Probability.PMF.toMeasure_bind_pair]
@@ -552,7 +554,7 @@ private lemma unif_red_y0_le {m q : ℕ} [NeZero q] [NeZero m]
       (by nlinarith [sq_nonneg ε, mul_nonneg hε.le (sq_nonneg ε)])
     have hmass_inv := (inv_anti₀ (div_pos (pow_pos ht m) hcov_pos) (by
       simpa only [finrank_euclideanSpace_fin] using
-        ZLattice.div_covolume_le_gaussianMass_zero L t ht)).trans_eq (inv_div _ _)
+        div_covolume_le_gaussianMass_zero L t ht)).trans_eq (inv_div _ _)
     calc _ ≤ 1 / (1 + ε) ^ 2 * (q : ℝ)⁻¹ ^ (m - 1) *
               (ZLattice.covolume L volume / t ^ m * ((1 + ε) * (q : ℝ) ^ (m - 1))) := by gcongr
       _ = c_p := by dsimp [c_p]; rw [inv_pow]; field_simp [Nat.cast_ne_zero.mpr (NeZero.ne q)]

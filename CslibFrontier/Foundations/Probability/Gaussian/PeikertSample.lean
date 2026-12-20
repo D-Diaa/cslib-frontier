@@ -17,7 +17,6 @@ import CslibFrontier.Foundations.MeasureTheory.Measure.ProdMap
 import CslibFrontier.Foundations.Probability.Gaussian.PeikertCoupling
 import CslibFrontier.Foundations.Probability.Gaussian.Periodization
 import CslibFrontier.Foundations.Probability.Gaussian.Standard
-import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -108,7 +107,8 @@ theorem bind_prod_discreteGaussian_map_eq {α β E : Type*} [MeasurableSpace α]
       (μ.prod ν).bind fun p =>
         ((ZLattice.discreteGaussian L s hs p.snd).toMeasure).map fun y => F (p.fst, y) := by
   have _ : Countable ↥L := TopologicalSpace.separableSpace_iff_countable.mp inferInstance
-  exact Measure.prod_bind_map μ ν _ (ZLattice.measurable_discreteGaussian_toMeasure L s hs) F
+  exact Cslib.ForMathlib.MeasureTheory.prod_bind_map μ ν _
+    (ZLattice.measurable_discreteGaussian_toMeasure L s hs) F
     (measurable_of_countable F) (measurable_discreteGaussian_map_const L s hs F)
 
 end Cslib.ForMathlib.ZLattice

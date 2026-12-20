@@ -33,7 +33,7 @@ namespace Cslib.Crypto.LWE.ExtendedLWE
 public section
 /-! ## Ellipsoidal Riemann-Sum Bound -/
 
-private lemma fracVecLin_mulVec_finProdTailSplit {m q : ℕ} [NeZero m] [NeZero q]
+private lemma fracVecLin_mulVec_finProdTailSplit {m q : ℕ} [NeZero m]
     (U : Matrix (Fin m) (Fin m) ℤ) (y0 : ℤ) (y' : Fin (m - 1) → ℤ) :
     fracVecLin q (U *ᵥ finProdTailSplit m (y0, y')) =
       WithLp.toLp 2 ((y0 / (q : ℝ)) • (fun i => (U i ⟨0, NeZero.pos m⟩ : ℝ)) +

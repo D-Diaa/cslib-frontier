@@ -15,7 +15,6 @@ public import CslibFrontier.Foundations.Probability.Gaussian.Wishart
 
 import CslibFrontier.Foundations.MeasureTheory.Function.Round
 import CslibFrontier.Foundations.Probability.Gaussian.PeikertCoupling
-import CslibFrontier.Foundations.Probability.Gaussian.PeikertSample
 import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
 
 /-!
