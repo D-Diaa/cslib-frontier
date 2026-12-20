@@ -19,6 +19,7 @@ import CslibFrontier.Foundations.NumberTheory.DedekindZeta.IdealNormSeries
 import CslibFrontier.Foundations.NumberTheory.DedekindZeta.PrimeIdealFactorization
 import CslibFrontier.Foundations.NumberTheory.DedekindZeta.WeightedIdealEulerProducts
 import Mathlib.NumberTheory.EulerProduct.DirichletLSeries
+import Mathlib.NumberTheory.NumberField.Completion.FinitePlace
 import Mathlib.RingTheory.Ideal.Int
 
 /-!
@@ -29,8 +30,8 @@ field `K`, derives the logarithmic derivative `-ζ_K'(s) / ζ_K(s)` as an ideal 
 a double series over height-one prime ideals and prime powers for `1 < s.re`, establishes `[K : ℚ]`
 comparison bounds against `riemannZeta` and `-ζ'/ζ`, proves both the real-part
 logarithmic-derivative and magnitude `3-4-1` trigonometric positivity inequalities, and provides a
-conditional boundary non-vanishing theorem on `s.re = 1` (`s ≠ 1`) for any holomorphic extension `Z`
-of `NumberField.dedekindZeta K` with at most a simple pole at `s = 1`.
+conditional boundary non-vanishing step on `s.re = 1` (tracked in `#19306`) for any extension `Z`
+of `NumberField.dedekindZeta K` that is complex differentiable at `s` and continuous at `2 * s - 1`.
 
 ## Main definitions
 
@@ -48,21 +49,26 @@ of `NumberField.dedekindZeta K` with at most a simple pole at `s = 1`.
   product and non-vanishing of `NumberField.dedekindZeta K s` on `1 < s.re`.
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.logDeriv_dedekindZeta_eq_neg_tsum_vonMangoldtIdeal`
   and `Cslib.ForMathlib.NumberTheory.DedekindZeta.logDeriv_dedekindZeta_eq_neg_tsum_primePow`:
-  ideal von Mangoldt and prime-power Dirichlet series for `ζ_K'(s) / ζ_K(s)` on `1 < s.re`
-  (`[Landau1903]`, Part II, § 1 eq. (53) and § 2, pp. 667–668).
+  complex ideal von Mangoldt and prime-power Dirichlet series for `ζ_K'(s) / ζ_K(s)` on
+  `1 < s.re` (`[Landau1903]`, Part II, § 1 eq. (53) and § 2, pp. 667–668).
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.norm_dedekindZeta_le_riemannZeta_pow` and
   `norm_logDeriv_dedekindZeta_le_neg_logDeriv_riemannZeta_mul`: domination in
   `Cslib.ForMathlib.NumberTheory.DedekindZeta` by rational `ζ(s.re) ^ [K : ℚ]` and
   `(-ζ'/ζ(s.re)) * [K : ℚ]` for `1 < s.re`.
-* `Cslib.ForMathlib.NumberTheory.DedekindZeta.re_neg_logDeriv_dedekindZeta_three_four_one_nonneg`
-  and `Cslib.ForMathlib.NumberTheory.DedekindZeta.norm_dedekindZeta_three_four_one`: `3-4-1`
-  trigonometric positivity for `-ζ_K'/ζ_K` (`[Kadiri2012]`, § 2.1.1, eqs. (2.3)–(2.6), pp. 4–5,
-  with `κ = 0` and `2(1 + cos θ)^2 = 3 + 4 cos θ + cos(2θ)`) and for `‖ζ_K‖` (number-field
-  counterpart of `[Landau1903]`, Part I, § 1, pp. 648–649).
+* `Cslib.ForMathlib.NumberTheory.DedekindZeta.re_neg_logDeriv_dedekindZeta_trigPoly_nonneg`,
+  `re_neg_logDeriv_dedekindZeta_three_four_one_nonneg`, and
+  `Cslib.ForMathlib.NumberTheory.DedekindZeta.norm_dedekindZeta_three_four_one`: general
+  nonnegative cosine-polynomial and `3-4-1` positivity for `-ζ_K'/ζ_K` (`[Kadiri2012]`, § 2
+  real-part identity eq. (2.4) p. 4 and § 2.1.1 eqs. (2.5)–(2.6) p. 5, where Kadiri takes
+  `κ = 1 / √5`, standing `1 < σ < 1.15`, the ordinate `γ₀` of a zero, and `a k > 0`, whereas Lean
+  proves the inequality for `κ = 0`, all `σ > 1`, arbitrary `t : ℝ`, and arbitrary real `a k`
+  with nonnegative cosine polynomial, e.g. `1 - cos θ`) and for `‖ζ_K‖` (number-field counterpart
+  of `[Landau1903]`, Part I, § 1, pp. 648–649).
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.dedekindZeta_extension_ne_zero_of_re_eq_one`:
   conditional intermediate step toward `Re(s) = 1` non-vanishing (`[Landau1903]`, Part II,
-  Introduction, fact 2, p. 666) for any extension matching `dedekindZeta K` on `1 < s.re` that is
-  differentiable at `s` (`s.re = 1`, `s ≠ 1`) and continuous at `2 * s - 1`.
+  Introduction, fact 2, p. 666; open endpoint tracked in `#19306`) for any extension matching
+  `dedekindZeta K` on `1 < z.re` that is differentiable at `s` (`s.re = 1`) and continuous at
+  `2 * s - 1`.
 
 ## References
 
@@ -70,6 +76,12 @@ of `NumberField.dedekindZeta K` with at most a simple pole at `s = 1`.
   (1903), 645–670 (`[Landau1903]`).
 * H. Kadiri, *Explicit zero-free regions for Dedekind zeta functions*, Int. J. Number Theory 8
   (2012), 125–147 / `arXiv:1106.1868v1` (`[Kadiri2012]`).
+* `Mathlib.NumberTheory.LSeries.Nonvanishing` (Copyright (c) 2024 Michael Stoll; Authors:
+  Michael Stoll, David Loeffler, Terence Tao; Apache License 2.0): the `IsBigO` boundary
+  contradiction in `dedekindZeta_extension_ne_zero_of_re_eq_one` adapts
+  `DirichletCharacter.LFunction_ne_zero_of_not_quadratic_or_ne_one`, and the Euler-product
+  logarithmic series reduction in `norm_dedekindZeta_three_four_one` adapts the structure of
+  `DirichletCharacter.norm_LSeries_product_ge_one`.
 -/
 
 public section
@@ -81,31 +93,12 @@ open scoped BigOperators
 
 section VonMangoldtIdeal
 
-private lemma one_lt_ideal_absNorm {K : Type*} [Field K] [NumberField K]
-    (P : HeightOneSpectrum (𝓞 K)) : 1 < Ideal.absNorm P.asIdeal := by
-  rw [Nat.one_lt_iff_ne_zero_and_ne_one, ne_eq, Ideal.absNorm_eq_zero_iff,
-    ne_eq, Ideal.absNorm_eq_one_iff]
-  exact ⟨P.ne_bot, P.isPrime.ne_top⟩
-
-private lemma prime_ideal_eq_of_pow_eq_pow {R : Type*} [CommRing R] [IsDedekindDomain R]
-    {P₁ P₂ : Ideal R} (hP₁ : Prime P₁) (hP₂ : Prime P₂) {k₁ k₂ : ℕ} (hk₁ : 0 < k₁)
-    (heq : P₁ ^ k₁ = P₂ ^ k₂) : P₁ = P₂ := by
-  have hm₁ : P₁.IsMaximal := (Ideal.isPrime_of_prime hP₁).isMaximal hP₁.ne_zero
-  have hm₂ : P₂.IsMaximal := (Ideal.isPrime_of_prime hP₂).isMaximal hP₂.ne_zero
-  have hle₁ : P₂ ^ k₂ ≤ P₁ := heq ▸ Ideal.pow_le_self hk₁.ne'
-  have h12 : P₂ ≤ P₁ := (Ideal.isPrime_of_prime hP₁).le_of_pow_le hle₁
-  exact (hm₂.eq_of_le hm₁.ne_top h12).symm
-
-private lemma prime_and_exp_eq_of_pow_eq_pow {K : Type*} [Field K] [NumberField K]
-    {P₁ P₂ : HeightOneSpectrum (𝓞 K)} {k₁ k₂ : ℕ} (hk₁ : 0 < k₁) (_hk₂ : 0 < k₂)
+private lemma prime_and_exp_eq_of_pow_eq_pow {R : Type*} [CommRing R] [IsDedekindDomain R]
+    {P₁ P₂ : HeightOneSpectrum R} {k₁ k₂ : ℕ} (hk₁ : 0 < k₁)
     (heq : P₁.asIdeal ^ k₁ = P₂.asIdeal ^ k₂) : P₁ = P₂ ∧ k₁ = k₂ := by
-  have hP : P₁ = P₂ := HeightOneSpectrum.ext
-    (prime_ideal_eq_of_pow_eq_pow P₁.prime P₂.prime hk₁ heq)
+  have hP : P₁ = P₂ := HeightOneSpectrum.ext (eq_of_prime_pow_eq P₁.prime P₂.prime hk₁ heq)
   subst hP
-  refine ⟨rfl, ?_⟩
-  have hnorm : (Ideal.absNorm P₁.asIdeal) ^ k₁ = (Ideal.absNorm P₁.asIdeal) ^ k₂ := by
-    simpa only [map_pow] using congrArg Ideal.absNorm heq
-  exact Nat.pow_right_injective (one_lt_ideal_absNorm P₁) hnorm
+  exact ⟨rfl, (pow_inj_of_not_isUnit P₁.prime.not_isUnit P₁.ne_bot).mp heq⟩
 
 open Classical in
 /-- The ideal von Mangoldt function `Λ_K(I)` on integral ideals `I : Ideal (𝓞 K)` of a number
@@ -139,7 +132,7 @@ theorem vonMangoldtIdeal_pow_of_prime (K : Type*) [Field K] [NumberField K]
   rw [vonMangoldtIdeal]
   split_ifs with h
   · obtain ⟨k', hP', hk', heq⟩ := h.choose_spec
-    rw [prime_ideal_eq_of_pow_eq_pow hP' hP hk' heq]
+    rw [eq_of_prime_pow_eq hP' hP hk' heq]
   · exact False.elim (h ⟨P, k, hP, hk, rfl⟩)
 
 @[simp]
@@ -160,10 +153,8 @@ theorem vonMangoldtIdeal_eq_zero_iff (K : Type*) [Field K] [NumberField K] {I : 
   · intro h hpp
     obtain ⟨P, k, hP, hk, rfl⟩ := hpp
     rw [vonMangoldtIdeal_pow_of_prime K hP hk] at h
-    have hgt1 : 1 < Ideal.absNorm P := by
-      rw [Nat.one_lt_iff_ne_zero_and_ne_one, ne_eq, Ideal.absNorm_eq_zero_iff,
-        ne_eq, Ideal.absNorm_eq_one_iff]
-      exact ⟨hP.ne_zero, Ideal.IsPrime.ne_top (Ideal.isPrime_of_prime hP)⟩
+    have hgt1 : 1 < Ideal.absNorm P :=
+      NumberField.HeightOneSpectrum.one_lt_absNorm (HeightOneSpectrum.ofPrime hP)
     have hlog : 0 < Real.log (Ideal.absNorm P) := Real.log_pos (Nat.one_lt_cast.mpr hgt1)
     linarith
   · intro h
@@ -191,45 +182,22 @@ open Classical in
 private lemma idealPrimeFactors_pow_le_iff {R : Type*} [CommRing R] [IsDedekindDomain R]
     {J : {I : Ideal R // I ≠ ⊥}} (P : HeightOneSpectrum R) {k : ℕ} :
     P.asIdeal ^ k ∣ (J : Ideal R) ↔ k ≤ Multiset.count P (idealPrimeFactors J) := by
-  have hPk : P.asIdeal ^ k ≠ ⊥ := pow_ne_zero k P.ne_bot
-  let Pk : {I : Ideal R // I ≠ ⊥} := ⟨P.asIdeal ^ k, hPk⟩
-  have hfac : idealPrimeFactors Pk = Multiset.replicate k P := by
-    have hcoe : idealOfPrimeFactors (Multiset.replicate k P) = Pk := by
-      apply Subtype.ext
-      simp [Pk, idealOfPrimeFactors_coe]
-    rw [← hcoe, idealPrimeFactors_idealOfPrimeFactors]
-  constructor
-  · intro hdvd
-    obtain ⟨M, hM⟩ := hdvd
-    have hM0 : M ≠ ⊥ := fun h ↦ J.property (by simp [hM, h])
-    let M' : {I : Ideal R // I ≠ ⊥} := ⟨M, hM0⟩
-    have hPk_coe : ((idealPrimeFactors Pk).map HeightOneSpectrum.asIdeal).prod = P.asIdeal ^ k := by
-      rw [← idealOfPrimeFactors_coe]
-      exact congrArg Subtype.val (idealOfPrimeFactors_idealPrimeFactors Pk)
-    have hM'_coe : ((idealPrimeFactors M').map HeightOneSpectrum.asIdeal).prod = M := by
-      rw [← idealOfPrimeFactors_coe]
-      exact congrArg Subtype.val (idealOfPrimeFactors_idealPrimeFactors M')
-    have hm : idealPrimeFactors J = idealPrimeFactors Pk + idealPrimeFactors M' := by
-      have hmul : idealOfPrimeFactors (idealPrimeFactors Pk + idealPrimeFactors M') = J := by
-        apply Subtype.ext
-        rw [idealOfPrimeFactors_coe, Multiset.map_add, Multiset.prod_add, hPk_coe, hM'_coe]
-        exact hM.symm
-      rw [← hmul, idealPrimeFactors_idealOfPrimeFactors]
-    rw [hm, hfac, Multiset.count_add, Multiset.count_replicate_self]
-    exact Nat.le_add_right k _
-  · intro hk
-    have hle : Multiset.replicate k P ≤ idealPrimeFactors J := by
-      refine Multiset.le_iff_count.mpr fun Q ↦ ?_
-      by_cases hQ : Q = P
-      · subst hQ
-        simpa using hk
-      · simp [Multiset.count_replicate, Ne.symm hQ]
-    obtain ⟨m, hm⟩ := Multiset.le_iff_exists_add.mp hle
-    refine ⟨(idealOfPrimeFactors m : Ideal R), ?_⟩
-    have hJ_coe : (idealOfPrimeFactors (idealPrimeFactors J) : Ideal R) = J :=
-      congrArg Subtype.val (idealOfPrimeFactors_idealPrimeFactors J)
-    rw [← hJ_coe, hm, idealOfPrimeFactors_coe, Multiset.map_add, Multiset.prod_add,
-      Multiset.map_replicate, Multiset.prod_replicate, ← idealOfPrimeFactors_coe]
+  rw [pow_dvd_iff_le_emultiplicity,
+    UniqueFactorizationMonoid.emultiplicity_eq_count_normalizedFactors
+      P.prime.irreducible J.property,
+    Nat.cast_le, normalize_eq]
+  have hJ_eq : (J : Ideal R) = ((idealPrimeFactors J).map HeightOneSpectrum.asIdeal).prod := by
+    rw [← idealOfPrimeFactors_coe]
+    exact (congrArg Subtype.val (idealOfPrimeFactors_idealPrimeFactors J)).symm
+  have hprime : ∀ Q ∈ (idealPrimeFactors J).map HeightOneSpectrum.asIdeal, Prime Q := by
+    rintro Q hQ
+    obtain ⟨P', -, rfl⟩ := Multiset.mem_map.mp hQ
+    exact P'.prime
+  have hmap : UniqueFactorizationMonoid.normalizedFactors (J : Ideal R) =
+      (idealPrimeFactors J).map HeightOneSpectrum.asIdeal := by
+    conv_lhs => rw [hJ_eq]
+    exact UniqueFactorizationMonoid.normalizedFactors_prod_of_prime hprime
+  rw [hmap, Multiset.count_map_eq_count' _ _ HeightOneSpectrum.asIdeal_injective]
 
 open Classical in
 private lemma absNorm_eq_prod_idealPrimeFactors {R : Type*} [CommRing R] [IsDedekindDomain R]
@@ -261,7 +229,7 @@ theorem tsum_vonMangoldtIdeal_dvd (K : Type*) [Field K] [NumberField K]
   have hφ_inj : Function.Injective φ := by
     rintro ⟨⟨P₁, _⟩, ⟨k₁, _⟩⟩ ⟨⟨P₂, _⟩, ⟨k₂, _⟩⟩ hxy
     obtain ⟨hP, hk⟩ := prime_and_exp_eq_of_pow_eq_pow
-      (Nat.succ_pos _) (Nat.succ_pos _) (congrArg Subtype.val hxy)
+      (Nat.succ_pos _) (congrArg Subtype.val hxy)
     cases hP
     cases Nat.succ.inj hk
     rfl
@@ -297,7 +265,8 @@ theorem tsum_vonMangoldtIdeal_dvd (K : Type*) [Field K] [NumberField K]
     absNorm_eq_prod_idealPrimeFactors J', Nat.cast_prod, Real.log_prod]
   · refine Finset.sum_congr rfl fun P _ ↦ ?_
     rw [Nat.cast_pow, Real.log_pow]
-  · exact fun P _ ↦ Nat.cast_ne_zero.mpr (pow_ne_zero _ (one_lt_ideal_absNorm P).bot_lt.ne')
+  · exact fun P _ ↦ Nat.cast_ne_zero.mpr
+      (pow_ne_zero _ (NumberField.HeightOneSpectrum.one_lt_absNorm P).bot_lt.ne')
 
 private noncomputable def heightOneUnderPrime (K : Type*) [Field K]
     (P : HeightOneSpectrum (𝓞 K)) : Nat.Primes :=
@@ -419,7 +388,7 @@ private lemma sum_vonMangoldtIdeal_fiber_le (K : Type*) [Field K] [NumberField K
         rw [← map_pow, hPk₁, ← map_pow, hPeq, hPk₂, I₁.property, I₂.property]
       exact Subtype.ext (by
         rw [← hPk₁, ← hPk₂, hPeq, Nat.pow_right_injective
-          (one_lt_ideal_absNorm (HeightOneSpectrum.ofPrime hP₁)) hpow])
+          (NumberField.HeightOneSpectrum.one_lt_absNorm (HeightOneSpectrum.ofPrime hP₁)) hpow])
     calc
       ∑ I : {I : Ideal (𝓞 K) // Ideal.absNorm I = p ^ m}, vonMangoldtIdeal K I
         = ∑ I ∈ A, vonMangoldtIdeal K I := by
@@ -495,7 +464,7 @@ section LogDeriv
 private lemma norm_idealPrime_cpow_lt_one {K : Type*} [Field K] [NumberField K]
     (P : HeightOneSpectrum (𝓞 K)) {s : ℂ} (hs : 1 < s.re) :
     ‖(Ideal.absNorm P.asIdeal : ℂ) ^ (-s)‖ < 1 := by
-  have hgt : 1 < Ideal.absNorm P.asIdeal := one_lt_ideal_absNorm P
+  have hgt : 1 < Ideal.absNorm P.asIdeal := NumberField.HeightOneSpectrum.one_lt_absNorm P
   have hpos : (0 : ℝ) < Ideal.absNorm P.asIdeal := by positivity
   rw [← Complex.ofReal_natCast, Complex.norm_cpow_eq_rpow_re_of_pos hpos, Complex.neg_re]
   exact Real.rpow_lt_one_of_one_lt_of_neg (Nat.one_lt_cast.mpr hgt) (by linarith)
@@ -639,7 +608,7 @@ private theorem tsum_vonMangoldtIdeal_mul_cpow_eq_primePow
   let φ : HeightOneSpectrum (𝓞 K) × ℕ → Ideal (𝓞 K) := fun x ↦ x.1.asIdeal ^ (x.2 + 1)
   have hφ_inj : Function.Injective φ := by
     intro x y hxy
-    obtain ⟨hP, hk⟩ := prime_and_exp_eq_of_pow_eq_pow (Nat.succ_pos _) (Nat.succ_pos _) hxy
+    obtain ⟨hP, hk⟩ := prime_and_exp_eq_of_pow_eq_pow (Nat.succ_pos _) hxy
     exact Prod.ext hP (Nat.succ.inj hk)
   have hsupp : Function.support f ⊆ Set.range φ := by
     intro I hI
@@ -774,14 +743,15 @@ theorem norm_dedekindZeta_le_riemannZeta_pow (K : Type*) [Field K] [NumberField 
     intro P
     refine (re_neg_log_one_sub_le_real_neg_log (norm_idealPrime_cpow_lt_one P hs)).trans ?_
     have hP_pos : (0 : ℝ) < Ideal.absNorm P.asIdeal := by
-      exact_mod_cast (one_lt_ideal_absNorm P).bot_lt
+      exact_mod_cast (NumberField.HeightOneSpectrum.one_lt_absNorm P).bot_lt
     let p := heightOneUnderPrime K P
     have hp_pos : (0 : ℝ) < (p : ℝ) := Nat.cast_pos.mpr p.prop.pos
     have hnorm_P : ‖(Ideal.absNorm P.asIdeal : ℂ) ^ (-s)‖ =
         (Ideal.absNorm P.asIdeal : ℝ) ^ (-s.re) := by
       rw [← Complex.ofReal_natCast, Complex.norm_cpow_eq_rpow_re_of_pos hP_pos, Complex.neg_re]
     have hle_norm : (p : ℕ) ≤ Ideal.absNorm P.asIdeal :=
-      Nat.le_of_dvd (one_lt_ideal_absNorm P).bot_lt (Int.absNorm_under_dvd_absNorm P.asIdeal)
+      Nat.le_of_dvd (NumberField.HeightOneSpectrum.one_lt_absNorm P).bot_lt
+        (Int.absNorm_under_dvd_absNorm P.asIdeal)
     have hrpow_le : (Ideal.absNorm P.asIdeal : ℝ) ^ (-s.re) ≤ (p : ℝ) ^ (-s.re) := by
       rw [Real.rpow_neg hP_pos.le, Real.rpow_neg hp_pos.le]
       exact inv_anti₀ (Real.rpow_pos_of_pos hp_pos _)
@@ -810,12 +780,8 @@ private lemma hasSum_vonMangoldtIdeal_real (K : Type*) [Field K] [NumberField K]
   rw [← neg_neg (∑' I, _), ← logDeriv_dedekindZeta_eq_neg_tsum_vonMangoldtIdeal K hσC,
     Complex.neg_re] at hre
   simpa using hre.congr_fun fun I ↦ by
-    by_cases hI : I = ⊥
-    · subst hI; simp
-    · have hpos : (0 : ℝ) < Ideal.absNorm I := by
-        exact_mod_cast Ideal.absNorm_pos_of_nonZeroDivisors ⟨I, mem_nonZeroDivisors_of_ne_zero hI⟩
-      rw [← Complex.ofReal_natCast, ← Complex.ofReal_neg, ← Complex.ofReal_cpow hpos.le,
-        ← Complex.ofReal_mul, Complex.ofReal_re]
+    rw [← Complex.ofReal_natCast, ← Complex.ofReal_neg,
+      ← Complex.ofReal_cpow (Nat.cast_nonneg _) (-σ), ← Complex.ofReal_mul, Complex.ofReal_re]
 
 /-- **Real-Axis Majorization for `-ζ_K'/ζ_K`**: for `1 < s.re`,
 `‖ζ_K'(s) / ζ_K(s)‖ ≤ -(ζ_K'(s.re) / ζ_K(s.re)).re` (`[Landau1903]`, Part II, § 1, eq. (53),
@@ -828,12 +794,11 @@ theorem norm_logDeriv_dedekindZeta_le_re (K : Type*) [Field K] [NumberField K]
     ← (hasSum_vonMangoldtIdeal_real K hs).tsum_eq]
   refine (norm_tsum_le_tsum_norm (summable_norm_vonMangoldtIdeal_mul_cpow K hs)).trans_eq
     (tsum_congr fun I ↦ ?_)
-  by_cases hI : I = ⊥
-  · subst hI; simp
-  · have hpos : (0 : ℝ) < Ideal.absNorm I := by
-      exact_mod_cast Ideal.absNorm_pos_of_nonZeroDivisors ⟨I, mem_nonZeroDivisors_of_ne_zero hI⟩
-    rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg (vonMangoldtIdeal_nonneg K I),
-      ← Complex.ofReal_natCast, Complex.norm_cpow_eq_rpow_re_of_pos hpos, Complex.neg_re]
+  have hs_ne : (-s).re ≠ 0 := by
+    rw [Complex.neg_re]
+    linarith
+  rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg (vonMangoldtIdeal_nonneg K I),
+    Complex.norm_natCast_cpow_of_re_ne_zero (Ideal.absNorm I) hs_ne, Complex.neg_re]
 
 private lemma hasSum_vonMangoldt_rpow {σ : ℝ} (hσ : 1 < σ) :
     HasSum (fun n : ℕ ↦ ArithmeticFunction.vonMangoldt n * (n : ℝ) ^ (-σ))
@@ -884,29 +849,45 @@ section TrigonometricPositivityAndNonvanishing
 
 open Complex
 
-private lemma re_ideal_absNorm_cpow {K : Type*} [Field K] [NumberField K]
+private lemma idealAbsNorm_cpow_eq {K : Type*} [Field K] [NumberField K]
     {J : Ideal (𝓞 K)} (hJ : J ≠ ⊥) (σ t : ℝ) :
-    ((Ideal.absNorm J : ℂ) ^ (-((σ : ℂ) + (t : ℂ) * I))).re =
-      (Ideal.absNorm J : ℝ) ^ (-σ) * Real.cos (t * Real.log (Ideal.absNorm J)) := by
+    (Ideal.absNorm J : ℂ) ^ (-((σ : ℂ) + (t : ℂ) * I)) =
+      ((Ideal.absNorm J : ℝ) ^ (-σ) : ℝ) *
+        Complex.exp (-(((t * Real.log (Ideal.absNorm J) : ℝ) : ℂ) * I)) := by
   have hJ_pos : 0 < Ideal.absNorm J :=
     Ideal.absNorm_pos_of_nonZeroDivisors ⟨J, mem_nonZeroDivisors_of_ne_zero hJ⟩
   have hpos : (0 : ℝ) < Ideal.absNorm J := by exact_mod_cast hJ_pos
-  have harg : (-((σ : ℂ) + (t : ℂ) * I)) * Complex.log (Ideal.absNorm J : ℂ) =
-      ((-σ * Real.log (Ideal.absNorm J) : ℝ) : ℂ) +
-        ((-t * Real.log (Ideal.absNorm J) : ℝ) : ℂ) * I := by
-    rw [← Complex.ofReal_natCast, ← Complex.ofReal_log hpos.le]
-    push_cast
-    ring
-  rw [Complex.cpow_def_of_ne_zero (Nat.cast_ne_zero.mpr hJ_pos.ne'), mul_comm (Complex.log _), harg,
-    Complex.exp_add_mul_I, ← Complex.ofReal_exp, ← Complex.ofReal_cos, ← Complex.ofReal_sin]
-  simp only [Complex.mul_re, Complex.add_re, Complex.ofReal_re, Complex.ofReal_im, Complex.I_re,
-    Complex.I_im, mul_zero, zero_mul, sub_zero, add_zero, mul_one, neg_mul, Real.cos_neg]
-  rw [← neg_mul, mul_comm (-σ), Real.exp_mul, Real.exp_log hpos]
+  have hne : (Ideal.absNorm J : ℂ) ≠ 0 := Nat.cast_ne_zero.mpr hJ_pos.ne'
+  rw [neg_add, Complex.cpow_add _ _ hne, ← Complex.ofReal_natCast, ← Complex.ofReal_neg,
+    ← Complex.ofReal_cpow hpos.le,
+    Complex.cpow_def_of_ne_zero (Complex.ofReal_ne_zero.mpr hpos.ne'),
+    ← Complex.ofReal_log hpos.le]
+  congr 2
+  push_cast
+  ring
 
-/-- **General Trigonometric Positivity for `-ζ_K'/ζ_K`** (`[Kadiri2012]`, § 2.1.1, eqs. (2.5)–(2.6),
-p. 5, specialized to `κ = 0` so `f(σ, t) = -Re(ζ_K'/ζ_K(σ + it))`): for any trigonometric
-polynomial `P(θ) = ∑ k ∈ range (n + 1), a k * cos (k * θ) ≥ 0`,
-`0 ≤ ∑ k ∈ range (n + 1), a k * (-ζ_K'/ζ_K(σ + k * t * I)).re` for all `1 < σ` and `t : ℝ`. -/
+private def threeFourOneCoeff (k : ℕ) : ℝ :=
+  match k with | 0 => 3 | 1 => 4 | 2 => 1 | _ => 0
+
+private lemma threeFourOneCoeff_cos_nonneg (θ : ℝ) :
+    0 ≤ ∑ k ∈ Finset.range 3, threeFourOneCoeff k * Real.cos (k * θ) := by
+  simp only [Finset.sum_range_succ, Finset.range_zero, Finset.sum_empty, zero_add,
+    threeFourOneCoeff, Nat.cast_zero, zero_mul, Real.cos_zero, mul_one, Nat.cast_one, one_mul,
+    Nat.cast_ofNat]
+  have hcos2 : Real.cos (2 * θ) = 2 * (Real.cos θ) ^ 2 - 1 := Real.cos_two_mul θ
+  linarith [sq_nonneg (1 + Real.cos θ)]
+
+/-- **General Trigonometric Positivity for `-ζ_K'/ζ_K`**: real-part inequality corresponding to
+`[Kadiri2012]` § 2 eq. (2.4) (p. 4, the real-part identity
+`f(σ, t) = -Re(ζ_K'/ζ_K(σ + it) - κ ζ_K'/ζ_K(σ₁ + it))`, distinct from the complex series in
+`[Landau1903]`) and § 2.1.1 eqs. (2.5)–(2.6) (p. 5).
+
+Source mapping and material differences from `[Kadiri2012]`:
+* Kadiri sets `κ = 1 / √5`, assumes the standing range `1 < σ < 1.15`, evaluates at `t = γ₀` (the
+  ordinate of a nontrivial zero `ϱ₀ = β₀ + i γ₀`), and assumes all coefficients `a k > 0`.
+* Lean proves the statement for `κ = 0` (`f(σ, t) = -Re(ζ_K'/ζ_K(σ + it))`), for all `σ > 1`,
+  for arbitrary `t : ℝ`, and for arbitrary real coefficients `a : ℕ → ℝ` (of either sign) satisfying
+  nonnegativity `0 ≤ ∑ k ∈ range (n + 1), a k * Real.cos (k * θ)` (e.g., admitting `1 - cos θ`). -/
 theorem re_neg_logDeriv_dedekindZeta_trigPoly_nonneg
     (K : Type*) [Field K] [NumberField K]
     {n : ℕ} {a : ℕ → ℝ} (hP : ∀ θ : ℝ, 0 ≤ ∑ k ∈ Finset.range (n + 1), a k * Real.cos (k * θ))
@@ -948,21 +929,27 @@ theorem re_neg_logDeriv_dedekindZeta_trigPoly_nonneg
         (vonMangoldtIdeal K J * (Ideal.absNorm J : ℝ) ^ (-σ)) *
           (a k * Real.cos (k * (t * Real.log (Ideal.absNorm J)))) := by
       intro k
-      have hre := re_ideal_absNorm_cpow (K := K) hJ σ (k * t)
       have hc : (k : ℂ) * (t : ℂ) * I = (((k : ℝ) * t : ℝ) : ℂ) * I := by
         push_cast
         ring
-      rw [hc, hre, mul_assoc (k : ℝ) t]
+      rw [hc, idealAbsNorm_cpow_eq hJ σ (k * t)]
+      have hexp :
+          -(((k * t * Real.log (Ideal.absNorm J) : ℝ) : ℂ) * I) =
+            ((-(k * t * Real.log (Ideal.absNorm J)) : ℝ) : ℂ) * I := by
+        push_cast
+        ring
+      rw [hexp, Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero,
+        Complex.exp_ofReal_mul_I_re, Real.cos_neg, mul_assoc (k : ℝ) t]
       ring
     simp_rw [hcos, ← Finset.mul_sum]
     exact mul_nonneg
       (mul_nonneg (vonMangoldtIdeal_nonneg K J) (Real.rpow_nonneg (Nat.cast_nonneg _) _))
       (hP (t * Real.log (Ideal.absNorm J)))
 
-/-- **`3-4-1` Logarithmic-Derivative Positivity for `dedekindZeta K`**: for `1 < σ` and `t : ℝ`,
-`0 ≤ 3 * (-ζ_K'/ζ_K)(σ).re + 4 * (-ζ_K'/ζ_K)(σ + t * I).re + (-ζ_K'/ζ_K)(σ + 2 * t * I).re`
-(`[Kadiri2012]`, § 2.1.1, eqs. (2.3)–(2.6), pp. 4–5, with `κ = 0` and
-`2(1 + cos θ)^2 = 3 + 4 cos θ + cos(2θ)`). -/
+/-- **`3-4-1` Logarithmic-Derivative Positivity for `dedekindZeta K`**: specialization of
+`re_neg_logDeriv_dedekindZeta_trigPoly_nonneg` to `2(1 + cos θ)^2 = 3 + 4 cos θ + cos(2θ)` for all
+`1 < σ` and `t : ℝ` (`[Kadiri2012]`, § 2 eq. (2.4) p. 4 and § 2.1.1 eqs. (2.5)–(2.6) p. 5, with
+`κ = 0`, arbitrary `1 < σ`, and arbitrary `t : ℝ`). -/
 theorem re_neg_logDeriv_dedekindZeta_three_four_one_nonneg
     (K : Type*) [Field K] [NumberField K] {σ : ℝ} (hσ : 1 < σ) (t : ℝ) :
     0 ≤ 3 * (-deriv (dedekindZeta K) (σ : ℂ) / dedekindZeta K (σ : ℂ)).re +
@@ -970,41 +957,49 @@ theorem re_neg_logDeriv_dedekindZeta_three_four_one_nonneg
         dedekindZeta K ((σ : ℂ) + (t : ℂ) * I)).re +
       (-deriv (dedekindZeta K) ((σ : ℂ) + 2 * (t : ℂ) * I) /
         dedekindZeta K ((σ : ℂ) + 2 * (t : ℂ) * I)).re := by
-  let a : ℕ → ℝ := fun k ↦ match k with | 0 => 3 | 1 => 4 | 2 => 1 | _ => 0
-  have hP : ∀ θ : ℝ, 0 ≤ ∑ k ∈ Finset.range 3, a k * Real.cos (k * θ) := by
-    intro θ
-    simp only [Finset.sum_range_succ, Finset.range_zero, Finset.sum_empty, zero_add, a,
-      Nat.cast_zero, zero_mul, Real.cos_zero, mul_one, Nat.cast_one, one_mul, Nat.cast_ofNat]
-    have hcos2 : Real.cos (2 * θ) = 2 * (Real.cos θ) ^ 2 - 1 := Real.cos_two_mul θ
-    linarith [sq_nonneg (1 + Real.cos θ)]
-  have hres := re_neg_logDeriv_dedekindZeta_trigPoly_nonneg K (n := 2) hP hσ t
-  simpa [Finset.sum_range_succ, a] using hres
+  have hres := re_neg_logDeriv_dedekindZeta_trigPoly_nonneg K (n := 2)
+    threeFourOneCoeff_cos_nonneg hσ t
+  simpa [Finset.sum_range_succ, threeFourOneCoeff] using hres
 
-private lemma re_neg_log_comb_nonneg {a : ℝ} (ha₀ : 0 ≤ a) (ha₁ : a < 1) {z : ℂ} (hz : ‖z‖ = 1) :
-    0 ≤ 3 * (-Complex.log (1 - a)).re + 4 * (-Complex.log (1 - a * z)).re +
-      (-Complex.log (1 - a * z ^ 2)).re := by
-  have hac₀ : ‖(a : ℂ)‖ < 1 := by simp only [Complex.norm_of_nonneg ha₀, ha₁]
-  have hac₁ : ‖a * z‖ < 1 := by rwa [norm_mul, Complex.norm_of_nonneg ha₀, hz, mul_one]
-  have hac₂ : ‖a * z ^ 2‖ < 1 := by
-    rwa [norm_mul, Complex.norm_of_nonneg ha₀, norm_pow, hz, one_pow, mul_one]
-  rw [← (((Complex.hasSum_re (Complex.hasSum_taylorSeries_neg_log hac₀)).mul_left 3).add
-    ((Complex.hasSum_re (Complex.hasSum_taylorSeries_neg_log hac₁)).mul_left 4) |>.add
-    (Complex.hasSum_re (Complex.hasSum_taylorSeries_neg_log hac₂))).tsum_eq]
-  refine tsum_nonneg fun n ↦ ?_
-  simp only [← Complex.ofReal_pow, Complex.div_natCast_re, Complex.ofReal_re, mul_pow,
-    Complex.mul_re, Complex.ofReal_im, zero_mul, sub_zero]
-  rcases n.eq_zero_or_pos with rfl | hn
-  · simp
-  · simp only [← mul_div_assoc, ← add_div]
-    refine div_nonneg ?_ n.cast_nonneg
-    rw [← pow_mul, pow_mul', sq, Complex.mul_re, ← sq, ← sq, ← Complex.sq_norm_sub_sq_re,
-      norm_pow, hz]
-    convert (show 0 ≤ 2 * a ^ n * ((z ^ n).re + 1) ^ 2 by positivity) using 1
+private lemma re_neg_log_trigPoly_nonneg {r : ℝ} (hr₀ : 0 ≤ r) (hr₁ : r < 1) (θ : ℝ)
+    {n : ℕ} {a : ℕ → ℝ}
+    (hP : ∀ φ : ℝ, 0 ≤ ∑ k ∈ Finset.range (n + 1), a k * Real.cos (k * φ)) :
+    0 ≤ ∑ k ∈ Finset.range (n + 1),
+      a k * (-Complex.log (1 - (r : ℂ) * Complex.exp (-((k : ℂ) * (θ : ℂ) * I)))).re := by
+  let w : ℕ → ℂ := fun k ↦ (r : ℂ) * Complex.exp (-((k : ℂ) * (θ : ℂ) * I))
+  have hterm : ∀ k : ℕ,
+      HasSum (fun m : ℕ ↦ (r ^ m / (m : ℝ)) * (a k * Real.cos (k * (m * θ))))
+        (a k * (-Complex.log (1 - w k)).re) := by
+    intro k
+    have hw_norm : ‖w k‖ < 1 := by
+      have hexp : -((k : ℂ) * (θ : ℂ) * I) = (((-(k : ℝ) * θ : ℝ) : ℂ) * I) := by
+        push_cast; ring
+      rw [show w k = (r : ℂ) * Complex.exp (-((k : ℂ) * (θ : ℂ) * I)) from rfl,
+        norm_mul, Complex.norm_of_nonneg hr₀, hexp, Complex.norm_exp_ofReal_mul_I, mul_one]
+      exact hr₁
+    refine ((Complex.hasSum_re
+      (Complex.hasSum_taylorSeries_neg_log hw_norm)).mul_left (a k)).congr_fun fun m ↦ ?_
+    have hexp_pow :
+        Complex.exp (-((k : ℂ) * (θ : ℂ) * I)) ^ m =
+          Complex.exp (((-((k : ℝ) * (m * θ)) : ℝ) : ℂ) * I) := by
+      rw [← Complex.exp_natCast_mul]
+      congr 1
+      push_cast
+      ring
+    simp only [w, mul_pow, hexp_pow, ← Complex.ofReal_pow, Complex.div_natCast_re, Complex.mul_re,
+      Complex.ofReal_re, Complex.ofReal_im, zero_mul, sub_zero, Complex.exp_ofReal_mul_I_re,
+      Real.cos_neg]
     ring
+  rw [← (hasSum_sum fun k _ ↦ hterm k).tsum_eq]
+  refine tsum_nonneg fun m ↦ ?_
+  rw [← Finset.mul_sum]
+  exact mul_nonneg (by positivity) (hP (m * θ))
 
 /-- **`3-4-1` Magnitude Inequality for `dedekindZeta K`**: for `1 < σ` and `t : ℝ`,
 `1 ≤ ‖ζ_K(σ)‖ ^ 3 * ‖ζ_K(σ + t * I)‖ ^ 4 * ‖ζ_K(σ + 2 * t * I)‖` (number-field counterpart of
-`[Landau1903]`, Part I, § 1, pp. 648–649). -/
+`[Landau1903]`, Part I, § 1, pp. 648–649; the Euler-product logarithmic series reduction adapts
+`DirichletCharacter.norm_LSeries_product_ge_one` from `Mathlib.NumberTheory.LSeries.Nonvanishing`).
+-/
 theorem norm_dedekindZeta_three_four_one (K : Type*) [Field K] [NumberField K]
     {σ : ℝ} (hσ : 1 < σ) (t : ℝ) :
     1 ≤ ‖dedekindZeta K (σ : ℂ)‖ ^ 3 * ‖dedekindZeta K ((σ : ℂ) + (t : ℂ) * I)‖ ^ 4 *
@@ -1026,40 +1021,48 @@ theorem norm_dedekindZeta_three_four_one (K : Type*) [Field K] [NumberField K]
   simp only [Nat.cast_ofNat]
   rw [← hs0.tsum_add hs1, ← (hs0.add hs1).tsum_add hs2]
   refine tsum_nonneg fun P ↦ ?_
-  have hpos : (0 : ℝ) < Ideal.absNorm P.asIdeal := by exact_mod_cast (one_lt_ideal_absNorm P).bot_lt
-  have hne : (Ideal.absNorm P.asIdeal : ℂ) ≠ 0 :=
-    Nat.cast_ne_zero.mpr (one_lt_ideal_absNorm P).bot_lt.ne'
+  have hgt1 : 1 < Ideal.absNorm P.asIdeal := NumberField.HeightOneSpectrum.one_lt_absNorm P
+  have hpos : (0 : ℝ) < Ideal.absNorm P.asIdeal := by exact_mod_cast hgt1.bot_lt
   have ha1 : (Ideal.absNorm P.asIdeal : ℝ) ^ (-σ) < 1 :=
-    Real.rpow_lt_one_of_one_lt_of_neg (Nat.one_lt_cast.mpr (one_lt_ideal_absNorm P)) (by linarith)
-  have hz : ‖(Ideal.absNorm P.asIdeal : ℂ) ^ (-((t : ℂ) * I))‖ = 1 := by
-    rw [← Complex.ofReal_natCast, Complex.norm_cpow_eq_rpow_re_of_pos hpos]; simp
+    Real.rpow_lt_one_of_one_lt_of_neg (Nat.one_lt_cast.mpr hgt1) (by linarith)
+  have hcomb := re_neg_log_trigPoly_nonneg (Real.rpow_nonneg hpos.le _) ha1
+    (t * Real.log (Ideal.absNorm P.asIdeal)) threeFourOneCoeff_cos_nonneg
+  simp only [Finset.sum_range_succ, Finset.range_zero, Finset.sum_empty, zero_add,
+    threeFourOneCoeff, Nat.cast_zero, zero_mul, neg_zero, Complex.exp_zero, mul_one,
+    Nat.cast_one, one_mul, Nat.cast_ofNat] at hcomb
   have hP0 : (Ideal.absNorm P.asIdeal : ℂ) ^ (-(σ : ℂ)) =
-      (((Ideal.absNorm P.asIdeal : ℝ) ^ (-σ) : ℝ) : ℂ) := by
-    rw [← Complex.ofReal_natCast, ← Complex.ofReal_neg, ← Complex.ofReal_cpow hpos.le]
+      ((Ideal.absNorm P.asIdeal : ℝ) ^ (-σ) : ℝ) := by
+    simpa [add_zero] using idealAbsNorm_cpow_eq P.ne_bot σ 0
   have hP1 : (Ideal.absNorm P.asIdeal : ℂ) ^ (-((σ : ℂ) + (t : ℂ) * I)) =
       ((Ideal.absNorm P.asIdeal : ℝ) ^ (-σ) : ℝ) *
-        (Ideal.absNorm P.asIdeal : ℂ) ^ (-((t : ℂ) * I)) := by
-    rw [neg_add, Complex.cpow_add _ _ hne, hP0]
+        Complex.exp (-(((t * Real.log (Ideal.absNorm P.asIdeal) : ℝ) : ℂ) * I)) :=
+    idealAbsNorm_cpow_eq P.ne_bot σ t
   have hP2 : (Ideal.absNorm P.asIdeal : ℂ) ^ (-((σ : ℂ) + 2 * (t : ℂ) * I)) =
       ((Ideal.absNorm P.asIdeal : ℝ) ^ (-σ) : ℝ) *
-        ((Ideal.absNorm P.asIdeal : ℂ) ^ (-((t : ℂ) * I))) ^ 2 := by
-    rw [neg_add, Complex.cpow_add _ _ hne, hP0,
-      show -(2 * (t : ℂ) * I) = (2 : ℕ) * (-((t : ℂ) * I)) by push_cast; ring, Complex.cpow_nat_mul]
-  rw [hP0, hP1, hP2]
-  exact re_neg_log_comb_nonneg (Real.rpow_nonneg hpos.le _) ha1 hz
+        Complex.exp (-(2 * ((t * Real.log (Ideal.absNorm P.asIdeal) : ℝ) : ℂ) * I)) := by
+    rw [show (σ : ℂ) + 2 * (t : ℂ) * I = (σ : ℂ) + ((2 * t : ℝ) : ℂ) * I by push_cast; ring,
+      idealAbsNorm_cpow_eq P.ne_bot σ (2 * t)]
+    congr 2
+    push_cast
+    ring
+  simpa only [hP0, hP1, hP2, ← add_assoc] using hcomb
 
 /-- Conditional intermediate step toward `[Landau1903]` (Part II, Introduction, fact 2, p. 666),
 not the unconditional non-vanishing theorem for `NumberField.dedekindZeta` (analytic continuation
-across `Re(s) = 1` remains open). For any function `Z : ℂ → ℂ` that agrees with
-`NumberField.dedekindZeta K` on `1 < s.re`, is complex differentiable at `s` (with `s.re = 1`,
-`s ≠ 1`), and is continuous at `2 * s - 1` (`= 1 + 2 * s.im * I`), we have `Z s ≠ 0` (after
-`[Landau1903]`, Part I, § 1, footnote `*`, p. 649). -/
--- `_hs1 : s ≠ 1` excludes the pole `s = 1` where `DifferentiableAt ℂ Z 1` fails against `hZ_eq`.
+across `Re(s) = 1` remains open; tracked in `#19306`). For any function `Z : ℂ → ℂ` that agrees
+with `NumberField.dedekindZeta K` on `1 < z.re`, is complex differentiable at `s` (with
+`s.re = 1`), and is continuous at `2 * s - 1` (`= 1 + 2 * s.im * I`), we have `Z s ≠ 0` (the
+`IsBigO` boundary contradiction adapts
+`DirichletCharacter.LFunction_ne_zero_of_not_quadratic_or_ne_one` from
+`Mathlib.NumberTheory.LSeries.Nonvanishing`, after `[Landau1903]`, Part I, § 1, footnote `*`,
+p. 649). Note that no `s ≠ 1` assumption is required: continuity of `Z` at `s = 1` forces
+`x * Z (1 + x) → 0` as `x → 0⁺`, contradicting the nonzero simple-pole residue from
+`NumberField.tendsto_sub_one_mul_dedekindZeta_nhdsGT`. -/
 theorem dedekindZeta_extension_ne_zero_of_re_eq_one
     (K : Type*) [Field K] [NumberField K]
     {Z : ℂ → ℂ}
-    (hZ_eq : ∀ s : ℂ, 1 < s.re → Z s = dedekindZeta K s)
-    {s : ℂ} (hs : s.re = 1) (_hs1 : s ≠ 1)
+    (hZ_eq : ∀ z : ℂ, 1 < z.re → Z z = dedekindZeta K z)
+    {s : ℂ} (hs : s.re = 1)
     (hZ_diff : DifferentiableAt ℂ Z s)
     (hZ_cont : ContinuousAt Z (2 * s - 1)) :
     Z s ≠ 0 := by
@@ -1136,32 +1139,21 @@ private lemma dedekindZeta_rat_eq_riemannZeta {s : ℂ} (hs : 1 < s.re) :
     dedekindZeta ℚ s = riemannZeta s := by
   rw [← LSeries_one_eq_riemannZeta hs]
   refine LSeries_congr (fun {n} _ ↦ ?_) s
-  have hcomp₁ :
-      (Rat.ringOfIntegersEquiv.symm : ℤ →+* 𝓞 ℚ).comp (Rat.ringOfIntegersEquiv : 𝓞 ℚ →+* ℤ) =
-        RingHom.id _ := by
-    ext x
-    simp
-  have hcomp₂ :
-      (Rat.ringOfIntegersEquiv : 𝓞 ℚ →+* ℤ).comp (Rat.ringOfIntegersEquiv.symm : ℤ →+* 𝓞 ℚ) =
-        RingHom.id _ := by
-    ext x
-    simp
   have hcard : Nat.card {I : Ideal (𝓞 ℚ) // Ideal.absNorm I = n} = 1 := by
     let e : {I : Ideal (𝓞 ℚ) // Ideal.absNorm I = n} ≃ {J : Ideal ℤ // Ideal.absNorm J = n} :=
       { toFun := fun I ↦ ⟨I.val.map (Rat.ringOfIntegersEquiv : 𝓞 ℚ →+* ℤ),
           (absNorm_map_ringOfIntegersEquiv I.val).trans I.property⟩
         invFun := fun J ↦ ⟨J.val.map (Rat.ringOfIntegersEquiv.symm : ℤ →+* 𝓞 ℚ), by
-          have h : (J.val.map (Rat.ringOfIntegersEquiv.symm : ℤ →+* 𝓞 ℚ)).map
+          have hinv : (J.val.map (Rat.ringOfIntegersEquiv.symm : ℤ →+* 𝓞 ℚ)).map
               (Rat.ringOfIntegersEquiv : 𝓞 ℚ →+* ℤ) = J.val := by
-            rw [Ideal.map_map, hcomp₂, Ideal.map_id]
-          rw [← absNorm_map_ringOfIntegersEquiv, h]
+            simpa [RingEquiv.symm_symm] using
+              (Ideal.map_of_equiv (I := J.val) Rat.ringOfIntegersEquiv.symm)
+          rw [← absNorm_map_ringOfIntegersEquiv, hinv]
           exact J.property⟩
-        left_inv := fun I ↦ Subtype.ext (by
-          dsimp only
-          rw [Ideal.map_map, hcomp₁, Ideal.map_id])
-        right_inv := fun J ↦ Subtype.ext (by
-          dsimp only
-          rw [Ideal.map_map, hcomp₂, Ideal.map_id]) }
+        left_inv := fun I ↦ Subtype.ext (Ideal.map_of_equiv Rat.ringOfIntegersEquiv)
+        right_inv := fun J ↦ Subtype.ext <| by
+          simpa [RingEquiv.symm_symm] using
+            (Ideal.map_of_equiv (I := J.val) Rat.ringOfIntegersEquiv.symm) }
     rw [Nat.card_congr e]
     have : Unique {J : Ideal ℤ // Ideal.absNorm J = n} :=
       { default := ⟨Ideal.span {(n : ℤ)}, by simp⟩
@@ -1170,8 +1162,7 @@ private lemma dedekindZeta_rat_eq_riemannZeta {s : ℂ} (hs : 1 < s.re) :
     exact Nat.card_unique
   simp [hcard]
 
--- Non-vacuity check on prime-power vs composite ideals of `𝓞 ℚ`, `[ℚ : ℚ]` bounds, `3-4-1`,
--- and conditional `Re(s) = 1` non-vanishing instantiated at `Z = riemannZeta`.
+-- Non-vacuity check on prime-power vs composite ideals of `𝓞 ℚ`.
 private example :
     let P2 : Ideal (𝓞 ℚ) := Ideal.span {(2 : 𝓞 ℚ)}
     let P6 : Ideal (𝓞 ℚ) := Ideal.span {(6 : 𝓞 ℚ)}
@@ -1218,29 +1209,13 @@ private example :
       (Nat.prime_three.dvd_of_dvd_pow (by rw [hQ6]; norm_num))
     omega
 
-private example :
-    riemannZeta (1 + Complex.I) ≠ 0 ∧
-      ‖dedekindZeta ℚ (2 + Complex.I)‖ ≤ (riemannZeta 2).re ^ Module.finrank ℚ ℚ ∧
-      ‖deriv (dedekindZeta ℚ) (2 + Complex.I) / dedekindZeta ℚ (2 + Complex.I)‖ ≤
-        -(deriv riemannZeta 2 / riemannZeta 2).re * Module.finrank ℚ ℚ ∧
-      0 ≤ 3 * (-deriv (dedekindZeta ℚ) 2 / dedekindZeta ℚ 2).re +
-        4 * (-deriv (dedekindZeta ℚ) (2 + Complex.I) / dedekindZeta ℚ (2 + Complex.I)).re +
-        (-deriv (dedekindZeta ℚ) (2 + 2 * Complex.I) /
-          dedekindZeta ℚ (2 + 2 * Complex.I)).re ∧
-      1 ≤ ‖dedekindZeta ℚ 2‖ ^ 3 * ‖dedekindZeta ℚ (2 + Complex.I)‖ ^ 4 *
-        ‖dedekindZeta ℚ (2 + 2 * Complex.I)‖ := by
-  have hs : (1 : ℝ) < (2 + Complex.I).re := by norm_num
-  have h2 : (1 : ℝ) < 2 := by norm_num
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · exact dedekindZeta_extension_ne_zero_of_re_eq_one ℚ (Z := riemannZeta)
-      (fun _ hs' ↦ (dedekindZeta_rat_eq_riemannZeta hs').symm)
-      (by simp) (by simp)
-      (differentiableAt_riemannZeta (by simp))
-      ((differentiableAt_riemannZeta (by norm_num [Complex.ext_iff])).continuousAt)
-  · simpa using norm_dedekindZeta_le_riemannZeta_pow ℚ hs
-  · simpa using norm_logDeriv_dedekindZeta_le_neg_logDeriv_riemannZeta_mul ℚ hs
-  · simpa using re_neg_logDeriv_dedekindZeta_three_four_one_nonneg ℚ h2 1
-  · simpa using norm_dedekindZeta_three_four_one ℚ h2 1
+-- Non-vacuity check for `dedekindZeta_extension_ne_zero_of_re_eq_one` at `Z = riemannZeta`.
+private example : riemannZeta (1 + Complex.I) ≠ 0 :=
+  dedekindZeta_extension_ne_zero_of_re_eq_one ℚ (Z := riemannZeta)
+    (fun _ hz ↦ (dedekindZeta_rat_eq_riemannZeta hz).symm)
+    (by simp)
+    (differentiableAt_riemannZeta (by simp))
+    ((differentiableAt_riemannZeta (by norm_num [Complex.ext_iff])).continuousAt)
 
 end Examples
 

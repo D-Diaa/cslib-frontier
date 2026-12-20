@@ -26,7 +26,9 @@ register_result "dedekind-zeta-logderiv-and-nonvanishing" where
         "Math. Ann. 56 (1903), pp. 648–649 (PDF pp. 5–6), pp. 667–668 (PDF pp. 24–25)" },
     { paper := Kadiri2012,
       theorem :=
-        "Section 2, eqs. (2.3)–(2.4), and Section 2.1.1, eqs. (2.5)–(2.6) (with κ = 0)",
+        "Section 2, eq. (2.4) (real-part identity), and Section 2.1.1, eqs. (2.5)–(2.6) \
+        (with κ = 0, arbitrary σ > 1, arbitrary real t, and general nonnegative cosine \
+        polynomials)",
       locator :=
         "Int. J. Number Theory 8 (2012), 125–147 / arXiv:1106.1868v1, pp. 4–5" }
   ]
@@ -56,19 +58,26 @@ register_result "dedekind-zeta-logderiv-and-nonvanishing" where
     outside-authoring-fleet source review."
   scope := "For any number field K and s : ℂ with 1 < s.re, \
     logDeriv_dedekindZeta_eq_neg_tsum_vonMangoldtIdeal and \
-    logDeriv_dedekindZeta_eq_neg_tsum_primePow prove that \
-    deriv (dedekindZeta K) s / dedekindZeta K s equals \
+    logDeriv_dedekindZeta_eq_neg_tsum_primePow prove the complex logarithmic-derivative Dirichlet \
+    series identities deriv (dedekindZeta K) s / dedekindZeta K s = \
     -∑' I, vonMangoldtIdeal K I * (Ideal.absNorm I) ^ (-s) and \
     -∑' P k, Real.log (Ideal.absNorm P.asIdeal) * (Ideal.absNorm P.asIdeal) ^ (-(k + 1) * s) \
     (Landau1903 Part II § 2, p. 668, written over integral ideals rather than rational integers \
-    L_K(n), and Kadiri2012 § 2 eq. (2.4) at κ = 0). norm_logDeriv_dedekindZeta_le_re proves \
-    ‖ζ_K'(s)/ζ_K(s)‖ ≤ -(ζ_K'(s.re)/ζ_K(s.re)).re (Landau1903 Part II § 1 eq. (53), p. 667). \
+    L_K(n)). norm_logDeriv_dedekindZeta_le_re proves ‖ζ_K'(s)/ζ_K(s)‖ ≤ -(ζ_K'(s.re)/ζ_K(s.re)).re \
+    (Landau1903 Part II § 1 eq. (53), p. 667). \
     re_neg_logDeriv_dedekindZeta_trigPoly_nonneg and \
-    re_neg_logDeriv_dedekindZeta_three_four_one_nonneg formalize Kadiri2012 § 2.1.1 eqs. \
-    (2.5)–(2.6) (p. 5) specialized to κ = 0 (without the Stechkin/real-zero shift \
-    κ ζ_K'/ζ_K(s_1) or explicit zero-free region constants). norm_dedekindZeta_three_four_one \
-    gives the magnitude inequality 1 ≤ ‖ζ_K(σ)‖^3 * ‖ζ_K(σ + t*I)‖^4 * ‖ζ_K(σ + 2*t*I)‖ via \
-    the Euler-product logarithm (number-field counterpart of Landau1903 Part I § 1 pp. 648–649). \
+    re_neg_logDeriv_dedekindZeta_three_four_one_nonneg formalize the real-part identity \
+    Kadiri2012 § 2 eq. (2.4) (p. 4, the real-part consequence of Landau's complex series for \
+    -Re(ζ_K'/ζ_K(s) - κ ζ_K'/ζ_K(s_1))) and trigonometric positivity § 2.1.1 eqs. (2.5)–(2.6) \
+    (p. 5), with material differences from Kadiri2012: Kadiri fixes κ = 1/√5 (Stechkin shift), \
+    assumes the standing range 1 < σ < 1.15, applies eqs. (2.5)–(2.6) at t = γ_0 (the ordinate of \
+    a zero), and assumes all cosine coefficients a_k > 0, whereas Lean proves \
+    re_neg_logDeriv_dedekindZeta_trigPoly_nonneg for κ = 0, all σ > 1, arbitrary real t : ℝ, and \
+    arbitrary real coefficients a_k of either sign whose trigonometric polynomial \
+    ∑ k, a_k cos(k θ) is nonnegative (for example, admitting 1 - cos θ). \
+    norm_dedekindZeta_three_four_one gives the magnitude inequality \
+    1 ≤ ‖ζ_K(σ)‖^3 * ‖ζ_K(σ + t*I)‖^4 * ‖ζ_K(σ + 2*t*I)‖ via the Euler-product logarithm \
+    (number-field counterpart of Landau1903 Part I § 1 pp. 648–649). \
     The conditional boundary non-vanishing lemma dedekindZeta_extension_ne_zero_of_re_eq_one in \
     LogDerivAndNonvanishing.lean is excluded from registration because unconditional Re(s) = 1 \
     non-vanishing (Landau1903 Part II Introduction fact 2) awaits analytic continuation of \
