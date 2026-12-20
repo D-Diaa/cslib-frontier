@@ -180,13 +180,12 @@ private lemma norm_landauG_le_sphere (hχ : χ ≠ 1) {z : ℂ} (hz : z ∈ sphe
     have hX1 : 1 ≤ Real.sqrt N * (|z.im| + 2) := by nlinarith [abs_nonneg z.im]
     have hpow : (Real.sqrt N * (|z.im| + 2)) ^ max (1 - z.re) 0 ≤ 4 * Real.sqrt N :=
       (Real.rpow_le_rpow_of_exponent_le hX1 (max_le (by linarith) zero_le_one)).trans
-        (by rw [Real.rpow_one]; nlinarith)
+        ((Real.rpow_one _).trans_le (by nlinarith))
     have hlog : Real.log (N * (|z.im| + 2)) ≤ 4 * Real.sqrt N := by
       have h := Real.log_le_sub_one_of_pos (by positivity : 0 < 2 * Real.sqrt N)
       have hle : (N : ℝ) * (|z.im| + 2) ≤ (2 * Real.sqrt N) ^ 2 := by nlinarith
       have := Real.log_le_log (by positivity) hle
-      rw [Real.log_pow] at this
-      push_cast at this
+      rw [Real.log_pow, Nat.cast_ofNat] at this
       linarith
     have hlog0 : 0 ≤ Real.log (N * (|z.im| + 2)) :=
       Real.log_nonneg (by nlinarith [abs_nonneg z.im])
@@ -199,14 +198,18 @@ private lemma norm_landauG_le_sphere (hχ : χ ≠ 1) {z : ℂ} (hz : z ∈ sphe
     simp only [one_re, one_im, abs_zero, zero_add, sub_self, max_self, Real.rpow_zero,
       mul_one] at h
     linarith [Real.log_le_sub_one_of_pos (by positivity : (0 : ℝ) < N * 2)]
-  have hz_ne : z ≠ 1 := fun h ↦ by simp [h] at hz1; norm_num at hz1
+  have hz_ne : z ≠ 1 := by
+    rintro rfl
+    norm_num at hz1
   have h1 : LFunctionTrivChar₁ 1 1 = 1 := by simp [LFunctionTrivChar₁]
   rw [landauG, dslope_of_ne _ hz_ne, slope_def_field, norm_div]
   simp only [h1, one_mul]
   calc ‖LFunctionTrivChar₁ 1 z * LFunction χ z - LFunction χ 1‖ / ‖z - 1‖
       ≤ (21 * (288 * N) + 36 * N) / (1 / 2) := by
         gcongr
-        exact (norm_sub_le _ _).trans (by rw [norm_mul]; gcongr)
+        refine (norm_sub_le _ _).trans ?_
+        rw [norm_mul]
+        gcongr
     _ = 12168 * N := by ring
 
 private lemma norm_sub_taylor_le {G : ℂ → ℂ} (hG : Differentiable ℂ G) {M : ℝ} (hM0 : 0 ≤ M)
@@ -216,7 +219,7 @@ private lemma norm_sub_taylor_le {G : ℂ → ℂ} (hG : Differentiable ℂ G) {
       6 * M * (5 / 6 : ℝ) ^ K := by
   set f : ℕ → ℂ := fun k ↦ (k ! : ℂ)⁻¹ * iteratedDeriv k G 2 * ((σ : ℂ) - 2) ^ k
   have hσ : ‖(σ : ℂ) - 2‖ ≤ 5 / 4 := by
-    rw [show (σ : ℂ) - 2 = ((σ - 2 : ℝ) : ℂ) by push_cast; ring, norm_real,
+    rw [show (σ : ℂ) - 2 = ((σ - 2 : ℝ) : ℂ) by rw [ofReal_sub, ofReal_ofNat], norm_real,
       Real.norm_of_nonpos (by linarith)]
     linarith
   have hf : ∀ k, ‖f k‖ ≤ M * (5 / 6 : ℝ) ^ k := fun k ↦ by
@@ -288,7 +291,7 @@ private lemma re_sum_taylor_landauG_ge (hχ2 : χ ^ 2 = 1) {σ : ℝ} (hσ : σ 
       (ArithmeticFunction.iteratedDeriv_LSeries_alternating _ (zetaMul_nonneg hχ2) hab k)
   have hterm : ∀ k, (k ! : ℂ)⁻¹ * iteratedDeriv k (landauG χ) 2 * ((σ : ℂ) - 2) ^ k =
       P k - LFunction χ 1 * (((2 - σ) ^ k : ℝ) : ℂ) := fun k ↦ by
-    have hs : ((-1 : ℂ) ^ k) * (-1) ^ k = 1 := by rw [← mul_pow]; norm_num
+    have hs : ((-1 : ℂ) ^ k) * (-1) ^ k = 1 := by rw [← mul_pow, neg_one_mul, neg_neg, one_pow]
     have hk : (k ! : ℂ)⁻¹ * k ! = 1 := inv_mul_cancel₀ (by exact_mod_cast k.factorial_ne_zero)
     rw [hderiv, show (σ : ℂ) - 2 = (-1) * (2 - σ) by ring, mul_pow]
     simp only [P]
@@ -307,7 +310,7 @@ private lemma re_sum_taylor_landauG_ge (hχ2 : χ ^ 2 = 1) {σ : ℝ} (hσ : σ 
 private lemma re_landauG_le (hχ : χ ≠ 1) (hχ2 : χ ^ 2 = 1) {σ : ℝ} (hσ0 : 0 < σ) (hσ1 : σ < 1)
     (hL : 0 < (LFunction χ σ).re) : (landauG χ σ).re ≤ (LFunction χ 1).re / (1 - σ) := by
   have hσ_ne : (σ : ℂ) ≠ 1 := fun h ↦ hσ1.ne (by exact_mod_cast h)
-  rw [landauG_eq hσ_ne, show (σ : ℂ) - 1 = ((σ - 1 : ℝ) : ℂ) by push_cast; ring, sub_re,
+  rw [landauG_eq hσ_ne, show (σ : ℂ) - 1 = ((σ - 1 : ℝ) : ℂ) by rw [ofReal_sub, ofReal_one], sub_re,
     div_ofReal_re, mul_re, LFunction_ofReal_im_eq_zero hχ hχ2 σ, mul_zero, sub_zero]
   have hζ := riemannZeta_re_neg_of_mem_Ioo_zero_one hσ0 hσ1
   have h1 : (LFunction χ 1).re / (σ - 1) = -((LFunction χ 1).re / (1 - σ)) := by
@@ -364,7 +367,7 @@ theorem LFunction_apply_one_re_ge_of_no_real_zero (hχ : χ ≠ 1) (hχ2 : χ ^ 
       rw [← Real.exp_log (by positivity : (0 : ℝ) < 146016 * N), ← Real.rpow_natCast,
         Real.rpow_def_of_pos (by norm_num), Real.log_mul (by norm_num) (by positivity)]
       exact Real.exp_le_exp.mpr (by nlinarith)
-    rw [show (5 / 6 : ℝ) ^ K = ((6 / 5 : ℝ) ^ K)⁻¹ by rw [← inv_pow]; norm_num, ← div_eq_mul_inv,
+    rw [show (5 / 6 : ℝ) ^ K = ((6 / 5 : ℝ) ^ K)⁻¹ by rw [← inv_pow, inv_div], ← div_eq_mul_inv,
       div_le_iff₀ (by positivity)]
     linarith
   set δ : ℝ := min (β / 2) (1 / (K : ℝ))
@@ -378,7 +381,8 @@ theorem LFunction_apply_one_re_ge_of_no_real_zero (hχ : χ ≠ 1) (hχ2 : χ ^ 
   have hcore := landau_core hχ hχ2 (σ := 1 - δ) (by linarith) (by linarith) hL hK1
   have hpow : (2 - (1 - δ)) ^ K ≤ 3 :=
     calc (2 - (1 - δ)) ^ K = (1 + δ) ^ K := by ring_nf
-      _ ≤ Real.exp δ ^ K := by gcongr; linarith [Real.add_one_le_exp δ]
+      _ ≤ Real.exp δ ^ K :=
+          pow_le_pow_left₀ (by positivity) (by linarith [Real.add_one_le_exp δ]) K
       _ = Real.exp (K * δ) := by rw [← Real.exp_natCast_mul]
       _ ≤ 3 := (Real.exp_le_exp.mpr hδK).trans (Real.exp_one_lt_d9.trans (by norm_num)).le
   have hL1 := (LFunction_apply_one_re_pos hχ hχ2).le
@@ -388,7 +392,7 @@ theorem LFunction_apply_one_re_ge_of_no_real_zero (hχ : χ ≠ 1) (hχ2 : χ ^ 
   rw [le_div_iff₀ (by norm_num)]
   refine le_min (by linarith [min_le_left β (1 / Real.log N)]) ?_
   calc 1 / 510 * min β (1 / Real.log N) * 6 ≤ 1 / (85 * Real.log N) := by
-        rw [show 1 / (85 * Real.log N) = 1 / 510 * (1 / Real.log N) * 6 by field_simp; ring]
+        rw [show 1 / (85 * Real.log N) = 1 / 510 * (1 / Real.log N) * 6 by ring]
         linarith [min_le_right β (1 / Real.log N)]
     _ ≤ 1 / K := one_div_le_one_div_of_le (by positivity) hK85
 
