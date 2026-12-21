@@ -52,7 +52,7 @@ register_result "hnf-relations-lattice" where
   ]
   corollaries := [
     Cslib.LinearAlgebra.HermiteNormalForm.existsUnique_hermiteBasis_of_hasFullColRank,
-    Cslib.LinearAlgebra.HermiteNormalForm.natCard_quotient_rowSpan_eq_hermiteBasis_det,
+    Cslib.LinearAlgebra.HermiteNormalForm.natCard_quotient_rowSpan_eq_det,
     Cslib.LinearAlgebra.HermiteNormalForm.intRelationsLattice_quotient_card_dvd,
     Cslib.LinearAlgebra.HermiteNormalForm.intRelationsLattice_finrank,
     Cslib.LinearAlgebra.HermiteNormalForm.intRelationsLattice_basis_det_dvd,

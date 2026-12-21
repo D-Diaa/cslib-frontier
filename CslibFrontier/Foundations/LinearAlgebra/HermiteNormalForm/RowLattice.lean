@@ -40,8 +40,7 @@ Row-lattice foundation `ℒ(M) = rowSpan M` supporting
   integer matrix `M`.
 * `Cslib.LinearAlgebra.HermiteNormalForm.hasFullColRank_iff_finite_quotient`:
   `HasFullColRank M ↔ Finite ((Fin m → ℤ) ⧸ rowSpan M)`.
-* `Cslib.LinearAlgebra.HermiteNormalForm.natCard_quotient_rowSpan_eq_det`,
-  `Cslib.LinearAlgebra.HermiteNormalForm.natCard_quotient_rowSpan_eq_hermiteBasis_det`:
+* `Cslib.LinearAlgebra.HermiteNormalForm.natCard_quotient_rowSpan_eq_det`:
   exact finite index `|(ℤ^m) / ℒ(T)| = |det T|`.
 -/
 
@@ -79,6 +78,14 @@ theorem rowSpan_mul_le {R : Type*} [CommRing R] {k ℓ m : Type*} [Fintype ℓ]
   rw [rowSpan, Submodule.span_le]
   rintro _ ⟨i, rfl⟩
   exact mem_rowSpan_iff.mpr ⟨Q i, rfl⟩
+
+/-- Every matrix whose rows lie in `rowSpan B` factors on the left as `Q * B`. -/
+theorem exists_mul_of_rowSpan_le {R : Type*} [CommRing R] {k ℓ m : Type*} [Fintype ℓ]
+    {A : Matrix k m R} {B : Matrix ℓ m R} (hle : rowSpan A ≤ rowSpan B) :
+    ∃ Q : Matrix k ℓ R, A = Q * B := by
+  choose Q hQ using fun i : k => mem_rowSpan_iff.mp (hle (Submodule.subset_span ⟨i, rfl⟩))
+  exact ⟨Matrix.of Q, Matrix.ext fun i j => by
+    simpa [Matrix.mul_apply, Matrix.vecMul, dotProduct] using (congrFun (hQ i) j).symm⟩
 
 theorem rowSpan_unit_mul {R : Type*} [CommRing R] {ℓ m : Type*} [Fintype ℓ] [DecidableEq ℓ]
     (U : (Matrix ℓ ℓ R)ˣ) (M : Matrix ℓ m R) :
@@ -334,51 +341,57 @@ theorem isIntHermiteRowForm_square_iff {m : ℕ} (T : Matrix (Fin m) (Fin m) ℤ
     rw [hdet]
     exact Finset.prod_ne_zero_iff.mpr fun i _ => by have := hpos i; omega
 
-theorem hermite_det_eq_prod_of_ne_zero {m : ℕ} {T : Matrix (Fin m) (Fin m) ℤ}
-    (hT : IsIntHermiteRowForm T) (hdet : T.det ≠ 0) :
+/-- Every square matrix in integer Hermite row form is upper triangular, so its determinant
+equals the product of its diagonal entries. -/
+theorem hermite_det_eq_prod {m : ℕ} {T : Matrix (Fin m) (Fin m) ℤ}
+    (hT : IsIntHermiteRowForm T) :
     T.det = ∏ i : Fin m, T i i := by
-  obtain ⟨hlow, _, _⟩ := (isIntHermiteRowForm_square_iff T).mp ⟨hT, hdet⟩
-  exact Matrix.det_of_isUpperTriangular fun _ _ hij => hlow _ _ hij
+  obtain ⟨r, hr, piv, hpiv⟩ := hT
+  have hle : ∀ k : ℕ, (hk : k < r) → k ≤ (piv ⟨k, hk⟩).val := by
+    intro k
+    induction k with
+    | zero => intro _; exact Nat.zero_le _
+    | succ k ih =>
+      intro hk
+      have hlt := hpiv.strictMono (Fin.mk_lt_mk.mpr (Nat.lt_succ_self k) :
+        (⟨k, Nat.lt_of_succ_lt hk⟩ : Fin r) < ⟨k + 1, hk⟩)
+      exact Nat.succ_le_of_lt (lt_of_le_of_lt (ih (Nat.lt_of_succ_lt hk)) hlt)
+  refine Matrix.det_of_isUpperTriangular fun i j hij => ?_
+  by_cases hi : i.val < r
+  · exact hpiv.left_zero ⟨i.val, hi⟩ j (lt_of_lt_of_le hij (hle i.val hi))
+  · exact hpiv.bottom_zero i (not_lt.mp hi) j
 
 private theorem exists_int_ker_of_rank_lt {ℓ m r : ℕ} (hr : r ≤ ℓ) (hlt : r < m)
     {H : Matrix (Fin ℓ) (Fin m) ℤ} (hzero : ∀ i : Fin ℓ, r ≤ i.val → ∀ j : Fin m, H i j = 0) :
     ∃ x : Fin m → ℤ, x ≠ 0 ∧ H *ᵥ x = 0 := by
   let Hq : Matrix (Fin r) (Fin m) ℚ := fun i j => (H (Fin.castLE hr i) j : ℚ)
-  have hker : LinearMap.ker Hq.mulVecLin ≠ ⊥ := by
-    intro hbot
+  have hker : LinearMap.ker Hq.mulVecLin ≠ ⊥ := fun hbot => by
     have h1 := LinearMap.finrank_range_of_inj (LinearMap.ker_eq_bot.mp hbot)
     have h2 : Module.finrank ℚ (LinearMap.range Hq.mulVecLin) ≤ Module.finrank ℚ (Fin r → ℚ) :=
       Submodule.finrank_le _
     simp only [Module.finrank_fin_fun] at h1 h2
     omega
   obtain ⟨v, hv, hv0⟩ := Submodule.exists_mem_ne_zero_of_ne_bot hker
-  let D : ℤ := ∏ j : Fin m, (v j).den
-  have hD_pos : 0 < D := Finset.prod_pos fun j _ => Nat.cast_pos.mpr (v j).pos
-  let x : Fin m → ℤ := fun j => (D * v j).num
-  have hx_cast : ∀ j, (x j : ℚ) = D * v j := fun j => by
-    obtain ⟨c, hc⟩ := Finset.dvd_prod_of_mem (fun j : Fin m => ((v j).den : ℤ))
-      (Finset.mem_univ j)
-    have hvd : v j * ((v j).den : ℚ) = (v j).num := by
-      conv_lhs => arg 1; rw [← Rat.num_div_den (v j)]
-      exact div_mul_cancel₀ _ (Nat.cast_ne_zero.mpr (v j).den_nz)
-    have hmul : (D : ℚ) * v j = ((c * (v j).num : ℤ) : ℚ) := by
-      have hc' : (D : ℚ) = c * (v j).den := by dsimp only [D]; rw [hc]; push_cast; ring
-      rw [hc', mul_assoc, mul_comm ((v j).den : ℚ), hvd, Int.cast_mul]
-    rw [show x j = c * (v j).num by simp only [x, hmul, Rat.num_intCast], hmul]
+  let D : ℤ := ∏ k : Fin m, ((v k).den : ℤ)
+  have hD_pos : 0 < D := Finset.prod_pos fun k _ => Nat.cast_pos.mpr (v k).pos
+  let x : Fin m → ℤ := fun j => (v j).num * ∏ k ∈ Finset.univ.erase j, ((v k).den : ℤ)
+  have hx_cast : ∀ j, (x j : ℚ) = (D : ℚ) * v j := fun j => by
+    have he := Finset.mul_prod_erase Finset.univ (fun k => ((v k).den : ℤ)) (Finset.mem_univ j)
+    have hD : (D : ℚ) = ((v j).den : ℚ) * ∏ k ∈ Finset.univ.erase j, ((v k).den : ℚ) := by
+      dsimp only [D]; rw [← he]; push_cast; rfl
+    rw [hD, mul_comm ((v j).den : ℚ), mul_assoc, mul_comm ((v j).den : ℚ), Rat.mul_den_eq_num]
+    push_cast [x]; ring
   refine ⟨x, fun hx => hv0 (funext fun j => ?_), funext fun i => ?_⟩
   · have h1 : (D : ℚ) * v j = 0 := by rw [← hx_cast j, hx, Pi.zero_apply, Int.cast_zero]
     exact (mul_eq_zero.mp h1).resolve_left (Int.cast_ne_zero.mpr hD_pos.ne')
   · by_cases hi : i.val < r
-    · have h0 : ∑ j, (H i j : ℚ) * v j = 0 :=
-        congrFun (LinearMap.mem_ker.mp hv) ⟨i.val, hi⟩
-      have hq : ((H *ᵥ x : Fin ℓ → ℤ) i : ℚ) = 0 := by
-        simp only [Matrix.mulVec, dotProduct, Int.cast_sum, Int.cast_mul, hx_cast]
-        calc ∑ j, (H i j : ℚ) * ((D : ℚ) * v j)
-            = (D : ℚ) * ∑ j, (H i j : ℚ) * v j := by
-              rw [Finset.mul_sum]
-              exact Finset.sum_congr rfl fun j _ => by ring
-          _ = 0 := by rw [h0, mul_zero]
-      exact Int.cast_injective (α := ℚ) hq
+    · have h0 : ∑ j, (H i j : ℚ) * v j = 0 := congrFun (LinearMap.mem_ker.mp hv) ⟨i.val, hi⟩
+      refine Int.cast_injective (α := ℚ) ?_
+      simp only [Matrix.mulVec, dotProduct, Int.cast_sum, Int.cast_mul, hx_cast]
+      rw [show (∑ j, (H i j : ℚ) * ((D : ℚ) * v j)) = (D : ℚ) * ∑ j, (H i j : ℚ) * v j by
+        rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun j _ => by ring]
+      rw [h0, mul_zero]
+      simp
     · simp [Matrix.mulVec, dotProduct, hzero i (not_lt.mp hi)]
 
 theorem existsUnique_hermiteBasis_of_hasFullColRank {ℓ m : ℕ}
@@ -386,35 +399,31 @@ theorem existsUnique_hermiteBasis_of_hasFullColRank {ℓ m : ℕ}
     m ≤ ℓ ∧ ∃! T : Matrix (Fin m) (Fin m) ℤ,
       IsIntHermiteRowForm T ∧ T.det ≠ 0 ∧ rowSpan T = rowSpan M := by
   obtain ⟨H, ⟨⟨r, hr, piv, hpiv⟩, U, hUM⟩, _⟩ := hermite_normal_form_int_existsUnique M
-  have hHfull : HasFullColRank H := hUM ▸ (hasFullColRank_unit_mul U M).mpr hM
   have hrm : r = m := by
     have hle_rm : r ≤ m := by
       simpa using Fintype.card_le_of_injective piv hpiv.strictMono.injective
     by_contra hne
     obtain ⟨x, hx0, hHx⟩ :=
       exists_int_ker_of_rank_lt hr (lt_of_le_of_ne hle_rm hne) hpiv.bottom_zero
-    exact hx0 ((hasFullColRank_iff_forall H).mp hHfull x hHx)
+    exact hx0 ((hasFullColRank_iff_forall H).mp (hUM ▸ (hasFullColRank_unit_mul U M).mpr hM) x hHx)
   subst r
   have hp : piv = id := hpiv.strictMono.eq_id
   let T : Matrix (Fin m) (Fin m) ℤ := fun i j => H (Fin.castLE hr i) j
-  have hT_form : IsIntHermiteRowForm T ∧ T.det ≠ 0 := by
-    refine (isIntHermiteRowForm_square_iff T).mpr
-      ⟨fun i j hij => ?_, fun i => ?_, fun i j hij => ⟨?_, ?_⟩⟩
-    · have hij' : j < piv i := by rwa [hp]
-      simpa [T, hp] using hpiv.left_zero i j hij'
-    · simpa [T, hp] using hpiv.pivot_pos i
-    · simpa [T, hp] using hpiv.above_nonneg j i hij
-    · simpa [T, hp] using hpiv.above_lt j i hij
+  have hT_form : IsIntHermiteRowForm T ∧ T.det ≠ 0 := (isIntHermiteRowForm_square_iff T).mpr
+    ⟨fun i j hij => by simpa [T, hp] using hpiv.left_zero i j (hp ▸ hij),
+     fun i => by simpa [T, hp] using hpiv.pivot_pos i,
+     fun i j hij => ⟨by simpa [T, hp] using hpiv.above_nonneg j i hij,
+       by simpa [T, hp] using hpiv.above_lt j i hij⟩⟩
   have hT_span : rowSpan T = rowSpan M := by
-    have hTH : rowSpan T = rowSpan H := by
-      refine le_antisymm (Submodule.span_le.mpr ?_) (Submodule.span_le.mpr ?_)
-      · rintro _ ⟨i, rfl⟩
-        exact Submodule.subset_span ⟨Fin.castLE hr i, rfl⟩
-      · rintro _ ⟨i, rfl⟩
+    have hTH : rowSpan T = rowSpan H := le_antisymm
+      (Submodule.span_le.mpr (by
+        rintro _ ⟨i, rfl⟩; exact Submodule.subset_span ⟨Fin.castLE hr i, rfl⟩))
+      (Submodule.span_le.mpr (by
+        rintro _ ⟨i, rfl⟩
         by_cases hi : i.val < m
         · exact Submodule.subset_span ⟨⟨i.val, hi⟩, rfl⟩
         · rw [show H i = 0 from funext fun j => hpiv.bottom_zero i (not_lt.mp hi) j]
-          exact (rowSpan T).zero_mem
+          exact (rowSpan T).zero_mem))
     rw [hTH, ← hUM, rowSpan_unit_mul]
   refine ⟨hr, T, ⟨hT_form.1, hT_form.2, hT_span⟩, ?_⟩
   rintro T' ⟨hT', _, hT'_span⟩
@@ -426,7 +435,7 @@ theorem exists_smul_mem_rowSpan_of_hasFullColRank {ℓ m : ℕ}
   obtain ⟨_, T, ⟨hT, hTdet, hTspan⟩, _⟩ := existsUnique_hermiteBasis_of_hasFullColRank hM
   obtain ⟨_, hTpos, _⟩ := (isIntHermiteRowForm_square_iff T).mp ⟨hT, hTdet⟩
   have hdet_pos : 0 < T.det := by
-    rw [hermite_det_eq_prod_of_ne_zero hT hTdet]
+    rw [hermite_det_eq_prod hT]
     exact Finset.prod_pos fun i _ => by have := hTpos i; omega
   refine ⟨T.det, hdet_pos, fun v => ?_⟩
   rw [← hTspan, mem_rowSpan_iff]
@@ -468,13 +477,6 @@ theorem hasFullColRank_iff_finite_quotient {ℓ m : ℕ} (M : Matrix (Fin ℓ) (
       exact mul_right_cancel₀ hj₀ hφ
     have : Finite ℤ := Finite.of_injective _ hinj
     exact not_finite (α := ℤ)
-
-theorem natCard_quotient_rowSpan_eq_hermiteBasis_det {ℓ m : ℕ}
-    {M : Matrix (Fin ℓ) (Fin m) ℤ} {T : Matrix (Fin m) (Fin m) ℤ}
-    (_hT : IsIntHermiteRowForm T) (hdet : T.det ≠ 0) (hspan : rowSpan T = rowSpan M) :
-    Nat.card ((Fin m → ℤ) ⧸ rowSpan M) = T.det.natAbs := by
-  rw [← hspan]
-  exact natCard_quotient_rowSpan_eq_det hdet
 
 end RowLattice
 

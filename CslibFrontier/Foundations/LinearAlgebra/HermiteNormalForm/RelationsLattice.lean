@@ -56,8 +56,6 @@ lemmas from Labahn–Storjohann [LabahnStorjohann2026] (`arXiv:2605.07784v1`) on
 
 ## Main definitions
 
-* `Cslib.LinearAlgebra.HermiteNormalForm.rowSpan`: the `R`-row span `ℒ(M)`.
-* `Cslib.LinearAlgebra.HermiteNormalForm.HasFullColRank`: injectivity of `M *ᵥ -`.
 * `Cslib.LinearAlgebra.HermiteNormalForm.intRelationsLattice`: the relations lattice `ℛ(M, F)`.
 * `Cslib.LinearAlgebra.HermiteNormalForm.cmod`: entrywise column reduction modulo diagonal entries.
 * `Cslib.LinearAlgebra.HermiteNormalForm.AreCoprime`: row-lattice coprimality `ℒ(M) ⊔ ℒ(F) = ⊤`.
@@ -262,6 +260,21 @@ theorem intRelationsLattice_hermiteBasis_existsUnique {ℓ m n : ℕ}
   exact (isIntHermiteRowForm_eq_iff_rowSpan_eq hH' hH).mpr
     (hH'span.trans (hHspan.trans hPspan).symm)
 
+private theorem eq_of_le_of_natCard_quotient_eq {V : Type*} [AddCommGroup V] [Module ℤ V]
+    {L₁ L₂ : Submodule ℤ V} (hle : L₁ ≤ L₂)
+    (hcard : Nat.card (V ⧸ L₂) = Nat.card (V ⧸ L₁)) (hpos : 0 < Nat.card (V ⧸ L₂)) :
+    L₁ = L₂ := by
+  have hrel := AddSubgroup.relIndex_mul_index (show L₁.toAddSubgroup ≤ L₂.toAddSubgroup from hle)
+  simp only [AddSubgroup.index_eq_card] at hrel
+  have hcard1 : Nat.card (V ⧸ L₁.toAddSubgroup) = Nat.card (V ⧸ L₁) := rfl
+  have hcard2 : Nat.card (V ⧸ L₂.toAddSubgroup) = Nat.card (V ⧸ L₂) := rfl
+  rw [hcard1, hcard2, hcard] at hrel
+  have hrel1 : L₁.toAddSubgroup.relIndex L₂.toAddSubgroup = 1 :=
+    Nat.eq_of_mul_eq_mul_right (hcard ▸ hpos) (by simpa [one_mul] using hrel)
+  exact Submodule.toAddSubgroup_injective (le_antisymm hle (AddSubgroup.relIndex_eq_one.mp hrel1))
+
+/-- Characterization of bases of `ℛ(M, F)` by determinant minimality
+([LabahnStorjohann2026], §3.1). -/
 theorem rowSpan_eq_intRelationsLattice_iff_minimal_det {ℓ m n : ℕ}
     {M : Matrix (Fin ℓ) (Fin m) ℤ} (hM : HasFullColRank M) {F : Matrix (Fin n) (Fin m) ℤ}
     {P : Matrix (Fin n) (Fin n) ℤ} (hPdet : P.det ≠ 0) :
@@ -273,15 +286,10 @@ theorem rowSpan_eq_intRelationsLattice_iff_minimal_det {ℓ m n : ℕ}
   obtain ⟨H, ⟨_, hHdet, hHspan⟩, _⟩ := intRelationsLattice_hermiteBasis_existsUnique hM F
   have hHrows : ∃ Q_H : Matrix (Fin n) (Fin ℓ) ℤ, H * F = Q_H * M :=
     forall_row_mem_intRelationsLattice_iff.mp fun i => hHspan ▸ Submodule.subset_span ⟨i, rfl⟩
-  have hdvd_of_sub : ∀ {A B : Matrix (Fin n) (Fin n) ℤ}, B.det ≠ 0 →
-      rowSpan A ≤ rowSpan B → B.det.natAbs ∣ A.det.natAbs := by
-    intro A B hBdet hle
-    have hrows : ∀ i : Fin n, ∃ q : Fin n → ℤ, q ᵥ* B = A i := fun i =>
-      mem_rowSpan_iff.mp (hle (Submodule.subset_span ⟨i, rfl⟩))
-    choose G hG using hrows
-    have hA : A = Matrix.of G * B := Matrix.ext fun i j => by
-      simpa [Matrix.mul_apply, Matrix.vecMul, dotProduct] using (congrFun (hG i) j).symm
-    rw [hA, Matrix.det_mul, Int.natAbs_mul]
+  have hdvd_of_sub : ∀ {A B : Matrix (Fin n) (Fin n) ℤ},
+      rowSpan A ≤ rowSpan B → B.det.natAbs ∣ A.det.natAbs := fun hle => by
+    obtain ⟨G, rfl⟩ := exists_mul_of_rowSpan_le hle
+    rw [Matrix.det_mul, Int.natAbs_mul]
     exact dvd_mul_left _ _
   constructor
   · intro hP
@@ -291,36 +299,21 @@ theorem rowSpan_eq_intRelationsLattice_iff_minimal_det {ℓ m n : ℕ}
       rw [hP, rowSpan, Submodule.span_le]
       rintro _ ⟨i, rfl⟩
       exact forall_row_mem_intRelationsLattice_iff.mpr hP'eq i
-    exact Nat.le_of_dvd (Int.natAbs_pos.mpr hP'det) (hdvd_of_sub hPdet hle)
+    exact Nat.le_of_dvd (Int.natAbs_pos.mpr hP'det) (hdvd_of_sub hle)
   · rintro ⟨hPeq, hmin⟩
     have hPsub : rowSpan P ≤ rowSpan H := by
       rw [hHspan, rowSpan, Submodule.span_le]
       rintro _ ⟨i, rfl⟩
       exact forall_row_mem_intRelationsLattice_iff.mpr hPeq i
-    have hdvd : H.det.natAbs ∣ P.det.natAbs := hdvd_of_sub hHdet hPsub
-    have hle : P.det.natAbs ≤ H.det.natAbs := hmin H hHdet hHrows
+    have hdvd : H.det.natAbs ∣ P.det.natAbs := hdvd_of_sub hPsub
     have hdet_eq : H.det.natAbs = P.det.natAbs :=
-      Nat.le_antisymm (Nat.le_of_dvd (Int.natAbs_pos.mpr hPdet) hdvd) hle
+      Nat.le_antisymm (Nat.le_of_dvd (Int.natAbs_pos.mpr hPdet) hdvd) (hmin H hHdet hHrows)
     have hle_card : Nat.card ((Fin n → ℤ) ⧸ rowSpan H) = Nat.card ((Fin n → ℤ) ⧸ rowSpan P) := by
       rw [natCard_quotient_rowSpan_eq_det hHdet, natCard_quotient_rowSpan_eq_det hPdet, hdet_eq]
-    have hsub_gp : (rowSpan P).toAddSubgroup ≤ (rowSpan H).toAddSubgroup := hPsub
-    have hrel := AddSubgroup.relIndex_mul_index hsub_gp
-    simp only [AddSubgroup.index_eq_card] at hrel
-    have : Finite ((Fin n → ℤ) ⧸ rowSpan P) := finite_quotient_rowSpan_of_det_ne_zero hPdet
     have hpos : 0 < Nat.card ((Fin n → ℤ) ⧸ rowSpan H) := by
       rw [natCard_quotient_rowSpan_eq_det hHdet]
       exact Int.natAbs_pos.mpr hHdet
-    have hcardH : Nat.card ((Fin n → ℤ) ⧸ (rowSpan H).toAddSubgroup) =
-        Nat.card ((Fin n → ℤ) ⧸ rowSpan H) := rfl
-    have hcardP : Nat.card ((Fin n → ℤ) ⧸ (rowSpan P).toAddSubgroup) =
-        Nat.card ((Fin n → ℤ) ⧸ rowSpan P) := rfl
-    have hrel1 : (rowSpan P).toAddSubgroup.relIndex (rowSpan H).toAddSubgroup = 1 := by
-      rw [hcardH, hcardP, hle_card] at hrel
-      exact Nat.eq_of_mul_eq_mul_right (hle_card ▸ hpos) (by simpa [one_mul] using hrel)
-    have hHeqP : rowSpan P = rowSpan H := by
-      apply Submodule.toAddSubgroup_injective
-      exact le_antisymm hsub_gp (AddSubgroup.relIndex_eq_one.mp hrel1)
-    exact hHeqP.trans hHspan
+    exact (eq_of_le_of_natCard_quotient_eq hPsub hle_card hpos).trans hHspan
 
 end RelationsLattice
 
@@ -390,25 +383,30 @@ theorem areCoprime_iff_exists_mul {m : Type*} [Fintype m] [DecidableEq m]
       Matrix.neg_apply, Matrix.one_apply, neg_mul, Finset.sum_neg_distrib]
     linear_combination hij
 
+private theorem isIntHermiteRowForm_one {m : ℕ} :
+    IsIntHermiteRowForm (1 : Matrix (Fin m) (Fin m) ℤ) :=
+  ((isIntHermiteRowForm_square_iff 1).mpr ⟨fun i j h => by simp [h.ne'],
+    fun i => by simp, fun i j h => by simp [h.ne]⟩).1
+
+private theorem rowSpan_one {m : ℕ} :
+    rowSpan (1 : Matrix (Fin m) (Fin m) ℤ) = ⊤ :=
+  (rowSpan_eq_top_iff 1).mpr ⟨1, mul_one 1⟩
+
+/-- Coprimality of `M` and `F` is equivalent to their joint Hermite basis being `1`. -/
 theorem areCoprime_iff_hermiteBasis_eq_one {ℓ₁ ℓ₂ m : ℕ}
     {M : Matrix (Fin ℓ₁) (Fin m) ℤ} {F : Matrix (Fin ℓ₂) (Fin m) ℤ}
-    {T : Matrix (Fin m) (Fin m) ℤ} (hT : IsIntHermiteRowForm T) (hdet : T.det ≠ 0)
+    {T : Matrix (Fin m) (Fin m) ℤ} (hT : IsIntHermiteRowForm T)
     (hspan : rowSpan T = rowSpan M ⊔ rowSpan F) :
     AreCoprime M F ↔ T = 1 := by
   rw [AreCoprime, ← hspan]
-  constructor
-  · intro htop
-    have h1 : IsIntHermiteRowForm (1 : Matrix (Fin m) (Fin m) ℤ) :=
-      ((isIntHermiteRowForm_square_iff 1).mpr ⟨fun i j h => by simp [h.ne'],
-        fun i => by simp, fun i j h => by simp [h.ne]⟩).1
-    have h1span : rowSpan (1 : Matrix (Fin m) (Fin m) ℤ) = ⊤ :=
-      (rowSpan_eq_top_iff 1).mpr ⟨1, mul_one 1⟩
-    exact (isIntHermiteRowForm_eq_iff_rowSpan_eq hT h1).mpr (htop.trans h1span.symm)
-  · rintro rfl
-    exact (rowSpan_eq_top_iff 1).mpr ⟨1, mul_one 1⟩
+  exact ⟨fun htop => (isIntHermiteRowForm_eq_iff_rowSpan_eq hT isIntHermiteRowForm_one).mpr
+      (htop.trans rowSpan_one.symm),
+    fun h => h ▸ rowSpan_one⟩
 
+/-- Two square integer matrices are coprime iff every common right factor is unimodular
+([LabahnStorjohann2026], §2.1). -/
 theorem areCoprime_iff_common_right_factor_isUnit {m : ℕ}
-    {M F : Matrix (Fin m) (Fin m) ℤ} (hfull : HasFullColRank (Matrix.fromRows M F)) :
+    {M F : Matrix (Fin m) (Fin m) ℤ} :
     AreCoprime M F ↔ ∀ R M' F' : Matrix (Fin m) (Fin m) ℤ,
       M = M' * R → F = F' * R → IsUnit R.det := by
   constructor
@@ -423,27 +421,43 @@ theorem areCoprime_iff_common_right_factor_isUnit {m : ℕ}
     rw [Matrix.det_mul, Matrix.det_one] at hdet
     exact isUnit_iff_exists_inv.mpr ⟨Q.det, mul_comm Q.det R.det ▸ hdet⟩
   · intro hfac
-    have hfull' :
-        HasFullColRank (Matrix.reindex finSumFinEquiv (Equiv.refl (Fin m)) (Matrix.fromRows M F)) :=
-      (hasFullColRank_reindex finSumFinEquiv (Equiv.refl (Fin m)) _).mpr hfull
-    obtain ⟨_, T, ⟨_, hTdet, hTspan⟩, _⟩ := existsUnique_hermiteBasis_of_hasFullColRank hfull'
-    rw [rowSpan_reindex_self_eq, rowSpan_fromRows] at hTspan
-    have hMsub : rowSpan M ≤ rowSpan T := hTspan.symm ▸ le_sup_left
-    have hFsub : rowSpan F ≤ rowSpan T := hTspan.symm ▸ le_sup_right
-    have hMfac : ∃ M' : Matrix (Fin m) (Fin m) ℤ, M = M' * T := by
-      choose G hG using fun i => mem_rowSpan_iff.mp (hMsub (Submodule.subset_span ⟨i, rfl⟩))
-      exact ⟨Matrix.of G, Matrix.ext fun i j => by
-        simpa [Matrix.mul_apply, Matrix.vecMul, dotProduct] using (congrFun (hG i) j).symm⟩
-    have hFfac : ∃ F' : Matrix (Fin m) (Fin m) ℤ, F = F' * T := by
-      choose G hG using fun i => mem_rowSpan_iff.mp (hFsub (Submodule.subset_span ⟨i, rfl⟩))
-      exact ⟨Matrix.of G, Matrix.ext fun i j => by
-        simpa [Matrix.mul_apply, Matrix.vecMul, dotProduct] using (congrFun (hG i) j).symm⟩
-    obtain ⟨M', hM'⟩ := hMfac
-    obtain ⟨F', hF'⟩ := hFfac
-    have hunit : IsUnit T.det := hfac T M' F' hM' hF'
-    obtain ⟨T_u, hTu⟩ := (Matrix.isUnit_iff_isUnit_det T).mpr hunit
-    rw [AreCoprime, ← hTspan, ← hTu, ← Matrix.mul_one T_u.val, rowSpan_unit_mul]
-    exact (rowSpan_eq_top_iff 1).mpr ⟨1, mul_one 1⟩
+    let S : Submodule ℤ (Fin m → ℤ) := rowSpan M ⊔ rowSpan F
+    obtain ⟨k, b⟩ := Submodule.basisOfPid (Pi.basisFun ℤ (Fin m)) S
+    have hkm : k ≤ m := by
+      have hk := (Module.finrank_eq_card_basis b).symm
+      rw [Fintype.card_fin] at hk
+      have hle : Module.finrank ℤ S ≤ Module.finrank ℤ (Fin m → ℤ) := Submodule.finrank_le S
+      rw [Module.finrank_fin_fun] at hle
+      omega
+    let T : Matrix (Fin m) (Fin m) ℤ :=
+      Matrix.of fun i => if hi : i.val < k then (b ⟨i.val, hi⟩).val else 0
+    have hTspan : rowSpan T = S := by
+      refine le_antisymm (Submodule.span_le.mpr ?_) fun v hv => ?_
+      · rintro _ ⟨i, rfl⟩
+        change (if hi : i.val < k then (b ⟨i.val, hi⟩).val else 0) ∈ S
+        split_ifs with hi
+        · exact (b ⟨i.val, hi⟩).property
+        · exact S.zero_mem
+      · have hsum : ∑ j : Fin k, b.repr ⟨v, hv⟩ j • (b j).val = v := by
+          have h1 := congrArg S.subtype (b.sum_repr ⟨v, hv⟩)
+          simp only [map_sum, LinearMap.map_smul, Submodule.coe_subtype] at h1
+          exact h1
+        rw [← hsum]
+        refine Submodule.sum_mem _ fun j _ => Submodule.smul_mem _ _ ?_
+        have hj : (b j).val = T ⟨j.val, lt_of_lt_of_le j.isLt hkm⟩ := by
+          change (b j).val = if hi : j.val < k then (b ⟨j.val, hi⟩).val else 0
+          split_ifs with h
+          · rfl
+          · exact (h j.isLt).elim
+        exact hj ▸ Submodule.subset_span ⟨⟨j.val, lt_of_lt_of_le j.isLt hkm⟩, rfl⟩
+    obtain ⟨M', hM'⟩ :=
+      exists_mul_of_rowSpan_le (hTspan.symm ▸ le_sup_left : rowSpan M ≤ rowSpan T)
+    obtain ⟨F', hF'⟩ :=
+      exists_mul_of_rowSpan_le (hTspan.symm ▸ le_sup_right : rowSpan F ≤ rowSpan T)
+    obtain ⟨Tu, hTu⟩ := (Matrix.isUnit_iff_isUnit_det T).mpr (hfac T M' F' hM' hF')
+    change S = ⊤
+    rw [← hTspan, ← hTu, ← Matrix.mul_one Tu.val, rowSpan_unit_mul]
+    exact rowSpan_one
 
 /-- Nonnegative-diagonal integer Smith normal form predicate on `Fin m × Fin m`. -/
 structure IsIntSmithForm {m : ℕ} (M S : Matrix (Fin m) (Fin m) ℤ) : Prop where
@@ -572,6 +586,11 @@ theorem isSmithMassager_iff_coprime {m : ℕ} {M S W : Matrix (Fin m) (Fin m) �
   exact ⟨fun h => ⟨h.nonsingular, h.smithForm, h.mul_mod, h.left_inv_mod⟩,
     fun ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, h3, h4⟩⟩
 
+private theorem IsSmithMassager.smith_det_ne_zero {m : ℕ} {M S W : Matrix (Fin m) (Fin m) ℤ}
+    (h : IsSmithMassager M S W) : S.det ≠ 0 := fun h0 =>
+  h.nonsingular (Int.natAbs_eq_zero.mp (h.smithForm.det_natAbs_eq.symm.trans (by
+    rw [h0, Int.natAbs_zero])))
+
 /-- **Lemma 6** (lattice form, [LabahnStorjohann2026], §2.2, p. 6): for any Smith massager
 `(S, W)` of `M`, `{v ∈ ℤᵐ | v ∈ ℒ(M)} = {v ∈ ℤᵐ | v W ∈ ℒ(S)}`, i.e.,
 `rowSpan M = intRelationsLattice S W`. -/
@@ -580,9 +599,6 @@ theorem IsSmithMassager.rowSpan_eq {m : ℕ} {M S W : Matrix (Fin m) (Fin m) ℤ
     rowSpan M = intRelationsLattice S W := by
   obtain ⟨Q, hMW⟩ := h.mul_mod
   obtain ⟨B, C, hBW⟩ := h.left_inv_mod
-  have hSdet : S.det ≠ 0 := fun h0 =>
-    h.nonsingular (Int.natAbs_eq_zero.mp (h.smithForm.det_natAbs_eq.symm.trans (by
-      rw [h0, Int.natAbs_zero])))
   have hle : rowSpan M ≤ intRelationsLattice S W := by
     intro v hv
     obtain ⟨q, rfl⟩ := mem_rowSpan_iff.mp hv
@@ -606,30 +622,17 @@ theorem IsSmithMassager.rowSpan_eq {m : ℕ} {M S W : Matrix (Fin m) (Fin m) ℤ
       rw [h1, ← Matrix.vecMul_vecMul]
     rw [hdiff]
     exact mem_rowSpan_iff.mpr ⟨y ᵥ* C, rfl⟩
-  have hcard_int : Nat.card ((Fin m → ℤ) ⧸ intRelationsLattice S W) = S.det.natAbs := by
+  have hcard_int : Nat.card ((Fin m → ℤ) ⧸ intRelationsLattice S W) = M.det.natAbs := by
     have heq1 : Nat.card ((Fin m → ℤ) ⧸ intRelationsLattice S W) = Nat.card ((Fin m → ℤ) ⧸ φ.ker) :=
       Nat.card_congr (QuotientAddGroup.quotientAddEquivOfEq hker.symm).toEquiv
     have heq2 : Nat.card ((Fin m → ℤ) ⧸ φ.ker) = Nat.card ((Fin m → ℤ) ⧸ rowSpan S) :=
       Nat.card_congr (QuotientAddGroup.quotientKerEquivOfSurjective φ hsurj).toEquiv
-    rw [heq1, heq2, natCard_quotient_rowSpan_eq_det hSdet]
-  have hrel := AddSubgroup.relIndex_mul_index (show (rowSpan M).toAddSubgroup ≤
-      (intRelationsLattice S W).toAddSubgroup from hle)
-  simp only [AddSubgroup.index_eq_card] at hrel
-  have hcardS : Nat.card ((Fin m → ℤ) ⧸ (intRelationsLattice S W).toAddSubgroup) =
-      Nat.card ((Fin m → ℤ) ⧸ intRelationsLattice S W) := rfl
-  have hcardM : Nat.card ((Fin m → ℤ) ⧸ (rowSpan M).toAddSubgroup) =
-      Nat.card ((Fin m → ℤ) ⧸ rowSpan M) := rfl
-  rw [hcardS, hcardM, hcard_int, h.smithForm.det_natAbs_eq,
-    natCard_quotient_rowSpan_eq_det h.nonsingular] at hrel
-  have hpos : 0 < M.det.natAbs := Int.natAbs_pos.mpr h.nonsingular
-  have hrel1 : (rowSpan M).toAddSubgroup.relIndex (intRelationsLattice S W).toAddSubgroup = 1 :=
-    Nat.eq_of_mul_eq_mul_right hpos (by simpa [one_mul] using hrel)
-  exact Submodule.toAddSubgroup_injective (le_antisymm hle (AddSubgroup.relIndex_eq_one.mp hrel1))
-
-private theorem IsSmithMassager.smith_det_ne_zero {m : ℕ} {M S W : Matrix (Fin m) (Fin m) ℤ}
-    (h : IsSmithMassager M S W) : S.det ≠ 0 := fun h0 =>
-  h.nonsingular (Int.natAbs_eq_zero.mp (h.smithForm.det_natAbs_eq.symm.trans (by
-    rw [h0, Int.natAbs_zero])))
+    rw [heq1, heq2, natCard_quotient_rowSpan_eq_det h.smith_det_ne_zero, h.smithForm.det_natAbs_eq]
+  have hcard_eq : Nat.card ((Fin m → ℤ) ⧸ intRelationsLattice S W) =
+      Nat.card ((Fin m → ℤ) ⧸ rowSpan M) := by
+    rw [hcard_int, natCard_quotient_rowSpan_eq_det h.nonsingular]
+  exact eq_of_le_of_natCard_quotient_eq hle hcard_eq
+    (by rw [hcard_int]; exact Int.natAbs_pos.mpr h.nonsingular)
 
 private theorem map_rat_det_isUnit {m : Type*} [Fintype m] [DecidableEq m]
     (A : Matrix m m ℤ) (hA : A.det ≠ 0) : IsUnit (A.map (Int.cast : ℤ → ℚ)).det := by
@@ -728,14 +731,10 @@ theorem IsSmithMassager.minimal_denominator {m : ℕ} {M S W P : Matrix (Fin m) 
         have hmul := congrArg (· * (S.map (Int.cast : ℤ → ℚ))⁻¹) hcast
         simpa [Matrix.mul_assoc, Matrix.mul_nonsing_inv _ hSunit, Matrix.mul_one] using hmul
     rw [h1]
-    simp only [← h.rowSpan_eq, mem_rowSpan_iff]
-    constructor
-    · intro hrow
-      choose Q hQ using hrow
-      exact ⟨Matrix.of Q, Matrix.ext fun i j => by
-        simpa [Matrix.mul_apply, Matrix.vecMul, dotProduct] using (congrFun (hQ i) j).symm⟩
-    · rintro ⟨Q, rfl⟩ i
-      exact ⟨Q i, funext fun j => by simp [Matrix.mul_apply, Matrix.vecMul, dotProduct]⟩
+    simp only [← h.rowSpan_eq]
+    exact ⟨fun hrow => exists_mul_of_rowSpan_le (Submodule.span_le.mpr (by
+        rintro _ ⟨i, rfl⟩; exact hrow i)),
+      fun ⟨Q, hQ⟩ i => hQ ▸ rowSpan_mul_le Q M (Submodule.subset_span ⟨i, rfl⟩)⟩
   refine ⟨hiff, fun hcl => ?_⟩
   obtain ⟨Q, rfl⟩ := hiff.mp hcl
   rw [Matrix.det_mul, Int.natAbs_mul]
@@ -930,6 +929,8 @@ theorem intRelationsLattice_fromRows {ℓ₁ ℓ₂ m n : Type*}
       ext (i | i) <;> simp [Matrix.vecMul_fromRows]
     rwa [Matrix.vecMulLinear_apply, heq]
 
+/-- Left upper block of `[T X; 0 H]` spans `ℒ(M) ⊔ ℒ(F)` when
+`rowSpan (fromBlocks T X 0 H) = rowSpan (fromBlocks M 0 F 1)`. -/
 theorem rowSpan_fst_of_fromBlocks_upper_eq {ℓ m n : ℕ}
     {M : Matrix (Fin ℓ) (Fin m) ℤ} (F : Matrix (Fin n) (Fin m) ℤ)
     {T : Matrix (Fin m) (Fin m) ℤ} {X : Matrix (Fin m) (Fin n) ℤ} {H : Matrix (Fin n) (Fin n) ℤ}
@@ -940,27 +941,20 @@ theorem rowSpan_fst_of_fromBlocks_upper_eq {ℓ m n : ℕ}
   rw [Submodule.mem_sup, mem_rowSpan_iff]
   constructor
   · rintro ⟨u, rfl⟩
-    have hmem : (Sum.elim u 0 ᵥ* Matrix.fromBlocks T X 0 H) ∈
-        rowSpan (Matrix.fromBlocks M 0 F (1 : Matrix (Fin n) (Fin n) ℤ)) := by
-      rw [← hblk]
-      exact mem_rowSpan_iff.mpr ⟨_, rfl⟩
-    obtain ⟨qp, hqp⟩ := mem_rowSpan_iff.mp hmem
+    obtain ⟨qp, hqp⟩ := mem_rowSpan_iff.mp (hblk ▸ mem_rowSpan_iff.mpr ⟨Sum.elim u 0, rfl⟩)
+    simp only [Matrix.vecMul_fromBlocks, Matrix.vecMul_zero, add_zero] at hqp
     refine ⟨qp ∘ Sum.inl ᵥ* M, mem_rowSpan_iff.mpr ⟨_, rfl⟩,
-      qp ∘ Sum.inr ᵥ* F, mem_rowSpan_iff.mpr ⟨_, rfl⟩, funext fun j => ?_⟩
-    have hj := congrFun hqp (Sum.inl j)
-    simpa [Matrix.vecMul, dotProduct, Matrix.fromBlocks, Fintype.sum_sum_type] using hj
+      qp ∘ Sum.inr ᵥ* F, mem_rowSpan_iff.mpr ⟨_, rfl⟩,
+      funext fun j => by simpa using congrFun hqp (Sum.inl j)⟩
   · rintro ⟨v₁, hv₁, v₂, hv₂, rfl⟩
     obtain ⟨q, rfl⟩ := mem_rowSpan_iff.mp hv₁
     obtain ⟨p, rfl⟩ := mem_rowSpan_iff.mp hv₂
-    have hmem : (Sum.elim q p ᵥ* Matrix.fromBlocks M 0 F (1 : Matrix (Fin n) (Fin n) ℤ)) ∈
-        rowSpan (Matrix.fromBlocks T X 0 H) := by
-      rw [hblk]
-      exact mem_rowSpan_iff.mpr ⟨_, rfl⟩
-    obtain ⟨uv, huv⟩ := mem_rowSpan_iff.mp hmem
-    refine ⟨uv ∘ Sum.inl, funext fun j => ?_⟩
-    have hj := congrFun huv (Sum.inl j)
-    simpa [Matrix.vecMul, dotProduct, Matrix.fromBlocks, Fintype.sum_sum_type] using hj
+    obtain ⟨uv, huv⟩ := mem_rowSpan_iff.mp (hblk.symm ▸ mem_rowSpan_iff.mpr ⟨Sum.elim q p, rfl⟩)
+    simp only [Matrix.vecMul_fromBlocks, Matrix.vecMul_zero, add_zero] at huv
+    exact ⟨uv ∘ Sum.inl, funext fun j => by simpa using congrFun huv (Sum.inl j)⟩
 
+/-- Lower-right block of `[T X; 0 H]` spans `ℛ(M, F)` when `T.det ≠ 0` and
+`rowSpan (fromBlocks T X 0 H) = rowSpan (fromBlocks M 0 F 1)`. -/
 theorem rowSpan_snd_of_fromBlocks_relations {ℓ m n : ℕ}
     {M : Matrix (Fin ℓ) (Fin m) ℤ} (F : Matrix (Fin n) (Fin m) ℤ)
     {T : Matrix (Fin m) (Fin m) ℤ} {X : Matrix (Fin m) (Fin n) ℤ} {H : Matrix (Fin n) (Fin n) ℤ}
@@ -972,49 +966,36 @@ theorem rowSpan_snd_of_fromBlocks_relations {ℓ m n : ℕ}
   rw [mem_rowSpan_iff, mem_intRelationsLattice_iff]
   constructor
   · rintro ⟨v, rfl⟩
-    have hmem : (Sum.elim 0 v ᵥ* Matrix.fromBlocks T X 0 H) ∈
-        rowSpan (Matrix.fromBlocks M 0 F (1 : Matrix (Fin n) (Fin n) ℤ)) := by
-      rw [← hblk]
-      exact mem_rowSpan_iff.mpr ⟨_, rfl⟩
-    obtain ⟨qp, hqp⟩ := mem_rowSpan_iff.mp hmem
-    have hfst : ∀ j, (qp ∘ Sum.inl ᵥ* M) j + (qp ∘ Sum.inr ᵥ* F) j = 0 := fun j => by
-      have hj := congrFun hqp (Sum.inl j)
-      simpa [Matrix.vecMul, dotProduct, Matrix.fromBlocks, Fintype.sum_sum_type] using hj
-    have hsnd : qp ∘ Sum.inr = v ᵥ* H := funext fun j => by
-      have hj := congrFun hqp (Sum.inr j)
-      simpa [Matrix.vecMul, dotProduct, Matrix.fromBlocks, Fintype.sum_sum_type,
-        Matrix.one_apply] using hj
+    obtain ⟨qp, hqp⟩ := mem_rowSpan_iff.mp (hblk ▸ mem_rowSpan_iff.mpr ⟨Sum.elim 0 v, rfl⟩)
+    simp only [Matrix.vecMul_fromBlocks, Matrix.vecMul_zero, Matrix.vecMul_one, add_zero,
+      zero_add] at hqp
+    have h1 : (qp ∘ Sum.inl) ᵥ* M + (qp ∘ Sum.inr) ᵥ* F = 0 :=
+      funext fun j => by simpa using congrFun hqp (Sum.inl j)
+    have h2 : qp ∘ Sum.inr = v ᵥ* H :=
+      funext fun j => by simpa using congrFun hqp (Sum.inr j)
     refine ⟨-(qp ∘ Sum.inl), funext fun j => ?_⟩
-    have h1 := hfst j
-    rw [hsnd] at h1
-    rw [Matrix.neg_vecMul]
-    simp only [Pi.neg_apply] at h1 ⊢
+    have hj := congrFun h1 j
+    rw [h2, Pi.add_apply, Pi.zero_apply] at hj
+    rw [Matrix.neg_vecMul, Pi.neg_apply]
     linarith
   · rintro ⟨q, hq⟩
-    have hmem : (Sum.elim (-q) p ᵥ* Matrix.fromBlocks M 0 F (1 : Matrix (Fin n) (Fin n) ℤ)) ∈
-        rowSpan (Matrix.fromBlocks T X 0 H) := by
-      rw [hblk]
-      exact mem_rowSpan_iff.mpr ⟨_, rfl⟩
-    obtain ⟨uv, huv⟩ := mem_rowSpan_iff.mp hmem
-    have hfst : uv ∘ Sum.inl ᵥ* T = 0 := funext fun j => by
+    obtain ⟨uv, huv⟩ := mem_rowSpan_iff.mp (hblk.symm ▸ mem_rowSpan_iff.mpr ⟨Sum.elim (-q) p, rfl⟩)
+    simp only [Matrix.vecMul_fromBlocks, Matrix.vecMul_zero, Matrix.vecMul_one, add_zero,
+      zero_add] at huv
+    have hfst : (uv ∘ Sum.inl) ᵥ* T = 0 := funext fun j => by
       have hj := congrFun huv (Sum.inl j)
       have hqj := congrFun hq j
-      simp only [Matrix.vecMul, dotProduct, Fintype.sum_sum_type, Matrix.fromBlocks_apply₁₁,
-        Matrix.fromBlocks_apply₂₁, Sum.elim_inl, Sum.elim_inr, Matrix.zero_apply, mul_zero,
-        Finset.sum_const_zero, add_zero] at hj
-      have hneg : (∑ k : Fin ℓ, (-q) k * M k j) = -∑ k : Fin ℓ, q k * M k j := by
-        simp [neg_mul, Finset.sum_neg_distrib]
-      simp only [Matrix.vecMul, dotProduct, Pi.zero_apply, Function.comp_apply] at hqj ⊢
-      linarith [hj, hqj, hneg]
+      change (uv ∘ Sum.inl ᵥ* T) j = ((-q) ᵥ* M + p ᵥ* F) j at hj
+      rw [Pi.add_apply, Matrix.neg_vecMul, Pi.neg_apply] at hj
+      rw [Pi.zero_apply]
+      linarith
     have hu0 : uv ∘ Sum.inl = 0 := by
       have hT' : HasFullColRank Tᵀ :=
         (hasFullColRank_square_iff_det_ne_zero Tᵀ).mpr (by simpa using hTdet)
       exact (hasFullColRank_iff_forall Tᵀ).mp hT' _ (by simpa [Matrix.mulVec_transpose] using hfst)
     refine ⟨uv ∘ Sum.inr, funext fun j => ?_⟩
     have hj := congrFun huv (Sum.inr j)
-    have hu0' : ∀ a₁, uv (Sum.inl a₁) = 0 := congrFun hu0
-    simpa [Matrix.vecMul, dotProduct, Fintype.sum_sum_type, Matrix.fromBlocks_apply₁₂,
-      Matrix.fromBlocks_apply₂₂, Matrix.one_apply, hu0'] using hj
+    simpa [hu0] using hj
 
 /-- **Lemma 13** ([LabahnStorjohann2026], §3.1 eq. (9), p. 8): for full-column-rank `M` and any
 `F`, `[M 0; F I]` has full column rank `m + n`, and its Hermite basis has block upper-triangular
@@ -1034,18 +1015,14 @@ theorem hermiteBasis_fromBlocks_relations {ℓ m n : ℕ}
       rowSpan T = rowSpan M ⊔ rowSpan F ∧
       rowSpan H = intRelationsLattice M F := by
   intro A
-  have hA_blocks : HasFullColRank (Matrix.fromBlocks M 0 F (1 : Matrix (Fin n) (Fin n) ℤ)) := by
-    rw [hasFullColRank_iff_forall]
-    intro x hx
-    have hx1 : x ∘ Sum.inl = 0 :=
-      (hasFullColRank_iff_forall M).mp hM (x ∘ Sum.inl) (funext fun i => by
-        simpa [Matrix.fromBlocks_mulVec] using congrFun hx (Sum.inl i))
-    have hx2 : x ∘ Sum.inr = 0 := funext fun i => by
-      have hi := congrFun hx (Sum.inr i)
-      simpa [Matrix.fromBlocks_mulVec, hx1] using hi
-    exact funext fun | Sum.inl i => congrFun hx1 i | Sum.inr i => congrFun hx2 i
-  have hA : HasFullColRank A :=
-    (hasFullColRank_reindex finSumFinEquiv finSumFinEquiv _).mpr hA_blocks
+  have hA : HasFullColRank A := (hasFullColRank_reindex finSumFinEquiv finSumFinEquiv _).mpr <|
+    (hasFullColRank_iff_forall _).mpr fun x hx => by
+      simp only [Matrix.fromBlocks_mulVec, Matrix.zero_mulVec, Matrix.one_mulVec, add_zero] at hx
+      have hx1 : x ∘ Sum.inl = 0 := (hasFullColRank_iff_forall M).mp hM _
+        (funext fun i => by simpa using congrFun hx (Sum.inl i))
+      have hx2 : x ∘ Sum.inr = 0 :=
+        funext fun i => by simpa [hx1] using congrFun hx (Sum.inr i)
+      exact funext fun | Sum.inl i => congrFun hx1 i | Sum.inr i => congrFun hx2 i
   obtain ⟨_, K, ⟨hK, hKdet, hKspan⟩, _⟩ := existsUnique_hermiteBasis_of_hasFullColRank hA
   obtain ⟨hKlow, hKpos, hKabove⟩ := (isIntHermiteRowForm_square_iff K).mp ⟨hK, hKdet⟩
   let Kblk := Matrix.reindex finSumFinEquiv.symm finSumFinEquiv.symm K
@@ -1058,7 +1035,8 @@ theorem hermiteBasis_fromBlocks_relations {ℓ m n : ℕ}
     exact hKlow (finSumFinEquiv (Sum.inr i)) (finSumFinEquiv (Sum.inl j)) hlt
   have hB_eq : Matrix.reindex finSumFinEquiv finSumFinEquiv (Matrix.fromBlocks T X 0 H) = K := by
     rw [← hZ, Matrix.fromBlocks_toBlocks]
-    ext i j; simp [Kblk]
+    ext i j
+    simp [Kblk]
   have hltL : ∀ {a b : Fin m}, a < b →
       @finSumFinEquiv m n (Sum.inl a) < @finSumFinEquiv m n (Sum.inl b) := fun {a b} hab => by
     simp only [Fin.lt_def, finSumFinEquiv_apply_left, Fin.val_castAdd]
@@ -1067,22 +1045,19 @@ theorem hermiteBasis_fromBlocks_relations {ℓ m n : ℕ}
       @finSumFinEquiv m n (Sum.inr a) < @finSumFinEquiv m n (Sum.inr b) := fun {a b} hab => by
     simp only [Fin.lt_def, finSumFinEquiv_apply_right, Fin.val_natAdd]
     exact Nat.add_lt_add_left hab m
-  have hT_form : IsIntHermiteRowForm T ∧ T.det ≠ 0 := by
-    refine (isIntHermiteRowForm_square_iff T).mpr
-      ⟨fun i j hij => hKlow _ _ (hltL hij), fun i => hKpos (finSumFinEquiv (Sum.inl i)),
-        fun i j hij => hKabove _ _ (hltL hij)⟩
-  have hH_form : IsIntHermiteRowForm H ∧ H.det ≠ 0 := by
-    refine (isIntHermiteRowForm_square_iff H).mpr
-      ⟨fun i j hij => hKlow _ _ (hltR hij), fun i => hKpos (finSumFinEquiv (Sum.inr i)),
-        fun i j hij => hKabove _ _ (hltR hij)⟩
+  have hT_form : IsIntHermiteRowForm T ∧ T.det ≠ 0 := (isIntHermiteRowForm_square_iff T).mpr
+    ⟨fun i j hij => hKlow _ _ (hltL hij), fun i => hKpos (finSumFinEquiv (Sum.inl i)),
+      fun i j hij => hKabove _ _ (hltL hij)⟩
+  have hH_form : IsIntHermiteRowForm H ∧ H.det ≠ 0 := (isIntHermiteRowForm_square_iff H).mpr
+    ⟨fun i j hij => hKlow _ _ (hltR hij), fun i => hKpos (finSumFinEquiv (Sum.inr i)),
+      fun i j hij => hKabove _ _ (hltR hij)⟩
   have hblk_span : rowSpan (Matrix.fromBlocks T X 0 H) =
       rowSpan (Matrix.fromBlocks M 0 F (1 : Matrix (Fin n) (Fin n) ℤ)) := by
     ext v
     have hv := SetLike.ext_iff.mp hKspan (v ∘ finSumFinEquiv.symm)
     rw [← hB_eq, mem_rowSpan_reindex_iff] at hv
-    have hv2 := hv.trans
-      (mem_rowSpan_reindex_iff finSumFinEquiv finSumFinEquiv _ (v ∘ finSumFinEquiv.symm))
-    simpa [Function.comp_def] using hv2
+    simpa [Function.comp_def] using
+      hv.trans (mem_rowSpan_reindex_iff finSumFinEquiv finSumFinEquiv _ (v ∘ finSumFinEquiv.symm))
   refine ⟨hA, T, X, H, ?_⟩
   rw [hB_eq]
   exact ⟨hT_form.1, hT_form.2, hH_form.1, hH_form.2, hK, hKdet, hKspan,
@@ -1097,106 +1072,48 @@ theorem intRelationsLattice_hermiteBasis {ℓ m n : ℕ}
     intRelationsLattice M F = intRelationsLattice T F :=
   intRelationsLattice_congr_rowSpan hspan.symm F
 
-/-- **Lemma 15(2)** ([LabahnStorjohann2026], §3.2.1, p. 10): given a square nonsingular Hermite
-basis `T` and any `F`, there is a unique `Fbar` congruent to `F` modulo rows of `T` and
-column-reduced `0 ≤ Fbar i j < T j j`, `[I F; 0 T]` has Hermite normal form `[I Fbar; 0 T]`,
-and `ℛ(T, F) = ℛ(T, Fbar)`. -/
-theorem exists_reduced_mod_hermiteBasis {n m : ℕ}
+/-- Existence of a column-reduced representative `F + Q * T` modulo a square nonsingular Hermite
+basis `T` (used to prove `existsUnique_reduced_mod_hermiteBasis`). -/
+private theorem exists_reduced_mod_hermiteBasis {n m : ℕ}
     {T : Matrix (Fin m) (Fin m) ℤ} (hT : IsIntHermiteRowForm T) (hdet : T.det ≠ 0)
     (F : Matrix (Fin n) (Fin m) ℤ) :
     ∃ Q : Matrix (Fin n) (Fin m) ℤ,
       ∀ (i : Fin n) (j : Fin m), 0 ≤ (F + Q * T) i j ∧ (F + Q * T) i j < T j j := by
   obtain ⟨hTlow, hTpos, _⟩ := (isIntHermiteRowForm_square_iff T).mp ⟨hT, hdet⟩
   suffices h : ∀ k : ℕ, k ≤ m → ∃ Q : Matrix (Fin n) (Fin m) ℤ,
-      (∀ (i : Fin n) (j : Fin m), j.val < k →
-        0 ≤ (F + Q * T) i j ∧ (F + Q * T) i j < T j j) ∧
-      (∀ (i : Fin n) (j : Fin m), k ≤ j.val → Q i j = 0) by
-    obtain ⟨Q, hQred, _⟩ := h m (le_refl m)
-    exact ⟨Q, fun i j => hQred i j j.isLt⟩
+      ∀ (i : Fin n) (j : Fin m), j.val < k →
+        0 ≤ (F + Q * T) i j ∧ (F + Q * T) i j < T j j by
+    obtain ⟨Q, hQ⟩ := h m le_rfl
+    exact ⟨Q, fun i j => hQ i j j.isLt⟩
   intro k
   induction k with
-  | zero => exact fun _ => ⟨0, fun _ _ h => (Nat.not_lt_zero _ h).elim, fun _ _ _ => rfl⟩
+  | zero => exact fun _ => ⟨0, fun _ _ h => (Nat.not_lt_zero _ h).elim⟩
   | succ k ih =>
     intro hk
-    obtain ⟨Q, hQred, hQzero⟩ := ih (Nat.le_of_succ_le hk)
+    obtain ⟨Q, hQ⟩ := ih (Nat.le_of_succ_le hk)
     let j₀ : Fin m := ⟨k, hk⟩
-    let Q' : Matrix (Fin n) (Fin m) ℤ := Matrix.of fun i j =>
-      if j = j₀ then -((F + Q * T) i j₀ / T j₀ j₀) else Q i j
-    refine ⟨Q', fun i j hj => ?_, fun i j hj => ?_⟩
-    · have hdiff : (F + Q' * T) i j =
-          (F + Q * T) i j - ((F + Q * T) i j₀ / T j₀ j₀) * T j₀ j := by
-        let d : ℤ := (F + Q * T) i j₀ / T j₀ j₀
-        have hQ'_eq : ∀ x, Q' i x = if x = j₀ then -d else Q i x := fun _ => rfl
-        have hQ0 : Q i j₀ = 0 := hQzero i j₀ (le_refl k)
-        have hrest : ∑ x ∈ Finset.univ.erase j₀,
-            (if x = j₀ then -d else Q i x) * T x j =
-            ∑ x ∈ Finset.univ.erase j₀, Q i x * T x j :=
-          Finset.sum_congr rfl fun x hx => by simp [(Finset.mem_erase.mp hx).1]
-        simp only [Matrix.add_apply, Matrix.mul_apply, hQ'_eq]
-        rw [← Finset.add_sum_erase _ _ (Finset.mem_univ j₀),
-          ← Finset.add_sum_erase _ _ (Finset.mem_univ j₀)]
-        simp only [↓reduceIte, hQ0, zero_mul, zero_add]
-        rw [hrest]
-        dsimp only [d]
-        simp only [Matrix.add_apply, Matrix.mul_apply]
-        ring
-      by_cases hjk : j.val < k
-      · rw [hdiff, hTlow j₀ j (Fin.mk_lt_mk.mpr hjk), mul_zero, sub_zero]
-        exact hQred i j hjk
-      · have hj_eq : j = j₀ := Fin.ext (by dsimp [j₀]; omega)
-        rw [hdiff, hj_eq]
-        have hrem : (F + Q * T) i j₀ - ((F + Q * T) i j₀ / T j₀ j₀) * T j₀ j₀ =
-            (F + Q * T) i j₀ % T j₀ j₀ := by
-          linarith [Int.mul_ediv_add_emod ((F + Q * T) i j₀) (T j₀ j₀),
-            mul_comm (T j₀ j₀) ((F + Q * T) i j₀ / T j₀ j₀)]
-        rw [hrem]
-        exact ⟨Int.emod_nonneg _ (by have := hTpos j₀; omega),
-          Int.emod_lt_of_pos _ (by have := hTpos j₀; omega)⟩
-    · have hne : j ≠ j₀ := fun h => by subst h; simp [j₀] at hj
-      simp only [Q', Matrix.of_apply, hne, ↓reduceIte]
-      exact hQzero i j (Nat.le_of_succ_le hj)
-
-theorem isIntHermiteRowForm_fromBlocks_one_right {n m : ℕ}
-    {T : Matrix (Fin m) (Fin m) ℤ} (hT : IsIntHermiteRowForm T) (hdet : T.det ≠ 0)
-    {G : Matrix (Fin n) (Fin m) ℤ} (hG : ∀ i j, 0 ≤ G i j ∧ G i j < T j j) :
-    IsIntHermiteRowForm
-      (Matrix.reindex finSumFinEquiv finSumFinEquiv
-        (Matrix.fromBlocks (1 : Matrix (Fin n) (Fin n) ℤ) G 0 T)) := by
-  obtain ⟨hTlow, hTpos, hTabove⟩ := (isIntHermiteRowForm_square_iff T).mp ⟨hT, hdet⟩
-  have hltR_iff : ∀ {a b : Fin m},
-      @finSumFinEquiv n m (Sum.inr a) < @finSumFinEquiv n m (Sum.inr b) → a < b :=
-    fun {a b} hab => by
-      simp only [Fin.lt_def, finSumFinEquiv_apply_right, Fin.val_natAdd] at hab
-      exact Fin.mk_lt_mk.mpr (Nat.lt_of_add_lt_add_left hab)
-  refine ((isIntHermiteRowForm_square_iff _).mpr
-    ⟨fun i j hij => ?_, fun i => ?_, fun i j hij => ?_⟩).1
-  · rcases finSumFinEquiv.surjective i with ⟨i' | i', rfl⟩ <;>
-      rcases finSumFinEquiv.surjective j with ⟨j' | j', rfl⟩
-    · simp only [Matrix.reindex_apply, Matrix.submatrix_apply, Equiv.symm_apply_apply,
-        Matrix.fromBlocks_apply₁₁, Matrix.one_apply]
-      have hne : i' ≠ j' := fun h => hij.ne.symm (congrArg (fun x => finSumFinEquiv (Sum.inl x)) h)
-      simp [hne]
-    · simp only [Fin.lt_def, finSumFinEquiv_apply_left, finSumFinEquiv_apply_right,
-        Fin.val_castAdd, Fin.val_natAdd] at hij
-      omega
-    · simp [Matrix.reindex_apply]
-    · simp only [Matrix.reindex_apply, Matrix.submatrix_apply, Equiv.symm_apply_apply,
-        Matrix.fromBlocks_apply₂₂]
-      exact hTlow i' j' (hltR_iff hij)
-  · rcases finSumFinEquiv.surjective i with ⟨i' | i', rfl⟩
-    · simp [Matrix.reindex_apply]
-    · simpa [Matrix.reindex_apply] using hTpos i'
-  · rcases finSumFinEquiv.surjective i with ⟨i' | i', rfl⟩ <;>
-      rcases finSumFinEquiv.surjective j with ⟨j' | j', rfl⟩
-    · simp only [Matrix.reindex_apply, Matrix.submatrix_apply, Equiv.symm_apply_apply,
-        Matrix.fromBlocks_apply₁₁, Matrix.one_apply]
-      have hne : i' ≠ j' := fun h => hij.ne (congrArg (fun x => finSumFinEquiv (Sum.inl x)) h)
-      simp [hne]
-    · simpa [Matrix.reindex_apply] using hG i' j'
-    · simp only [Fin.lt_def, finSumFinEquiv_apply_left, finSumFinEquiv_apply_right,
-        Fin.val_castAdd, Fin.val_natAdd] at hij
-      omega
-    · simpa [Matrix.reindex_apply] using hTabove i' j' (hltR_iff hij)
+    let d : Fin n → ℤ := fun i => -((F + Q * T) i j₀ / T j₀ j₀)
+    let Δ : Matrix (Fin n) (Fin m) ℤ := Matrix.of fun i j => if j = j₀ then d i else 0
+    refine ⟨Q + Δ, fun i j hj => ?_⟩
+    have hstep : (F + (Q + Δ) * T) i j = (F + Q * T) i j + d i * T j₀ j := by
+      have hΔ : (Δ * T) i j = d i * T j₀ j := by
+        simp only [Matrix.mul_apply, Δ, Matrix.of_apply]
+        rw [Finset.sum_eq_single j₀]
+        · simp
+        · intro x _ hx; simp [hx]
+        · intro h; exact (h (Finset.mem_univ _)).elim
+      simp [Matrix.add_mul, hΔ, add_assoc]
+    rw [hstep]
+    by_cases hjk : j.val < k
+    · rw [hTlow j₀ j (Fin.mk_lt_mk.mpr hjk), mul_zero, add_zero]
+      exact hQ i j hjk
+    · have hj_eq : j = j₀ := Fin.ext (by dsimp [j₀]; omega)
+      subst hj_eq
+      have hrem : (F + Q * T) i j₀ + d i * T j₀ j₀ = (F + Q * T) i j₀ % T j₀ j₀ := by
+        dsimp only [d]; linarith [Int.mul_ediv_add_emod ((F + Q * T) i j₀) (T j₀ j₀)]
+      rw [hrem]
+      exact ⟨Int.emod_nonneg _ (by have := hTpos j₀; omega),
+        Int.emod_lt_of_pos _ (by have := hTpos j₀; omega)⟩
 
 /-- **Lemma 15(2)** ([LabahnStorjohann2026], §3.2.1, p. 10): given a square nonsingular Hermite
 basis `T` and any `F`, there is a unique `Fbar` congruent to `F` modulo rows of `T` and
@@ -1210,44 +1127,27 @@ theorem existsUnique_reduced_mod_hermiteBasis {n m : ℕ}
   obtain ⟨Q, hQred⟩ := exists_reduced_mod_hermiteBasis hT hdet F
   refine ⟨F + Q * T, ⟨⟨Q, rfl⟩, hQred⟩, ?_⟩
   rintro F' ⟨⟨Q', rfl⟩, hF'⟩
-  have hrmul : ∀ A B : Matrix (Fin n ⊕ Fin m) (Fin n ⊕ Fin m) ℤ,
-      Matrix.reindex finSumFinEquiv finSumFinEquiv A *
-        Matrix.reindex finSumFinEquiv finSumFinEquiv B =
-        Matrix.reindex finSumFinEquiv finSumFinEquiv (A * B) := fun A B => by
-    simp only [Matrix.reindex_apply]
-    exact Matrix.submatrix_mul_equiv A B finSumFinEquiv.symm
-      finSumFinEquiv.symm finSumFinEquiv.symm
-  have hunit_span : ∀ X : Matrix (Fin n) (Fin m) ℤ,
-      rowSpan (Matrix.reindex finSumFinEquiv finSumFinEquiv
-        (Matrix.fromBlocks (1 : Matrix (Fin n) (Fin n) ℤ) (F + X * T) 0 T)) =
-      rowSpan (Matrix.reindex finSumFinEquiv finSumFinEquiv
-        (Matrix.fromBlocks (1 : Matrix (Fin n) (Fin n) ℤ) F 0 T)) := by
-    intro X
-    let Ublk : (Matrix (Fin n ⊕ Fin m) (Fin n ⊕ Fin m) ℤ)ˣ :=
-      ⟨Matrix.fromBlocks 1 X 0 1, Matrix.fromBlocks 1 (-X) 0 1,
-        by rw [Matrix.fromBlocks_multiply]; simp [Matrix.fromBlocks_one],
-        by rw [Matrix.fromBlocks_multiply]; simp [Matrix.fromBlocks_one]⟩
-    let U : (Matrix (Fin (n + m)) (Fin (n + m)) ℤ)ˣ :=
-      ⟨Matrix.reindex finSumFinEquiv finSumFinEquiv Ublk.val,
-       Matrix.reindex finSumFinEquiv finSumFinEquiv Ublk.inv,
-       by rw [hrmul, Ublk.val_inv]; simp,
-       by rw [hrmul, Ublk.inv_val]; simp⟩
-    have hmul : U.val * Matrix.reindex finSumFinEquiv finSumFinEquiv
-        (Matrix.fromBlocks (1 : Matrix (Fin n) (Fin n) ℤ) F 0 T) =
-        Matrix.reindex finSumFinEquiv finSumFinEquiv
-          (Matrix.fromBlocks (1 : Matrix (Fin n) (Fin n) ℤ) (F + X * T) 0 T) := by
-      rw [show U.val = Matrix.reindex finSumFinEquiv finSumFinEquiv Ublk.val from rfl, hrmul]
-      congr 1
-      simp [Ublk, Matrix.fromBlocks_multiply, add_comm F (X * T)]
-    rw [← hmul, rowSpan_unit_mul]
-  have heq_mat := (isIntHermiteRowForm_eq_iff_rowSpan_eq
-      (isIntHermiteRowForm_fromBlocks_one_right hT hdet hF')
-      (isIntHermiteRowForm_fromBlocks_one_right hT hdet hQred)).mpr
-    ((hunit_span Q').trans (hunit_span Q).symm)
-  exact Matrix.ext fun i j => by
-    simpa [Matrix.reindex_apply] using
-      congrFun (congrFun heq_mat (finSumFinEquiv (Sum.inl i))) (finSumFinEquiv (Sum.inr j))
+  obtain ⟨hTlow, hTpos, _⟩ := (isIntHermiteRowForm_square_iff T).mp ⟨hT, hdet⟩
+  have hD : ∀ k : ℕ, (hk : k < m) → ∀ i : Fin n, (Q' - Q) i ⟨k, hk⟩ = 0 := by
+    intro k
+    induction k using Nat.strong_induction_on with
+    | _ k ih =>
+      intro hk i
+      let j₀ : Fin m := ⟨k, hk⟩
+      have hsum : ((Q' - Q) * T) i j₀ = (Q' - Q) i j₀ * T j₀ j₀ := by
+        simp only [Matrix.mul_apply]
+        refine Finset.sum_eq_single j₀ (fun u _ hne => ?_) (fun h => (h (Finset.mem_univ _)).elim)
+        rcases lt_or_gt_of_ne hne with hlt | hgt
+        · rw [ih u.val hlt u.isLt i, zero_mul]
+        · rw [hTlow u j₀ hgt, mul_zero]
+      have hmul : ((Q' - Q) * T) i j₀ = (F + Q' * T) i j₀ - (F + Q * T) i j₀ := by
+        simp [Matrix.sub_mul]
+      have h1 := hF' i j₀; have h2 := hQred i j₀; have hpos := hTpos j₀
+      nlinarith
+  have hQeq : Q' = Q := Matrix.ext fun i j => sub_eq_zero.mp (hD j.val j.isLt i)
+  rw [hQeq]
 
+/-- Adding a left multiple of `T` preserves `ℛ(T, F)`. -/
 theorem intRelationsLattice_hermiteBasis_reduced {n m : ℕ}
     {T : Matrix (Fin m) (Fin m) ℤ} {F Fbar Q : Matrix (Fin n) (Fin m) ℤ}
     (hQ : Fbar = F + Q * T) :
@@ -1335,8 +1235,9 @@ structure IsHowellModForm {m : ℕ} (N : ℕ) (K : Matrix (Fin m) (Fin m) ℤ) :
     ∃ c' : Fin m → ℤ, (∀ t : Fin m, t < i → c' t = 0) ∧
       ∀ j : Fin m, ((c ᵥ* K) j : ZMod N) = ((c' ᵥ* K) j : ZMod N)
 
+/-- Any matrix `A` containing `s • I` (`s ≠ 0`) in its row lattice has full column rank. -/
 theorem hasFullColRank_of_smul_single_mem_rowSpan {n m : ℕ}
-    {A : Matrix (Fin n) (Fin m) ℤ} {s : ℤ} (hs : 0 < s)
+    {A : Matrix (Fin n) (Fin m) ℤ} {s : ℤ} (hs : s ≠ 0)
     (hsI : ∀ i : Fin m, (s • Pi.single i (1 : ℤ)) ∈ rowSpan A) :
     HasFullColRank A := by
   rw [hasFullColRank_iff_forall]
@@ -1346,7 +1247,17 @@ theorem hasFullColRank_of_smul_single_mem_rowSpan {n m : ℕ}
   have hdot : (s • Pi.single i (1 : ℤ)) ⬝ᵥ x = 0 := by
     rw [← hq, ← Matrix.dotProduct_mulVec, hAx, dotProduct_zero]
   simp only [smul_dotProduct, smul_eq_mul, single_dotProduct, one_mul] at hdot
-  exact (mul_eq_zero.mp hdot).resolve_left hs.ne'
+  exact (mul_eq_zero.mp hdot).resolve_left hs
+
+private theorem upper_tail_vecMul_apply {m : ℕ} {K : Matrix (Fin m) (Fin m) ℤ}
+    (hup : ∀ i j : Fin m, j < i → K i j = 0) {c : Fin m → ℤ} {i t : Fin m}
+    (hclt : ∀ u : Fin m, u < i → c u = 0) (hti : t ≤ i) :
+    (c ᵥ* K) t = c i * K i t := by
+  simp only [Matrix.vecMul, dotProduct]
+  refine Finset.sum_eq_single i (fun u _ hne => ?_) (fun h => (h (Finset.mem_univ _)).elim)
+  rcases lt_or_gt_of_ne hne with hlt | hgt
+  · rw [hclt u hlt, zero_mul]
+  · rw [hup u t (lt_of_le_of_lt hti hgt), mul_zero]
 
 private theorem hermite_tail_mul_vecMul {m : ℕ} {T : Matrix (Fin m) (Fin m) ℤ}
     (hlow : ∀ i j : Fin m, j < i → T i j = 0) (hpos : ∀ i : Fin m, 1 ≤ T i i)
@@ -1372,6 +1283,9 @@ private theorem hermite_tail_mul_vecMul {m : ℕ} {T : Matrix (Fin m) (Fin m) �
   intro k hk
   exact hind k.val k.isLt hk
 
+/-- **Lemma 9** (bounded-modulus Hermite divisibility, [LabahnStorjohann2026], §2.3, p. 7):
+if `s • I ⊆ ℒ(A)` with `0 < s`, then `A` has full column rank and its unique Hermite basis `T`
+satisfies `T i i ∣ s`, `∏ T i i ∣ s^m`, and `|ℤᵐ / ℒ(A)| = ∏ T i i ∣ s^m`. -/
 theorem hermite_of_smul_single_mem_rowSpan {n m : ℕ}
     {A : Matrix (Fin n) (Fin m) ℤ} {s : ℤ} (hs : 0 < s)
     (hsI : ∀ i : Fin m, (s • Pi.single i (1 : ℤ)) ∈ rowSpan A) :
@@ -1383,32 +1297,22 @@ theorem hermite_of_smul_single_mem_rowSpan {n m : ℕ}
       T.det ∣ s ^ m ∧
       Nat.card ((Fin m → ℤ) ⧸ rowSpan A) = (∏ i : Fin m, T i i).natAbs ∧
       Nat.card ((Fin m → ℤ) ⧸ rowSpan A) ∣ s.natAbs ^ m := by
-  have hA : HasFullColRank A := hasFullColRank_of_smul_single_mem_rowSpan hs hsI
+  have hA : HasFullColRank A := hasFullColRank_of_smul_single_mem_rowSpan hs.ne' hsI
   obtain ⟨hm, T, ⟨hT, hTdet, hTspan⟩, _⟩ := existsUnique_hermiteBasis_of_hasFullColRank hA
   obtain ⟨hTlow, hTpos, hTabove⟩ := (isIntHermiteRowForm_square_iff T).mp ⟨hT, hTdet⟩
-  have hdvd : ∀ i : Fin m, T i i ∣ s := by
-    intro i
-    have hi : (s • Pi.single i (1 : ℤ)) ∈ rowSpan T := hTspan.symm ▸ hsI i
-    obtain ⟨β, hβlt, hβeq⟩ := hermite_tail_mul_vecMul hTlow hTpos hi i
+  have hdvd : ∀ i : Fin m, T i i ∣ s := fun i => by
+    obtain ⟨β, hβlt, hβeq⟩ := hermite_tail_mul_vecMul hTlow hTpos (hTspan.symm ▸ hsI i) i
       (fun c hc => by simp [hc.ne])
     have hev := congrFun hβeq i
-    simp only [Pi.smul_apply, Pi.single_apply, ↓reduceIte, smul_eq_mul, mul_one,
-      Matrix.vecMul, dotProduct] at hev
-    rw [Finset.sum_eq_single i] at hev
-    · exact ⟨β i, by linarith⟩
-    · intro u _ hne
-      rcases lt_or_gt_of_ne hne with hlt | hgt
-      · rw [hβlt u hlt, zero_mul]
-      · rw [hTlow u i hgt, mul_zero]
-    · intro h
-      exact (h (Finset.mem_univ _)).elim
+    rw [upper_tail_vecMul_apply hTlow hβlt le_rfl] at hev
+    simp only [Pi.smul_apply, Pi.single_apply, ↓reduceIte, smul_eq_mul, mul_one] at hev
+    exact ⟨β i, by linarith⟩
   have hprod_dvd : (∏ i : Fin m, T i i) ∣ s ^ m := by
-    have h1 := Finset.prod_dvd_prod_of_dvd (s := Finset.univ) (fun i => T i i) (fun _ => s)
-      (fun i _ => hdvd i)
-    simpa using h1
-  have hTdet_eq : T.det = ∏ i : Fin m, T i i := hermite_det_eq_prod_of_ne_zero hT hTdet
+    simpa using Finset.prod_dvd_prod_of_dvd (s := Finset.univ) (fun i => T i i) (fun _ => s)
+      fun i _ => hdvd i
+  have hTdet_eq : T.det = ∏ i : Fin m, T i i := hermite_det_eq_prod hT
   have hcard_eq : Nat.card ((Fin m → ℤ) ⧸ rowSpan A) = (∏ i : Fin m, T i i).natAbs := by
-    rw [natCard_quotient_rowSpan_eq_hermiteBasis_det hT hTdet hTspan, hTdet_eq]
+    rw [← hTspan, natCard_quotient_rowSpan_eq_det hTdet, hTdet_eq]
   refine ⟨hA, hm, T, hT, hTdet, hTspan, fun i => ⟨hdvd i, hTpos i, Int.le_of_dvd hs (hdvd i)⟩,
     hTabove, hprod_dvd, hTdet_eq ▸ hprod_dvd, hcard_eq, ?_⟩
   rw [hcard_eq]
@@ -1419,29 +1323,19 @@ the unique integer Hermite basis is `1` and `rowSpan A = ⊤`. -/
 theorem hermiteBasis_eq_one_of_one_smul_mem {n m : ℕ}
     {A : Matrix (Fin n) (Fin m) ℤ}
     (h1 : ∀ i : Fin m, Pi.single i (1 : ℤ) ∈ rowSpan A)
-    {T : Matrix (Fin m) (Fin m) ℤ} (hT : IsIntHermiteRowForm T) (hTdet : T.det ≠ 0)
+    {T : Matrix (Fin m) (Fin m) ℤ} (hT : IsIntHermiteRowForm T)
     (hTspan : rowSpan T = rowSpan A) :
     T = 1 ∧ rowSpan A = ⊤ := by
-  have h1' : ∀ i : Fin m, ((1 : ℤ) • Pi.single i (1 : ℤ)) ∈ rowSpan A := by
-    simpa only [one_smul] using h1
-  obtain ⟨_, _, T', hT', _, hT'span, hdiag, _, _, _, _, _⟩ :=
-    hermite_of_smul_single_mem_rowSpan zero_lt_one h1'
-  have hTeq : T = T' :=
-    (isIntHermiteRowForm_eq_iff_rowSpan_eq hT hT').mpr (hTspan.trans hT'span.symm)
-  subst hTeq
-  obtain ⟨hTlow, _, hTabove⟩ := (isIntHermiteRowForm_square_iff T).mp ⟨hT, hTdet⟩
-  have hTdiag1 : ∀ i : Fin m, T i i = 1 := fun i => by
-    have hge := (hdiag i).2.1; have hle := (hdiag i).2.2; omega
-  have hTeq1 : T = 1 := Matrix.ext fun i j => by
-    rcases lt_trichotomy i j with hij | rfl | hij
-    · have h0 := hTabove i j hij; rw [hTdiag1 j] at h0; simp [hij.ne]; omega
-    · simp [hTdiag1 i]
-    · simp [hTlow i j hij, hij.ne']
-  have htop : rowSpan A = ⊤ := by
-    rw [← hTspan, hTeq1, rowSpan_eq_top_iff]
-    exact ⟨1, mul_one 1⟩
-  exact ⟨hTeq1, htop⟩
+  have htop : rowSpan A = ⊤ := eq_top_iff.mpr fun v _ => by
+    have hv : v = ∑ i : Fin m, v i • Pi.single i (1 : ℤ) := by
+      ext j
+      simp [Finset.sum_apply, Pi.single_apply, mul_comm]
+    rw [hv]
+    exact Submodule.sum_mem _ fun i _ => Submodule.smul_mem _ _ (h1 i)
+  exact ⟨(isIntHermiteRowForm_eq_iff_rowSpan_eq hT isIntHermiteRowForm_one).mpr
+    (hTspan.trans (htop.trans rowSpan_one.symm)), htop⟩
 
+/-- Vectors congruent modulo `s` are simultaneously in or out of `rowSpan A` when `s • I ⊆ ℒ(A)`. -/
 theorem mem_rowSpan_iff_of_zmodEq_of_smul_single_mem {n m : ℕ}
     {A : Matrix (Fin n) (Fin m) ℤ} {s : ℤ}
     (hsI : ∀ i : Fin m, (s • Pi.single i (1 : ℤ)) ∈ rowSpan A)
@@ -1449,69 +1343,54 @@ theorem mem_rowSpan_iff_of_zmodEq_of_smul_single_mem {n m : ℕ}
     v ∈ rowSpan A ↔ w ∈ rowSpan A := by
   have hdiff : v - w ∈ rowSpan A := by
     have hdiv : ∀ j : Fin m, ∃ k : ℤ, v j - w j = k * s := fun j => by
-      obtain ⟨k, hk⟩ := (Int.modEq_iff_dvd.mp (hvw j).symm)
+      obtain ⟨k, hk⟩ := Int.modEq_iff_dvd.mp (hvw j).symm
       exact ⟨k, by linarith⟩
     choose k hk using hdiv
-    have hvec : v - w = ∑ j : Fin m, k j • (s • Pi.single j (1 : ℤ)) := by
-      ext j
-      simp [hk j, Finset.sum_apply, Pi.single_apply]
-    rw [hvec]
+    rw [show v - w = ∑ j : Fin m, k j • (s • Pi.single j (1 : ℤ)) by
+      ext j; simp [hk j, Finset.sum_apply, Pi.single_apply]]
     exact Submodule.sum_mem _ fun j _ => Submodule.smul_mem _ _ (hsI j)
-  constructor
-  · intro hv
-    simpa only [sub_sub_cancel] using Submodule.sub_mem _ hv hdiff
-  · intro hw
-    simpa only [sub_add_cancel] using Submodule.add_mem _ hdiff hw
+  exact ⟨fun hv => by simpa only [sub_sub_cancel] using Submodule.sub_mem _ hv hdiff,
+    fun hw => by simpa only [sub_add_cancel] using Submodule.add_mem _ hdiff hw⟩
 
+private theorem exists_int_vecMul_zmod_eq {r m N : ℕ} [NeZero N]
+    {A : Matrix (Fin r) (Fin m) ℤ} {v : Fin m → ℤ}
+    (hv : (fun j => (v j : ZMod N)) ∈ rowSpan (A.map (Int.cast : ℤ → ZMod N))) :
+    ∃ c : Fin r → ℤ, ∀ j : Fin m, ((c ᵥ* A) j : ZMod N) = (v j : ZMod N) := by
+  obtain ⟨c, hc⟩ := mem_rowSpan_iff.mp hv
+  refine ⟨fun i => (c i).val, fun j => ?_⟩
+  simpa [Matrix.vecMul, dotProduct, Matrix.map_apply, Int.cast_natCast,
+    ZMod.natCast_zmod_val] using congrFun hc j
+
+/-- When `s • I ⊆ ℒ(A)` (`0 < s`), membership in `rowSpan A` reduces to membership modulo `s`. -/
 theorem mem_rowSpan_iff_zmod {n m : ℕ} {A : Matrix (Fin n) (Fin m) ℤ} {s : ℤ}
     (hs : 0 < s) (hsI : ∀ i : Fin m, (s • Pi.single i (1 : ℤ)) ∈ rowSpan A) (v : Fin m → ℤ) :
     v ∈ rowSpan A ↔
       (fun j => (v j : ZMod s.natAbs)) ∈ rowSpan (A.map (Int.cast : ℤ → ZMod s.natAbs)) := by
   have : NeZero s.natAbs := ⟨Int.natAbs_ne_zero.mpr hs.ne'⟩
-  constructor
-  · exact rowSpan_map_le (Int.castRingHom (ZMod s.natAbs)) A
-  · intro hv
-    obtain ⟨c, hc⟩ := mem_rowSpan_iff.mp hv
-    let c₀ : Fin n → ℤ := fun i => (c i).val
-    have hmod : ∀ j : Fin m, v j ≡ (c₀ ᵥ* A) j [ZMOD s] := fun j => by
-      have hj := congrFun hc j
-      have hcast : (((c₀ ᵥ* A) j : ℤ) : ZMod s.natAbs) = (v j : ZMod s.natAbs) := by
-        simpa [c₀, Matrix.vecMul, dotProduct, Matrix.map_apply, Int.cast_natCast,
-          ZMod.natCast_zmod_val] using hj
-      rw [← sub_eq_zero] at hcast
-      have hdvd : (s.natAbs : ℤ) ∣ (c₀ ᵥ* A) j - v j := by
-        rw [← ZMod.intCast_zmod_eq_zero_iff_dvd]
-        simpa using hcast
-      exact Int.modEq_iff_dvd.mpr (Int.natAbs_dvd.mp hdvd)
-    rw [mem_rowSpan_iff_of_zmodEq_of_smul_single_mem hsI hmod]
-    exact mem_rowSpan_iff.mpr ⟨c₀, rfl⟩
+  refine ⟨rowSpan_map_le (Int.castRingHom (ZMod s.natAbs)) A, fun hv => ?_⟩
+  obtain ⟨c₀, hc₀⟩ := exists_int_vecMul_zmod_eq hv
+  have hmod : ∀ j : Fin m, v j ≡ (c₀ ᵥ* A) j [ZMOD s] := fun j => by
+    have hcast : (((c₀ ᵥ* A) j : ℤ) : ZMod s.natAbs) - (v j : ZMod s.natAbs) = 0 :=
+      sub_eq_zero.mpr (hc₀ j)
+    rw [← Int.cast_sub, ZMod.intCast_zmod_eq_zero_iff_dvd] at hcast
+    exact Int.modEq_iff_dvd.mpr (Int.natAbs_dvd.mp hcast)
+  rw [mem_rowSpan_iff_of_zmodEq_of_smul_single_mem hsI hmod]
+  exact mem_rowSpan_iff.mpr ⟨c₀, rfl⟩
 
+/-- Equal `ℤ`-row spans remain equal after reducing entries modulo any `N : ℕ`. -/
 theorem rowSpan_zmod_congr_of_rowSpan_eq {n m k : ℕ}
     {A : Matrix (Fin n) (Fin m) ℤ} {B : Matrix (Fin k) (Fin m) ℤ}
-    {N : ℕ} [NeZero N] (hspan : rowSpan B = rowSpan A) :
+    {N : ℕ} (hspan : rowSpan B = rowSpan A) :
     rowSpan (B.map (Int.cast : ℤ → ZMod N)) =
       rowSpan (A.map (Int.cast : ℤ → ZMod N)) := by
-  ext v
-  obtain ⟨v₀, rfl⟩ : ∃ v₀ : Fin m → ℤ, v = fun j => (v₀ j : ZMod N) :=
-    ⟨fun j => (v j).val, funext fun j => by simp⟩
-  simp only [mem_rowSpan_iff]
   have hle : ∀ {r s : ℕ} {X : Matrix (Fin r) (Fin m) ℤ} {Y : Matrix (Fin s) (Fin m) ℤ},
-      rowSpan X = rowSpan Y →
-      (∃ c : Fin r → ZMod N,
-        c ᵥ* X.map (Int.cast : ℤ → ZMod N) = fun j => (v₀ j : ZMod N)) →
-      ∃ q : Fin s → ZMod N,
-        q ᵥ* Y.map (Int.cast : ℤ → ZMod N) = fun j => (v₀ j : ZMod N) := by
-    rintro r s X Y hXY ⟨c, hc⟩
-    let c₀ : Fin r → ℤ := fun i => (c i).val
-    have hc₀ : (c₀ ᵥ* X) ∈ rowSpan Y := hXY ▸ (mem_rowSpan_iff.mpr ⟨c₀, rfl⟩)
-    obtain ⟨q, hq⟩ := mem_rowSpan_iff.mp hc₀
-    refine ⟨fun i => (q i : ZMod N), funext fun j => ?_⟩
-    have h1 : (((c₀ ᵥ* X) j : ℤ) : ZMod N) = (v₀ j : ZMod N) := by
-      simpa [c₀, Matrix.vecMul, dotProduct, Matrix.map_apply, Int.cast_natCast,
-        ZMod.natCast_zmod_val] using congrFun hc j
-    have h2 := congrArg (Int.cast : ℤ → ZMod N) (congrFun hq j)
-    simpa [Matrix.vecMul, dotProduct, Matrix.map_apply] using h2.trans h1
-  exact ⟨hle hspan, hle hspan.symm⟩
+      rowSpan X ≤ rowSpan Y →
+      rowSpan (X.map (Int.cast : ℤ → ZMod N)) ≤ rowSpan (Y.map (Int.cast : ℤ → ZMod N)) := by
+    intro r s X Y hXY
+    rw [rowSpan, Submodule.span_le]
+    rintro _ ⟨i, rfl⟩
+    exact rowSpan_map_le (Int.castRingHom (ZMod N)) Y (hXY (Submodule.subset_span ⟨i, rfl⟩))
+  exact le_antisymm (hle hspan.le) (hle hspan.symm.le)
 
 private theorem sum_smul_single_apply {m : ℕ} (g : Fin m → ℤ) (j : Fin m) :
     (∑ t : Fin m, g t • (Pi.single t 1 : Fin m → ℤ)) j = g j := by
@@ -1524,7 +1403,7 @@ every entry in `[0, s.natAbs ^ 2)`, and spans the same row lattice over `ℤ/(s�
 theorem hermiteBasis_isHowellModForm {n m : ℕ}
     {A : Matrix (Fin n) (Fin m) ℤ} {s : ℤ} (hs : 2 ≤ s)
     (hsI : ∀ i : Fin m, (s • Pi.single i (1 : ℤ)) ∈ rowSpan A)
-    {T : Matrix (Fin m) (Fin m) ℤ} (hT : IsIntHermiteRowForm T) (hTdet : T.det ≠ 0)
+    {T : Matrix (Fin m) (Fin m) ℤ} (hT : IsIntHermiteRowForm T)
     (hTspan : rowSpan T = rowSpan A) :
     IsHowellModForm (s.natAbs ^ 2) T ∧
       (∀ i j : Fin m, 0 ≤ T i j ∧ T i j < (s.natAbs ^ 2 : ℤ)) ∧
@@ -1536,7 +1415,7 @@ theorem hermiteBasis_isHowellModForm {n m : ℕ}
   have hTeq : T = T' :=
     (isIntHermiteRowForm_eq_iff_rowSpan_eq hT hT').mpr (hTspan.trans hT'span.symm)
   subst hTeq
-  obtain ⟨hTlow, hTpos, _⟩ := (isIntHermiteRowForm_square_iff T).mp ⟨hT, hTdet⟩
+  obtain ⟨hTlow, hTpos, _⟩ := (isIntHermiteRowForm_square_iff T).mp ⟨hT, hT'det⟩
   have hs_eq : (s.natAbs : ℤ) = s := Int.natAbs_of_nonneg (by omega)
   have hs_lt_sq : s < (s.natAbs ^ 2 : ℤ) := by rw [hs_eq]; nlinarith
   have hbound : ∀ i j : Fin m, 0 ≤ T i j ∧ T i j < (s.natAbs ^ 2 : ℤ) := fun i j => by
@@ -1584,13 +1463,10 @@ theorem hermiteBasis_isHowellModForm {n m : ℕ}
       exact ⟨u j, by linarith⟩
     · simp only [hj, ↓reduceIte] at hwj
       exact ⟨0, by linarith⟩
-  have : NeZero (s.natAbs ^ 2) := ⟨by
-    have : s.natAbs ≠ 0 := Int.natAbs_ne_zero.mpr hs_pos.ne'
-    positivity⟩
   exact ⟨hHowell, hbound, rowSpan_zmod_congr_of_rowSpan_eq hTspan⟩
 
-theorem IsHowellModForm.diag_dvd_of_smul_single_mem_zmod {n m : ℕ}
-    {A : Matrix (Fin n) (Fin m) ℤ} {s : ℤ} (hs : 2 ≤ s)
+private theorem IsHowellModForm.diag_dvd_of_smul_single_mem_zmod {n m : ℕ}
+    {A : Matrix (Fin n) (Fin m) ℤ} {s : ℤ} (hs : 0 < s)
     (hsI : ∀ i : Fin m, (s • Pi.single i (1 : ℤ)) ∈ rowSpan A)
     {K : Matrix (Fin m) (Fin m) ℤ} (hK : IsHowellModForm (s.natAbs ^ 2) K)
     (hKspan : rowSpan (K.map (Int.cast : ℤ → ZMod (s.natAbs ^ 2))) =
@@ -1599,56 +1475,32 @@ theorem IsHowellModForm.diag_dvd_of_smul_single_mem_zmod {n m : ℕ}
       ∀ j : Fin m, (((s • (Pi.single i 1 : Fin m → ℤ)) j : ℤ) : ZMod (s.natAbs ^ 2)) =
         ((c ᵥ* K) j : ZMod (s.natAbs ^ 2))) ∧
     (∀ i : Fin m, K i i ∣ s) := by
-  have hs_pos : 0 < s := by omega
-  have hs_eq : (s.natAbs : ℤ) = s := Int.natAbs_of_nonneg hs_pos.le
-  have hsq_eq : ((s.natAbs ^ 2 : ℕ) : ℤ) = s * s := by rw [Nat.cast_pow, hs_eq, sq]
-  have : NeZero (s.natAbs ^ 2) := ⟨by
-    have : s.natAbs ≠ 0 := Int.natAbs_ne_zero.mpr hs_pos.ne'
-    positivity⟩
+  have hsq_eq : ((s.natAbs ^ 2 : ℕ) : ℤ) = s * s := by
+    rw [Nat.cast_pow, Int.natAbs_of_nonneg hs.le, sq]
+  have : NeZero (s.natAbs ^ 2) := ⟨pow_ne_zero 2 (Int.natAbs_ne_zero.mpr hs.ne')⟩
   have hs_in_Kmod : ∀ i : Fin m, ∃ c : Fin m → ℤ,
       (∀ t : Fin m, t < i → c t = 0) ∧
       ∀ j : Fin m, (((s • (Pi.single i 1 : Fin m → ℤ)) j : ℤ) : ZMod (s.natAbs ^ 2)) =
-        ((c ᵥ* K) j : ZMod (s.natAbs ^ 2)) := by
-    intro i
-    obtain ⟨q, hq⟩ := mem_rowSpan_iff.mp (hsI i)
-    have hmemA : (fun j => ((s • (Pi.single i 1 : Fin m → ℤ)) j : ZMod (s.natAbs ^ 2))) ∈
-        rowSpan (A.map (Int.cast : ℤ → ZMod (s.natAbs ^ 2))) := by
-      refine mem_rowSpan_iff.mpr ⟨fun t => (q t : ZMod (s.natAbs ^ 2)), funext fun j => ?_⟩
-      simpa [Matrix.vecMul, dotProduct, Matrix.map_apply] using
-        congrArg (Int.cast : ℤ → ZMod (s.natAbs ^ 2)) (congrFun hq j)
-    rw [← hKspan] at hmemA
-    obtain ⟨cZ, hcZ⟩ := mem_rowSpan_iff.mp hmemA
-    let c₀ : Fin m → ℤ := fun t => (cZ t).val
-    have hc₀ : ∀ j : Fin m, (((s • (Pi.single i 1 : Fin m → ℤ)) j : ℤ) : ZMod (s.natAbs ^ 2)) =
-        ((c₀ ᵥ* K) j : ZMod (s.natAbs ^ 2)) := fun j => by
-      simpa [c₀, Matrix.vecMul, dotProduct, Matrix.map_apply, Int.cast_natCast,
-        ZMod.natCast_zmod_val] using (congrFun hcZ j).symm
-    have hlt : ∀ t : Fin m, t < i → ((c₀ ᵥ* K) t : ZMod (s.natAbs ^ 2)) = 0 := fun t ht => by
-      rw [← hc₀ t]; simp [ht.ne]
-    obtain ⟨c', hc'lt, hc'eq⟩ := hK.howell_closure i c₀ hlt
-    exact ⟨c', hc'lt, fun j => (hc₀ j).trans (hc'eq j)⟩
+        ((c ᵥ* K) j : ZMod (s.natAbs ^ 2)) := fun i => by
+    have hmem := rowSpan_map_le (Int.castRingHom (ZMod (s.natAbs ^ 2))) A (hsI i)
+    obtain ⟨c₀, hc₀⟩ := exists_int_vecMul_zmod_eq (hKspan ▸ hmem)
+    obtain ⟨c', hc'lt, hc'eq⟩ := hK.howell_closure i c₀ fun t ht => by
+      rw [hc₀ t]; simp [ht.ne]
+    exact ⟨c', hc'lt, fun j => (hc₀ j).symm.trans (hc'eq j)⟩
   refine ⟨hs_in_Kmod, fun i => ?_⟩
   obtain ⟨c, hclt, hceq⟩ := hs_in_Kmod i
   have hi := hceq i
+  rw [upper_tail_vecMul_apply hK.upper hclt le_rfl] at hi
   simp only [Pi.smul_apply, Pi.single_apply, ↓reduceIte, smul_eq_mul, mul_one] at hi
   rw [← sub_eq_zero, ← Int.cast_sub, ZMod.intCast_zmod_eq_zero_iff_dvd, hsq_eq] at hi
   obtain ⟨k, hk⟩ := hi
-  have heval : (c ᵥ* K) i = c i * K i i := by
-    simp only [Matrix.vecMul, dotProduct]
-    rw [Finset.sum_eq_single i]
-    · intro u _ hne; rcases lt_or_gt_of_ne hne with hlt | hgt
-      · rw [hclt u hlt, zero_mul]
-      · rw [hK.upper u i hgt, mul_zero]
-    · intro h; exact (h (Finset.mem_univ _)).elim
-  rw [heval] at hk
   have hcop_s : IsCoprime (1 - k * s) s := ⟨1, k, by ring⟩
   obtain ⟨a, b, hab⟩ := (hcop_s.mul_right hcop_s).symm
   obtain ⟨q, hq⟩ := hsq_eq ▸ hK.diag_dvd i
-  have hcop_sq : IsCoprime (K i i) (1 - k * s) :=
-    ⟨a * q, b, by linear_combination hab - a * hq⟩
+  have hcop_sq : IsCoprime (K i i) (1 - k * s) := ⟨a * q, b, by linear_combination hab - a * hq⟩
   exact hcop_sq.dvd_of_dvd_mul_right ⟨c i, by linarith⟩
 
-theorem IsHowellModForm.smul_single_mem_of_tail {m : ℕ} {s : ℤ} (hs : 0 < s)
+private theorem IsHowellModForm.smul_single_mem_of_tail {m : ℕ} {s : ℤ} (hs : 0 < s)
     {K : Matrix (Fin m) (Fin m) ℤ} (hK : IsHowellModForm (s.natAbs ^ 2) K)
     (i : Fin m) (hK_dvd : K i i ∣ s)
     {c : Fin m → ℤ} (hclt : ∀ t : Fin m, t < i → c t = 0)
@@ -1658,7 +1510,7 @@ theorem IsHowellModForm.smul_single_mem_of_tail {m : ℕ} {s : ℤ} (hs : 0 < s)
     (s • Pi.single i (1 : ℤ)) ∈ rowSpan K := by
   have hsq : ((s.natAbs ^ 2 : ℕ) : ℤ) = s * s := by
     rw [Nat.cast_pow, Int.natAbs_of_nonneg hs.le, sq]
-  have hdiff : ∀ j : Fin m, (s * s) ∣ (s • (Pi.single i 1 : Fin m → ℤ)) j - (c ᵥ* K) j :=
+  have hdiff : ∀ j : Fin m, ∃ u : ℤ, (s • (Pi.single i 1 : Fin m → ℤ)) j - (c ᵥ* K) j = s * s * u :=
     fun j => by
       have hj := hceq j
       rwa [← sub_eq_zero, ← Int.cast_sub, ZMod.intCast_zmod_eq_zero_iff_dvd, hsq] at hj
@@ -1666,18 +1518,11 @@ theorem IsHowellModForm.smul_single_mem_of_tail {m : ℕ} {s : ℤ} (hs : 0 < s)
   let d : ℤ := s / K i i
   have hdK : d * K i i = s := Int.ediv_mul_cancel hK_dvd
   let z : Fin m → ℤ := d • K i - s • Pi.single i (1 : ℤ)
-  have heval : ∀ t ≤ i, (c ᵥ* K) t = c i * K i t := fun t hti => by
-    simp only [Matrix.vecMul, dotProduct]
-    refine Finset.sum_eq_single i (fun w _ hne => ?_) (fun h => (h (Finset.mem_univ _)).elim)
-    rcases lt_or_gt_of_ne hne with hlt | hgt
-    · rw [hclt w hlt, zero_mul]
-    · rw [hK.upper w t (lt_of_le_of_lt hti hgt), mul_zero]
   have hci : c i = d * (1 - s * u i) := by
     have hui := hu i
-    rw [heval i le_rfl] at hui
+    rw [upper_tail_vecMul_apply hK.upper hclt le_rfl] at hui
     simp only [Pi.smul_apply, Pi.single_apply, ↓reduceIte, smul_eq_mul, mul_one] at hui
-    apply mul_right_cancel₀ (hK.diag_pos i).ne'
-    linear_combination -hui - (1 - s * u i) * hdK
+    exact mul_right_cancel₀ (hK.diag_pos i).ne' (by linear_combination -hui - (1 - s * u i) * hdK)
   have hsum_mem : ∀ g : Fin m → ℤ,
       (∑ j : Fin m, (if i < j then g j else 0) • (s • Pi.single j (1 : ℤ))) ∈ rowSpan K :=
     fun g => Submodule.sum_mem _ fun j _ => by
@@ -1690,10 +1535,13 @@ theorem IsHowellModForm.smul_single_mem_of_tail {m : ℕ} {s : ℤ} (hs : 0 < s)
       ext j
       simp only [z, Pi.smul_apply, Pi.sub_apply, smul_smul, sum_smul_single_apply, smul_eq_mul]
       rcases lt_trichotomy j i with hji | rfl | hij
-      · simp [hK.upper i j hji, hji.ne, hji.not_gt, heval j hji.le]
-      · simp only [Pi.single_apply, ↓reduceIte, mul_one, lt_irrefl, heval j le_rfl, hci]
+      · simp [hK.upper i j hji, hji.ne, hji.not_gt, upper_tail_vecMul_apply hK.upper hclt hji.le]
+      · simp only [Pi.single_apply, ↓reduceIte, mul_one, lt_irrefl,
+          upper_tail_vecMul_apply hK.upper hclt le_rfl, hci]
         linear_combination (1 - s * u j) * hdK
-      · have huj : -(c ᵥ* K) j = s * s * u j := by simpa [hij.ne'] using hu j
+      · have huj := hu j
+        simp only [Pi.smul_apply, smul_eq_mul, Pi.single_apply, hij.ne', ↓reduceIte, mul_zero,
+          zero_sub] at huj
         simp only [hij, hij.ne', Pi.single_apply, ↓reduceIte, mul_zero, sub_zero, hci]
         linear_combination -huj
     rw [hsum_eq]
@@ -1701,18 +1549,15 @@ theorem IsHowellModForm.smul_single_mem_of_tail {m : ℕ} {s : ℤ} (hs : 0 < s)
       (Submodule.smul_mem _ _ (Submodule.subset_span ⟨i, rfl⟩))
       (mem_rowSpan_iff.mpr ⟨c, rfl⟩)) (hsum_mem fun j => s * u j)
   have hsz : s • z ∈ rowSpan K := by
-    rw [show s • z = ∑ j : Fin m, (if i < j then z j else 0) • (s • Pi.single j (1 : ℤ)) from by
+    refine (show s • z = ∑ j : Fin m, (if i < j then z j else 0) • (s • Pi.single j (1 : ℤ)) from by
       ext j
       simp only [Pi.smul_apply, smul_smul, sum_smul_single_apply, smul_eq_mul]
       rcases lt_trichotomy i j with hij | rfl | hji
       · simp [hij, mul_comm]
       · simp [z, hdK]
-      · simp [z, hK.upper i j hji, hji.ne, hji.not_gt]]
-    exact hsum_mem z
+      · simp [z, hK.upper i j hji, hji.ne, hji.not_gt]) ▸ hsum_mem z
   rw [show s • Pi.single i (1 : ℤ) = d • K i - ((1 - s * u i) • z + u i • (s • z)) by
-    ext j
-    dsimp only [z, Pi.sub_apply, Pi.add_apply, Pi.smul_apply, smul_eq_mul]
-    ring]
+    ext j; dsimp only [z, Pi.sub_apply, Pi.add_apply, Pi.smul_apply, smul_eq_mul]; ring]
   exact Submodule.sub_mem _ (Submodule.smul_mem _ _ (Submodule.subset_span ⟨i, rfl⟩))
     (Submodule.add_mem _ hzu (Submodule.smul_mem _ _ hsz))
 
@@ -1726,42 +1571,28 @@ theorem eq_hermiteBasis_of_isHowellModForm_sq {n m : ℕ}
     (hK : IsHowellModForm (s.natAbs ^ 2) K)
     (hKspan : rowSpan (K.map (Int.cast : ℤ → ZMod (s.natAbs ^ 2))) =
       rowSpan (A.map (Int.cast : ℤ → ZMod (s.natAbs ^ 2))))
-    (hT : IsIntHermiteRowForm T) (_hTdet : T.det ≠ 0) (hTspan : rowSpan T = rowSpan A) :
+    (hT : IsIntHermiteRowForm T) (hTspan : rowSpan T = rowSpan A) :
     K = T := by
   have hs_pos : 0 < s := by omega
-  have hs_eq : (s.natAbs : ℤ) = s := Int.natAbs_of_nonneg hs_pos.le
-  have hsq_eq : ((s.natAbs ^ 2 : ℕ) : ℤ) = s * s := by rw [Nat.cast_pow, hs_eq, sq]
-  obtain ⟨hs_in_Kmod, hK_dvd_s⟩ := hK.diag_dvd_of_smul_single_mem_zmod hs hsI hKspan
-  have hs_in_K_down : ∀ k : ℕ, k ≤ m → ∀ i : Fin m, m - k ≤ i.val →
-      (s • Pi.single i (1 : ℤ)) ∈ rowSpan K := by
+  have hsq_eq : ((s.natAbs ^ 2 : ℕ) : ℤ) = s * s := by
+    rw [Nat.cast_pow, Int.natAbs_of_nonneg hs_pos.le, sq]
+  obtain ⟨hs_in_Kmod, hK_dvd_s⟩ := hK.diag_dvd_of_smul_single_mem_zmod hs_pos hsI hKspan
+  have hs_in_K : ∀ k : ℕ, ∀ i : Fin m, m - i.val = k → (s • Pi.single i (1 : ℤ)) ∈ rowSpan K := by
     intro k
-    induction k with
-    | zero => intro _ i hi; omega
-    | succ k ih =>
-      intro hkm i hi
-      by_cases hk : m - k ≤ i.val
-      · exact ih (Nat.le_of_succ_le hkm) i hk
-      · obtain ⟨c, hclt, hceq⟩ := hs_in_Kmod i
-        exact hK.smul_single_mem_of_tail hs_pos i (hK_dvd_s i) hclt hceq
-          fun j hj => ih (Nat.le_of_succ_le hkm) j (by omega)
-  have hs_in_K : ∀ i : Fin m, (s • Pi.single i (1 : ℤ)) ∈ rowSpan K := fun i =>
-    hs_in_K_down m (le_refl m) i (by omega)
-  have hmod : ∀ {r : ℕ} (X : Matrix (Fin r) (Fin m) ℤ),
-      (∀ i : Fin m, s • (Pi.single i 1 : Fin m → ℤ) ∈ rowSpan X) →
-      ∀ v : Fin m → ℤ, v ∈ rowSpan X ↔ (fun j => (v j : ZMod (s.natAbs ^ 2))) ∈
-        rowSpan (X.map (Int.cast : ℤ → ZMod (s.natAbs ^ 2))) := by
-    intro r X hX v
-    have hm := mem_rowSpan_iff_zmod (show (0 : ℤ) < (s.natAbs ^ 2 : ℕ) by
-      rw [hsq_eq]; nlinarith) (fun i => by
-        have hsmul : ((s * s) • (Pi.single i 1 : Fin m → ℤ)) =
-            s • (s • (Pi.single i 1 : Fin m → ℤ)) := by
-          rw [smul_smul]
-        rw [hsq_eq, hsmul]
-        exact Submodule.smul_mem _ _ (hX i)) v
-    simpa only [Int.natAbs_natCast] using hm
+    induction k using Nat.strong_induction_on with
+    | _ k ih =>
+      intro i _
+      obtain ⟨c, hclt, hceq⟩ := hs_in_Kmod i
+      exact hK.smul_single_mem_of_tail hs_pos i (hK_dvd_s i) hclt hceq
+        fun j hj => ih (m - j.val) (by omega) j rfl
+  have hsq_pos : (0 : ℤ) < (s.natAbs ^ 2 : ℕ) := by rw [hsq_eq]; nlinarith
   have hKspan_A : rowSpan K = rowSpan A := by
     ext v
-    rw [hmod K hs_in_K v, hmod A hsI v, hKspan]
+    have hK1 := mem_rowSpan_iff_zmod hsq_pos (fun i => by
+      rw [hsq_eq, ← smul_smul]; exact Submodule.smul_mem _ _ (hs_in_K _ i rfl)) v
+    have hA1 := mem_rowSpan_iff_zmod hsq_pos (fun i => by
+      rw [hsq_eq, ← smul_smul]; exact Submodule.smul_mem _ _ (hsI i)) v
+    simpa only [Int.natAbs_natCast] using by rw [hK1, hKspan, ← hA1]
   have hK_hermite : IsIntHermiteRowForm K :=
     ((isIntHermiteRowForm_square_iff K).mpr ⟨hK.upper, fun i => hK.diag_pos i, hK.above_reduced⟩).1
   exact (isIntHermiteRowForm_eq_iff_rowSpan_eq hK_hermite hT).mpr (hKspan_A.trans hTspan.symm)
@@ -1783,9 +1614,6 @@ private def example7W : Matrix (Fin 3) (Fin 3) ℤ :=
 
 private def example7H : Matrix (Fin 3) (Fin 3) ℤ :=
   !![1, 2, 3; 0, 3, 6; 0, 0, 8]
-
-private def example7F : Matrix (Fin 2) (Fin 3) ℤ :=
-  !![1, 0, 1; 0, 1, 2]
 
 private theorem example7_isSmithMassager :
     IsSmithMassager example7M example7S example7W := by
@@ -1814,11 +1642,6 @@ private example : ¬ IsSmithMassager example7M example7S 0 := by
   have hQS : (Q * example7S) 2 2 = Q 2 2 * 24 := by
     simp [example7S, Matrix.mul_diagonal]
   omega
-
-private example :
-    intRelationsLattice example7M example7F =
-      intRelationsLattice example7S (example7F * example7W) :=
-  intRelationsLattice_smithMassager example7F example7_isSmithMassager
 
 private example :
     IsIntHermiteRowForm example7H ∧
