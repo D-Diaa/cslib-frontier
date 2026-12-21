@@ -40,14 +40,17 @@ register_result "number-field-regulator-lower-bound" where
     RegulatorLowerBound.log_abs_discr_tower_le,
     RegulatorLowerBound.absLogHeight₁_ge_voutier
   ]
-  review := .recorded
-  reviewNote := "Verified firsthand on 2026-12-20 UTC against the rendered 20-page arXiv \
-    preprint AkhtariVaaler2022 (arXiv:2112.15268v2, no appendix: Section 1 pp. 1–2 for eq. (1.2), \
-    Silverman eqs. (1.3)–(1.4) p. 1 with CM remark p. 2, Theorem 1.1 eq. (1.6), and the real \
-    quadratic bound; CM unit-rank characterization §1 p. 2, §3 p. 5, §6 pp. 13–14; Prop. 4.1 \
-    eq. (4.12) p. 8; Lemma 5.1 eq. (5.1) p. 10; Lemma 5.2 eq. (5.7) p. 11; Lemma 5.3 eqs. \
-    (5.12)–(5.13) p. 12; eq. (5.17) p. 13; eq. (6.1) p. 13; eq. (6.5) p. 14; eqs. (6.12) and \
-    (6.14) pp. 15–16)."
+  review := .agentReviewed
+  reviewNote := "Independent non-author 6-point primary-source check (agent review, not human \
+    review) by up-src-19247 on 2026-12-21 UTC at commit \
+    215f9850e60b8a4ce74b7e3656e3606eecc8cf86 against the 20-page arXiv preprint AkhtariVaaler2022 \
+    (arXiv:2112.15268v2, https://arxiv.org/pdf/2112.15268v2, SHA-256 \
+    e5addf0df09a18e1710f166be04811aa4254f6d912f13ed0511626228f1a12b6, no appendix: §1 pp. 1–2 \
+    for eq. (1.2), Silverman eqs. (1.3)–(1.4) p. 1 & CM remark p. 2, Theorem 1.1 eq. (1.6), and \
+    real quadratic bound; CM unit-rank gap §1 p. 2, §3 p. 5, §6 pp. 13–14; §4 Prop. 4.1 (4.12) \
+    p. 8; §5 Lemma 5.1 (5.1) p. 10, Lemma 5.2 (5.7) p. 11, Lemma 5.3 (5.12)–(5.13) p. 12, \
+    (5.17) p. 13; §6 (6.1) p. 13, (6.5) p. 14, (6.12) and (6.14) pp. 15–16). See \
+    https://github.com/cslib-community/cslib-frontier/pull/19247#issuecomment-7925267475."
   scope := "Formalizes unconditionally: (1) Akhtari–Vaaler Theorem 1.1 (eq. (1.6)) for all \
     non-CM number fields K of degree d ≥ 3 with γ_d |discr K| > 1 (γ_d = d^(-d)), bounding \
     Reg(K) from below by ((2r)!/(r!)^3) (log log d / (2 log d))^(3 ρ(K)) \
