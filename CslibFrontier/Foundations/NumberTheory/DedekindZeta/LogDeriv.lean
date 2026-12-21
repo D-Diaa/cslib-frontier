@@ -764,7 +764,8 @@ private lemma hasSum_vonMangoldtIdeal_real (K : Type*) [Field K] [NumberField K]
 
 /-- **Real-Axis Majorization for `-ζ_K'/ζ_K`**: for `1 < s.re`,
 `‖ζ_K'(s) / ζ_K(s)‖ ≤ -(ζ_K'(s.re) / ζ_K(s.re)).re` (`[Landau1903]`, Part II, § 1, eq. (53),
-p. 667). -/
+p. 667; extends the half-plane range beyond Landau's printed `(53)` range
+`s = 1 + ε + it`, `t ≥ 10`, `γ/(2ρ log^9 t) ≤ ε ≤ 1` to all `Re(s) > 1`). -/
 theorem norm_logDeriv_dedekindZeta_le_re (K : Type*) [Field K] [NumberField K]
     {s : ℂ} (hs : 1 < s.re) :
     ‖deriv (dedekindZeta K) s / dedekindZeta K s‖ ≤
