@@ -50,11 +50,20 @@ Corollary 5.50, and the multiplicative sample-size consequence of Remark 5.51",
     isIsotropicVec_of_iIndepFun_coords,
     hasSubgaussianVecPsi2_of_iIndepFun_coords
   ]
-  review := .recorded
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet agent primary-source check (0 human reviews) by \
+codex-source-19211-r3 on 2026-12-20: SOURCE PASS at commit \
+3bc8ce84b6a6fc56b9035e0c40c74a5719921498 \
+(https://github.com/cslib-community/cslib-frontier/pull/19211#pullrequestreview-6430049164), \
+carrying forward the Vershynin arXiv:1011.3027v7 (pp. 6–11, 14–17, 22–25, 31–32) primary-source \
+check from commit 12408d0fcf674b9b22392c61e02c73a5b9bb428a \
+(https://github.com/cslib-community/cslib-frontier/pull/19211#pullrequestreview-6429671223). \
+The 3-layer split across #20251, #20253, and #19211 preserved all Lean theorem and definition \
+sources byte-for-byte identical to commit 3bc8ce84b6a6fc56b9035e0c40c74a5719921498."
   scope := "Formalizes Vershynin's sphere epsilon-net existence bound (Lemma 5.2, size \
 <= (1 + 2/eps)^n), epsilon-net operator-norm discretization (Lemmas 5.3-5.4, with eps < 1/2 in \
 Lemma 5.4), psi_2 sub-Gaussian equivalences (1)<->(3) and (3)<->(4) with zero mean in (3)=>(4) \
-mean in (3)=>(4) (Lemma 5.5; moment-growth item (2) equivalence open), centered-square (psi_2^2) \
+(Lemma 5.5; moment-growth item (2) equivalence open), centered-square (psi_2^2) \
 special cases of Lemma 5.15 and Cor 5.17 for HasSubgaussianPsi2 variables (general centered \
 psi_1 sub-exponential variables open), isotropy and sub-Gaussianity of independent-coordinate \
 vectors (Defs 5.19/5.22, Ex 5.21(3), Lemma 5.24), approximate-isometry singular-value bounds \
