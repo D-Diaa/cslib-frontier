@@ -12,10 +12,12 @@ public import Mathlib.Analysis.SpecialFunctions.Log.Base
 public import Mathlib.NumberTheory.NumberField.CMField
 public import Mathlib.NumberTheory.NumberField.Discriminant.Defs
 public import Mathlib.NumberTheory.NumberField.Units.Regulator
+import CslibFrontier.Foundations.AlgebraicGeometry.WeilHeightAndMahlerMeasure
 import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.ArakelovDiscriminant
 import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.DobrowolskiVoutier
 import CslibFrontier.Tactic.LinarithCast
-import Mathlib.Analysis.SpecialFunctions.ExpDeriv
+import Mathlib.Analysis.Complex.ExponentialBounds
+import Mathlib.NumberTheory.NumberField.QuadraticField.Basic
 
 /-!
 # Regulator Lower Bounds in Terms of the Discriminant
@@ -217,15 +219,6 @@ end SubfieldRanks
 
 section QuadraticAndTowerHelpers
 
-private lemma absLogHeight₁_unit_nonneg {K : Type*} [Field K] [NumberField K] (u : (𝓞 K)ˣ) :
-    0 ≤ absLogHeight₁ (u : K) := by
-  have hd_pos : (0 : ℝ) < Module.finrank ℚ K := by
-    exact_mod_cast (Module.finrank_pos (R := ℚ) (M := K))
-  have hsn : 0 ≤ unitHeightSeminorm K (Units.logEmbedding K (Additive.ofMul u)) :=
-    apply_nonneg (unitHeightSeminorm K) _
-  rw [unitHeightSeminorm_logEmbedding] at hsn
-  exact nonneg_of_mul_nonneg_right hsn hd_pos
-
 private lemma two_le_natDegree_minpoly_of_unit {K : Type*} [Field K] [NumberField K]
     (u : (𝓞 K)ˣ) (hnt : ∀ n : ℕ, 0 < n → (u : K) ^ n ≠ 1) :
     2 ≤ (minpoly ℚ (u : K)).natDegree ∧
@@ -407,16 +400,19 @@ private lemma adjoin_units_eq_top_of_gt_rho {K : Type*} [Field K] [NumberField K
     hind.comp f_inj hf_inj
   exact hj0 ((Fintype.linearIndependent_iff.mp hind_sub) c hK_zero j0)
 
+private lemma rank_eq_one_of_finrank_two_totallyReal {K : Type*} [Field K] [NumberField K]
+    (hd : Module.finrank ℚ K = 2) [IsTotallyReal K] : Units.rank K = 1 := by
+  have hfin := IsTotallyReal.finrank K
+  have hnc := IsTotallyReal.nrComplexPlaces_eq_zero K
+  rw [Units.rank, InfinitePlace.card_eq_nrRealPlaces_add_nrComplexPlaces]
+  omega
+
 /-- Akhtari–Vaaler quadratic bound: every totally real quadratic field satisfies
 `(1 / 2) * log (|discr K| / 4) ≤ Reg(K)`. -/
 public theorem quadratic_totallyReal_regulator_ge (K : Type*) [Field K] [NumberField K]
     (hd : Module.finrank ℚ K = 2) [IsTotallyReal K] :
     (1 / 2 : ℝ) * Real.log (|(NumberField.discr K : ℝ)| / 4) ≤ Units.regulator K := by
-  have hrank : Units.rank K = 1 := by
-    have hfin := IsTotallyReal.finrank K
-    have hnc := IsTotallyReal.nrComplexPlaces_eq_zero K
-    rw [Units.rank, InfinitePlace.card_eq_nrRealPlaces_add_nrComplexPlaces]
-    omega
+  have hrank : Units.rank K = 1 := rank_eq_one_of_finrank_two_totallyReal hd
   obtain ⟨u, _, hnt, _, hprod⟩ := exists_units_prod_finrank_mul_absLogHeight₁_le K
   let i0 : Fin (Units.rank K) := ⟨0, by omega⟩
   have heq_prod :
@@ -468,12 +464,7 @@ private lemma log_log_ge_one_div_twelve {d : ℕ} (hd : 3 ≤ d) :
       linarith
     have hle := inv_anti₀ (by norm_num : (0 : ℝ) < 10 / 11) hinv
     simpa using hle
-  have hexp1_lt : Real.exp (1 : ℝ) < 272 / 100 := by
-    have hb := Real.exp_bound (x := (1 : ℝ)) (n := 6) (by norm_num) (by decide)
-    rw [Finset.sum_range_succ, Finset.sum_range_succ, Finset.sum_range_succ,
-      Finset.sum_range_succ, Finset.sum_range_succ, Finset.sum_range_one] at hb
-    norm_num [Nat.factorial] at hb
-    linarith [(abs_le.mp hb).2]
+  have hexp1_lt : Real.exp (1 : ℝ) < 272 / 100 := Real.exp_one_lt_d9.trans (by norm_num)
   have hexp_lt3 : Real.exp (12 / 11 : ℝ) < 3 := by
     have hsplit : Real.exp (12 / 11 : ℝ) = Real.exp 1 * Real.exp (1 / 11 : ℝ) := by
       rw [← Real.exp_add]
@@ -575,7 +566,8 @@ private lemma akhtariVaaler_high_unit {K : Type*} [Field K] [NumberField K]
       rw [hNprod] at hnat
       have hcastR : ((∑ j : Fin (i.val + 1), (N j - 1) : ℕ) : ℝ) ≤ d := by exact_mod_cast hnat
       simpa [Nat.cast_sub (hN _)] using hcastR
-    exact h1.trans (mul_le_mul_of_nonneg_right hsumN (absLogHeight₁_unit_nonneg _))
+    exact h1.trans (mul_le_mul_of_nonneg_right hsumN
+      (Cslib.ForMathlib.AlgebraicGeometry.WeilHeightAndMahlerMeasure.absLogHeight₁_nonneg _))
   have hd_pos : (0 : ℝ) < d := by exact_mod_cast (Module.finrank_pos (R := ℚ) (M := K))
   have hlog_eq : Real.log (((d : ℝ) ^ (-(d : ℤ))) * |(NumberField.discr K : ℝ)|) =
       Real.log |(NumberField.discr K : ℝ)| - d * Real.log (d : ℝ) := by
@@ -638,8 +630,9 @@ public theorem akhtariVaaler_regulator_lower_bound (K : Type*) [Field K] [Number
       _ ≤ (∏ i ∈ s, ((1 / 2 : ℝ) * ((d : ℝ) * absLogHeight₁ (u i : K)))) *
             (∏ i ∈ sᶜ, ((1 / 2 : ℝ) * ((d : ℝ) * absLogHeight₁ (u i : K)))) :=
           mul_le_mul hs_prod hsc_prod (pow_nonneg hhigh_nn _)
-            (Finset.prod_nonneg fun _ _ => mul_nonneg (by norm_num)
-              (mul_nonneg hd_pos.le (absLogHeight₁_unit_nonneg _)))
+            (Finset.prod_nonneg fun _ _ => mul_nonneg (by norm_num) (mul_nonneg hd_pos.le
+              (Cslib.ForMathlib.AlgebraicGeometry.WeilHeightAndMahlerMeasure.absLogHeight₁_nonneg
+                _)))
       _ = ∏ i : Fin r, ((1 / 2 : ℝ) * ((d : ℝ) * absLogHeight₁ (u i : K))) :=
           Finset.prod_mul_prod_compl s _
   have hcoeff_pos : (0 : ℝ) < ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 := by positivity
@@ -651,62 +644,22 @@ end AkhtariVaaler
 
 section Silverman
 
-private lemma sq_lt_two_pow_of_five_le : ∀ n : ℕ, 5 ≤ n → n ^ 2 < 2 ^ n
-  | 5, _ => by norm_num
-  | n + 1, hn => by
-    rcases eq_or_lt_of_le hn with h5 | hgt
-    · have hn4 : n = 4 := by omega
-      subst hn4; norm_num
-    · have hIH := sq_lt_two_pow_of_five_le n (by omega)
-      have hsq : (n + 1) ^ 2 ≤ 2 * n ^ 2 := by nlinarith
-      calc
-        (n + 1) ^ 2 ≤ 2 * n ^ 2 := hsq
-        _ < 2 * 2 ^ n := by omega
-        _ = 2 ^ (n + 1) := by ring
-
-private lemma factorial_le_pow_pred {r d : ℕ} (hr : r ≤ d - 1) (hd : 1 ≤ d) :
-    r.factorial ≤ d ^ (d - 1) := by
-  have h1 : ∀ n : ℕ, n.factorial ≤ n ^ n := by
-    intro n
-    induction n with
-    | zero => simp
-    | succ k ih =>
-      rw [Nat.factorial_succ]
-      calc
-        (k + 1) * k.factorial ≤ (k + 1) * k ^ k := Nat.mul_le_mul_left _ ih
-        _ ≤ (k + 1) * (k + 1) ^ k :=
-            Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (Nat.le_succ k) k)
-        _ = (k + 1) ^ (k + 1) := by rw [pow_succ']
-  calc
-    r.factorial ≤ r ^ r := h1 r
-    _ ≤ (d - 1) ^ r := Nat.pow_le_pow_left hr r
-    _ ≤ d ^ r := Nat.pow_le_pow_left (Nat.sub_le d 1) r
-    _ ≤ d ^ (d - 1) := Nat.pow_le_pow_right hd hr
-
 private lemma av_coeff_ge_inv_pow {r d : ℕ} (hr : r ≤ d - 1) (hd : 1 ≤ d) :
     1 / (d : ℝ) ^ (d - 1) ≤ ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 := by
-  have hch : ((2 * r).choose r : ℝ) * (r.factorial : ℝ) * (r.factorial : ℝ) =
-      ((2 * r).factorial : ℝ) := by
-    have := Nat.choose_mul_factorial_mul_factorial (by omega : r ≤ 2 * r)
-    rw [show 2 * r - r = r by omega] at this
-    exact_mod_cast this
-  have hch_ge1 : (1 : ℝ) ≤ ((2 * r).choose r : ℝ) := by
-    exact_mod_cast Nat.choose_pos (by omega : r ≤ 2 * r)
+  have hch := Nat.choose_mul_factorial_mul_factorial (by omega : r ≤ 2 * r)
+  rw [show 2 * r - r = r by omega] at hch
+  have hch_pos : 1 ≤ (2 * r).choose r := Nat.choose_pos (by omega)
   have hfac_le : (r.factorial : ℝ) ≤ (d : ℝ) ^ (d - 1) := by
-    exact_mod_cast factorial_le_pow_pred hr hd
-  have hd_pos : (0 : ℝ) < d := by exact_mod_cast hd
+    exact_mod_cast (r.factorial_le_pow.trans (Nat.pow_le_pow_left (by omega : r ≤ d) r)).trans
+      (Nat.pow_le_pow_right hd hr)
+  have hfac_sq : (r.factorial : ℝ) ^ 2 ≤ ((2 * r).factorial : ℝ) := by
+    exact_mod_cast (show r.factorial ^ 2 ≤ (2 * r).factorial by nlinarith)
   have hrf_pos : (0 : ℝ) < (r.factorial : ℝ) := by positivity
-  rw [← hch, div_le_div_iff₀ (pow_pos hd_pos _) (pow_pos hrf_pos 3)]
   calc
-    1 * (r.factorial : ℝ) ^ 3 = (r.factorial : ℝ) * ((r.factorial : ℝ) * (r.factorial : ℝ)) := by
-        ring
-    _ ≤ (d : ℝ) ^ (d - 1) * ((r.factorial : ℝ) * (r.factorial : ℝ)) :=
-        mul_le_mul_of_nonneg_right hfac_le (by positivity)
-    _ ≤ (d : ℝ) ^ (d - 1) *
-          (((2 * r).choose r : ℝ) * (r.factorial : ℝ) * (r.factorial : ℝ)) :=
-        mul_le_mul_of_nonneg_left (by nlinarith) (by positivity)
-    _ = ((2 * r).choose r : ℝ) * (r.factorial : ℝ) * (r.factorial : ℝ) * (d : ℝ) ^ (d - 1) := by
-        ring
+    1 / (d : ℝ) ^ (d - 1) ≤ (r.factorial : ℝ) ^ 2 / (r.factorial : ℝ) ^ 3 :=
+      (one_div_le_one_div_of_le hrf_pos hfac_le).trans_eq (by field_simp)
+    _ ≤ ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 :=
+      div_le_div_of_nonneg_right hfac_sq (by positivity)
 
 private lemma pow_le_voutier_mul_inv_four {d : ℕ} (r ρ : ℕ) {b : ℝ}
     (hb_pos : 0 < b) (hb1 : b ≤ 1) (hb4 : b ≤ 1 / (4 * (d : ℝ)))
@@ -722,103 +675,6 @@ private lemma pow_le_voutier_mul_inv_four {d : ℕ} (r ρ : ℕ) {b : ℝ}
         (pow_le_pow_left₀ hb_pos.le hb4 _) (pow_nonneg hb_pos.le _)
         (pow_nonneg (hb_pos.le.trans hbv) _)
 
-private lemma silverman_const_small_d {d r ρ : ℕ} (hd : 3 ≤ d) (hd4 : d ≤ 4)
-    (hr : r ≤ d - 1) (hρ : ρ ≤ r)
-    (hstep : 1 / (24 * ((d : ℝ) - 1)) <
-      Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) :
-    1 / (2 : ℝ) ^ (4 * d ^ 2) <
-      ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 *
-        (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
-        (1 / (4 * (d : ℝ))) ^ (r - ρ) := by
-  have hcoeff1 : (1 : ℝ) ≤ ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 := by
-    have hr3 : r ≤ 3 := by omega
-    interval_cases r <;> norm_num [Nat.factorial]
-  have hd_real : (3 : ℝ) ≤ d := by exact_mod_cast hd
-  have h24_pos : (0 : ℝ) < 24 * ((d : ℝ) - 1) := by linarith
-  have h4_pos : (0 : ℝ) < 4 * (d : ℝ) := by linarith
-  have hb_pos : (0 : ℝ) < 1 / (24 * ((d : ℝ) - 1)) := by positivity
-  have hb1 : (1 / (24 * ((d : ℝ) - 1)) : ℝ) ≤ 1 := div_le_one_of_le₀ (by linarith) h24_pos.le
-  have hb4 : (1 / (24 * ((d : ℝ) - 1)) : ℝ) ≤ 1 / (4 * (d : ℝ)) := by
-    rw [div_le_div_iff₀ h24_pos h4_pos]
-    nlinarith
-  have hb_ge := pow_le_voutier_mul_inv_four r ρ hb_pos hb1 hb4 hstep.le (by omega)
-  have hnum_lt : 1 / ((2 : ℝ) ^ (4 * d ^ 2)) <
-      (1 / (24 * ((d : ℝ) - 1))) ^ (3 * (d - 1)) := by
-    have hd34 : d = 3 ∨ d = 4 := by omega
-    rcases hd34 with rfl | rfl <;> norm_num
-  calc
-    1 / ((2 : ℝ) ^ (4 * d ^ 2)) < (1 / (24 * ((d : ℝ) - 1))) ^ (3 * (d - 1)) := hnum_lt
-    _ ≤ 1 * ((Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
-          (1 / (4 * (d : ℝ))) ^ (r - ρ)) := by simpa using hb_ge
-    _ ≤ _ := by
-      rw [mul_assoc]
-      exact mul_le_mul_of_nonneg_right hcoeff1
-        (mul_nonneg (pow_nonneg (lt_trans hb_pos hstep).le _) (pow_nonneg (by positivity) _))
-
-private lemma silverman_const_large_d {d r ρ : ℕ} (hd5 : 5 ≤ d)
-    (hr : r ≤ d - 1) (hρ : ρ ≤ r)
-    (hstep : 1 / (24 * ((d : ℝ) - 1)) <
-      Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) :
-    1 / (2 : ℝ) ^ (4 * d ^ 2) <
-      ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 *
-        (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
-        (1 / (4 * (d : ℝ))) ^ (r - ρ) := by
-  have hd_real : (5 : ℝ) ≤ d := by exact_mod_cast hd5
-  have h32_pos : (0 : ℝ) < 32 * (d : ℝ) := by linarith
-  have hb_pos : (0 : ℝ) < 1 / (32 * (d : ℝ)) := by positivity
-  have h32_lt : 1 / (32 * (d : ℝ)) < Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ)) := by
-    refine lt_of_le_of_lt ?_ hstep
-    exact one_div_le_one_div_of_le (by linarith) (by linarith)
-  have hb1 : (1 / (32 * (d : ℝ)) : ℝ) ≤ 1 := div_le_one_of_le₀ (by linarith) h32_pos.le
-  have hb4 : (1 / (32 * (d : ℝ)) : ℝ) ≤ 1 / (4 * (d : ℝ)) :=
-    one_div_le_one_div_of_le (by linarith) (by linarith)
-  have hb_ge := pow_le_voutier_mul_inv_four r ρ hb_pos hb1 hb4 h32_lt.le (by omega)
-  have hcoeff := av_coeff_ge_inv_pow hr (by omega : 1 ≤ d)
-  have hcomb_ge : 1 / ((32 : ℝ) ^ (3 * (d - 1)) * (d : ℝ) ^ (4 * (d - 1))) ≤
-      ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 *
-        (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
-        (1 / (4 * (d : ℝ))) ^ (r - ρ) := by
-    calc
-      1 / ((32 : ℝ) ^ (3 * (d - 1)) * (d : ℝ) ^ (4 * (d - 1))) =
-          (1 / (d : ℝ) ^ (d - 1)) * (1 / (32 * (d : ℝ))) ^ (3 * (d - 1)) := by
-        rw [one_div_pow, mul_pow]
-        have hpow4 : (d : ℝ) ^ (4 * (d - 1)) = (d : ℝ) ^ (d - 1) * (d : ℝ) ^ (3 * (d - 1)) := by
-          rw [← pow_add]; congr 1; omega
-        rw [hpow4]
-        ring
-      _ ≤ (((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3) *
-            ((Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
-              (1 / (4 * (d : ℝ))) ^ (r - ρ)) :=
-          mul_le_mul hcoeff hb_ge (pow_nonneg hb_pos.le _)
-            (div_nonneg (Nat.cast_nonneg _) (pow_nonneg (Nat.cast_nonneg _) 3))
-      _ = _ := by ring
-  have hden_lt : (32 : ℕ) ^ (3 * (d - 1)) * d ^ (4 * (d - 1)) < 2 ^ (4 * d ^ 2) := by
-    have hsq := sq_lt_two_pow_of_five_le d hd5
-    have hdpow : (d ^ 2) ^ (2 * (d - 1)) < (2 ^ d) ^ (2 * (d - 1)) :=
-      Nat.pow_lt_pow_left hsq (by omega)
-    have h32eq : (32 : ℕ) ^ (3 * (d - 1)) = 2 ^ (15 * (d - 1)) := by
-      rw [show (32 : ℕ) = 2 ^ 5 by norm_num, ← pow_mul]
-      congr 1; ring
-    have hd4eq : d ^ (4 * (d - 1)) = (d ^ 2) ^ (2 * (d - 1)) := by
-      rw [← pow_mul]; congr 1; omega
-    have h2deq : (2 : ℕ) ^ (15 * (d - 1)) * (2 ^ d) ^ (2 * (d - 1)) =
-        2 ^ (15 * (d - 1) + d * (2 * (d - 1))) := by rw [← pow_mul, ← pow_add]
-    have hexp_le : 15 * (d - 1) + d * (2 * (d - 1)) ≤ 4 * d ^ 2 := by
-      zify [show 1 ≤ d by omega]
-      nlinarith [show (5 : ℤ) ≤ d by omega]
-    calc
-      (32 : ℕ) ^ (3 * (d - 1)) * d ^ (4 * (d - 1)) =
-          2 ^ (15 * (d - 1)) * (d ^ 2) ^ (2 * (d - 1)) := by rw [h32eq, hd4eq]
-      _ < 2 ^ (15 * (d - 1)) * (2 ^ d) ^ (2 * (d - 1)) :=
-          Nat.mul_lt_mul_of_pos_left hdpow (by positivity)
-      _ = 2 ^ (15 * (d - 1) + d * (2 * (d - 1))) := h2deq
-      _ ≤ 2 ^ (4 * d ^ 2) := Nat.pow_le_pow_right (by omega) hexp_le
-  have hden_real : (32 : ℝ) ^ (3 * (d - 1)) * (d : ℝ) ^ (4 * (d - 1)) < (2 : ℝ) ^ (4 * d ^ 2) := by
-    exact_mod_cast hden_lt
-  have hden_pos : (0 : ℝ) < (32 : ℝ) ^ (3 * (d - 1)) * (d : ℝ) ^ (4 * (d - 1)) :=
-    mul_pos (pow_pos (by norm_num) _) (pow_pos (by linarith) _)
-  exact (one_div_lt_one_div_of_lt hden_pos hden_real).trans_le hcomb_ge
-
 private lemma silverman_const_lt_av_const {d r ρ : ℕ} (hd : 3 ≤ d) (hr : r ≤ d - 1)
     (hρ : ρ ≤ r) :
     (2 : ℝ) ^ (-(4 * (d : ℤ) ^ 2)) <
@@ -831,18 +687,70 @@ private lemma silverman_const_lt_av_const {d r ρ : ℕ} (hd : 3 ≤ d) (hr : r 
   have hlogd_le : Real.log (d : ℝ) ≤ (d : ℝ) - 1 := Real.log_le_sub_one_of_pos hd_pos
   have hstep : (1 / (24 * ((d : ℝ) - 1)) : ℝ) <
       Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ)) := by
-    calc
-      (1 / (24 * ((d : ℝ) - 1)) : ℝ) ≤ (1 / 12 : ℝ) / (2 * Real.log (d : ℝ)) := by
-        rw [div_div]
-        exact one_div_le_one_div_of_le (by positivity) (by nlinarith)
-      _ < Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ)) :=
-        div_lt_div_of_pos_right hlog_ge (by positivity)
+    refine lt_of_le_of_lt ?_ (div_lt_div_of_pos_right hlog_ge (by positivity))
+    rw [div_div]
+    exact one_div_le_one_div_of_le (by positivity) (by nlinarith)
   have h2z : (2 : ℝ) ^ (-(4 * (d : ℤ) ^ 2)) = 1 / ((2 : ℝ) ^ (4 * d ^ 2)) := by
-    rw [zpow_neg, one_div]; norm_cast
+    rw [zpow_neg, one_div]
+    norm_cast
   rw [h2z]
   rcases le_or_gt d 4 with hd4 | hd5
-  · exact silverman_const_small_d hd hd4 hr hρ hstep
-  · exact silverman_const_large_d hd5 hr hρ hstep
+  · have hcoeff1 : (1 : ℝ) ≤ ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 := by
+      rcases (by omega : r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3) with rfl | rfl | rfl | rfl <;>
+        norm_num [Nat.factorial]
+    have hd_real : (3 : ℝ) ≤ d := by exact_mod_cast hd
+    have hb_pos : (0 : ℝ) < 1 / (24 * ((d : ℝ) - 1)) := one_div_pos.mpr (by linarith)
+    have hb_ge := pow_le_voutier_mul_inv_four r ρ hb_pos
+      (div_le_one_of_le₀ (by linarith) (by linarith))
+      (one_div_le_one_div_of_le (by linarith) (by linarith)) hstep.le (by omega)
+    calc
+      1 / ((2 : ℝ) ^ (4 * d ^ 2)) < (1 / (24 * ((d : ℝ) - 1))) ^ (3 * (d - 1)) := by
+        rcases (by omega : d = 3 ∨ d = 4) with rfl | rfl <;> norm_num
+      _ ≤ 1 * ((Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
+            (1 / (4 * (d : ℝ))) ^ (r - ρ)) := by simpa using hb_ge
+      _ ≤ _ := by
+        rw [mul_assoc]
+        exact mul_le_mul_of_nonneg_right hcoeff1
+          (mul_nonneg (pow_nonneg (lt_trans hb_pos hstep).le _) (pow_nonneg (by positivity) _))
+  · have hd_real : (5 : ℝ) ≤ d := by exact_mod_cast hd5
+    have hb_pos : (0 : ℝ) < 1 / (32 * (d : ℝ)) := by positivity
+    have hb_ge := pow_le_voutier_mul_inv_four r ρ hb_pos
+      (div_le_one_of_le₀ (by linarith) (by positivity))
+      (one_div_le_one_div_of_le (by positivity) (by linarith))
+      ((one_div_le_one_div_of_le (by linarith) (by linarith)).trans_lt hstep).le (by omega)
+    have hcoeff := av_coeff_ge_inv_pow hr (by omega : 1 ≤ d)
+    have hsq : d ^ 2 < 2 ^ d := Nat.le_induction (by norm_num) (fun n hn ih => by
+      have hn5 : 5 ≤ n := hn
+      have h2n : (n + 1) ^ 2 ≤ 2 * n ^ 2 := by nlinarith
+      exact h2n.trans_lt ((Nat.mul_lt_mul_of_pos_left ih zero_lt_two).trans_eq (by ring))) d hd5
+    have hden_lt : (32 : ℕ) ^ (3 * (d - 1)) * d ^ (4 * (d - 1)) < 2 ^ (4 * d ^ 2) := by
+      calc
+        (32 : ℕ) ^ (3 * (d - 1)) * d ^ (4 * (d - 1)) =
+            2 ^ (15 * (d - 1)) * (d ^ 2) ^ (2 * (d - 1)) := by
+          rw [show (32 : ℕ) = 2 ^ 5 by norm_num, ← pow_mul, ← pow_mul]
+          congr 2
+          · ring
+          · omega
+        _ < 2 ^ (15 * (d - 1)) * (2 ^ d) ^ (2 * (d - 1)) :=
+            Nat.mul_lt_mul_of_pos_left (Nat.pow_lt_pow_left hsq (by omega)) (by positivity)
+        _ = 2 ^ (15 * (d - 1) + d * (2 * (d - 1))) := by rw [← pow_mul, ← pow_add]
+        _ ≤ 2 ^ (4 * d ^ 2) := Nat.pow_le_pow_right (by omega) (by
+            zify [show 1 ≤ d by omega]
+            nlinarith [show (5 : ℤ) ≤ d by omega])
+    have hpow4 : (d : ℝ) ^ (4 * (d - 1)) = (d : ℝ) ^ (d - 1) * (d : ℝ) ^ (3 * (d - 1)) := by
+      rw [← pow_add, show (d - 1) + 3 * (d - 1) = 4 * (d - 1) by omega]
+    calc
+      1 / (2 : ℝ) ^ (4 * d ^ 2) <
+          1 / ((32 : ℝ) ^ (3 * (d - 1)) * (d : ℝ) ^ (4 * (d - 1))) :=
+        one_div_lt_one_div_of_lt (by positivity) (by exact_mod_cast hden_lt)
+      _ = (1 / (d : ℝ) ^ (d - 1)) * (1 / (32 * (d : ℝ))) ^ (3 * (d - 1)) := by
+        rw [one_div_pow, mul_pow, hpow4]
+        ring
+      _ ≤ ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 *
+            ((Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
+              (1 / (4 * (d : ℝ))) ^ (r - ρ)) :=
+        mul_le_mul hcoeff hb_ge (by positivity) (by positivity)
+      _ = _ := by ring
 
 private lemma regulator_eq_one_of_rank_zero {K : Type*} [Field K] [NumberField K]
     (hr : Units.rank K = 0) : Units.regulator K = 1 := by
@@ -851,164 +759,6 @@ private lemma regulator_eq_one_of_rank_zero {K : Type*} [Field K] [NumberField K
     Fintype.card_eq_zero_iff.mp
       ((Fintype.card_congr (Units.equivFinRank K)).symm.trans (by rw [Fintype.card_fin, hr]))
   rw [Units.regulator_eq_det', Matrix.det_isEmpty, abs_one]
-
-private lemma silverman_cm_case {K : Type*} [Field K] [NumberField K]
-    (hd : 2 ≤ Module.finrank ℚ K) [IsCMField K] :
-    (2 : ℝ) ^ (-(4 * (Module.finrank ℚ K : ℤ) ^ 2)) < Units.regulator K := by
-  set d : ℕ := Module.finrank ℚ K
-  set r : ℕ := Units.rank K
-  have hr_le : r ≤ d - 1 := by
-    have := rank_add_one_le_finrank K
-    omega
-  rcases eq_or_lt_of_le hd with hd2 | hd3
-  · have hrank0 : r = 0 := by
-      have htot := IsTotallyComplex.finrank K
-      have hnr := IsTotallyComplex.nrRealPlaces_eq_zero K
-      have hnc : InfinitePlace.nrComplexPlaces K = 1 := by omega
-      rw [show r = Units.rank K from rfl, Units.rank,
-        InfinitePlace.card_eq_nrRealPlaces_add_nrComplexPlaces, hnr, hnc]
-    rw [regulator_eq_one_of_rank_zero hrank0, ← hd2]
-    norm_num
-  · obtain ⟨u, _, hnt, _, hprod⟩ := exists_units_prod_finrank_mul_absLogHeight₁_le K
-    have hp := prod_low_unit_ge hd3 (Finset.univ : Finset (Fin r)) u hnt
-    rw [Finset.card_fin] at hp
-    have hcoeff_pos : (0 : ℝ) < ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 := by positivity
-    have hlow_prod : ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 *
-        (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * r) ≤
-        Units.regulator K :=
-      (mul_le_mul_of_nonneg_left hp hcoeff_pos.le).trans (half_prod_units_le hprod)
-    have hconst := silverman_const_lt_av_const hd3 hr_le (le_refl r)
-    rw [Nat.sub_self, pow_zero, mul_one] at hconst
-    exact hconst.trans_le hlow_prod
-
-private lemma silverman_quadratic_nonCM_case {K : Type*} [Field K] [NumberField K]
-    (hd2 : Module.finrank ℚ K = 2) (hncm : ¬ IsCMField K)
-    (hD : 1 < (Module.finrank ℚ K : ℝ) ^
-        (-((Module.finrank ℚ K : ℝ) ^ Real.logb 2 (8 * (Module.finrank ℚ K : ℝ)))) *
-      |(NumberField.discr K : ℝ)|) :
-    (2 : ℝ) ^ (-(4 * (Module.finrank ℚ K : ℤ) ^ 2)) *
-        (Real.log ((Module.finrank ℚ K : ℝ) ^
-            (-((Module.finrank ℚ K : ℝ) ^ Real.logb 2 (8 * (Module.finrank ℚ K : ℝ)))) *
-          |(NumberField.discr K : ℝ)|)) ^ (Units.rank K - maxSubfieldUnitRank K) <
-      Units.regulator K := by
-  set γ : ℝ := (Module.finrank ℚ K : ℝ) ^
-    (-((Module.finrank ℚ K : ℝ) ^ Real.logb 2 (8 * (Module.finrank ℚ K : ℝ))))
-  have hreal : IsTotallyReal K := by
-    rw [← NumberField.nrComplexPlaces_eq_zero_iff]
-    by_contra hnc0
-    have hcard := InfinitePlace.card_add_two_mul_card_eq_rank K
-    have hnc1 : InfinitePlace.nrComplexPlaces K = 1 := by omega
-    have hnr0 : InfinitePlace.nrRealPlaces K = 0 := by omega
-    have hcomp : IsTotallyComplex K := NumberField.nrRealPlaces_eq_zero_iff.mp hnr0
-    have hne : maximalRealSubfield K ≠ ⊤ := maximalRealSubfield_ne_top_of_isTotallyComplex K
-    have h2_max := two_le_finrank_of_ne_top hne
-    have hmul := Module.finrank_mul_finrank ℚ (maximalRealSubfield K) K
-    have hpos_m : 0 < Module.finrank ℚ (maximalRealSubfield K) := Module.finrank_pos
-    have hq2 : Module.finrank (maximalRealSubfield K) K = 2 := by nlinarith
-    have hquad : Algebra.IsQuadraticExtension (maximalRealSubfield K) K := ⟨hq2⟩
-    exact hncm ⟨⟩
-  have hreg2 := quadratic_totallyReal_regulator_ge K hd2
-  have hrank1 : Units.rank K = 1 := by
-    have := IsTotallyReal.finrank K
-    have := IsTotallyReal.nrComplexPlaces_eq_zero K
-    rw [Units.rank, InfinitePlace.card_eq_nrRealPlaces_add_nrComplexPlaces]
-    omega
-  have hρ0 : maxSubfieldUnitRank K < 1 := hrank1 ▸ maxSubfieldUnitRank_lt_rank K (by omega) hncm
-  have hpow1 : Units.rank K - maxSubfieldUnitRank K = 1 := by omega
-  have hγ2 : γ = (2 : ℝ) ^ (-(16 : ℤ)) := by
-    have hlogb4 : Real.logb 2 (8 * (2 : ℝ)) = 4 := by
-      have h16 : (8 * (2 : ℝ)) = (2 : ℝ) ^ (4 : ℕ) := by norm_num
-      rw [h16, Real.logb_pow]
-      norm_num
-    change (Module.finrank ℚ K : ℝ) ^
-      (-((Module.finrank ℚ K : ℝ) ^ Real.logb 2 (8 * (Module.finrank ℚ K : ℝ)))) = _
-    rw [hd2]
-    norm_num [hlogb4]
-  have hγ_le : γ ≤ 1 / 4 := by rw [hγ2]; norm_num
-  have hd_abs_pos : (0 : ℝ) < |(NumberField.discr K : ℝ)| :=
-    abs_pos.mpr (Int.cast_ne_zero.mpr (NumberField.discr_ne_zero K))
-  have hmul_le : γ * |(NumberField.discr K : ℝ)| ≤ |(NumberField.discr K : ℝ)| / 4 := by
-    rw [div_eq_mul_inv, mul_comm _ (4 : ℝ)⁻¹]
-    exact mul_le_mul_of_nonneg_right (by linarith) hd_abs_pos.le
-  rw [hpow1, pow_one]
-  change (2 : ℝ) ^ (-(4 * (Module.finrank ℚ K : ℤ) ^ 2)) *
-      Real.log (γ * |(NumberField.discr K : ℝ)|) < Units.regulator K
-  rw [hd2]
-  have h216 : (2 : ℝ) ^ (-(4 * (2 : ℤ) ^ 2)) < 1 / 2 := by norm_num
-  calc
-    (2 : ℝ) ^ (-(4 * (2 : ℤ) ^ 2)) * Real.log (γ * |(NumberField.discr K : ℝ)|) <
-        (1 / 2 : ℝ) * Real.log (γ * |(NumberField.discr K : ℝ)|) :=
-      mul_lt_mul_of_pos_right h216 (Real.log_pos hD)
-    _ ≤ (1 / 2 : ℝ) * Real.log (|(NumberField.discr K : ℝ)| / 4) :=
-      mul_le_mul_of_nonneg_left (Real.log_le_log (lt_trans zero_lt_one hD) hmul_le)
-        (by positivity)
-    _ ≤ Units.regulator K := hreg2
-
-private lemma silverman_ge_three_nonCM_case {K : Type*} [Field K] [NumberField K]
-    (hd3 : 3 ≤ Module.finrank ℚ K) (hncm : ¬ IsCMField K)
-    (hD : 1 < (Module.finrank ℚ K : ℝ) ^
-        (-((Module.finrank ℚ K : ℝ) ^ Real.logb 2 (8 * (Module.finrank ℚ K : ℝ)))) *
-      |(NumberField.discr K : ℝ)|) :
-    (2 : ℝ) ^ (-(4 * (Module.finrank ℚ K : ℤ) ^ 2)) *
-        (Real.log ((Module.finrank ℚ K : ℝ) ^
-            (-((Module.finrank ℚ K : ℝ) ^ Real.logb 2 (8 * (Module.finrank ℚ K : ℝ)))) *
-          |(NumberField.discr K : ℝ)|)) ^ (Units.rank K - maxSubfieldUnitRank K) <
-      Units.regulator K := by
-  set d : ℕ := Module.finrank ℚ K
-  set r : ℕ := Units.rank K
-  set ρ : ℕ := maxSubfieldUnitRank K
-  set γ : ℝ := (d : ℝ) ^ (-((d : ℝ) ^ Real.logb 2 (8 * (d : ℝ))))
-  have hr_le : r ≤ d - 1 := Nat.le_sub_of_add_le (rank_add_one_le_finrank K)
-  have hd_pos : (0 : ℝ) < d := by exact_mod_cast (by omega : 0 < d)
-  have hd1 : (1 : ℝ) ≤ d := by exact_mod_cast (by omega : 1 ≤ d)
-  have hlogb_ge : (1 : ℝ) ≤ Real.logb 2 (8 * (d : ℝ)) := by
-    rw [Real.le_logb_iff_rpow_le (by norm_num) (mul_pos (by norm_num) hd_pos), Real.rpow_one]
-    exact_mod_cast (by omega : 2 ≤ 8 * d)
-  have hexp_ge : (d : ℝ) ≤ (d : ℝ) ^ Real.logb 2 (8 * (d : ℝ)) := by
-    simpa using Real.rpow_le_rpow_of_exponent_le hd1 hlogb_ge
-  have hγ_le : γ ≤ (d : ℝ) ^ (-(d : ℤ)) := by
-    simpa [γ, Real.rpow_intCast] using
-      Real.rpow_le_rpow_of_exponent_le hd1 (neg_le_neg hexp_ge)
-  have hd_abs_pos : (0 : ℝ) < |(NumberField.discr K : ℝ)| :=
-    abs_pos.mpr (Int.cast_ne_zero.mpr (NumberField.discr_ne_zero K))
-  have hD_av : 1 < ((d : ℝ) ^ (-(d : ℤ))) * |(NumberField.discr K : ℝ)| :=
-    lt_of_lt_of_le hD (mul_le_mul_of_nonneg_right hγ_le hd_abs_pos.le)
-  have hav := akhtariVaaler_regulator_lower_bound K hd3 hncm hD_av
-  have hρ_le : ρ ≤ r := (maxSubfieldUnitRank_lt_rank K (by omega) hncm).le
-  have hconst := silverman_const_lt_av_const hd3 hr_le hρ_le
-  have hlog_mono : Real.log (γ * |(NumberField.discr K : ℝ)|) ≤
-      Real.log (((d : ℝ) ^ (-(d : ℤ))) * |(NumberField.discr K : ℝ)|) :=
-    Real.log_le_log (lt_trans zero_lt_one hD) (mul_le_mul_of_nonneg_right hγ_le hd_abs_pos.le)
-  have hlog_pos : 0 < Real.log (γ * |(NumberField.discr K : ℝ)|) := Real.log_pos hD
-  have hpow_mono : (Real.log (γ * |(NumberField.discr K : ℝ)|)) ^ (r - ρ) ≤
-      (Real.log (((d : ℝ) ^ (-(d : ℤ))) * |(NumberField.discr K : ℝ)|)) ^ (r - ρ) :=
-    pow_le_pow_left₀ hlog_pos.le hlog_mono _
-  have hmul_av : ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 *
-      (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
-      (1 / (4 * (d : ℝ))) ^ (r - ρ) *
-      (Real.log (((d : ℝ) ^ (-(d : ℤ))) * |(NumberField.discr K : ℝ)|)) ^ (r - ρ) ≤
-      Units.regulator K := by
-    refine hav.trans_eq' ?_
-    rw [div_eq_mul_inv (Real.log _), one_div, mul_pow]
-    ring
-  have hconst_pos : (0 : ℝ) < ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 *
-      (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
-      (1 / (4 * (d : ℝ))) ^ (r - ρ) :=
-    lt_trans (by positivity) hconst
-  calc
-    (2 : ℝ) ^ (-(4 * (d : ℤ) ^ 2)) *
-        (Real.log (γ * |(NumberField.discr K : ℝ)|)) ^ (r - ρ)
-      < (((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 *
-          (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
-          (1 / (4 * (d : ℝ))) ^ (r - ρ)) *
-          (Real.log (γ * |(NumberField.discr K : ℝ)|)) ^ (r - ρ) :=
-        mul_lt_mul_of_pos_right hconst (pow_pos hlog_pos _)
-    _ ≤ (((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 *
-          (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
-          (1 / (4 * (d : ℝ))) ^ (r - ρ)) *
-          (Real.log (((d : ℝ) ^ (-(d : ℤ))) * |(NumberField.discr K : ℝ)|)) ^ (r - ρ) :=
-        mul_le_mul_of_nonneg_left hpow_mono hconst_pos.le
-    _ ≤ Units.regulator K := hmul_av
 
 /-- **Silverman's inequality (Akhtari–Vaaler eqs. `(1.3)–(1.4)`)**: for every number field `K`
 of degree `d ≥ 2` with `γ_d * |discr K| > 1` (`γ_d = d^(-d^log₂(8d))`),
@@ -1023,18 +773,142 @@ public theorem silverman_regulator_lower_bound (K : Type*) [Field K] [NumberFiel
             (-((Module.finrank ℚ K : ℝ) ^ Real.logb 2 (8 * (Module.finrank ℚ K : ℝ)))) *
           |(NumberField.discr K : ℝ)|)) ^ (Units.rank K - maxSubfieldUnitRank K) <
       Units.regulator K := by
+  set d : ℕ := Module.finrank ℚ K
+  set r : ℕ := Units.rank K
+  set ρ : ℕ := maxSubfieldUnitRank K
+  set γ : ℝ := (d : ℝ) ^ (-((d : ℝ) ^ Real.logb 2 (8 * (d : ℝ))))
+  have hr_le : r ≤ d - 1 := Nat.le_sub_of_add_le (rank_add_one_le_finrank K)
   by_cases hcm : IsCMField K
-  · rw [show Units.rank K - maxSubfieldUnitRank K = 0 by
-      rw [maxSubfieldUnitRank_eq_of_isCMField K, Nat.sub_self], pow_zero, mul_one]
-    exact silverman_cm_case hd
+  · rw [show r - ρ = 0 by rw [show ρ = r from maxSubfieldUnitRank_eq_of_isCMField K, Nat.sub_self],
+      pow_zero, mul_one]
+    rcases eq_or_lt_of_le hd with hd2 | hd3
+    · have hrank0 : r = 0 := by
+        have := IsTotallyComplex.finrank K
+        have := IsTotallyComplex.nrRealPlaces_eq_zero K
+        rw [show r = Units.rank K from rfl, Units.rank,
+          InfinitePlace.card_eq_nrRealPlaces_add_nrComplexPlaces]
+        omega
+      rw [regulator_eq_one_of_rank_zero hrank0, ← hd2]
+      norm_num
+    · obtain ⟨u, _, hnt, _, hprod⟩ := exists_units_prod_finrank_mul_absLogHeight₁_le K
+      have hp := prod_low_unit_ge hd3 (Finset.univ : Finset (Fin r)) u hnt
+      rw [Finset.card_fin] at hp
+      have hlow_prod := (mul_le_mul_of_nonneg_left hp (by positivity)).trans
+        (half_prod_units_le hprod)
+      have hconst := silverman_const_lt_av_const hd3 hr_le (le_refl r)
+      rw [Nat.sub_self, pow_zero, mul_one] at hconst
+      exact hconst.trans_le hlow_prod
   · rcases eq_or_lt_of_le hd with hd2 | hd3
-    · exact silverman_quadratic_nonCM_case hd2.symm hcm hD
-    · exact silverman_ge_three_nonCM_case hd3 hcm hD
+    · have hρ_lt := maxSubfieldUnitRank_lt_rank K hd hcm
+      have hcard := InfinitePlace.card_add_two_mul_card_eq_rank K
+      have hrank_def : r = InfinitePlace.nrRealPlaces K + InfinitePlace.nrComplexPlaces K - 1 := by
+        rw [show r = Units.rank K from rfl, Units.rank,
+          InfinitePlace.card_eq_nrRealPlaces_add_nrComplexPlaces]
+      have hreal : IsTotallyReal K := NumberField.nrComplexPlaces_eq_zero_iff.mp (by omega)
+      have hrank1 : r = 1 := rank_eq_one_of_finrank_two_totallyReal hd2.symm
+      have hpow1 : r - ρ = 1 := by omega
+      have hlogb4 : Real.logb 2 (8 * (2 : ℝ)) = 4 := by
+        rw [show (8 * (2 : ℝ)) = (2 : ℝ) ^ (4 : ℕ) by norm_num, Real.logb_pow]
+        norm_num
+      have hγ_le : γ ≤ 1 / 4 := by
+        dsimp only [γ]
+        rw [← hd2]
+        norm_num [hlogb4]
+      have hmul_le : γ * |(NumberField.discr K : ℝ)| ≤ |(NumberField.discr K : ℝ)| / 4 :=
+        (mul_le_mul_of_nonneg_right hγ_le (abs_nonneg _)).trans_eq (by ring)
+      rw [hpow1, pow_one, ← hd2]
+      calc
+        (2 : ℝ) ^ (-(4 * (2 : ℤ) ^ 2)) * Real.log (γ * |(NumberField.discr K : ℝ)|) <
+            (1 / 2 : ℝ) * Real.log (γ * |(NumberField.discr K : ℝ)|) :=
+          mul_lt_mul_of_pos_right (by norm_num) (Real.log_pos hD)
+        _ ≤ (1 / 2 : ℝ) * Real.log (|(NumberField.discr K : ℝ)| / 4) :=
+          mul_le_mul_of_nonneg_left (Real.log_le_log (lt_trans zero_lt_one hD) hmul_le)
+            (by positivity)
+        _ ≤ Units.regulator K := quadratic_totallyReal_regulator_ge K hd2.symm
+    · set C : ℝ := ((2 * r).factorial : ℝ) / (r.factorial : ℝ) ^ 3 *
+        (Real.log (Real.log (d : ℝ)) / (2 * Real.log (d : ℝ))) ^ (3 * ρ) *
+        (1 / (4 * (d : ℝ))) ^ (r - ρ)
+      set D_av : ℝ := (d : ℝ) ^ (-(d : ℤ)) * |(NumberField.discr K : ℝ)|
+      have hd1 : (1 : ℝ) ≤ d := by exact_mod_cast (by omega : 1 ≤ d)
+      have hlogb_ge : (1 : ℝ) ≤ Real.logb 2 (8 * (d : ℝ)) := by
+        rw [Real.le_logb_iff_rpow_le (by norm_num) (by positivity), Real.rpow_one]
+        exact_mod_cast (by omega : 2 ≤ 8 * d)
+      have hγ_le : γ ≤ (d : ℝ) ^ (-(d : ℤ)) := by
+        dsimp only [γ]
+        rw [← Real.rpow_intCast]
+        push_cast
+        exact Real.rpow_le_rpow_of_exponent_le hd1
+          (neg_le_neg (by simpa using Real.rpow_le_rpow_of_exponent_le hd1 hlogb_ge))
+      have hD_le : γ * |(NumberField.discr K : ℝ)| ≤ D_av :=
+        mul_le_mul_of_nonneg_right hγ_le (abs_nonneg _)
+      have hav : C * (Real.log D_av) ^ (r - ρ) ≤ Units.regulator K := by
+        refine (akhtariVaaler_regulator_lower_bound K hd3 hcm
+          (lt_of_lt_of_le hD hD_le)).trans_eq' ?_
+        simp only [div_eq_mul_inv, mul_pow, C, D_av]
+        ring
+      have hconst : (2 : ℝ) ^ (-(4 * (d : ℤ) ^ 2)) < C :=
+        silverman_const_lt_av_const hd3 hr_le (maxSubfieldUnitRank_lt_rank K hd hcm).le
+      have hlog_pos : 0 < Real.log (γ * |(NumberField.discr K : ℝ)|) := Real.log_pos hD
+      have hpow_mono : (Real.log (γ * |(NumberField.discr K : ℝ)|)) ^ (r - ρ) ≤
+          (Real.log D_av) ^ (r - ρ) :=
+        pow_le_pow_left₀ hlog_pos.le (Real.log_le_log (lt_trans zero_lt_one hD) hD_le) _
+      calc
+        (2 : ℝ) ^ (-(4 * (d : ℤ) ^ 2)) * (Real.log (γ * |(NumberField.discr K : ℝ)|)) ^ (r - ρ)
+          < C * (Real.log (γ * |(NumberField.discr K : ℝ)|)) ^ (r - ρ) :=
+            mul_lt_mul_of_pos_right hconst (pow_pos hlog_pos _)
+        _ ≤ C * (Real.log D_av) ^ (r - ρ) :=
+            mul_le_mul_of_nonneg_left hpow_mono (lt_trans (by positivity) hconst).le
+        _ ≤ Units.regulator K := hav
 
-private example (K : Type*) [Field K] [NumberField K] (hd : Module.finrank ℚ K = 2)
-    [IsTotallyReal K] (hD : |(NumberField.discr K : ℝ)| = 8) :
-    (1 / 2 : ℝ) * Real.log 2 ≤ Units.regulator K := by
-  have := quadratic_totallyReal_regulator_ge K hd
+private lemma not_isSquare_discr_two :
+    ¬ IsSquare (QuadraticAlgebra.discr ((2 : ℤ) : ℚ) ((0 : ℤ) : ℚ)) := by
+  rw [QuadraticAlgebra.discr_def]
+  norm_num
+  suffices ¬ IsSquare ((8 : ℕ) : ℚ) by simpa
+  rw [Rat.isSquare_natCast_iff]
+  rintro ⟨k, hk⟩
+  rcases le_or_gt k 2 with hk2 | hk3 <;> nlinarith
+
+private example :
+    have : Fact (¬ IsSquare (QuadraticAlgebra.discr ((2 : ℤ) : ℚ) ((0 : ℤ) : ℚ))) :=
+      ⟨not_isSquare_discr_two⟩
+    (1 / 2 : ℝ) * Real.log 2 ≤
+      Units.regulator (QuadraticAlgebra ℚ ((2 : ℤ) : ℚ) ((0 : ℤ) : ℚ)) := by
+  have : Fact (¬ IsSquare (QuadraticAlgebra.discr ((2 : ℤ) : ℚ) ((0 : ℤ) : ℚ))) :=
+    ⟨not_isSquare_discr_two⟩
+  let K := QuadraticAlgebra ℚ ((2 : ℤ) : ℚ) ((0 : ℤ) : ℚ)
+  have : NumberField K := {}
+  have : IsTotallyReal K := ⟨fun v => by
+    rw [← InfinitePlace.mk_embedding v, InfinitePlace.isReal_mk_iff, ComplexEmbedding.isReal_iff]
+    ext x
+    simp only [ComplexEmbedding.conjugate_coe_eq]
+    have hω : (v.embedding QuadraticAlgebra.omega) ^ 2 = 2 := by
+      have hsq : (QuadraticAlgebra.omega : K) ^ 2 = 2 := by
+        simpa [Algebra.smul_def] using
+          QuadraticAlgebra.omega_pow_two_eq_add (R := ℚ) (a := (2 : ℚ)) (b := 0)
+      rw [← map_pow, hsq, map_ofNat]
+    have him : (v.embedding QuadraticAlgebra.omega).im = 0 := by
+      have h1 := congrArg Complex.im hω
+      have h2 := congrArg Complex.re hω
+      simp only [sq, Complex.mul_im, Complex.mul_re, Complex.re_ofNat, Complex.im_ofNat] at h1 h2
+      rcases mul_eq_zero.mp (by linarith : (v.embedding QuadraticAlgebra.omega).re *
+          (v.embedding QuadraticAlgebra.omega).im = 0) with hr | hi
+      · nlinarith [sq_nonneg (v.embedding QuadraticAlgebra.omega).im]
+      · exact hi
+    have hconj : starRingEnd ℂ (v.embedding QuadraticAlgebra.omega) =
+        v.embedding QuadraticAlgebra.omega := Complex.conj_eq_iff_im.mpr him
+    rw [← QuadraticAlgebra.re_smul_add_im_smul (R := ℚ) x]
+    simp [Algebra.smul_def, hconj]⟩
+  have hfd : Int.IsFundamentalDiscr (QuadraticAlgebra.discr (2 : ℤ) 0) := by
+    rw [QuadraticAlgebra.discr_def, show (0 : ℤ) ^ 2 + 4 * 2 = 4 * 2 by ring]
+    exact Int.isFundamentalDiscr_four_mul.mpr
+      ⟨Int.squarefree_natCast.mpr Nat.prime_two.squarefree, by decide⟩
+  let e : 𝓞 K ≃+* QuadraticAlgebra ℤ 2 0 :=
+    (QuadraticAlgebra.Int.algEquivIntegralClosure hfd).symm.toRingEquiv
+  have hD : |(NumberField.discr K : ℝ)| = 8 := by
+    rw [NumberField.QuadraticField.discr_eq_quadraticAlgebra_discr e, QuadraticAlgebra.discr_def]
+    norm_num
+  have := quadratic_totallyReal_regulator_ge K (QuadraticAlgebra.finrank_eq_two _ _)
   rw [hD] at this
   norm_num at this
   exact this

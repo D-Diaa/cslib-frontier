@@ -155,26 +155,31 @@ private lemma arakelovFiniteNorm_smul (w : FinitePlace K) (c : K) (β : ι → K
     exact Finset.le_sup' (fun i => w (c * β i)) (Finset.mem_univ i₀)
 
 /-- Projective invariance of `arakelovMulHeightPow` under nonzero scalar multiplication. -/
-public theorem arakelovMulHeightPow_smul {c : K} (hc : c ≠ 0) {β : ι → K} (hβ : ∃ i, β i ≠ 0) :
+public theorem arakelovMulHeightPow_smul {c : K} (hc : c ≠ 0) {β : ι → K} :
     arakelovMulHeightPow (fun i => c * β i) = arakelovMulHeightPow β := by
-  have hfin_c := FinitePlace.hasFiniteMulSupport hc
-  have hfin_β := arakelovFiniteNorm_hasFiniteMulSupport hβ
-  have hinf : (∏ v : InfinitePlace K, arakelovInfNorm v (fun i => c * β i) ^ v.mult) =
-      (∏ v : InfinitePlace K, v c ^ v.mult) *
-        (∏ v : InfinitePlace K, arakelovInfNorm v β ^ v.mult) := by
-    simp_rw [arakelovInfNorm_smul, mul_pow, Finset.prod_mul_distrib]
-  have hfin : (∏ᶠ w : FinitePlace K, arakelovFiniteNorm w (fun i => c * β i)) =
-      (∏ᶠ w : FinitePlace K, w c) * (∏ᶠ w : FinitePlace K, arakelovFiniteNorm w β) := by
-    simp_rw [arakelovFiniteNorm_smul]
-    exact finprod_mul_distrib hfin_c hfin_β
-  rw [arakelovMulHeightPow, hinf, hfin]
-  calc ((∏ v : InfinitePlace K, v c ^ v.mult) *
-        ∏ v : InfinitePlace K, arakelovInfNorm v β ^ v.mult) *
-      ((∏ᶠ w : FinitePlace K, w c) * ∏ᶠ w : FinitePlace K, arakelovFiniteNorm w β)
-      = ((∏ v : InfinitePlace K, v c ^ v.mult) * ∏ᶠ w : FinitePlace K, w c) *
-        ((∏ v : InfinitePlace K, arakelovInfNorm v β ^ v.mult) *
-          ∏ᶠ w : FinitePlace K, arakelovFiniteNorm w β) := by ring
-    _ = arakelovMulHeightPow β := by rw [NumberField.prod_abs_eq_one hc, one_mul]; rfl
+  by_cases hβ : ∃ i, β i ≠ 0
+  · have hfin_c := FinitePlace.hasFiniteMulSupport hc
+    have hfin_β := arakelovFiniteNorm_hasFiniteMulSupport hβ
+    have hinf : (∏ v : InfinitePlace K, arakelovInfNorm v (fun i => c * β i) ^ v.mult) =
+        (∏ v : InfinitePlace K, v c ^ v.mult) *
+          (∏ v : InfinitePlace K, arakelovInfNorm v β ^ v.mult) := by
+      simp_rw [arakelovInfNorm_smul, mul_pow, Finset.prod_mul_distrib]
+    have hfin : (∏ᶠ w : FinitePlace K, arakelovFiniteNorm w (fun i => c * β i)) =
+        (∏ᶠ w : FinitePlace K, w c) * (∏ᶠ w : FinitePlace K, arakelovFiniteNorm w β) := by
+      simp_rw [arakelovFiniteNorm_smul]
+      exact finprod_mul_distrib hfin_c hfin_β
+    rw [arakelovMulHeightPow, hinf, hfin]
+    calc ((∏ v : InfinitePlace K, v c ^ v.mult) *
+          ∏ v : InfinitePlace K, arakelovInfNorm v β ^ v.mult) *
+        ((∏ᶠ w : FinitePlace K, w c) * ∏ᶠ w : FinitePlace K, arakelovFiniteNorm w β)
+        = ((∏ v : InfinitePlace K, v c ^ v.mult) * ∏ᶠ w : FinitePlace K, w c) *
+          ((∏ v : InfinitePlace K, arakelovInfNorm v β ^ v.mult) *
+            ∏ᶠ w : FinitePlace K, arakelovFiniteNorm w β) := by ring
+      _ = arakelovMulHeightPow β := by rw [NumberField.prod_abs_eq_one hc, one_mul]; rfl
+  · have h0 : (fun i => c * β i) = β := funext fun i => by
+      have hi : β i = 0 := not_ne_iff.mp fun h => hβ ⟨i, h⟩
+      simp [hi]
+    rw [h0]
 
 end ArakelovHeight
 
@@ -397,12 +402,10 @@ public theorem abs_discr_le_arakelovMulHeightPow_sq {ι : Type*} [Fintype ι] [N
   have hH_le : (|NumberField.discr K| : ℝ) ≤ arakelovMulHeightPow b' ^ 2 := by
     refine hlow.trans ((mul_le_mul_of_nonneg_right hup hfin_nn).trans_eq ?_)
     rw [← mul_pow, arakelovMulHeightPow]
-  have hbnz : ∃ i, b i ≠ 0 := ⟨Classical.arbitrary ι, b.ne_zero _⟩
   have haK : (a : K) ≠ 0 := Int.cast_ne_zero.mpr ha
-  have hsmul : arakelovMulHeightPow b' = arakelovMulHeightPow b := by
-    have : (b' : ι → K) = fun i => (a : K) * b i := funext hb'
-    rw [this, arakelovMulHeightPow_smul haK hbnz]
-  exact hsmul ▸ hH_le
+  rw [show (b' : ι → K) = fun i => (a : K) * b i from funext hb',
+    arakelovMulHeightPow_smul haK] at hH_le
+  exact hH_le
 
 /-- Logarithmic form of **Akhtari–Vaaler Proposition 4.1 (eq. (4.12))**. -/
 public theorem log_abs_discr_le_arakelovLogHeight {ι : Type*} [Fintype ι] [Nonempty ι]
@@ -1125,13 +1128,16 @@ private lemma simplexFlip_preimage_unitOrthant (r : ℕ) (s : Finset (Fin r)) :
     rw [hident h1 h2, max_le_iff] at hx
     exact ⟨hnn_iff.mpr ⟨h1, h2⟩, hs1 ▸ hx.1, hs2 ▸ hx.2⟩
 
+private lemma measurableSet_nonneg_sum_le_one (γ : Type*) [Fintype γ] :
+    MeasurableSet {u : γ → ℝ | (∀ i, 0 ≤ u i) ∧ ∑ i, u i ≤ 1} :=
+  (isClosed_nonneg_pi.inter (isClosed_le
+    (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const)).measurableSet
+
 private lemma volume_subtype_simplex (γ : Type*) [Fintype γ] :
     (volume : Measure (γ → ℝ)) {u | (∀ i, 0 ≤ u i) ∧ ∑ i, u i ≤ 1} =
       ENNReal.ofReal ((Fintype.card γ).factorial : ℝ)⁻¹ := by
   let A : Set (γ → ℝ) := {u | (∀ i, 0 ≤ u i) ∧ ∑ i, u i ≤ 1}
-  have hA_meas : MeasurableSet A :=
-    (isClosed_nonneg_pi.inter (isClosed_le
-      (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const)).measurableSet
+  have hA_meas : MeasurableSet A := measurableSet_nonneg_sum_le_one γ
   let e : Fin (Fintype.card γ) ≃ γ := (Fintype.equivFin γ).symm
   let m := MeasurableEquiv.piCongrLeft (fun _ : γ => ℝ) e
   have hm := volume_measurePreserving_piCongrLeft (fun _ : γ => ℝ) e
@@ -1169,12 +1175,8 @@ private lemma volume_unitOrthant (r : ℕ) (s : Finset (Fin r)) :
   have hmp_sub := volume_preserving_piEquivPiSubtypeProd (fun _ : Fin r => ℝ) (· ∈ s)
   let A : Set ({i : Fin r // i ∈ s} → ℝ) := {u | (∀ i, 0 ≤ u i) ∧ ∑ i, u i ≤ 1}
   let B : Set ({i : Fin r // ¬ i ∈ s} → ℝ) := {v | (∀ i, 0 ≤ v i) ∧ ∑ i, v i ≤ 1}
-  have hA_meas : MeasurableSet A :=
-    (isClosed_nonneg_pi.inter (isClosed_le
-      (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const)).measurableSet
-  have hB_meas : MeasurableSet B :=
-    (isClosed_nonneg_pi.inter (isClosed_le
-      (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const)).measurableSet
+  have hA_meas : MeasurableSet A := measurableSet_nonneg_sum_le_one _
+  have hB_meas : MeasurableSet B := measurableSet_nonneg_sum_le_one _
   let e_c : {i : Fin r // i ∈ sᶜ} ≃ {i : Fin r // ¬ i ∈ s} :=
     Equiv.subtypeEquivRight fun _ => Finset.mem_compl
   have hsum_c : ∀ y : Fin r → ℝ,
