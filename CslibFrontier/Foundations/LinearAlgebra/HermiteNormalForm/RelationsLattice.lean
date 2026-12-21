@@ -50,9 +50,9 @@ lemmas from Labahn–Storjohann [LabahnStorjohann2026] (`arXiv:2605.07784v1`) on
   `[M 0; F I]` (Lemma 13), all five invariance rules including rational right multipliers
   (Lemma 14), Hermite modulus and column-modulo reduction (Lemma 15), rectangular-modulus
   massager elimination (Lemma 17), and trivial invariant-factor stripping (Lemma 18).
-- **Bounded-modulus Hermite form (Lemma 9):** under `s • I ⊆ ℒ(A)` (`s > 0`), diagonal
-  divisibility `T_{i,i} ∣ s`, index divisibility `∏ T_{i,i} ∣ sᵐ`, modular-row equivalence
-  modulo `s`, and canonical lifting of Howell forms over `ℤ/(s²)` (`s ≥ 2`).
+- **Bounded-modulus Hermite form (Lemma 9):** under `s • I ⊆ ℒ(A)`, modular-row equivalence
+  modulo `s` (for all `s : ℤ`), diagonal divisibility `T_{i,i} ∣ s` and index divisibility
+  `∏ T_{i,i} ∣ sᵐ` (for `s > 0`), and canonical lifting of Howell forms over `ℤ/(s²)` (`s ≥ 2`).
 
 ## Main definitions
 
@@ -120,7 +120,7 @@ section RelationsLattice
     (M : Matrix ℓ m ℤ) (F : Matrix n m ℤ) : Submodule ℤ (n → ℤ) :=
   Submodule.comap F.vecMulLinear (rowSpan M)
 
-theorem mem_intRelationsLattice_iff_mem_rowSpan {ℓ m n : Type*} [Fintype n]
+@[simp] theorem mem_intRelationsLattice_iff_mem_rowSpan {ℓ m n : Type*} [Fintype n]
     {M : Matrix ℓ m ℤ} {F : Matrix n m ℤ} {p : n → ℤ} :
     p ∈ intRelationsLattice M F ↔ p ᵥ* F ∈ rowSpan M :=
   Iff.rfl
@@ -215,12 +215,15 @@ theorem intRelationsLattice_basis_det_dvd {ℓ m n : ℕ}
   rwa [← natCard_quotient_rowSpan_eq_det hPdet]
 
 theorem intRelationsLattice_basis_det_dvd_square {m n : ℕ}
-    {M : Matrix (Fin m) (Fin m) ℤ} (hM : M.det ≠ 0) {F : Matrix (Fin n) (Fin m) ℤ}
+    {M : Matrix (Fin m) (Fin m) ℤ} {F : Matrix (Fin n) (Fin m) ℤ}
     {P : Matrix (Fin n) (Fin n) ℤ} (hP : rowSpan P = intRelationsLattice M F) :
     P.det.natAbs ∣ M.det.natAbs := by
-  have hfull : HasFullColRank M := (hasFullColRank_square_iff_det_ne_zero M).mpr hM
-  have ⟨_, _, hdvd⟩ := intRelationsLattice_basis_det_dvd hfull hP
-  rwa [natCard_quotient_rowSpan_eq_det hM] at hdvd
+  by_cases hM : M.det = 0
+  · rw [hM, Int.natAbs_zero]
+    exact dvd_zero _
+  · have hfull : HasFullColRank M := (hasFullColRank_square_iff_det_ne_zero M).mpr hM
+    have ⟨_, _, hdvd⟩ := intRelationsLattice_basis_det_dvd hfull hP
+    rwa [natCard_quotient_rowSpan_eq_det hM] at hdvd
 
 theorem intRelationsLattice_hermiteBasis_existsUnique {ℓ m n : ℕ}
     {M : Matrix (Fin ℓ) (Fin m) ℤ} (hM : HasFullColRank M) (F : Matrix (Fin n) (Fin m) ℤ) :
@@ -1352,21 +1355,20 @@ theorem mem_rowSpan_iff_of_zmodEq_of_smul_single_mem {n m : ℕ}
   exact ⟨fun hv => by simpa only [sub_sub_cancel] using Submodule.sub_mem _ hv hdiff,
     fun hw => by simpa only [sub_add_cancel] using Submodule.add_mem _ hdiff hw⟩
 
-private theorem exists_int_vecMul_zmod_eq {r m N : ℕ} [NeZero N]
+private theorem exists_int_vecMul_zmod_eq {r m N : ℕ}
     {A : Matrix (Fin r) (Fin m) ℤ} {v : Fin m → ℤ}
     (hv : (fun j => (v j : ZMod N)) ∈ rowSpan (A.map (Int.cast : ℤ → ZMod N))) :
     ∃ c : Fin r → ℤ, ∀ j : Fin m, ((c ᵥ* A) j : ZMod N) = (v j : ZMod N) := by
   obtain ⟨c, hc⟩ := mem_rowSpan_iff.mp hv
-  refine ⟨fun i => (c i).val, fun j => ?_⟩
-  simpa [Matrix.vecMul, dotProduct, Matrix.map_apply, Int.cast_natCast,
-    ZMod.natCast_zmod_val] using congrFun hc j
+  choose c' hc' using fun i => ZMod.intCast_surjective (c i)
+  refine ⟨c', fun j => ?_⟩
+  simpa [Matrix.vecMul, dotProduct, Matrix.map_apply, hc'] using congrFun hc j
 
-/-- When `s • I ⊆ ℒ(A)` (`0 < s`), membership in `rowSpan A` reduces to membership modulo `s`. -/
+/-- When `s • I ⊆ ℒ(A)`, membership in `rowSpan A` reduces to membership modulo `s`. -/
 theorem mem_rowSpan_iff_zmod {n m : ℕ} {A : Matrix (Fin n) (Fin m) ℤ} {s : ℤ}
-    (hs : 0 < s) (hsI : ∀ i : Fin m, (s • Pi.single i (1 : ℤ)) ∈ rowSpan A) (v : Fin m → ℤ) :
+    (hsI : ∀ i : Fin m, (s • Pi.single i (1 : ℤ)) ∈ rowSpan A) (v : Fin m → ℤ) :
     v ∈ rowSpan A ↔
       (fun j => (v j : ZMod s.natAbs)) ∈ rowSpan (A.map (Int.cast : ℤ → ZMod s.natAbs)) := by
-  have : NeZero s.natAbs := ⟨Int.natAbs_ne_zero.mpr hs.ne'⟩
   refine ⟨rowSpan_map_le (Int.castRingHom (ZMod s.natAbs)) A, fun hv => ?_⟩
   obtain ⟨c₀, hc₀⟩ := exists_int_vecMul_zmod_eq hv
   have hmod : ∀ j : Fin m, v j ≡ (c₀ ᵥ* A) j [ZMOD s] := fun j => by
@@ -1466,7 +1468,7 @@ theorem hermiteBasis_isHowellModForm {n m : ℕ}
   exact ⟨hHowell, hbound, rowSpan_zmod_congr_of_rowSpan_eq hTspan⟩
 
 private theorem IsHowellModForm.diag_dvd_of_smul_single_mem_zmod {n m : ℕ}
-    {A : Matrix (Fin n) (Fin m) ℤ} {s : ℤ} (hs : 0 < s)
+    {A : Matrix (Fin n) (Fin m) ℤ} {s : ℤ} (hsq : ((s.natAbs ^ 2 : ℕ) : ℤ) = s * s)
     (hsI : ∀ i : Fin m, (s • Pi.single i (1 : ℤ)) ∈ rowSpan A)
     {K : Matrix (Fin m) (Fin m) ℤ} (hK : IsHowellModForm (s.natAbs ^ 2) K)
     (hKspan : rowSpan (K.map (Int.cast : ℤ → ZMod (s.natAbs ^ 2))) =
@@ -1475,32 +1477,30 @@ private theorem IsHowellModForm.diag_dvd_of_smul_single_mem_zmod {n m : ℕ}
       ∀ j : Fin m, (((s • (Pi.single i 1 : Fin m → ℤ)) j : ℤ) : ZMod (s.natAbs ^ 2)) =
         ((c ᵥ* K) j : ZMod (s.natAbs ^ 2))) ∧
     (∀ i : Fin m, K i i ∣ s) := by
-  have hsq_eq : ((s.natAbs ^ 2 : ℕ) : ℤ) = s * s := by
-    rw [Nat.cast_pow, Int.natAbs_of_nonneg hs.le, sq]
-  have : NeZero (s.natAbs ^ 2) := ⟨pow_ne_zero 2 (Int.natAbs_ne_zero.mpr hs.ne')⟩
   have hs_in_Kmod : ∀ i : Fin m, ∃ c : Fin m → ℤ,
       (∀ t : Fin m, t < i → c t = 0) ∧
       ∀ j : Fin m, (((s • (Pi.single i 1 : Fin m → ℤ)) j : ℤ) : ZMod (s.natAbs ^ 2)) =
         ((c ᵥ* K) j : ZMod (s.natAbs ^ 2)) := fun i => by
     have hmem := rowSpan_map_le (Int.castRingHom (ZMod (s.natAbs ^ 2))) A (hsI i)
     obtain ⟨c₀, hc₀⟩ := exists_int_vecMul_zmod_eq (hKspan ▸ hmem)
-    obtain ⟨c', hc'lt, hc'eq⟩ := hK.howell_closure i c₀ fun t ht => by
-      rw [hc₀ t]; simp [ht.ne]
+    obtain ⟨c', hc'lt, hc'eq⟩ := hK.howell_closure i c₀ fun t ht =>
+      (hc₀ t).trans (by simp [ht.ne])
     exact ⟨c', hc'lt, fun j => (hc₀ j).symm.trans (hc'eq j)⟩
   refine ⟨hs_in_Kmod, fun i => ?_⟩
   obtain ⟨c, hclt, hceq⟩ := hs_in_Kmod i
   have hi := hceq i
   rw [upper_tail_vecMul_apply hK.upper hclt le_rfl] at hi
   simp only [Pi.smul_apply, Pi.single_apply, ↓reduceIte, smul_eq_mul, mul_one] at hi
-  rw [← sub_eq_zero, ← Int.cast_sub, ZMod.intCast_zmod_eq_zero_iff_dvd, hsq_eq] at hi
+  rw [← sub_eq_zero, ← Int.cast_sub, ZMod.intCast_zmod_eq_zero_iff_dvd, hsq] at hi
   obtain ⟨k, hk⟩ := hi
   have hcop_s : IsCoprime (1 - k * s) s := ⟨1, k, by ring⟩
   obtain ⟨a, b, hab⟩ := (hcop_s.mul_right hcop_s).symm
-  obtain ⟨q, hq⟩ := hsq_eq ▸ hK.diag_dvd i
+  obtain ⟨q, hq⟩ := hsq ▸ hK.diag_dvd i
   have hcop_sq : IsCoprime (K i i) (1 - k * s) := ⟨a * q, b, by linear_combination hab - a * hq⟩
   exact hcop_sq.dvd_of_dvd_mul_right ⟨c i, by linarith⟩
 
-private theorem IsHowellModForm.smul_single_mem_of_tail {m : ℕ} {s : ℤ} (hs : 0 < s)
+private theorem IsHowellModForm.smul_single_mem_of_tail {m : ℕ} {s : ℤ}
+    (hsq : ((s.natAbs ^ 2 : ℕ) : ℤ) = s * s)
     {K : Matrix (Fin m) (Fin m) ℤ} (hK : IsHowellModForm (s.natAbs ^ 2) K)
     (i : Fin m) (hK_dvd : K i i ∣ s)
     {c : Fin m → ℤ} (hclt : ∀ t : Fin m, t < i → c t = 0)
@@ -1508,8 +1508,6 @@ private theorem IsHowellModForm.smul_single_mem_of_tail {m : ℕ} {s : ℤ} (hs 
       ((c ᵥ* K) j : ZMod (s.natAbs ^ 2)))
     (htail : ∀ j : Fin m, i < j → (s • Pi.single j (1 : ℤ)) ∈ rowSpan K) :
     (s • Pi.single i (1 : ℤ)) ∈ rowSpan K := by
-  have hsq : ((s.natAbs ^ 2 : ℕ) : ℤ) = s * s := by
-    rw [Nat.cast_pow, Int.natAbs_of_nonneg hs.le, sq]
   have hdiff : ∀ j : Fin m, ∃ u : ℤ, (s • (Pi.single i 1 : Fin m → ℤ)) j - (c ᵥ* K) j = s * s * u :=
     fun j => by
       have hj := hceq j
@@ -1556,8 +1554,11 @@ private theorem IsHowellModForm.smul_single_mem_of_tail {m : ℕ} {s : ℤ} (hs 
       · simp [hij, mul_comm]
       · simp [z, hdK]
       · simp [z, hK.upper i j hji, hji.ne, hji.not_gt]) ▸ hsum_mem z
-  rw [show s • Pi.single i (1 : ℤ) = d • K i - ((1 - s * u i) • z + u i • (s • z)) by
-    ext j; dsimp only [z, Pi.sub_apply, Pi.add_apply, Pi.smul_apply, smul_eq_mul]; ring]
+  have hid : s • Pi.single i (1 : ℤ) = d • K i - ((1 - s * u i) • z + u i • (s • z)) := by
+    ext j
+    dsimp only [z, Pi.sub_apply, Pi.add_apply, Pi.smul_apply, smul_eq_mul]
+    ring
+  rw [hid]
   exact Submodule.sub_mem _ (Submodule.smul_mem _ _ (Submodule.subset_span ⟨i, rfl⟩))
     (Submodule.add_mem _ hzu (Submodule.smul_mem _ _ hsz))
 
@@ -1573,26 +1574,26 @@ theorem eq_hermiteBasis_of_isHowellModForm_sq {n m : ℕ}
       rowSpan (A.map (Int.cast : ℤ → ZMod (s.natAbs ^ 2))))
     (hT : IsIntHermiteRowForm T) (hTspan : rowSpan T = rowSpan A) :
     K = T := by
-  have hs_pos : 0 < s := by omega
   have hsq_eq : ((s.natAbs ^ 2 : ℕ) : ℤ) = s * s := by
-    rw [Nat.cast_pow, Int.natAbs_of_nonneg hs_pos.le, sq]
-  obtain ⟨hs_in_Kmod, hK_dvd_s⟩ := hK.diag_dvd_of_smul_single_mem_zmod hs_pos hsI hKspan
+    rw [Nat.cast_pow, Int.natAbs_of_nonneg (by omega), sq]
+  obtain ⟨hs_in_Kmod, hK_dvd_s⟩ := hK.diag_dvd_of_smul_single_mem_zmod hsq_eq hsI hKspan
   have hs_in_K : ∀ k : ℕ, ∀ i : Fin m, m - i.val = k → (s • Pi.single i (1 : ℤ)) ∈ rowSpan K := by
     intro k
     induction k using Nat.strong_induction_on with
     | _ k ih =>
       intro i _
       obtain ⟨c, hclt, hceq⟩ := hs_in_Kmod i
-      exact hK.smul_single_mem_of_tail hs_pos i (hK_dvd_s i) hclt hceq
+      exact hK.smul_single_mem_of_tail hsq_eq i (hK_dvd_s i) hclt hceq
         fun j hj => ih (m - j.val) (by omega) j rfl
-  have hsq_pos : (0 : ℤ) < (s.natAbs ^ 2 : ℕ) := by rw [hsq_eq]; nlinarith
+  have hsq_mem : ∀ {M' : Submodule ℤ (Fin m → ℤ)},
+      (∀ i : Fin m, (s • Pi.single i (1 : ℤ)) ∈ M') →
+      ∀ i : Fin m, (((s.natAbs ^ 2 : ℕ) : ℤ) • Pi.single i (1 : ℤ)) ∈ M' := fun hM' i => by
+    rw [hsq_eq, ← smul_smul]
+    exact Submodule.smul_mem _ _ (hM' i)
   have hKspan_A : rowSpan K = rowSpan A := by
     ext v
-    have hK1 := mem_rowSpan_iff_zmod hsq_pos (fun i => by
-      rw [hsq_eq, ← smul_smul]; exact Submodule.smul_mem _ _ (hs_in_K _ i rfl)) v
-    have hA1 := mem_rowSpan_iff_zmod hsq_pos (fun i => by
-      rw [hsq_eq, ← smul_smul]; exact Submodule.smul_mem _ _ (hsI i)) v
-    simpa only [Int.natAbs_natCast] using by rw [hK1, hKspan, ← hA1]
+    rw [mem_rowSpan_iff_zmod (hsq_mem fun i => hs_in_K _ i rfl) v,
+      mem_rowSpan_iff_zmod (hsq_mem hsI) v, Int.natAbs_natCast, hKspan]
   have hK_hermite : IsIntHermiteRowForm K :=
     ((isIntHermiteRowForm_square_iff K).mpr ⟨hK.upper, fun i => hK.diag_pos i, hK.above_reduced⟩).1
   exact (isIntHermiteRowForm_eq_iff_rowSpan_eq hK_hermite hT).mpr (hKspan_A.trans hTspan.symm)
