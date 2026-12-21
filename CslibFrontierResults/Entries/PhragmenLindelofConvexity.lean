@@ -27,9 +27,16 @@ register_result "phragmen-lindelof-convexity" where
     Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_of_quadratic_exp_growth,
     Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_lt
   ]
-  review := .agentReviewed
-  reviewNote := "Independent agent 6-point primary-source check PASS (Gemini, separate fresh \
-    non-author context up-src-19338, 2026-12-21 UTC; 0 human reviews): verified at commit \
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet agent source check (agent review, not human review; 0 \
+    human reviews): codex-source-19042-r2 SOURCE PASS at commit \
+    ebfedaf1f02a1487f5d05f16f3288c6f9bbd0def \
+    (https://github.com/cslib-community/cslib-frontier/pull/19338#pullrequestreview-6435010792), \
+    verifying the standalone strip layer delta against the outside-fleet audit at commit \
+    54e888a5aa9b8668dbf77a6aef9eb46bffdef3aa \
+    (https://github.com/cslib-community/cslib-frontier/pull/19042#pullrequestreview-6429416585), \
+    alongside the independent agent 6-point primary-source check PASS (Gemini, separate fresh \
+    non-author context up-src-19338, 2026-12-21 UTC) at commit \
     2ba60227db8742b183400cb506517ad9f6377f4d against GDZ PDF PPN266833020_0072 (SHA-256 \
     4a665740901fa6534818e9428d5dc54748f95910969e9074a099bee1eb7ecad6, printed pp. 192–197 / \
     PDF pp. 2–7; §5 Lemmas 1–3 and §§6–8 out of scope): \
