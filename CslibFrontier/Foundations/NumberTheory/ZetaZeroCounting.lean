@@ -17,6 +17,7 @@ public import Mathlib.NumberTheory.LSeries.ZetaZeros
 
 import CslibFrontier.Foundations.Analysis.Complex.PhragmenLindelofStrip
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Gamma.CriticalLineDecay
+import CslibFrontier.Foundations.NumberTheory.CompletedXi
 import CslibFrontier.Foundations.NumberTheory.DeLaValleePoussinPNT.EulerMaclaurin
 import CslibFrontier.Foundations.NumberTheory.ZetaFiniteOrder
 import Mathlib.Analysis.Complex.JensenFormula
@@ -244,33 +245,22 @@ theorem zetaZeroCount_def (T : ℝ) :
   unfold zetaZeroCount
   rfl
 
-private lemma analyticOnNhd_riemannZeta_strip :
-    AnalyticOnNhd ℂ riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1} :=
-  analyticOn_riemannZeta.mono fun _ hw h1 => by
-    rw [Set.mem_singleton_iff.mp h1] at hw; norm_num at hw
-
-private lemma divisor_strip_ne_zero {z : ℂ} :
-    (MeromorphicOn.divisor riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1} z).toNat ≠ 0 →
-      0 < z.re ∧ z.re < 1 ∧ riemannZeta z = 0 := by
-  intro hne
-  have hd_ne : MeromorphicOn.divisor riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1} z ≠ 0 :=
-    fun h => hne (by rw [h]; rfl)
+private lemma divisor_strip_ne_zero {z : ℂ}
+    (hne : (MeromorphicOn.divisor riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1} z).toNat ≠ 0) :
+    0 < z.re ∧ z.re < 1 ∧ riemannZeta z = 0 := by
   have hz_mem : z ∈ {w : ℂ | 0 < w.re ∧ w.re < 1} :=
-    (MeromorphicOn.divisor riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1}).supportWithinDomain hd_ne
-  have hord_ne : analyticOrderNatAt riemannZeta z ≠ 0 := fun h0 =>
-    hne (by rw [divisor_eq_analyticOrderNatAt analyticOnNhd_riemannZeta_strip hz_mem, h0]; rfl)
-  exact ⟨hz_mem.1, hz_mem.2, apply_eq_zero_of_analyticOrderNatAt_ne_zero hord_ne⟩
-
-private lemma compact_reProdIm_Icc (a b c d : ℝ) : IsCompact (Set.Icc a b ×ℂ Set.Icc c d) :=
-  Metric.isCompact_iff_isClosed_bounded.mpr
-    ⟨IsClosed.reProdIm isClosed_Icc isClosed_Icc,
-      Bornology.IsBounded.reProdIm (Metric.isBounded_Icc a b) (Metric.isBounded_Icc c d)⟩
+    (MeromorphicOn.divisor riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1}).supportWithinDomain
+      fun h => hne (by rw [h]; rfl)
+  let p : DivisorZeroIndex₀ riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1} :=
+    ⟨z, fun h => by rw [h] at hz_mem; norm_num at hz_mem, 0, Nat.pos_of_ne_zero hne⟩
+  exact ⟨hz_mem.1, hz_mem.2, divisorZeroIndex_zeta_eq_zero p⟩
 
 private lemma finite_support_strip_box {a b : ℝ} :
     (Function.support fun z : ℂ => if a ≤ z.im ∧ z.im ≤ b then
       (MeromorphicOn.divisor riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1} z).toNat
     else 0).Finite := by
-  refine (compact_reProdIm_Icc 0 1 a b).inter_riemannZetaZeros_finite.subset fun z hz => ?_
+  refine ((isCompact_Icc (a := 0) (b := 1)).reProdIm
+    (isCompact_Icc (a := a) (b := b))).inter_riemannZetaZeros_finite.subset fun z hz => ?_
   rw [Function.mem_support] at hz
   split_ifs at hz with him
   · obtain ⟨h0, h1, hζ⟩ := divisor_strip_ne_zero hz
@@ -281,7 +271,8 @@ private lemma finite_support_zeroCount (T : ℝ) :
     (Function.support fun z : ℂ => if 0 < z.im ∧ z.im ≤ T then
       (MeromorphicOn.divisor riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1} z).toNat
     else 0).Finite := by
-  refine (compact_reProdIm_Icc 0 1 0 (max 0 T)).inter_riemannZetaZeros_finite.subset fun z hz => ?_
+  refine ((isCompact_Icc (a := 0) (b := 1)).reProdIm
+    (isCompact_Icc (a := 0) (b := max 0 T))).inter_riemannZetaZeros_finite.subset fun z hz => ?_
   rw [Function.mem_support] at hz
   split_ifs at hz with him
   · obtain ⟨h0, h1, hζ⟩ := divisor_strip_ne_zero hz
@@ -566,7 +557,8 @@ private lemma zetaZeroCount_le_ceil_sum (T : ℝ) :
 all `2 ≤ T`. Establishes the `O(T log T)` upper-bound order of [Hadamard1893], Part III §§36–37
 (pp. 211–214, eqs. (51)–(52) in §36 and summary on p. 214) via Jensen's formula with crude
 constant `639` (neither Hadamard's §36 `e / 4` constant, §37's lower bound, nor Backlund's sharp
-two-sided estimate in [Kadiri2005], eq. (33) on p. 24). -/
+estimate from the unnumbered display on p. 24 and [Kadiri2005]'s derived sandwich
+`N₂(u) ≤ N(u) ≤ N₁(u)` in eq. (33) on p. 24). -/
 theorem zetaZeroCount_le_explicit {T : ℝ} (hT : 2 ≤ T) :
     (zetaZeroCount T : ℝ) ≤ 639 * T * Real.log T := by
   have hlogT : 0 < Real.log T := Real.log_pos (by linarith)
@@ -607,7 +599,8 @@ theorem ncard_riemannZetaZeros_strip_le (T : ℝ) :
   let U : Set ℂ := {w : ℂ | 0 < w.re ∧ w.re < 1}
   let S_set : Set ℂ := {z : ℂ | 0 < z.re ∧ z.re < 1 ∧ 0 < z.im ∧ z.im ≤ T} ∩ riemannZetaZeros
   have hfin_set : S_set.Finite :=
-    (compact_reProdIm_Icc 0 1 0 (max 0 T)).inter_riemannZetaZeros_finite.subset
+    ((isCompact_Icc (a := 0) (b := 1)).reProdIm
+      (isCompact_Icc (a := 0) (b := max 0 T))).inter_riemannZetaZeros_finite.subset
       fun z ⟨⟨h0, h1, h2, h3⟩, hz⟩ => ⟨⟨⟨h0.le, h1.le⟩, ⟨h2.le, h3.trans (le_max_right _ _)⟩⟩, hz⟩
   rw [zetaZeroCount_def, Set.ncard_eq_toFinset_card S_set hfin_set]
   have hfin_supp := finite_support_zeroCount T

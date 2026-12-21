@@ -19,26 +19,16 @@ import Mathlib.NumberTheory.LSeries.Nonvanishing
 /-!
 # Hadamard Logarithmic-Derivative Bridges and Orbit Cancellation for `ζ`
 
-This module formalizes symmetric four-zero orbit positivity around `s = 1 / 2` and the
-unconditional Hadamard logarithmic-derivative expansion of the Riemann zeta function with
-constant-term cancellation `Re B = -∑_ρ Re(1 / ρ)` ([Kadiri2005], §1 eq. (1) on p. 3 and §3.1
-on p. 13; see also [Hadamard1893], Part III §§34–38), reusing `riemannXi` and
-`logDeriv_riemannXi_eq_tsum` from `CslibFrontier/Foundations/NumberTheory/CompletedXi.lean` and
+This module formalizes the unconditional Hadamard logarithmic-derivative expansion of the Riemann
+zeta function with constant-term cancellation `Re B = -∑_ρ Re(1 / ρ)` ([Kadiri2005], §1 eq. (1)
+on p. 3 and §3.1 on p. 13; see also [Hadamard1893], Part III §§34–38), reusing `riemannXi`,
+`analyticOnNhd_riemannZeta_strip`, `divisorZeroIndex_zeta_mem_strip`,
+`divisorZeroIndex_zeta_eq_zero`, and `logDeriv_riemannXi_eq_tsum` from
+`CslibFrontier/Foundations/NumberTheory/CompletedXi.lean` and
 `CslibFrontier/Foundations/NumberTheory/RiemannZetaHadamard.lean`.
-
-The elementary four-zero orbit-pairing lemmas adapt ideas from
-[IEANTN/HadamardLogDerivative](https://github.com/AlexKontorovich/PrimeNumberTheoremAnd/blob/471f10c8164d59ed782680c5cd5d884e632e43c9/PrimeNumberTheoremAnd/IEANTN/HadamardLogDerivative.lean)
-in `AlexKontorovich/PrimeNumberTheoremAnd` (Apache-2.0);
-`re_inv_sub_add_one_sub_star_nonneg_of_abs_im_ge`, `re_inv_orbit_nonneg_of_abs_im_ge`, and
-`re_inv_orbit_nonneg_of_re_mem` are supporting algebraic orbit-positivity lemmas (not verbatim
-in [Kadiri2005]).
 
 ## Main results
 
-* `Cslib.ForMathlib.NumberTheory.re_inv_orbit_nonneg_of_abs_im_ge` and
-  `Cslib.ForMathlib.NumberTheory.re_inv_orbit_nonneg_of_re_mem`: positivity of the real part of
-  four-zero orbit sums
-  `1 / (s - α) + 1 / (s - star α) + 1 / (s - (1 - α)) + 1 / (s - (1 - star α))` away from poles.
 * `Cslib.ForMathlib.NumberTheory.re_completedRiemannZeta₀_zero_eq_tsum`: unconditional identity
   `(completedRiemannZeta₀ 0).re = ∑' ρ, (1 / ρ).re` over nontrivial zeros of `ζ` (equivalent to
   Kadiri's `Re B = -∑ Re(1 / ρ)` on §3.1 p. 13, since `B = -completedRiemannZeta₀ 0`).
@@ -46,9 +36,10 @@ in [Kadiri2005]).
   series for `riemannZeta` away from `s = 1` and zeros of `riemannZeta`.
 * `Cslib.ForMathlib.NumberTheory.neg_re_logDeriv_riemannZeta_eq_kadiri` and
   `Cslib.ForMathlib.NumberTheory.neg_re_logDeriv_riemannZeta_le_kadiri_of_one_lt_re`: Kadiri
-  (2005) §1 eq. (1) expressing `Re(-ζ'(s)/ζ(s))` without `B`, together with its nonnegativity
-  (`tsum_re_inv_sub_zeta_zeros_nonneg_of_one_le_re` for `1 ≤ s.re`) and drop-the-zeros inequality
-  for `1 < s.re`.
+  (2005) §1 eq. (1) expressing `Re(-ζ'(s)/ζ(s))` without `B`, together with nonnegativity
+  `tsum_re_inv_sub_zeta_zeros_nonneg_of_one_le_re` for `1 ≤ s.re` (extending [Kadiri2005], §1
+  p. 3's `s.re > 1` positivity remark to `s.re = 1`) and its upper-bound consequence for
+  `1 < s.re` (obtained from eq. (1) and the §1 p. 3 positivity remark).
 
 ## References
 
@@ -65,7 +56,7 @@ open Complex Filter Topology Cslib.ForMathlib.Complex
 
 namespace Cslib.ForMathlib.NumberTheory
 
-/-! ## Four-element orbit positivity and real-part identities -/
+/-! ## Real-part identities for reciprocal zero shifts -/
 
 /-- Exact formula for `Re (1 / (s - α))`. -/
 theorem re_inv_sub_eq (s α : ℂ) :
@@ -80,92 +71,6 @@ theorem re_inv_sub_nonneg_of_re_le {s α : ℂ} (hre : α.re ≤ s.re) (hne : s 
       Complex.normSq_pos.mpr (sub_ne_zero.mpr hne)
   rw [re_inv_sub_eq]
   exact div_nonneg (sub_nonneg.mpr hre) hns.le
-
-/-- Exact real-part identity pairing `α` and `1 - star α` (which share imaginary part `α.im`)
-away from the poles `s = α` and `s = 1 - star α`. -/
-theorem re_inv_sub_add_one_sub_star_eq {s α : ℂ} (hs1 : s ≠ α) (hs2 : s ≠ 1 - star α) :
-    (1 / (s - α) + 1 / (s - (1 - star α))).re =
-      ((2 * s.re - 1) * ((s.re - α.re) * (s.re + α.re - 1) + (s.im - α.im) ^ 2)) /
-        (((s.re - α.re) ^ 2 + (s.im - α.im) ^ 2) *
-          ((s.re + α.re - 1) ^ 2 + (s.im - α.im) ^ 2)) := by
-  have ha : (s.re - α.re) ^ 2 + (s.im - α.im) ^ 2 ≠ 0 := by
-    simpa only [Complex.normSq_apply, Complex.sub_re, Complex.sub_im, sq] using
-      (Complex.normSq_pos.mpr (sub_ne_zero.mpr hs1)).ne'
-  have hb : (s.re + α.re - 1) ^ 2 + (s.im - α.im) ^ 2 ≠ 0 := by
-    have hns : Complex.normSq (s - (1 - star α)) =
-        (s.re + α.re - 1) ^ 2 + (s.im - α.im) ^ 2 := by
-      simp only [Complex.normSq_apply, Complex.sub_re, Complex.sub_im, Complex.one_re,
-        Complex.one_im, Complex.star_def, Complex.conj_re, Complex.conj_im, sq]
-      ring
-    exact hns ▸ (Complex.normSq_pos.mpr (sub_ne_zero.mpr hs2)).ne'
-  have h1 := re_inv_sub_eq s α
-  have h2 : (1 / (s - (1 - star α))).re =
-      (s.re + α.re - 1) / ((s.re + α.re - 1) ^ 2 + (s.im - α.im) ^ 2) := by
-    rw [re_inv_sub_eq]
-    have hre : s.re - (1 - star α).re = s.re + α.re - 1 := by
-      simp only [Complex.sub_re, Complex.one_re, Complex.star_def, Complex.conj_re]; ring
-    have him : s.im - (1 - star α).im = s.im - α.im := by
-      simp only [Complex.sub_im, Complex.one_im, Complex.star_def, Complex.conj_im,
-        sub_neg_eq_add, zero_add]
-    rw [hre, him]
-  rw [Complex.add_re, h1, h2]
-  field_simp [ha, hb]
-  ring
-
-/-- Supporting algebraic vertical-gap positivity lemma:
-`0 ≤ Re (1 / (s - α) + 1 / (s - (1 - star α)))` whenever `1 / 2 ≤ s.re`, `α.re ∈ [0, 1]`, and
-`1 / 2 ≤ |s.im - α.im|` (using zero symmetry `α ↦ 1 - star α`; not verbatim in [Kadiri2005]). -/
-theorem re_inv_sub_add_one_sub_star_nonneg_of_abs_im_ge {s α : ℂ} (hσ : 1 / 2 ≤ s.re)
-    (hβ₀ : 0 ≤ α.re) (hβ₁ : α.re ≤ 1) (hγ : 1 / 2 ≤ |s.im - α.im|) :
-    0 ≤ (1 / (s - α) + 1 / (s - (1 - star α))).re := by
-  have him : s.im ≠ α.im := fun h => by rw [h, sub_self, abs_zero] at hγ; linarith
-  have hs1 : s ≠ α := fun h => him (congrArg Complex.im h)
-  have hs2 : s ≠ 1 - star α := fun h => him (by simpa using congrArg Complex.im h)
-  rw [re_inv_sub_add_one_sub_star_eq hs1 hs2]
-  have h1 : 0 ≤ 2 * s.re - 1 := by linarith
-  have hsq : 1 / 4 ≤ (s.im - α.im) ^ 2 := by nlinarith [sq_abs (s.im - α.im)]
-  have hprod : -(1 / 4 : ℝ) ≤ (s.re - α.re) * (s.re + α.re - 1) := by
-    have hid : (s.re - α.re) * (s.re + α.re - 1) = (s.re - 1 / 2) ^ 2 - (α.re - 1 / 2) ^ 2 := by
-      ring
-    rw [hid]
-    have hα : (α.re - 1 / 2) ^ 2 ≤ 1 / 4 := by nlinarith
-    nlinarith [sq_nonneg (s.re - 1 / 2)]
-  have h2 : 0 ≤ (s.re - α.re) * (s.re + α.re - 1) + (s.im - α.im) ^ 2 := by linarith
-  exact div_nonneg (mul_nonneg h1 h2) (by positivity)
-
-/-- Supporting algebraic positivity of the four-element orbit sum
-`1 / (s - α) + 1 / (s - star α) + 1 / (s - (1 - α)) + 1 / (s - (1 - star α))` for `1 / 2 ≤ s.re`,
-`α.re ∈ [0, 1]`, and `1 / 2 ≤ |s.im ± α.im|` (not verbatim in [Kadiri2005]). -/
-theorem re_inv_orbit_nonneg_of_abs_im_ge {s α : ℂ} (hσ : 1 / 2 ≤ s.re) (hβ₀ : 0 ≤ α.re)
-    (hβ₁ : α.re ≤ 1) (hγ₁ : 1 / 2 ≤ |s.im - α.im|) (hγ₂ : 1 / 2 ≤ |s.im + α.im|) :
-    0 ≤ (1 / (s - α) + 1 / (s - star α) + 1 / (s - (1 - α)) + 1 / (s - (1 - star α))).re := by
-  have hp₁ := re_inv_sub_add_one_sub_star_nonneg_of_abs_im_ge hσ hβ₀ hβ₁ hγ₁
-  have hp₂ := re_inv_sub_add_one_sub_star_nonneg_of_abs_im_ge (s := s) (α := star α) hσ
-    (by simpa using hβ₀) (by simpa using hβ₁) (by simpa [sub_neg_eq_add] using hγ₂)
-  have hsum :
-      (1 / (s - α) + 1 / (s - star α) + 1 / (s - (1 - α)) + 1 / (s - (1 - star α))).re =
-        (1 / (s - α) + 1 / (s - (1 - star α))).re +
-          (1 / (s - star α) + 1 / (s - (1 - star (star α)))).re := by
-    simp only [Complex.add_re, star_star]
-    ring
-  rw [hsum]
-  exact add_nonneg hp₁ hp₂
-
-/-- Supporting algebraic positivity of the four-element orbit sum when `α.re ∈ [1 - s.re, s.re]`
-and `s ∉ {α, star α, 1 - α, 1 - star α}` (in particular when `1 ≤ s.re` and `α.re ∈ (0, 1)`). -/
-theorem re_inv_orbit_nonneg_of_re_mem {s α : ℂ} (hlo : 1 - s.re ≤ α.re) (hhi : α.re ≤ s.re)
-    (h1 : s ≠ α) (h2 : s ≠ star α) (h3 : s ≠ 1 - α) (h4 : s ≠ 1 - star α) :
-    0 ≤ (1 / (s - α) + 1 / (s - star α) + 1 / (s - (1 - α)) + 1 / (s - (1 - star α))).re := by
-  have hr1 : 0 ≤ (1 / (s - α)).re := re_inv_sub_nonneg_of_re_le hhi h1
-  have hr2 : 0 ≤ (1 / (s - star α)).re :=
-    re_inv_sub_nonneg_of_re_le (by rw [Complex.star_def, Complex.conj_re]; exact hhi) h2
-  have hr3 : 0 ≤ (1 / (s - (1 - α))).re :=
-    re_inv_sub_nonneg_of_re_le (by rw [Complex.sub_re, Complex.one_re]; linarith) h3
-  have hr4 : 0 ≤ (1 / (s - (1 - star α))).re :=
-    re_inv_sub_nonneg_of_re_le
-      (by rw [Complex.sub_re, Complex.one_re, Complex.star_def, Complex.conj_re]; linarith) h4
-  simp only [Complex.add_re]
-  linarith
 
 /-! ## Unconditional Hadamard log-derivative of `ζ` and `Re B` cancellation -/
 
@@ -228,8 +133,7 @@ private lemma divisor_riemannXi_eq_divisor_riemannZeta (z : ℂ) :
       fun w hw => div_two_add_one_ne_neg_nat_of_re_pos hw.1
     have hw1 : ∀ w ∈ U, w ≠ (1 : ℂ) := fun w hw h => by
       rw [h] at hw; exact absurd hw.2 (by norm_num)
-    have hana_zeta : AnalyticOnNhd ℂ riemannZeta U :=
-      analyticOn_riemannZeta.mono fun w hw => hw1 w hw
+    have hana_zeta : AnalyticOnNhd ℂ riemannZeta U := analyticOnNhd_riemannZeta_strip
     let g : ℂ → ℂ := fun w => (Real.pi : ℂ) ^ (-w / 2) * Complex.Gamma (w / 2 + 1) * (w - 1)
     have hpi : (Real.pi : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr Real.pi_pos.ne'
     have hg_ana : AnalyticAt ℂ g z :=
@@ -272,27 +176,6 @@ private noncomputable def divisorZeroEquiv :
       idx_lt := by simpa only [divisor_riemannXi_eq_divisor_riemannZeta p.val] using p.idx_lt }
   left_inv p := by ext <;> rfl
   right_inv p := by ext <;> rfl
-
-/-- Every `DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1}` lies strictly inside
-the critical strip `0 < z.re < 1`. -/
-theorem divisorZeroIndex_zeta_mem_strip
-    (p : DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1}) :
-    0 < p.val.re ∧ p.val.re < 1 :=
-  (MeromorphicOn.divisor riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1}).supportWithinDomain
-    p.val_mem_support
-
-/-- Every `DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1}` is a zero of
-`riemannZeta`. -/
-theorem divisorZeroIndex_zeta_eq_zero
-    (p : DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1}) :
-    riemannZeta p.val = 0 := by
-  have hmem := divisorZeroIndex_zeta_mem_strip p
-  have hana : AnalyticOnNhd ℂ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1} :=
-    analyticOn_riemannZeta.mono fun w hw h1 => by rw [h1] at hw; norm_num at hw
-  have hpos : 0 < MeromorphicOn.divisor riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1} p.val :=
-    p.divisor_pos
-  rw [divisor_eq_analyticOrderNatAt hana hmem] at hpos
-  exact apply_eq_zero_of_analyticOrderNatAt_ne_zero (by omega)
 
 /-- The reciprocal squares of nontrivial Riemann zeta zeros (counted with multiplicity) are
 summable. -/
@@ -535,8 +418,9 @@ theorem neg_re_logDeriv_riemannZeta_eq_kadiri {s : ℂ} (hs1 : s ≠ 1) (hz : ri
   rw [Complex.neg_re, hre_eq]
   ring
 
-/-- [Kadiri2005], §1 p. 3: for `1 ≤ s.re`, every strip zero satisfies `p.val.re < 1 ≤ s.re`,
-so every zero-sum term `(1 / (s - ρ)).re` is positive and `0 ≤ ∑' ρ, (1 / (s - ρ)).re`. -/
+/-- Nonnegativity of `∑' ρ, Re(1 / (s - ρ))` for `1 ≤ s.re` (extending [Kadiri2005], §1 p. 3,
+which states positivity for `s.re > 1`, to the line `s.re = 1`, since every strip zero satisfies
+`p.val.re < 1`). -/
 theorem tsum_re_inv_sub_zeta_zeros_nonneg_of_one_le_re {s : ℂ} (hs : 1 ≤ s.re) :
     0 ≤ ∑' p : DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1},
       (1 / (s - p.val)).re := by
@@ -545,8 +429,9 @@ theorem tsum_re_inv_sub_zeta_zeros_nonneg_of_one_le_re {s : ℂ} (hs : 1 ≤ s.r
   exact re_inv_sub_nonneg_of_re_le (by linarith [hmem.2])
     (ne_of_apply_ne Complex.re (by linarith [hmem.2]))
 
-/-- Specialization of `neg_re_logDeriv_riemannZeta_eq_kadiri` to `1 < s.re` together with Kadiri's
-drop-the-zeros upper bound ([Kadiri2005], §1 p. 3)
+/-- Specialization of `neg_re_logDeriv_riemannZeta_eq_kadiri` to `1 < s.re`, obtained as a
+consequence of [Kadiri2005], §1 eq. (1) and the §1 p. 3 positivity remark for
+`∑_ρ Re(1 / (s - ρ))` (not a displayed formula on p. 3):
 `Re(-ζ'(s)/ζ(s)) ≤ -(1/2) log π + (1/2) Re ψ(s/2 + 1) + Re(1/(s - 1))`. -/
 theorem neg_re_logDeriv_riemannZeta_le_kadiri_of_one_lt_re {s : ℂ} (hs : 1 < s.re) :
     (-logDeriv riemannZeta s).re ≤
@@ -556,19 +441,6 @@ theorem neg_re_logDeriv_riemannZeta_le_kadiri_of_one_lt_re {s : ℂ} (hs : 1 < s
   have hz : riemannZeta s ≠ 0 := riemannZeta_ne_zero_of_one_le_re hs.le
   have heq := neg_re_logDeriv_riemannZeta_eq_kadiri hs1 hz
   linarith [tsum_re_inv_sub_zeta_zeros_nonneg_of_one_le_re hs.le]
-
-private example :
-    (0 : ℝ) ≤ (1 / ((2 : ℂ) - (1 / 2 + Complex.I)) +
-      1 / ((2 : ℂ) - star (1 / 2 + Complex.I)) +
-      1 / ((2 : ℂ) - (1 - (1 / 2 + Complex.I))) +
-      1 / ((2 : ℂ) - (1 - star (1 / 2 + Complex.I)))).re ∧
-    0 ≤ ∑' p : DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1},
-      (1 / ((1 + Complex.I : ℂ) - p.val)).re := by
-  refine ⟨re_inv_orbit_nonneg_of_re_mem (by norm_num) (by norm_num)
-    (by norm_num [Complex.ext_iff]) (by norm_num [Complex.ext_iff])
-    (by norm_num [Complex.ext_iff]) (by norm_num [Complex.ext_iff]), ?_⟩
-  exact tsum_re_inv_sub_zeta_zeros_nonneg_of_one_le_re
-    (by rw [Complex.add_re, Complex.one_re, Complex.I_re, add_zero])
 
 end Cslib.ForMathlib.NumberTheory
 
