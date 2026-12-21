@@ -27,9 +27,13 @@ register_result "phragmen-lindelof-convexity" where
     Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_of_quadratic_exp_growth,
     Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_convex_rpow_lt
   ]
-  review := .recorded
-  reviewNote := "Locators inspected visually against the GDZ PDF (PDF pp. 2–7 = printed \
-    pp. 192–197); awaits outside-authoring-fleet review."
+  review := .agentReviewed
+  reviewNote := "Independent agent 6-point primary-source check PASS (Gemini, separate fresh \
+    non-author context up-src-19338, 2026-12-21 UTC; 0 human reviews): verified at commit \
+    2ba60227db8742b183400cb506517ad9f6377f4d against GDZ PDF PPN266833020_0072 (SHA-256 \
+    4a665740901fa6534818e9428d5dc54748f95910969e9074a099bee1eb7ecad6, printed pp. 192–197 / \
+    PDF pp. 2–7; §5 Lemmas 1–3 and §§6–8 out of scope): \
+    https://github.com/cslib-community/cslib-frontier/pull/19338#issuecomment-7899522674"
   scope := "Formalizes Theorem 1 (strip interpolant φ for γ ≤ δ with |φ(a+it)| = \
     |Q+a+it|^γ, |φ(b+it)| = |Q+b+it|^δ, |Q+s|^L(σ) ≤ |φ(s)|, and logarithmic exponent growth; \
     Rademacher §2 calls φ regular analytic on the closed strip a ≤ s.re ≤ b, whereas Lean's \
@@ -37,7 +41,8 @@ register_result "phragmen-lindelof-convexity" where
     continuity on the closed strip a ≤ s.re ≤ b), Theorem 2 (β ≤ α convexity bound under \
     Mathlib's c < π / (b - a) double-exponential growth or its narrower quadratic-exponential \
     growth wrapper), and Theorem 2a (α < β with explicit factor \
-    M_Q^2 = (max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)) ^ 2, eq. (4.3)). \
+    M_Q^2 = (max (((Q + a) / (Q + b)) ^ α) (((Q + b) / (Q + a)) ^ β)) ^ 2, eq. (4.3); \
+    auxiliary monotonicity/limit eq. (4.4) not separately formalized). \
     Uses the one-sided zero-right-boundary helper `exists_strip_harmonic_holomorphic_extension` \
     in StripPoissonExtension.lean (eqs. (2.4)–(2.7) and (2.51)–(2.53) specialized to zero on \
     Re z = 1 under continuous bounded derivative and logarithmic vertical growth on Re z = 0)."
