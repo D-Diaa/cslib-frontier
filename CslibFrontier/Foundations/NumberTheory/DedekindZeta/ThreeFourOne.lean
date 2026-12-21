@@ -12,6 +12,7 @@ public import Mathlib.Analysis.Calculus.Deriv.Basic
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 public import Mathlib.NumberTheory.NumberField.DedekindZeta
 
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.Trigonometric.ThreeFourOne
 import CslibFrontier.Foundations.NumberTheory.DedekindZeta.LogDeriv
 import Mathlib.NumberTheory.EulerProduct.DirichletLSeries
 import Mathlib.NumberTheory.NumberField.Completion.FinitePlace
@@ -22,34 +23,40 @@ import Mathlib.NumberTheory.NumberField.Completion.FinitePlace
 Builds on `CslibFrontier.Foundations.NumberTheory.DedekindZeta.LogDeriv` to prove both the
 real-part logarithmic-derivative and magnitude `3-4-1` trigonometric positivity inequalities for
 `NumberField.dedekindZeta K` on `1 < σ`, together with a conditional boundary non-vanishing step on
-`s.re = 1` (open unconditional endpoint tracked in `#19306`) for any extension `Z` of
-`NumberField.dedekindZeta K` that is complex differentiable at `s` and continuous at `2 * s - 1`.
+`s.re = 1` for any extension `Z` of `NumberField.dedekindZeta K` that is complex differentiable at
+`s` and continuous at `2 * s - 1` (while `#18907`'s `zetaContinuation` is merged on `main` in
+`CslibFrontier.Foundations.NumberTheory.DedekindZeta.HolomorphicContinuation`, applying this step
+to `zetaContinuation` and handling the `s = 1` pole separately remains open in `#19306`).
 
 ## Main results
 
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.re_neg_logDeriv_dedekindZeta_trigPoly_nonneg` and
   `re_neg_logDeriv_dedekindZeta_three_four_one_nonneg`: general nonnegative cosine-polynomial and
-  `3-4-1` positivity for `-ζ_K'/ζ_K` (`[Kadiri2012]`, § 2 real-part identity eq. (2.4) p. 4 and
-  § 2.1.1 eqs. (2.5)–(2.6) p. 5, where Kadiri takes `κ = 1 / √5`, standing `1 < σ < 1.15`, the
-  ordinate `γ₀` of a zero, and `a k > 0`, whereas Lean proves the inequality for `κ = 0`, all
-  `σ > 1`, arbitrary `t : ℝ`, and arbitrary real `a k` with nonnegative cosine polynomial, e.g.
-  `1 - cos θ`).
+  `3-4-1` positivity inequalities for `-ζ_K'/ζ_K` (`[Kadiri2012]`, § 2.1.1 eqs. (2.5)–(2.6) p. 5,
+  proved via the unsmoothed `κ = 0` analogue of the § 2 eqs. (2.4)–(2.6) argument, whereas
+  eq. (2.3) defines the differenced expression and eq. (2.4) is the real-part series equality;
+  Kadiri takes `κ = 1 / √5`, standing `1 < σ < 1.15`, the ordinate `γ₀` of a zero, and `a k > 0`,
+  whereas Lean proves the inequality for `κ = 0`, all `σ > 1`, arbitrary `t : ℝ`, and arbitrary
+  real `a k` with nonnegative cosine polynomial, e.g. `1 - cos θ`).
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.norm_dedekindZeta_three_four_one`: magnitude `3-4-1`
   inequality `1 ≤ ‖ζ_K(σ)‖ ^ 3 * ‖ζ_K(σ + t * I)‖ ^ 4 * ‖ζ_K(σ + 2 * t * I)‖` (number-field
-  counterpart of `[Landau1903]`, Part I, § 1, pp. 648–649).
+  counterpart of `[Landau1903]`, Part I, § 1, unnumbered inequality on printed p. 649 / PDF p. 6,
+  immediately preceding the `ζ(1 + ε)` bound and distinct from eq. (9)).
 * `Cslib.ForMathlib.NumberTheory.DedekindZeta.dedekindZeta_extension_ne_zero_of_re_eq_one`:
   conditional intermediate step toward `Re(s) = 1` non-vanishing (`[Landau1903]`, Part II,
-  Introduction, fact 2, p. 666; open endpoint tracked in `#19306`) for any extension matching
-  `dedekindZeta K` on `1 < z.re` that is differentiable at `s` (`s.re = 1`) and continuous at
-  `2 * s - 1`.
+  Introduction, fact 2, p. 666) for any extension matching `dedekindZeta K` on `1 < z.re` that is
+  differentiable at `s` (`s.re = 1`) and continuous at `2 * s - 1` (applying this conditional step
+  to `zetaContinuation` and handling the pole separately remains open in `#19306`).
 
 ## References
 
 * E. Landau, *Neuer Beweis des Primzahlsatzes und Beweis des Primidealsatzes*, Math. Ann. 56
-  (1903), 645–670 (`[Landau1903]`, Part I, § 1, eq. (9) and footnote `*`, pp. 648–649; Part II,
-  Introduction, fact 2, p. 666).
+  (1903), 645–670 (`[Landau1903]`, Part I, § 1, trigonometric calculation on p. 648 / PDF p. 5,
+  unnumbered `3-4-1` magnitude inequality on p. 649 / PDF p. 6 preceding the `ζ(1 + ε)` bound and
+  eq. (9), eq. (9) with `ε^(3/4)/2^(3/4)` numerator on `0 < ε ≤ 1`, and footnote `*`, p. 649;
+  Part II, Introduction, fact 2, p. 666).
 * H. Kadiri, *Explicit zero-free regions for Dedekind zeta functions*, Int. J. Number Theory 8
-  (2012), 125–147 / `arXiv:1106.1868v1` (`[Kadiri2012]`, § 2 eq. (2.4) p. 4 and § 2.1.1
+  (2012), 125–147 / `arXiv:1106.1868v1` (`[Kadiri2012]`, § 2 eqs. (2.3)–(2.4) p. 4 and § 2.1.1
   eqs. (2.5)–(2.6) p. 5).
 * `Mathlib.NumberTheory.LSeries.Nonvanishing` (Copyright (c) 2024 Michael Stoll; Authors:
   Michael Stoll, David Loeffler, Terence Tao; Apache License 2.0): the `IsBigO` boundary
@@ -85,26 +92,17 @@ private lemma idealAbsNorm_cpow_eq {K : Type*} [Field K] [NumberField K]
   push_cast
   ring
 
-private def threeFourOneCoeff (k : ℕ) : ℝ :=
-  match k with | 0 => 3 | 1 => 4 | 2 => 1 | _ => 0
-
-private lemma threeFourOneCoeff_cos_nonneg (θ : ℝ) :
-    0 ≤ ∑ k ∈ Finset.range 3, threeFourOneCoeff k * Real.cos (k * θ) := by
-  simp only [Finset.sum_range_succ, Finset.range_zero, Finset.sum_empty, zero_add,
-    threeFourOneCoeff, Nat.cast_zero, zero_mul, Real.cos_zero, mul_one, Nat.cast_one, one_mul,
-    Nat.cast_ofNat]
-  have hcos2 : Real.cos (2 * θ) = 2 * (Real.cos θ) ^ 2 - 1 := Real.cos_two_mul θ
-  linarith [sq_nonneg (1 + Real.cos θ)]
-
-/-- **General Trigonometric Positivity for `-ζ_K'/ζ_K`**: real-part inequality corresponding to
-`[Kadiri2012]` § 2 eq. (2.4) (p. 4, the real-part identity
-`f(σ, t) = -Re(ζ_K'/ζ_K(σ + it) - κ ζ_K'/ζ_K(σ₁ + it))`, distinct from the complex series in
-`[Landau1903]`) and § 2.1.1 eqs. (2.5)–(2.6) (p. 5).
+/-- **General Trigonometric Positivity for `-ζ_K'/ζ_K`**: positivity inequality proved via the
+unsmoothed (`κ = 0`) analogue of the argument in `[Kadiri2012]` § 2 eqs. (2.4)–(2.6) (pp. 4–5),
+where eq. (2.3) defines the differenced expression
+`f(σ, t) = -Re(ζ_K'/ζ_K(σ + it) - κ ζ_K'/ζ_K(σ₁ + it))`, eq. (2.4) is the real-part series
+equality used to derive the § 2.1.1 eqs. (2.5)–(2.6) inequalities, and complex Dirichlet series
+identities remain mapped to `[Landau1903]`.
 
 Source mapping and material differences from `[Kadiri2012]`:
 * Kadiri sets `κ = 1 / √5`, assumes the standing range `1 < σ < 1.15`, evaluates at `t = γ₀` (the
   ordinate of a nontrivial zero `ϱ₀ = β₀ + i γ₀`), and assumes all coefficients `a k > 0`.
-* Lean proves the statement for `κ = 0` (`f(σ, t) = -Re(ζ_K'/ζ_K(σ + it))`), for all `σ > 1`,
+* Lean proves the inequality for `κ = 0` (`f(σ, t) = -Re(ζ_K'/ζ_K(σ + it))`), for all `σ > 1`,
   for arbitrary `t : ℝ`, and for arbitrary real coefficients `a : ℕ → ℝ` (of either sign) satisfying
   nonnegativity `0 ≤ ∑ k ∈ range (n + 1), a k * Real.cos (k * θ)` (e.g., admitting `1 - cos θ`). -/
 theorem re_neg_logDeriv_dedekindZeta_trigPoly_nonneg
@@ -167,8 +165,8 @@ theorem re_neg_logDeriv_dedekindZeta_trigPoly_nonneg
 
 /-- **`3-4-1` Logarithmic-Derivative Positivity for `dedekindZeta K`**: specialization of
 `re_neg_logDeriv_dedekindZeta_trigPoly_nonneg` to `2(1 + cos θ)^2 = 3 + 4 cos θ + cos(2θ)` for all
-`1 < σ` and `t : ℝ` (`[Kadiri2012]`, § 2 eq. (2.4) p. 4 and § 2.1.1 eqs. (2.5)–(2.6) p. 5, with
-`κ = 0`, arbitrary `1 < σ`, and arbitrary `t : ℝ`). -/
+`1 < σ` and `t : ℝ` (`[Kadiri2012]`, § 2.1.1 eqs. (2.5)–(2.6) p. 5, via the unsmoothed `κ = 0`
+analogue of the § 2 eqs. (2.4)–(2.6) argument, with arbitrary `1 < σ` and `t : ℝ`). -/
 theorem re_neg_logDeriv_dedekindZeta_three_four_one_nonneg
     (K : Type*) [Field K] [NumberField K] {σ : ℝ} (hσ : 1 < σ) (t : ℝ) :
     0 ≤ 3 * (-deriv (dedekindZeta K) (σ : ℂ) / dedekindZeta K (σ : ℂ)).re +
@@ -177,8 +175,8 @@ theorem re_neg_logDeriv_dedekindZeta_three_four_one_nonneg
       (-deriv (dedekindZeta K) ((σ : ℂ) + 2 * (t : ℂ) * I) /
         dedekindZeta K ((σ : ℂ) + 2 * (t : ℂ) * I)).re := by
   have hres := re_neg_logDeriv_dedekindZeta_trigPoly_nonneg K (n := 2)
-    threeFourOneCoeff_cos_nonneg hσ t
-  simpa [Finset.sum_range_succ, threeFourOneCoeff] using hres
+    Cslib.ForMathlib.Real.threeFourOneCoeff_cos_nonneg hσ t
+  simpa [Finset.sum_range_succ, Cslib.ForMathlib.Real.threeFourOneCoeff] using hres
 
 private lemma re_neg_log_trigPoly_nonneg {r : ℝ} (hr₀ : 0 ≤ r) (hr₁ : r < 1) (θ : ℝ)
     {n : ℕ} {a : ℕ → ℝ}
@@ -192,7 +190,8 @@ private lemma re_neg_log_trigPoly_nonneg {r : ℝ} (hr₀ : 0 ≤ r) (hr₁ : r 
     intro k
     have hw_norm : ‖w k‖ < 1 := by
       have hexp : -((k : ℂ) * (θ : ℂ) * I) = (((-(k : ℝ) * θ : ℝ) : ℂ) * I) := by
-        push_cast; ring
+        push_cast
+        ring
       rw [show w k = (r : ℂ) * Complex.exp (-((k : ℂ) * (θ : ℂ) * I)) from rfl,
         norm_mul, Complex.norm_of_nonneg hr₀, hexp, Complex.norm_exp_ofReal_mul_I, mul_one]
       exact hr₁
@@ -216,9 +215,11 @@ private lemma re_neg_log_trigPoly_nonneg {r : ℝ} (hr₀ : 0 ≤ r) (hr₁ : r 
 
 /-- **`3-4-1` Magnitude Inequality for `dedekindZeta K`**: for `1 < σ` and `t : ℝ`,
 `1 ≤ ‖ζ_K(σ)‖ ^ 3 * ‖ζ_K(σ + t * I)‖ ^ 4 * ‖ζ_K(σ + 2 * t * I)‖` (number-field counterpart of
-`[Landau1903]`, Part I, § 1, pp. 648–649; the Euler-product logarithmic series reduction adapts
-`DirichletCharacter.norm_LSeries_product_ge_one` from `Mathlib.NumberTheory.LSeries.Nonvanishing`).
--/
+`[Landau1903]`, Part I, § 1, unnumbered magnitude inequality on printed p. 649 / PDF p. 6 following
+the p. 648 trigonometric calculation and immediately preceding the `ζ(1 + ε)` bound, distinct from
+the subsequent eq. (9) with numerator `ε^(3/4)/2^(3/4)` for `0 < ε ≤ 1`; the Euler-product
+logarithmic series reduction adapts `DirichletCharacter.norm_LSeries_product_ge_one` from
+`Mathlib.NumberTheory.LSeries.Nonvanishing`). -/
 theorem norm_dedekindZeta_three_four_one (K : Type*) [Field K] [NumberField K]
     {σ : ℝ} (hσ : 1 < σ) (t : ℝ) :
     1 ≤ ‖dedekindZeta K (σ : ℂ)‖ ^ 3 * ‖dedekindZeta K ((σ : ℂ) + (t : ℂ) * I)‖ ^ 4 *
@@ -245,10 +246,10 @@ theorem norm_dedekindZeta_three_four_one (K : Type*) [Field K] [NumberField K]
   have ha1 : (Ideal.absNorm P.asIdeal : ℝ) ^ (-σ) < 1 :=
     Real.rpow_lt_one_of_one_lt_of_neg (Nat.one_lt_cast.mpr hgt1) (by linarith)
   have hcomb := re_neg_log_trigPoly_nonneg (Real.rpow_nonneg hpos.le _) ha1
-    (t * Real.log (Ideal.absNorm P.asIdeal)) threeFourOneCoeff_cos_nonneg
+    (t * Real.log (Ideal.absNorm P.asIdeal)) Cslib.ForMathlib.Real.threeFourOneCoeff_cos_nonneg
   simp only [Finset.sum_range_succ, Finset.range_zero, Finset.sum_empty, zero_add,
-    threeFourOneCoeff, Nat.cast_zero, zero_mul, neg_zero, Complex.exp_zero, mul_one,
-    Nat.cast_one, one_mul, Nat.cast_ofNat] at hcomb
+    Cslib.ForMathlib.Real.threeFourOneCoeff, Nat.cast_zero, zero_mul, neg_zero, Complex.exp_zero,
+    mul_one, Nat.cast_one, one_mul, Nat.cast_ofNat] at hcomb
   have hP0 : (Ideal.absNorm P.asIdeal : ℂ) ^ (-(σ : ℂ)) =
       ((Ideal.absNorm P.asIdeal : ℝ) ^ (-σ) : ℝ) := by
     simpa [add_zero] using idealAbsNorm_cpow_eq P.ne_bot σ 0
@@ -259,19 +260,23 @@ theorem norm_dedekindZeta_three_four_one (K : Type*) [Field K] [NumberField K]
   have hP2 : (Ideal.absNorm P.asIdeal : ℂ) ^ (-((σ : ℂ) + 2 * (t : ℂ) * I)) =
       ((Ideal.absNorm P.asIdeal : ℝ) ^ (-σ) : ℝ) *
         Complex.exp (-(2 * ((t * Real.log (Ideal.absNorm P.asIdeal) : ℝ) : ℂ) * I)) := by
-    rw [show (σ : ℂ) + 2 * (t : ℂ) * I = (σ : ℂ) + ((2 * t : ℝ) : ℂ) * I by push_cast; ring,
-      idealAbsNorm_cpow_eq P.ne_bot σ (2 * t)]
+    have h2t : (σ : ℂ) + 2 * (t : ℂ) * I = (σ : ℂ) + ((2 * t : ℝ) : ℂ) * I := by
+      push_cast
+      ring
+    rw [h2t, idealAbsNorm_cpow_eq P.ne_bot σ (2 * t)]
     congr 2
     push_cast
     ring
   simpa only [hP0, hP1, hP2, ← add_assoc] using hcomb
 
 /-- Conditional intermediate step toward `[Landau1903]` (Part II, Introduction, fact 2, p. 666),
-not the unconditional non-vanishing theorem for `NumberField.dedekindZeta` (analytic continuation
-across `Re(s) = 1` remains open; tracked in `#19306`). For any function `Z : ℂ → ℂ` that agrees
-with `NumberField.dedekindZeta K` on `1 < z.re`, is complex differentiable at `s` (with
-`s.re = 1`), and is continuous at `2 * s - 1` (`= 1 + 2 * s.im * I`), we have `Z s ≠ 0` (the
-`IsBigO` boundary contradiction adapts
+not the unconditional non-vanishing theorem for `NumberField.dedekindZeta` (while `#18907`'s
+`zetaContinuation` in `CslibFrontier.Foundations.NumberTheory.DedekindZeta.HolomorphicContinuation`
+is already merged on `main`, applying this conditional step to `zetaContinuation` and handling the
+pole at `s = 1` separately to record the unconditional endpoint remains open in `#19306`). For any
+function `Z : ℂ → ℂ` that agrees with `NumberField.dedekindZeta K` on `1 < z.re`, is complex
+differentiable at `s` (with `s.re = 1`), and is continuous at `2 * s - 1` (`= 1 + 2 * s.im * I`),
+we have `Z s ≠ 0` (the `IsBigO` boundary contradiction adapts
 `DirichletCharacter.LFunction_ne_zero_of_not_quadratic_or_ne_one` from
 `Mathlib.NumberTheory.LSeries.Nonvanishing`, after `[Landau1903]`, Part I, § 1, footnote `*`,
 p. 649). Note that no `s ≠ 1` assumption is required: continuity of `Z` at `s = 1` forces
@@ -315,7 +320,9 @@ theorem dedekindZeta_extension_ne_zero_of_re_eq_one
     have hc : ContinuousAt (fun x : ℝ ↦ Z (1 + (x : ℂ) + 2 * (t : ℂ) * I)) 0 := by
       have hcont : Continuous (fun x : ℝ ↦ (1 : ℂ) + (x : ℂ) + 2 * (t : ℂ) * I) := by fun_prop
       exact hZ_cont.comp_of_eq hcont.continuousAt (Complex.ext
-        (by simp [hs]; norm_num) (by simp [t]))
+        (by
+          simp [hs]
+          norm_num) (by simp [t]))
     exact (hc.tendsto.isBigO_one ℂ).mono nhdsWithin_le_nhds
   have hO_prod : (fun x : ℝ ↦ Z (1 + (x : ℂ)) ^ 3 * Z (1 + (x : ℂ) + (t : ℂ) * I) ^ 4 *
       Z (1 + (x : ℂ) + 2 * (t : ℂ) * I)) =O[𝓝[>] 0] fun x : ℝ ↦ (x : ℂ) := by
