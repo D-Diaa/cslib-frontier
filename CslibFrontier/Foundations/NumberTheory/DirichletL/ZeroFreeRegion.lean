@@ -36,10 +36,10 @@ bounds (`StripBounds`), Landau's local logarithmic-derivative lemma
 exceptional-zero results for `DirichletCharacter.LFunction`.
 
 Unlike `DeLaValleePoussinPNT.ZeroFreeRegion` (`#13863`, which proves a `(log |t|) ^ (-9)` region
-together with `‖-ζ'/ζ‖` and `‖ζ‖` lower bounds used by `PerronContour`), this module achieves the
-classical `1 - c / log (N * (|t| + 2))` zero-free width across all `N ≥ 1` and characters `χ`,
-while leaving `‖ζ‖` lower bounds and sharp numerical constants such as Kadiri's `R = 5.60`
-(`3 ≤ q ≤ 400000`, `[Kadiri2005LFunctions]`) open.
+together with `‖-ζ'/ζ‖` upper and `‖ζ‖` lower bounds used by `PerronContour`), this module
+achieves the classical `1 - c / log (N * (|t| + 2))` zero-free width across all `N ≥ 1` and
+characters `χ`, while leaving `‖ζ‖` lower bounds and sharp numerical constants such as Kadiri's
+`R = 5.60` (`3 ≤ q ≤ 400000`, `[Kadiri2005LFunctions]`) open.
 
 ## Main results
 
@@ -67,10 +67,12 @@ while leaving `‖ζ‖` lower bounds and sharp numerical constants such as Kadi
 
 ## References
 
-* H. Davenport, *Multiplicative Number Theory* [Davenport2000] (classical effective zero-free
-  region, exceptional-zero uniqueness, Landau–Page theorem, and `-L'/L` bounds).
+* H. Davenport, *Multiplicative Number Theory* [Davenport2000] (topic-level background on
+  classical effective zero-free regions, exceptional-zero uniqueness, Landau–Page theorem, and
+  `-L'/L` bounds; full text not locally inspected).
 * H. L. Montgomery and R. C. Vaughan, *Multiplicative Number Theory I: Classical Theory*
-  [MontgomeryVaughan2007] (topic-level background on Dirichlet `L`-function zero-free regions).
+  [MontgomeryVaughan2007] (topic-level background on Dirichlet `L`-function zero-free regions; full
+  text not locally inspected).
 * H. Kadiri, *An Explicit Zero-Free Region for the Dirichlet L-Functions* [Kadiri2005LFunctions]
   (sharp `R = 5.60` open comparison target for `3 ≤ q ≤ 400000`).
 -/
@@ -530,9 +532,7 @@ private lemma small_imag_pair_contra {f : ℂ → ℂ} (hf : Differentiable ℂ 
       Complex.I_re, Complex.I_im, mul_zero, mul_one, zero_add, Complex.sub_im, zero_sub] at this
     exact ht0 (by linarith)
   set σ : ℝ := 1 + δ
-  have hδ : 0 < δ := by
-    have := abs_nonneg t
-    linarith
+  have hδ : 0 < δ := by linarith
   have hgap : σ - β ≤ (151 / 150) * δ := by
     dsimp [σ]
     linarith
@@ -727,13 +727,12 @@ private lemma riemannZeta_triv_three_four_one_contra {β t : ℝ}
       exact ⟨mem_ball_three_halves_of_near_one hL_half hβ_lo hβ_hi (by simp), htriv1_0⟩
   simp only [Nat.cast_one, one_mul, Finset.sum_singleton] at hS
   have hrel := re_neg_logDeriv_LFunctionTrivChar₁_eq_add hσ1 t
-  rw [show σ - 1 = δ by simp only [σ]; ring] at hrel
-  have ht6 : 6 * δ ≤ |t| := by
-    rw [show 6 * δ = 1 / (25000 * L) by simp only [δ]; ring]
-    exact ht_ge
+  rw [show σ - 1 = δ from add_sub_cancel_left 1 δ] at hrel
+  have ht6 : 6 * δ ≤ |t| :=
+    le_of_eq_of_le (by ring : 6 * (1 / (150000 * L)) = 1 / (25000 * L)) ht_ge
   have hpole := single_pole_ge (δ := δ) (differentiable_LFunctionTrivChar₁ 1)
     (LFunctionTrivChar₁_apply_one_ne_zero 1)
-    (by linarith [show δ / 10 = (1 / 1500000 : ℝ) / L by simp only [δ]; ring]) hβ_hi htriv1_0
+    (by linarith [show (1 / (150000 * L)) / 10 = (1 / 1500000 : ℝ) / L by ring]) hβ_hi htriv1_0
   have hb2 : (-deriv riemannZeta ((σ : ℂ) + (t : ℂ) * I) /
       riemannZeta ((σ : ℂ) + (t : ℂ) * I)).re ≤ 1 / (37 * δ) + 1552 * L - (10 / 11 : ℝ) / δ := by
     linarith [re_inv_add_real_imag_le6 hδ ht6]
@@ -1295,7 +1294,7 @@ theorem norm_neg_logDeriv_LFunction_le {N : ℕ} [NeZero N]
       have htri : |z.im| ≤ |z.im - s.im| + |s.im| := by simpa using abs_add_le (z.im - s.im) s.im
       linarith [abs_nonneg s.im])
     have hd : ε ≤ (1 / 1500000 : ℝ) / Real.log ((N : ℝ) * (|z.im| + 2)) := by
-      rw [show ε = (1 / 1500000 : ℝ) / (2 * L) by simp only [ε]; ring]
+      rw [show ε = (1 / 1500000 : ℝ) / (2 * L) from (by ring : (1 / 3000000 : ℝ) / L = _)]
       exact div_le_div_of_nonneg_left (by norm_num) (by linarith [half_le_log_mod_mul_add N z.im])
         hlogz
     have hz_zf : 1 - (1 / 1500000 : ℝ) / Real.log ((N : ℝ) * (|z.im| + 2)) ≤ z.re := by linarith
@@ -1308,7 +1307,7 @@ theorem norm_neg_logDeriv_LFunction_le {N : ℕ} [NeZero N]
         exact hno z.re hz_gt hz_lt1 hgz
     · exact LFunction_ne_zero_of_zeroFreeRegion (.inr him0) hz_zf hgz
   have hbd := norm_neg_logDeriv_LFunction_le_of_zeroFree hχ hε0 hε1
-    (by rwa [show ε / 2 = (1 / 6000000 : ℝ) / L by simp only [ε]; ring]) hzeros
+    (by linarith [show ((1 / 3000000 : ℝ) / L) / 2 = (1 / 6000000 : ℝ) / L by ring]) hzeros
   calc ‖-deriv (LFunction χ) s / LFunction χ s‖ ≤ 3618 * L / ε := hbd
     _ = 10854000000 * L ^ 2 := by
       simp only [ε]
