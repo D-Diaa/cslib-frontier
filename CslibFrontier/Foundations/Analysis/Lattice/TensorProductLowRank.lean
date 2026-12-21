@@ -1004,18 +1004,10 @@ private theorem corank_semistable_isZLattice
   have hL₁0 : L₁ ≠ ⊥ := fun h => hT0 (by rw [h, tensorLattice_bot_left])
   have hL₂0 : L₂ ≠ ⊥ := fun h => hT0 (by rw [h, tensorLattice_bot_right])
   rw [hss₁, hss₂, ← normalizedDet_tensorLattice hL₁0 hL₂0]
-  rcases (Submodule.finrank_mono hS).eq_or_lt with hfull | hlt
-  · have hS_pos : 0 < finrank ℤ S := finrank_pos_of_ne_bot hS0
-    have hpow : normalizedDet (tensorLattice L₁ L₂) ^ finrank ℤ S ≤ latticeDet S := by
-      rw [hfull, normalizedDet_pow_finrank (finrank_pos_of_ne_bot hT0)]
-      exact latticeDet_le_of_le_of_finrank_eq hS hfull
-    rw [← normalizedDet_pow_finrank hS_pos] at hpow
-    exact (pow_le_pow_iff_left₀ (normalizedDet_nonneg _) (normalizedDet_nonneg _)
-      hS_pos.ne').mp hpow
-  · exact le_normalizedDet_tensorLattice_of_corank L₁ L₂ hss₁ hss₂ hS hS0 hlt
-      fun W hW hW0 hWrk =>
-        normalizedDet_tensorLattice_sublattice_le_of_finrank_le_three _ _ hW hW0
-          (by omega : finrank ℤ W ≤ 3)
+  exact le_normalizedDet_tensorLattice_of_corank L₁ L₂ hss₁ hss₂ hS hS0
+    fun W hW hW0 hWrk =>
+      normalizedDet_tensorLattice_sublattice_le_of_finrank_le_three _ _ hW hW0
+        (by omega : finrank ℤ W ≤ 3)
 
 private theorem exists_destabilizing_split {L : Submodule ℤ E} [DiscreteTopology L]
     (hL : L ≠ ⊥) (hlt : minNormalizedDet L < normalizedDet L) :
