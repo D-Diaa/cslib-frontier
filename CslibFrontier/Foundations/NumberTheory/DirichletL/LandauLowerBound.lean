@@ -40,7 +40,7 @@ on the circle `|z - 2| = 3 / 2` bound the tail, and `ζ(σ) < 0 < L(σ, χ)` on 
 * `Cslib.ForMathlib.NumberTheory.DirichletL.LFunction_apply_one_re_pos`:
   `0 < (LFunction χ 1).re` for nontrivial quadratic `χ`.
 * `Cslib.ForMathlib.NumberTheory.DirichletL.LFunction_apply_one_re_ge_of_no_real_zero`:
-  if `LFunction χ σ ≠ 0` on `(1 - β, 1)` with `0 < β`, then
+  if `LFunction χ σ ≠ 0` on `(1 - β, 1)`, then
   `(1 / 510) * min β (1 / Real.log N) ≤ (LFunction χ 1).re`.
 * `Cslib.ForMathlib.NumberTheory.DirichletL.max_norm_LFunction_one_ge_of_isPrimitive`:
   for distinct nontrivial primitive quadratic `χ₁ mod q₁`, `χ₂ mod q₂`,
@@ -342,11 +342,13 @@ end LandauTaylorBound
 section MainLowerBounds
 
 /-- **Landau's effective lower bound on `L(1, χ)`**: for a nontrivial quadratic character
-`χ` (`χ ≠ 1`, `χ ^ 2 = 1`), if `0 < β` and `LFunction χ σ ≠ 0` for all `σ ∈ (1 - β, 1)`, then
+`χ` (`χ ≠ 1`, `χ ^ 2 = 1`), if `LFunction χ σ ≠ 0` for all `σ ∈ (1 - β, 1)`, then
 `(1 / 510) * min β (1 / Real.log N) ≤ (LFunction χ 1).re`. -/
 theorem LFunction_apply_one_re_ge_of_no_real_zero (hχ : χ ≠ 1) (hχ2 : χ ^ 2 = 1) {β : ℝ}
-    (hβ : 0 < β) (hno_zero : ∀ σ : ℝ, 1 - β < σ → σ < 1 → LFunction χ σ ≠ 0) :
+    (hno_zero : ∀ σ : ℝ, 1 - β < σ → σ < 1 → LFunction χ σ ≠ 0) :
     (1 / 510 : ℝ) * min β (1 / Real.log N) ≤ (LFunction χ 1).re := by
+  rcases le_or_gt β 0 with hβ0 | hβ
+  · linarith [min_le_left β (1 / Real.log N), LFunction_apply_one_re_pos hχ hχ2]
   have hN3 : (3 : ℝ) ≤ N := by
     exact_mod_cast
       Cslib.ForMathlib.NumberTheory.PolyaVinogradov.three_le_of_dirichletCharacter_ne_one hχ
@@ -426,8 +428,7 @@ theorem max_norm_LFunction_one_ge_of_isPrimitive {q₁ q₂ : ℕ} [NeZero q₁]
     have hc : c ≤ 1 / Real.log q :=
       (div_le_div_of_nonneg_right (by norm_num) (by linarith)).trans
         (one_div_le_one_div_of_le (by linarith) hlog)
-    have hbd := LFunction_apply_one_re_ge_of_no_real_zero hne hq
-      (div_pos (by norm_num) (by linarith)) hno
+    have hbd := LFunction_apply_one_re_ge_of_no_real_zero hne hq hno
     rw [min_eq_left hc] at hbd
     calc (1 / 1530000000 : ℝ) / L = 1 / 510 * ((1 / 3000000 : ℝ) / L) := by ring
       _ = 1 / 510 * c := rfl
