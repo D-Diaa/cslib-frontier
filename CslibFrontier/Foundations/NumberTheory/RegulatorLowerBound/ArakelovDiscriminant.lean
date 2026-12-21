@@ -20,6 +20,7 @@ public import Mathlib.NumberTheory.NumberField.Units.Regulator
 
 import CslibFrontier.Foundations.AlgebraicGeometry.WeilHeightAndMahlerMeasure
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Hadamard
+import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import Mathlib.Data.Nat.Choose.Vandermonde
 import Mathlib.FieldTheory.IntermediateField.Adjoin.Defs
@@ -487,21 +488,11 @@ public theorem arakelovLogHeight_powers_le (α : K) {M : ℕ} (hM : 1 ≤ M) :
     by_cases hα : α = 0
     · simpa [hα] using Function.hasFiniteMulSupport_one
     · exact (FinitePlace.hasFiniteMulSupport hα).subset fun w hw h1 => hw (by simp [h1])
-  have hfin_pow_n : ∀ n : ℕ, (∏ᶠ w : FinitePlace K, max (w α) 1 ^ n) =
-      (∏ᶠ w : FinitePlace K, max (w α) 1) ^ n := by
-    intro n
-    induction n with
-    | zero => simp
-    | succ n ih =>
-      have hfn : (fun w : FinitePlace K => max (w α) 1 ^ n).HasFiniteMulSupport :=
-        hfin_1.subset fun w hw h1 => hw (by simp [h1])
-      simp_rw [pow_succ]
-      rw [finprod_mul_distrib hfn hfin_1, ih]
   have hfin_pow : (∏ᶠ w : FinitePlace K, arakelovFiniteNorm w a) =
       (∏ᶠ w : FinitePlace K, max (w α) 1) ^ (M - 1) := by
     dsimp only [a]
     simp_rw [fun w => arakelovFiniteNorm_powers w α hM]
-    exact hfin_pow_n (M - 1)
+    exact (finprod_pow hfin_1 (M - 1)).symm
   have hfin_nn : 0 ≤ (∏ᶠ w : FinitePlace K, max (w α) 1) ^ (M - 1) :=
     pow_nonneg (finprod_nonneg fun _ => le_trans zero_le_one (le_max_right _ _)) _
   have hmul_bd : arakelovMulHeightPow a ≤
@@ -816,7 +807,7 @@ public theorem absLogHeight₁_ge_discr_div (α : K)
   rw [Fin.sum_univ_one, hN0, hm_eq, h_h] at hd
   have hd_pos : (0 : ℝ) < |(NumberField.discr F : ℝ)| :=
     abs_pos.mpr (Int.cast_ne_zero.mpr (NumberField.discr_ne_zero F))
-  have hm_r : (2 : ℝ) ≤ m := by exact_mod_cast hm
+  have hm_r : (2 : ℝ) ≤ m := by cast_linarith [hm]
   rw [Real.log_div hd_pos.ne' (pow_ne_zero m (by positivity)), Real.log_pow]
   rw [div_le_iff₀ (by nlinarith)]
   linarith
@@ -937,16 +928,16 @@ public theorem unitHeightSeminorm_logEmbedding (K : Type*) [Field K] [NumberFiel
       ∑ w, |logEmbedding K (Additive.ofMul u) w|) = _
   rw [hw0, hothers, ← hsplit, ← hmax_id, hlog_eq]
 
+private lemma isClosed_nonneg_pi {ι : Type*} : IsClosed {x : ι → ℝ | ∀ i, 0 ≤ x i} := by
+  rw [show {x : ι → ℝ | ∀ i, 0 ≤ x i} = ⋂ i : ι, {x | 0 ≤ x i} by ext; simp]
+  exact isClosed_iInter fun i => isClosed_le continuous_const (continuous_apply i)
+
 private def simplexSet (n : ℕ) (R : ℝ) : Set (Fin n → ℝ) :=
   {x | (∀ i, 0 ≤ x i) ∧ ∑ i, x i ≤ R}
 
-private lemma simplexSet_isClosed (n : ℕ) (R : ℝ) : IsClosed (simplexSet n R) := by
-  have h1 : IsClosed {x : Fin n → ℝ | ∀ i, 0 ≤ x i} := by
-    rw [show {x : Fin n → ℝ | ∀ i, 0 ≤ x i} = ⋂ i : Fin n, {x | 0 ≤ x i} by ext; simp]
-    exact isClosed_iInter fun i => isClosed_le continuous_const (continuous_apply i)
-  have h2 : IsClosed {x : Fin n → ℝ | ∑ i : Fin n, x i ≤ R} :=
-    isClosed_le (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const
-  exact h1.inter h2
+private lemma simplexSet_isClosed (n : ℕ) (R : ℝ) : IsClosed (simplexSet n R) :=
+  isClosed_nonneg_pi.inter
+    (isClosed_le (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const)
 
 private lemma volume_simplexSet :
     ∀ (n : ℕ) {R : ℝ}, 0 ≤ R →
@@ -963,11 +954,8 @@ private lemma volume_simplexSet :
     have hS_closed : IsClosed S := by
       have h1 : IsClosed {p : ℝ × (Fin n → ℝ) | p.1 ∈ Set.Icc 0 R} :=
         isClosed_Icc.preimage continuous_fst
-      have h2 : IsClosed {p : ℝ × (Fin n → ℝ) | ∀ i, 0 ≤ p.2 i} := by
-        rw [show {p : ℝ × (Fin n → ℝ) | ∀ i, 0 ≤ p.2 i} = ⋂ i : Fin n, {p | 0 ≤ p.2 i} by
-          ext; simp]
-        exact isClosed_iInter fun i =>
-          isClosed_le continuous_const ((continuous_apply i).comp continuous_snd)
+      have h2 : IsClosed {p : ℝ × (Fin n → ℝ) | ∀ i, 0 ≤ p.2 i} :=
+        isClosed_nonneg_pi.preimage continuous_snd
       have h3 : IsClosed {p : ℝ × (Fin n → ℝ) | ∑ i : Fin n, p.2 i + p.1 ≤ R} :=
         isClosed_le ((continuous_finsetSum _ fun i _ =>
           (continuous_apply i).comp continuous_snd).add continuous_fst) continuous_const
@@ -1141,12 +1129,9 @@ private lemma volume_subtype_simplex (γ : Type*) [Fintype γ] :
     (volume : Measure (γ → ℝ)) {u | (∀ i, 0 ≤ u i) ∧ ∑ i, u i ≤ 1} =
       ENNReal.ofReal ((Fintype.card γ).factorial : ℝ)⁻¹ := by
   let A : Set (γ → ℝ) := {u | (∀ i, 0 ≤ u i) ∧ ∑ i, u i ≤ 1}
-  have hA_meas : MeasurableSet A := by
-    have h1 : IsClosed {u : γ → ℝ | ∀ i, 0 ≤ u i} := by
-      rw [show {u : γ → ℝ | ∀ i, 0 ≤ u i} = ⋂ i, {u | 0 ≤ u i} by ext; simp]
-      exact isClosed_iInter fun i => isClosed_le continuous_const (continuous_apply i)
-    exact (h1.inter (isClosed_le (continuous_finsetSum _ fun i _ => continuous_apply i)
-      continuous_const)).measurableSet
+  have hA_meas : MeasurableSet A :=
+    (isClosed_nonneg_pi.inter (isClosed_le
+      (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const)).measurableSet
   let e : Fin (Fintype.card γ) ≃ γ := (Fintype.equivFin γ).symm
   let m := MeasurableEquiv.piCongrLeft (fun _ : γ => ℝ) e
   have hm := volume_measurePreserving_piCongrLeft (fun _ : γ => ℝ) e
@@ -1167,10 +1152,6 @@ private lemma volume_subtype_simplex (γ : Type*) [Fintype γ] :
       simpa [Equiv.piCongrLeft_apply_apply] using hs
   rw [← hm.measure_preimage hA_meas.nullMeasurableSet, hm_pre,
     volume_simplexSet _ zero_le_one, one_pow, one_div]
-
-private lemma isClosed_nonneg_pi {ι : Type*} : IsClosed {x : ι → ℝ | ∀ i, 0 ≤ x i} := by
-  rw [show {x : ι → ℝ | ∀ i, 0 ≤ x i} = ⋂ i : ι, {x | 0 ≤ x i} by ext; simp]
-  exact isClosed_iInter fun i => isClosed_le continuous_const (continuous_apply i)
 
 private lemma volume_unitOrthant (r : ℕ) (s : Finset (Fin r)) :
     (volume : Measure (Fin r → ℝ)) (unitOrthant r s) =

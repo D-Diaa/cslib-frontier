@@ -20,7 +20,8 @@ register_result "number-field-regulator-lower-bound" where
   topic := "number theory"
   sources := [
     { paper := AkhtariVaaler2022,
-      theorem := "Theorem 1.1 (eq. (1.6)), eq. (1.2), eqs. (1.3)–(1.4), and real quadratic bound",
+      theorem := "Theorem 1.1 (eq. (1.6)), eq. (1.2), eqs. (1.3)–(1.4), real quadratic bound, \
+        and non-CM subfield unit-rank gap",
       locator := "arXiv:2112.15268v2, Section 1, pp. 1–2; §3 p. 5; §4 Prop. 4.1 (4.12) p. 8; \
         §5 Lemma 5.1 (5.1) p. 10, Lemma 5.2 (5.7) p. 11, Lemma 5.3 (5.12)–(5.13) p. 12, \
         (5.17) p. 13; §6 (6.1) p. 13, (6.5) p. 14, (6.12) and (6.14) pp. 15–16" }
@@ -63,4 +64,4 @@ register_result "number-field-regulator-lower-bound" where
     RosserSchoenfeld), the Arakelov height-discriminant tower bounds, and Minkowski's second \
     theorem on the Dirichlet log-space height seminorm unit ball of volume (2r)! / (r!)^3. \
     Akhtari–Vaaler Theorem 1.2 (eq. (1.8), which invokes Friedman's numerical regulator bound) \
-    and direct inspection of the 1984 Silverman / 1996 Voutier journal PDFs are out of scope."
+    and direct inspection of the 1984 Silverman journal PDF are out of scope."

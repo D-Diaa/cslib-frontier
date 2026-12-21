@@ -14,6 +14,7 @@ public import Mathlib.NumberTheory.NumberField.Discriminant.Defs
 public import Mathlib.NumberTheory.NumberField.Units.Regulator
 import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.ArakelovDiscriminant
 import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.DobrowolskiVoutier
+import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 
 /-!
@@ -107,6 +108,13 @@ private lemma two_le_finrank_of_ne_top {K : Type*} [Field K] [NumberField K]
     exact c.property
   rwa [hc] at hmem
 
+private lemma maximalRealSubfield_ne_top_of_isTotallyComplex (K : Type*) [Field K]
+    [NumberField K] [IsTotallyComplex K] : maximalRealSubfield K ≠ ⊤ := by
+  intro htop
+  have htr : IsTotallyReal K := maximalRealSubfield_eq_top_iff_isTotallyReal.mp htop
+  obtain ⟨w⟩ := (inferInstance : Nonempty (InfinitePlace K))
+  exact InfinitePlace.not_isReal_iff_isComplex.mpr (IsTotallyComplex.isComplex w) (htr.isReal w)
+
 private lemma isCMField_of_finrank_le_rank_le {K : Type*} [Field K] [NumberField K]
     {k' : Subfield K} (hk' : k' ≠ ⊤) (hrank : Units.rank K ≤ Units.rank k') :
     IsCMField K := by
@@ -160,17 +168,12 @@ private lemma isCMField_of_finrank_le_rank_le {K : Type*} [Field K] [NumberField
   let : Algebra k' (maximalRealSubfield K) := RingHom.toAlgebra (Subfield.inclusion hle)
   have htower : IsScalarTower k' (maximalRealSubfield K) K := IsScalarTower.of_algebraMap_eq' rfl
   have hmul := Module.finrank_mul_finrank k' (maximalRealSubfield K) K
-  have htop_ne : maximalRealSubfield K ≠ ⊤ := by
-    intro htop
-    have htr : IsTotallyReal K := maximalRealSubfield_eq_top_iff_isTotallyReal.mp htop
-    obtain ⟨w⟩ := (inferInstance : Nonempty (InfinitePlace K))
-    exact InfinitePlace.not_isReal_iff_isComplex.mpr (hcomp_K.isComplex w) (htr.isReal w)
+  have htop_ne : maximalRealSubfield K ≠ ⊤ := maximalRealSubfield_ne_top_of_isTotallyComplex K
   have h2_max : 2 ≤ Module.finrank (maximalRealSubfield K) K := two_le_finrank_of_ne_top htop_ne
   obtain ⟨w0⟩ := (inferInstance : Nonempty (InfinitePlace k'))
   have hk'K : Module.finrank k' K = 2 := (hplaces w0).2.2
   have h1_pos : 0 < Module.finrank k' (maximalRealSubfield K) := Module.finrank_pos
-  have hquad_dim : Module.finrank (maximalRealSubfield K) K = 2 := by nlinarith
-  have hquad : Algebra.IsQuadraticExtension (maximalRealSubfield K) K := ⟨hquad_dim⟩
+  have hquad : Algebra.IsQuadraticExtension (maximalRealSubfield K) K := ⟨by nlinarith⟩
   exact ⟨⟩
 
 /-- If `K` is not a CM-field, every strict subfield `k' ⊊ K` has strictly smaller unit rank. -/
@@ -202,11 +205,7 @@ public theorem maxSubfieldUnitRank_lt_rank (K : Type*) [Field K] [NumberField K]
 public theorem maxSubfieldUnitRank_eq_of_isCMField (K : Type*) [Field K] [NumberField K]
     [IsCMField K] : maxSubfieldUnitRank K = Units.rank K := by
   refine le_antisymm (maxSubfieldUnitRank_le_rank K) ?_
-  have hne : maximalRealSubfield K ≠ ⊤ := by
-    intro htop
-    have htr : IsTotallyReal K := maximalRealSubfield_eq_top_iff_isTotallyReal.mp htop
-    obtain ⟨w⟩ := (inferInstance : Nonempty (InfinitePlace K))
-    exact InfinitePlace.not_isReal_iff_isComplex.mpr (IsTotallyComplex.isComplex w) (htr.isReal w)
+  have hne : maximalRealSubfield K ≠ ⊤ := maximalRealSubfield_ne_top_of_isTotallyComplex K
   have hbdd : BddAbove {r : ℕ | ∃ k' : Subfield K, k' ≠ ⊤ ∧ r = Units.rank k'} :=
     ⟨Units.rank K, by rintro r ⟨k', _, rfl⟩; exact rank_le_of_subfield K k'⟩
   calc
@@ -569,8 +568,7 @@ private lemma akhtariVaaler_high_unit {K : Type*} [Field K] [NumberField K]
         ∑ j : Fin (i.val + 1), (↑(N j) - 1 : ℝ) * absLogHeight₁ (u i : K) := by
       refine Finset.sum_le_sum fun j _ => mul_le_mul_of_nonneg_left ?_ ?_
       · exact hmono (Fin.mk_le_mk.mpr (by omega))
-      · have hNj : (1 : ℝ) ≤ N j := by exact_mod_cast hN j
-        linarith
+      · cast_linarith [hN j]
     rw [← Finset.sum_mul] at h1
     have hsumN : ∑ j : Fin (i.val + 1), (↑(N j) - 1 : ℝ) ≤ d := by
       have hnat := sum_sub_one_le_prod (i.val + 1) N hN
@@ -902,10 +900,7 @@ private lemma silverman_quadratic_nonCM_case {K : Type*} [Field K] [NumberField 
     have hnc1 : InfinitePlace.nrComplexPlaces K = 1 := by omega
     have hnr0 : InfinitePlace.nrRealPlaces K = 0 := by omega
     have hcomp : IsTotallyComplex K := NumberField.nrRealPlaces_eq_zero_iff.mp hnr0
-    have hne : maximalRealSubfield K ≠ ⊤ := fun h => by
-      have htr := maximalRealSubfield_eq_top_iff_isTotallyReal.mp h
-      obtain ⟨w⟩ := (inferInstance : Nonempty (InfinitePlace K))
-      exact InfinitePlace.not_isReal_iff_isComplex.mpr (hcomp.isComplex w) (htr.isReal w)
+    have hne : maximalRealSubfield K ≠ ⊤ := maximalRealSubfield_ne_top_of_isTotallyComplex K
     have h2_max := two_le_finrank_of_ne_top hne
     have hmul := Module.finrank_mul_finrank ℚ (maximalRealSubfield K) K
     have hpos_m : 0 < Module.finrank ℚ (maximalRealSubfield K) := Module.finrank_pos
@@ -963,24 +958,17 @@ private lemma silverman_ge_three_nonCM_case {K : Type*} [Field K] [NumberField K
   set r : ℕ := Units.rank K
   set ρ : ℕ := maxSubfieldUnitRank K
   set γ : ℝ := (d : ℝ) ^ (-((d : ℝ) ^ Real.logb 2 (8 * (d : ℝ))))
-  have hr_le : r ≤ d - 1 := by
-    have := rank_add_one_le_finrank K
-    omega
+  have hr_le : r ≤ d - 1 := Nat.le_sub_of_add_le (rank_add_one_le_finrank K)
   have hd_pos : (0 : ℝ) < d := by exact_mod_cast (by omega : 0 < d)
   have hd1 : (1 : ℝ) ≤ d := by exact_mod_cast (by omega : 1 ≤ d)
   have hlogb_ge : (1 : ℝ) ≤ Real.logb 2 (8 * (d : ℝ)) := by
     rw [Real.le_logb_iff_rpow_le (by norm_num) (mul_pos (by norm_num) hd_pos), Real.rpow_one]
     exact_mod_cast (by omega : 2 ≤ 8 * d)
   have hexp_ge : (d : ℝ) ≤ (d : ℝ) ^ Real.logb 2 (8 * (d : ℝ)) := by
-    calc
-      (d : ℝ) = (d : ℝ) ^ (1 : ℝ) := (Real.rpow_one _).symm
-      _ ≤ (d : ℝ) ^ Real.logb 2 (8 * (d : ℝ)) := Real.rpow_le_rpow_of_exponent_le hd1 hlogb_ge
+    simpa using Real.rpow_le_rpow_of_exponent_le hd1 hlogb_ge
   have hγ_le : γ ≤ (d : ℝ) ^ (-(d : ℤ)) := by
-    have h1 : -((d : ℝ) ^ Real.logb 2 (8 * (d : ℝ))) ≤ -(d : ℝ) := neg_le_neg hexp_ge
-    calc
-      γ = (d : ℝ) ^ (-((d : ℝ) ^ Real.logb 2 (8 * (d : ℝ)))) := rfl
-      _ ≤ (d : ℝ) ^ (-(d : ℝ)) := Real.rpow_le_rpow_of_exponent_le hd1 h1
-      _ = (d : ℝ) ^ (-(d : ℤ)) := by rw [← Real.rpow_intCast]; norm_cast
+    simpa [γ, Real.rpow_intCast] using
+      Real.rpow_le_rpow_of_exponent_le hd1 (neg_le_neg hexp_ge)
   have hd_abs_pos : (0 : ℝ) < |(NumberField.discr K : ℝ)| :=
     abs_pos.mpr (Int.cast_ne_zero.mpr (NumberField.discr_ne_zero K))
   have hD_av : 1 < ((d : ℝ) ^ (-(d : ℤ))) * |(NumberField.discr K : ℝ)| :=
