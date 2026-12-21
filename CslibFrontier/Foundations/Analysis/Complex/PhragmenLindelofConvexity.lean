@@ -9,10 +9,8 @@ module
 
 public import CslibFrontier.Init
 import CslibFrontier.Foundations.Analysis.Complex.PhragmenLindelofStrip
-import CslibFrontier.Foundations.Analysis.SpecialFunctions.Hyperbolic
 public import Mathlib.Analysis.Asymptotics.Defs
 public import Mathlib.Analysis.Calculus.DiffContOnCl
-public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 public import Mathlib.Basic.Complex.Basic
@@ -23,14 +21,12 @@ import CslibFrontier.Foundations.Analysis.Complex.StripPoissonExtension
 import Mathlib.Analysis.Calculus.Deriv.Shift
 import Mathlib.Analysis.Calculus.DerivativeTest
 import Mathlib.Analysis.Complex.PhragmenLindelof
-import Mathlib.Analysis.Complex.Trigonometric
 import Mathlib.Analysis.InnerProductSpace.Harmonic.Constructions
 import Mathlib.Analysis.Real.Pi.Bounds
 import Mathlib.Analysis.SpecialFunctions.Complex.LogBounds
 import Mathlib.Analysis.SpecialFunctions.Complex.LogDeriv
 import Mathlib.Analysis.SpecialFunctions.Pow.Complex
 import Mathlib.Analysis.SpecialFunctions.Pow.Deriv
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Bounds
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -131,34 +127,34 @@ private lemma iteratedFDeriv_two_affine_re_mul {lam mu : ℝ} {u : ℂ → ℝ} 
   have hφ : ContDiffAt ℝ 2 φ 0 :=
     (by simpa [φ] using hu : ContDiffAt ℝ 2 u (s₀ + (0 : ℝ) • d)).comp 0
       ((contDiff_const.add (contDiff_id.smul contDiff_const)).contDiffAt.of_le le_top)
-  have h1 : ∀ᶠ t in 𝓝 (0 : ℝ), HasDerivAt (fun x : ℝ => (lam * d.re * x + ℓ s₀) * φ x)
-      (lam * d.re * φ t + (lam * d.re * t + ℓ s₀) * deriv φ t) t := by
+  let g : ℝ → ℝ := fun t => lam * d.re * t + ℓ s₀
+  have hgf : (fun t : ℝ => ℓ (s₀ + t • d) * u (s₀ + t • d)) = fun t => g t * φ t := by
+    ext t; simp only [g, ℓ, φ, Complex.add_re, Complex.smul_re, smul_eq_mul]; ring
+  have hd1 :
+      deriv (fun t => g t * φ t) =ᶠ[𝓝 (0 : ℝ)] fun t => lam * d.re * φ t + g t * deriv φ t := by
     filter_upwards [hφ.eventually (by decide)] with t ht
-    exact ((((hasDerivAt_id t).const_mul (lam * d.re)).add_const (ℓ s₀)).mul
-      (ht.differentiableAt two_ne_zero).hasDerivAt).congr_deriv (by simp)
-  have heq : (fun t : ℝ => ℓ (s₀ + t • d) * u (s₀ + t • d)) =
-      fun t => (lam * d.re * t + ℓ s₀) * φ t := by
-    ext t; simp only [ℓ, φ, Complex.add_re, Complex.smul_re, smul_eq_mul]; ring
-  have hd1 : deriv (fun t => ℓ (s₀ + t • d) * u (s₀ + t • d)) =ᶠ[𝓝 (0 : ℝ)]
-      fun t => lam * d.re * φ t + (lam * d.re * t + ℓ s₀) * deriv φ t := by
-    rw [heq]; exact h1.mono fun t ht => ht.deriv
+    have hg_d : HasDerivAt g (lam * d.re) t := by
+      simpa only [id_eq, mul_one] using
+        ((hasDerivAt_id t).const_mul (lam * d.re)).add_const (ℓ s₀)
+    simpa only [Pi.mul_def, mul_comm (deriv φ t)] using
+      (hg_d.mul (ht.differentiableAt two_ne_zero).hasDerivAt).deriv
   have hdφ : DifferentiableAt ℝ (deriv φ) 0 := by
-    have hfd : DifferentiableAt ℝ (fun x => fderiv ℝ φ x 1) 0 :=
-      ((hφ.fderiv_right (m := 1) (by norm_num)).differentiableAt one_ne_zero).clm_apply
-        (differentiableAt_const 1)
-    simpa [fderiv_eq_smul_deriv] using hfd
+    simpa [fderiv_eq_smul_deriv] using
+      (((hφ.fderiv_right (m := 1) (by norm_num)).differentiableAt one_ne_zero).clm_apply
+        (differentiableAt_const (1 : ℝ)))
   have hder0 : deriv φ 0 = fderiv ℝ u s₀ d := by
     have hγ : HasDerivAt (fun t : ℝ => s₀ + t • d) d 0 := by
       simpa using ((hasDerivAt_id (0 : ℝ)).smul_const d).const_add s₀
-    have hu0 : HasFDerivAt u (fderiv ℝ u s₀) (s₀ + (0 : ℝ) • d) := by
-      simpa using (hu.differentiableAt two_ne_zero).hasFDerivAt
-    exact (hu0.comp_hasDerivAt 0 hγ).deriv
-  have h2 := ((hφ.differentiableAt two_ne_zero).hasDerivAt.const_mul (lam * d.re)).add
-    ((((hasDerivAt_id (0 : ℝ)).const_mul (lam * d.re)).add_const (ℓ s₀)).mul hdφ.hasDerivAt)
-  have h2' : HasDerivAt (fun t : ℝ => lam * d.re * φ t + (lam * d.re * t + ℓ s₀) * deriv φ t)
-      (lam * d.re * deriv φ 0 + (lam * d.re * deriv φ 0 + ℓ s₀ * deriv (deriv φ) 0)) 0 :=
-    (h2.congr_of_eventuallyEq (Eventually.of_forall fun t => by simp)).congr_deriv (by simp)
-  rw [hd1.deriv_eq, h2'.deriv, hder0]; dsimp [ℓ, φ]; ring
+    exact (((by simpa using (hu.differentiableAt two_ne_zero).hasFDerivAt :
+      HasFDerivAt u (fderiv ℝ u s₀) (s₀ + (0 : ℝ) • d))).comp_hasDerivAt 0 hγ).deriv
+  have hd2 : HasDerivAt (fun t : ℝ => lam * d.re * φ t + g t * deriv φ t)
+      (lam * d.re * deriv φ 0 + (lam * d.re * deriv φ 0 + ℓ s₀ * deriv (deriv φ) 0)) 0 := by
+    have h2 := (((hasDerivAt_id (0 : ℝ)).const_mul (lam * d.re)).add_const (ℓ s₀)).mul
+      hdφ.hasDerivAt
+    simpa [Pi.add_def, Pi.mul_def, g] using
+      ((hφ.differentiableAt two_ne_zero).hasDerivAt.const_mul (lam * d.re)).add h2
+  rw [hgf, hd1.deriv.eq_of_nhds, hd2.deriv, hder0]
+  dsimp [g, ℓ, φ]; ring
 
 private lemma fderiv_re_clog_add_one_pos {Q : ℝ} {s₀ : ℂ} (hre : 0 < ((Q : ℂ) + s₀).re) :
     0 < fderiv ℝ (fun s : ℂ => (Complex.log ((Q : ℂ) + s)).re) s₀ 1 := by
@@ -288,42 +284,15 @@ private lemma abs_log_norm_add_ofReal_le {a b Q : ℝ} (hQ : 0 < Q + a)
     by nlinarith [le_abs_self (Real.log (Q + b + 1)),
       le_max_right |Real.log (Q + a)| |Real.log (Q + b + 1)|]⟩
 
-private lemma strip_cos_barrier_ge {a b : ℝ} (hab : a < b)
-    {s : ℂ} (hsa : a ≤ s.re) (hsb : s.re ≤ b) :
-    (1 / 4 : ℝ) * Real.exp ((π / (2 * (b - a))) * |s.im|) ≤
-      (Complex.cos ((π / (2 * (b - a)) : ℝ) * (s - (((a + b) / 2 : ℝ) : ℂ)))).re := by
-  let κ : ℝ := π / (2 * (b - a))
-  let xm : ℝ := (a + b) / 2
-  have hκ : 0 < κ := div_pos Real.pi_pos (by linarith)
-  have harg : (κ : ℂ) * (s - (xm : ℂ)) =
-      ((κ * (s.re - xm) : ℝ) : ℂ) + ((κ * s.im : ℝ) : ℂ) * I := by
-    apply Complex.ext <;> simp [κ, xm] <;> ring
-  rw [harg, Complex.cos_add_mul_I]
-  have hre : (Complex.cos ((κ * (s.re - xm) : ℝ) : ℂ) * Complex.cosh ((κ * s.im : ℝ) : ℂ) -
-      Complex.sin ((κ * (s.re - xm) : ℝ) : ℂ) * Complex.sinh ((κ * s.im : ℝ) : ℂ) * I).re =
-      Real.cos (κ * (s.re - xm)) * Real.cosh (κ * s.im) := by
-    simp only [Complex.sub_re, Complex.mul_re, Complex.I_re, Complex.I_im, ← Complex.ofReal_cos,
-      ← Complex.ofReal_cosh, ← Complex.ofReal_sin, ← Complex.ofReal_sinh, ← Complex.ofReal_mul,
-      Complex.ofReal_re, Complex.ofReal_im]
-    ring
-  rw [hre]
-  have hcos_lb : (1 / 2 : ℝ) ≤ Real.cos (κ * (s.re - xm)) := by
-    have h_abs : |κ * (s.re - xm)| ≤ π / 4 := by
-      have hsub : |s.re - xm| ≤ (b - a) / 2 :=
-        abs_le.mpr ⟨by dsimp [xm]; linarith, by dsimp [xm]; linarith⟩
-      rw [abs_mul, abs_of_pos hκ]
-      calc κ * |s.re - xm| ≤ κ * ((b - a) / 2) := mul_le_mul_of_nonneg_left hsub hκ.le
-        _ = π / 4 := by dsimp [κ]; field_simp [(sub_pos.mpr hab).ne']; ring
-    have hanti := Real.strictAntiOn_cos.antitoneOn
-      ⟨abs_nonneg _, h_abs.trans (by linarith [Real.pi_pos])⟩
-      ⟨by linarith [Real.pi_pos], by linarith [Real.pi_pos]⟩ h_abs
-    rw [Real.cos_abs] at hanti
-    have hsq2 : (1 : ℝ) < Real.sqrt 2 := (Real.lt_sqrt (by norm_num)).mpr (by norm_num)
-    linarith [Real.cos_pi_div_four]
-  have hcosh_lb : Real.exp (κ * |s.im|) / 2 ≤ Real.cosh (κ * s.im) := by
-    simpa [abs_mul, abs_of_pos hκ] using
-      Cslib.ForMathlib.Real.exp_abs_div_two_le_cosh (κ * s.im)
-  nlinarith [Real.exp_pos (κ * |s.im|)]
+private noncomputable def stripQuadBarrier (a b : ℝ) (z : ℂ) : ℂ :=
+  (((b - a) / 2 : ℝ) : ℂ) ^ 2 - (z - (((a + b) / 2 : ℝ) : ℂ)) ^ 2
+
+private lemma stripQuadBarrier_re_ge {a b : ℝ} {z : ℂ} (hza : a ≤ z.re) (hzb : z.re ≤ b) :
+    z.im ^ 2 ≤ (stripQuadBarrier a b z).re := by
+  have hre : (stripQuadBarrier a b z).re =
+      ((b - a) / 2) ^ 2 - (z.re - (a + b) / 2) ^ 2 + z.im ^ 2 := by
+    simp [stripQuadBarrier, sq, Complex.mul_re]; ring
+  nlinarith [sq_nonneg ((b - a) / 2), hza, hzb]
 
 private lemma stripBoundary_half (α₀ : ℝ) {q₀ L : ℝ} (hq : 0 < q₀) (hL : 0 < L) :
     ∃ h : ℂ → ℂ, Continuous h ∧ DifferentiableOn ℂ h {z : ℂ | 0 < z.re ∧ z.re < 1} ∧
@@ -425,23 +394,16 @@ private lemma abs_strip_affine_le {a b γ δ lam mu : ℝ} (hab : a < b)
     _ ≤ max |γ| |δ| * ((b - x) / (b - a)) + max |γ| |δ| * ((x - a) / (b - a)) := by gcongr <;> simp
     _ = max |γ| |δ| := by rw [← mul_add, hs1, mul_one]
 
-private lemma strip_out_neg_of_cos {a b C₀ ε : ℝ} {u₀ : ℂ → ℝ} (hab : a < b) (hC₀ : 0 ≤ C₀)
+private lemma strip_out_neg_of_quad {a b C₀ ε : ℝ} {u₀ : ℂ → ℝ} (hC₀ : 0 ≤ C₀)
     (hε : 0 < ε) (hu₀ : ∀ z : ℂ, a ≤ z.re → z.re ≤ b → u₀ z ≤ C₀ * (1 + Real.log (1 + |z.im|)))
-    {z : ℂ} (hza : a ≤ z.re) (hzb : z.re ≤ b)
-    (hzt : 1 + 16 * C₀ / (ε * (π / (2 * (b - a))) ^ 2) < |z.im|) :
-    u₀ z - ε * (Complex.cos ((π / (2 * (b - a)) : ℝ) * (z - (((a + b) / 2 : ℝ) : ℂ)))).re ≤ 0 := by
-  let κ := π / (2 * (b - a))
-  have hκ : 0 < κ := div_pos Real.pi_pos (by linarith)
+    {z : ℂ} (hza : a ≤ z.re) (hzb : z.re ≤ b) (hzt : 1 + 2 * C₀ / ε < |z.im|) :
+    u₀ z - ε * (stripQuadBarrier a b z).re ≤ 0 := by
   have hz_t : 1 < |z.im| := lt_of_le_of_lt (le_add_of_nonneg_right (by positivity)) hzt
   have hlog : 1 + Real.log (1 + |z.im|) ≤ 2 * |z.im| := by
     linarith [Real.log_le_sub_one_of_pos (by positivity : 0 < 1 + |z.im|)]
-  have hq := Real.quadratic_le_exp_of_nonneg (mul_nonneg hκ.le (abs_nonneg z.im))
-  have hψ_lb : (1 / 4 : ℝ) * ((κ * |z.im|) ^ 2 / 2) ≤
-      (Complex.cos ((κ : ℂ) * (z - (((a + b) / 2 : ℝ) : ℂ)))).re :=
-    (mul_le_mul_of_nonneg_left (by linarith [mul_nonneg hκ.le (abs_nonneg z.im)])
-      (by norm_num)).trans (strip_cos_barrier_ge hab hza hzb)
-  have hlt : 16 * C₀ < |z.im| * (ε * κ ^ 2) := (div_lt_iff₀ (by positivity)).mp (by linarith)
-  nlinarith [hu₀ z hza hzb, mul_le_mul_of_nonneg_left hlog hC₀, mul_nonneg hC₀ (abs_nonneg z.im)]
+  have hlt : 2 * C₀ < |z.im| * ε := (div_lt_iff₀ hε).mp (by linarith)
+  nlinarith [hu₀ z hza hzb, mul_le_mul_of_nonneg_left hlog hC₀,
+    stripQuadBarrier_re_ge hza hzb, sq_abs z.im]
 
 private lemma diffContOnCl_add_cpow_const {a b Q : ℝ} (c : ℂ) (hQ : 0 < Q + a) :
     DiffContOnCl ℂ (fun s : ℂ => ((Q : ℂ) + s) ^ c) {s : ℂ | a < s.re ∧ s.re < b} := by
@@ -500,19 +462,17 @@ private lemma strip_affine_mul_log_sub_le {a b Q γ δ lam mu K : ℝ} {H : ℂ 
   nlinarith [le_abs_self ((lam * z.re + mu) * Real.log ‖(Q : ℂ) + z‖),
     le_abs_self (-(H z).re), abs_neg (H z).re, hK_bd z hza hzb]
 
-private lemma strip_cos_sub_boundary_nonpos {a b Q γ δ lam mu ε : ℝ} {H : ℂ → ℂ} (hab : a < b)
+private lemma strip_quad_sub_boundary_nonpos {a b Q γ δ lam mu ε : ℝ} {H : ℂ → ℂ} (hab : a < b)
     (hε : 0 < ε)
     (hlin : ∀ σ : ℝ, lam * σ + mu = γ * ((b - σ) / (b - a)) + δ * ((σ - a) / (b - a)))
     (hH_a : ∀ z : ℂ, z.re = a → (H z).re = γ * Real.log ‖(Q : ℂ) + z‖)
     (hH_b : ∀ z : ℂ, z.re = b → (H z).re = δ * Real.log ‖(Q : ℂ) + z‖)
     {z : ℂ} (hz : z.re = a ∨ z.re = b) :
     (lam * z.re + mu) * (Complex.log ((Q : ℂ) + z)).re - (H z).re -
-      ε * (Complex.cos ((π / (2 * (b - a)) : ℝ) * (z - (((a + b) / 2 : ℝ) : ℂ)))).re ≤ 0 := by
-  have hψz : 0 ≤ (Complex.cos ((π / (2 * (b - a)) : ℝ) *
-      (z - (((a + b) / 2 : ℝ) : ℂ)))).re :=
-    (by positivity : 0 ≤ (1 / 4 : ℝ) * _).trans
-      (strip_cos_barrier_ge hab (hz.elim (fun h => h.symm.le) (fun h => h ▸ hab.le))
-        (hz.elim (fun h => h ▸ hab.le) (fun h => h.le)))
+      ε * (stripQuadBarrier a b z).re ≤ 0 := by
+  have hψz : 0 ≤ (stripQuadBarrier a b z).re := (sq_nonneg z.im).trans
+    (stripQuadBarrier_re_ge (hz.elim (fun h => h.symm.le) (fun h => h ▸ hab.le))
+      (hz.elim (fun h => h ▸ hab.le) (fun h => h.le)))
   have hu_eq : (lam * z.re + mu) * (Complex.log ((Q : ℂ) + z)).re - (H z).re = 0 := by
     rw [Complex.log_re, hlin]
     rcases hz with hz | hz
@@ -520,16 +480,16 @@ private lemma strip_cos_sub_boundary_nonpos {a b Q γ δ lam mu ε : ℝ} {H : �
     · rw [hH_b z hz, hz]; field_simp [(sub_pos.mpr hab).ne']; ring
   linarith [mul_nonneg hε.le hψz]
 
-private lemma continuousOn_strip_cos_sub {a b Q lam mu ε κ xm T : ℝ} {H : ℂ → ℂ}
+private lemma continuousOn_strip_quad_sub {a b Q lam mu ε T : ℝ} {H : ℂ → ℂ}
     (hQ : 0 < Q + a) (hH_cont : Continuous H) :
     ContinuousOn (fun z : ℂ => (lam * z.re + mu) * (Complex.log ((Q : ℂ) + z)).re -
-      (H z).re - ε * (Complex.cos ((κ : ℂ) * (z - (xm : ℂ)))).re)
+      (H z).re - ε * (stripQuadBarrier a b z).re)
       (Icc a b ×ℂ Icc (-T) T) := fun z hz =>
   ((Continuous.continuousAt (by fun_prop) |>.mul (Complex.continuous_re.continuousAt.comp
     ((continuousAt_clog (Or.inl (by simp; linarith [hz.1.1]))).comp
       (continuousAt_const.add continuousAt_id))) |>.sub
     (Complex.continuous_re.comp hH_cont).continuousAt).sub
-      (Continuous.continuousAt (by fun_prop))).continuousWithinAt
+      (Continuous.continuousAt (by dsimp [stripQuadBarrier]; fun_prop))).continuousWithinAt
 
 private lemma rademacher_strip_interpolant_eq {a b Q γ : ℝ} (hab : a < b) (hQ : 0 < Q + a) :
     ∃ φ : ℂ → ℂ, DiffContOnCl ℂ φ {s : ℂ | a < s.re ∧ s.re < b} ∧
@@ -586,12 +546,10 @@ public theorem rademacher_strip_interpolant {a b Q γ δ : ℝ}
   push Not at hbad
   let lam := (δ - γ) / (b - a)
   let mu := γ - lam * a
-  let κ := π / (2 * (b - a))
-  let xm := (a + b) / 2
   have hlin : ∀ σ : ℝ, lam * σ + mu = γ * ((b - σ) / (b - a)) + δ * ((σ - a) / (b - a)) :=
     fun σ => by dsimp [lam, mu]; field_simp [(sub_pos.mpr hab).ne']; ring
   let u₀ : ℂ → ℝ := fun z => (lam * z.re + mu) * (Complex.log ((Q : ℂ) + z)).re - (H z).re
-  let ψ : ℂ → ℝ := fun z => (Complex.cos ((κ : ℂ) * (z - (xm : ℂ)))).re
+  let ψ : ℂ → ℝ := fun z => (stripQuadBarrier a b z).re
   have hu₀ : 0 < u₀ s := by
     rw [Complex.norm_exp, Real.rpow_def_of_pos (norm_add_ofReal_pos hQ hsa),
       Real.exp_lt_exp] at hbad
@@ -601,16 +559,16 @@ public theorem rademacher_strip_interpolant {a b Q γ δ : ℝ}
   have hεψ : ε * ψ s ≤ u₀ s / 2 := (mul_le_mul_of_nonneg_left
     (le_max_left _ _) hε.le).trans_eq (by dsimp [ε]; field_simp)
   obtain ⟨s₀, hs₀_int, hg_max_loc⟩ := strip_exists_localMax hsa hsb
-    (by dsimp [u₀, ψ] at hu₀ hεψ; linarith) (continuousOn_strip_cos_sub hQ hc)
-    (fun z hza hzb hzt => strip_out_neg_of_cos hab (by positivity) hε
+    (by dsimp [u₀, ψ] at hu₀ hεψ; linarith) (continuousOn_strip_quad_sub hQ hc)
+    (fun z hza hzb hzt => strip_out_neg_of_quad (by positivity) hε
       (strip_affine_mul_log_sub_le hab hQ hlin hbd) hza hzb hzt)
-    (fun z hz => strip_cos_sub_boundary_nonpos hab hε hlin ha hb hz)
+    (fun z hz => strip_quad_sub_boundary_nonpos hab hε hlin ha hb hz)
   exact laplacian_linear_mul_log_contradiction (Q := Q) (lam := lam) (mu := mu)
-    (H := fun z => H z + (ε : ℂ) * Complex.cos ((κ : ℂ) * (z - (xm : ℂ))))
+    (H := fun z => H z + (ε : ℂ) * stripQuadBarrier a b z)
     (isOpen_Ioo.preimage Complex.continuous_re) hs₀_int
     (fun _ hz => by linarith [(hz.1 : a < _)])
     (div_pos (sub_pos.mpr hlt) (sub_pos.mpr hab))
-    (hh.add (Differentiable.differentiableOn (by fun_prop)))
+    (hh.add (Differentiable.differentiableOn (by dsimp [stripQuadBarrier]; fun_prop)))
     (by simpa only [u₀, ψ, Complex.add_re, Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im,
       zero_mul, sub_zero, sub_add_eq_sub_sub] using hg_max_loc)
 
@@ -768,30 +726,25 @@ public theorem norm_le_on_closed_strip_of_convex_rpow {E : Type*}
   let w : ℂ → ℂ := fun z => ((E₀⁻¹ : ℝ) : ℂ) * Complex.exp (-((ν : ℂ) * z)) * φ z
   obtain ⟨hw_dc, hw_bd⟩ := strip_exp_weight_props (ν := ν) hE₀ hφ_dc hφ_ub
   have hba_ne : b - a ≠ 0 := (sub_pos.mpr hab).ne'
+  have hE : ∀ x : ℝ, E₀⁻¹ * Real.exp (-ν * x) =
+      ((max A ε) ^ ((b - x) / (b - a)) * (max B ε) ^ ((x - a) / (b - a)))⁻¹ := fun x => by
+    dsimp [E₀, ν]
+    rw [exp_strip_interp_eq hab.ne, Real.exp_neg, Real.exp_add, Real.rpow_def_of_pos hA',
+      Real.rpow_def_of_pos hB', mul_comm _ (Real.log (max A ε)), mul_comm _ (Real.log (max B ε))]
   have hg_strip := PhragmenLindelof.vertical_strip (hw_dc.smul hhol)
     (isBigO_exp_exp_mul_log_growth hab hc hK hfO hw_bd fun z => norm_smul_le (w z) (f z))
     (fun z hz =>
       have hpos := norm_add_ofReal_pos hQ hz.symm.le
-      strip_edge_weight_le hE₀ hA' hpos (by dsimp [E₀, ν]; rw [hz, exp_strip_interp_eq hab.ne,
-          sub_self, zero_div, zero_mul, add_zero, div_self hba_ne, one_mul, Real.exp_neg,
-          Real.exp_log hA']) (hφ_a z hz) ((hleft z hz).trans
+      strip_edge_weight_le hE₀ hA' hpos (by simpa [hz, div_self hba_ne] using hE a)
+        (hφ_a z hz) ((hleft z hz).trans
           (mul_le_mul_of_nonneg_right (le_max_left _ _) (Real.rpow_nonneg hpos.le _))))
     (fun z hz =>
       have hpos := norm_add_ofReal_pos hQ (hz ▸ hab.le)
-      strip_edge_weight_le hE₀ hB' hpos (by dsimp [E₀, ν]; rw [hz, exp_strip_interp_eq hab.ne,
-          sub_self, div_self hba_ne, one_mul, zero_div, zero_mul, zero_add, Real.exp_neg,
-          Real.exp_log hB']) (hφ_b z hz) ((hright z hz).trans
+      strip_edge_weight_le hE₀ hB' hpos (by simpa [hz, div_self hba_ne] using hE b)
+        (hφ_b z hz) ((hright z hz).trans
           (mul_le_mul_of_nonneg_right (le_max_left _ _) (Real.rpow_nonneg hpos.le _))))
     hsa hsb
   have hpos := norm_add_ofReal_pos hQ hsa
-  have hE_eq : E₀ * Real.exp (ν * s.re) =
-      (max A ε) ^ ((b - s.re) / (b - a)) * (max B ε) ^ ((s.re - a) / (b - a)) := by
-    rw [show E₀ * Real.exp (ν * s.re) = (E₀⁻¹ * Real.exp (-ν * s.re))⁻¹ by
-      rw [mul_inv, inv_inv, neg_mul, Real.exp_neg, inv_inv]]
-    dsimp [E₀, ν]
-    rw [exp_strip_interp_eq hab.ne, Real.exp_neg, Real.exp_add, Real.rpow_def_of_pos hA',
-      Real.rpow_def_of_pos hB', mul_comm _ (Real.log (max A ε)), mul_comm _ (Real.log (max B ε)),
-      inv_inv]
   have hφ_inv : ‖φ s‖⁻¹ ≤
       ‖(Q : ℂ) + s‖ ^ (α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a))) := by
     rw [show α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a)) =
@@ -799,14 +752,14 @@ public theorem norm_le_on_closed_strip_of_convex_rpow {E : Type*}
       Real.rpow_neg hpos.le]
     exact inv_anti₀ (Real.rpow_pos_of_pos hpos _) (hφ_lb s hsa hsb)
   rw [norm_smul, norm_mul, norm_mul, Complex.norm_real, Real.norm_of_nonneg (inv_pos.mpr hE₀).le,
-    Complex.norm_exp, show (-((ν : ℂ) * s)).re = -ν * s.re by simp] at hg_strip
-  have hmul : ‖f s‖ ≤ E₀ * Real.exp (ν * s.re) * ‖φ s‖⁻¹ :=
-    ((le_div_iff₀' (mul_pos (mul_pos (inv_pos.mpr hE₀) (Real.exp_pos (-ν * s.re)))
-      (norm_pos_iff.mpr (hφ_nz s hsa hsb)))).mpr hg_strip).trans_eq (by
-        rw [neg_mul, Real.exp_neg]
-        field_simp [hE₀.ne', (Real.exp_pos (ν * s.re)).ne', norm_ne_zero_iff.mpr (hφ_nz s hsa hsb)])
-  rw [← hE_eq]
-  exact hmul.trans (mul_le_mul_of_nonneg_left hφ_inv (by positivity))
+    Complex.norm_exp, show (-((ν : ℂ) * s)).re = -ν * s.re by simp, hE s.re] at hg_strip
+  have hR : 0 < (max A ε) ^ ((b - s.re) / (b - a)) * (max B ε) ^ ((s.re - a) / (b - a)) := by
+    positivity
+  have hmul : ‖f s‖ ≤
+      (max A ε) ^ ((b - s.re) / (b - a)) * (max B ε) ^ ((s.re - a) / (b - a)) * ‖φ s‖⁻¹ :=
+    (le_div_iff₀' (mul_pos (inv_pos.mpr hR) (norm_pos_iff.mpr (hφ_nz s hsa hsb)))).mpr hg_strip
+      |>.trans_eq (by field_simp [hR.ne', norm_ne_zero_iff.mpr (hφ_nz s hsa hsb)])
+  exact hmul.trans (mul_le_mul_of_nonneg_left hφ_inv hR.le)
 
 /-- Quadratic-exponential growth wrapper for `norm_le_on_closed_strip_of_convex_rpow`
 ([Rademacher1959], Theorem 2). -/
@@ -967,15 +920,13 @@ public theorem norm_le_on_closed_strip_of_convex_rpow_lt {E : Type*}
         (M_Q ^ θa * M_Q ^ θb) * A ^ θa * B ^ θb by ring,
       ← Real.rpow_add hM_pos, hθ_sum, Real.rpow_one]
   have hαe : α ≤ e := by
-    have hθb_nn : 0 ≤ θb := div_nonneg (sub_nonneg.mpr hsa) (sub_pos.mpr hab).le
-    dsimp [e]
-    linarith [mul_le_mul_of_nonneg_right hαβ.le hθb_nn,
-      show α * θa + α * θb = α by rw [← mul_add, hθ_sum, mul_one]]
+    rw [← mul_one α, ← hθ_sum, mul_add]
+    exact add_le_add_right (mul_le_mul_of_nonneg_right hαβ.le
+      (div_nonneg (sub_nonneg.mpr hsa) (sub_pos.mpr hab).le)) _
   have heβ : e ≤ β := by
-    have hθa_nn : 0 ≤ θa := div_nonneg (sub_nonneg.mpr hsb) (sub_pos.mpr hab).le
-    dsimp [e]
-    linarith [mul_le_mul_of_nonneg_right hαβ.le hθa_nn,
-      show β * θa + β * θb = β by rw [← mul_add, hθ_sum, mul_one]]
+    rw [← mul_one β, ← hθ_sum, mul_add]
+    exact add_le_add_left (mul_le_mul_of_nonneg_right hαβ.le
+      (div_nonneg (sub_nonneg.mpr hsb) (sub_pos.mpr hab).le)) _
   have hrpow := norm_add_reflect_rpow_le (a := a) (b := b) (Q := Q) (α := α) (β := β) (e := e)
     hab hQ hαe heβ hsa hsb
   rw [hM_mul] at hbd

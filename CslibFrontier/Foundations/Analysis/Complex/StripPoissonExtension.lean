@@ -16,6 +16,7 @@ public import Mathlib.Basic.Complex.Basic
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.Topology.Defs.Basic
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Hyperbolic
+import CslibFrontier.Foundations.MeasureTheory.Integral.ExpDecay
 import Mathlib.Analysis.Calculus.Deriv.Shift
 import Mathlib.Analysis.Calculus.Deriv.Star
 import Mathlib.Analysis.Calculus.ParametricIntegral
@@ -42,6 +43,8 @@ Constructs the one-sided Poisson-integral holomorphic strip extension helper use
 `Cslib.ForMathlib.Complex.rademacher_strip_interpolant` on `{z : ℂ | 0 ≤ z.re ∧ z.re ≤ 1}`
 (specializing [Rademacher1959], §2, eqs. (2.4)–(2.7) and (2.51)–(2.53), pp. 192–194, to zero
 right-boundary datum on `Re z = 1`):
+
+## Main results
 
 * `Cslib.ForMathlib.Complex.exists_strip_harmonic_holomorphic_extension`: given real left-boundary
   data `f` on `Re z = 0` with continuous bounded derivative `f'` and logarithmic vertical growth
@@ -95,37 +98,8 @@ private lemma cosh_sub_cos_ge {x : ℝ} (hx0 : 0 < x) (hx1 : x < 1) (y : ℝ) :
   have : 0 < 1 - Real.cos (π * x) := sub_pos.mpr hcos_lt
   nlinarith
 
-private lemma tendsto_tanh_atTop : Tendsto Real.tanh atTop (𝓝 1) := by
-  have h : (fun x : ℝ => (Real.exp (2 * x) - 1) / (Real.exp (2 * x) + 1)) = Real.tanh := by
-    ext x
-    simpa [mul_div_cancel_left₀ _ (two_ne_zero : (2 : ℝ) ≠ 0)] using
-      (Real.tanh_half_eq_exp_sub_one_div (2 * x)).symm
-  rw [← h]
-  have h2 : Tendsto (fun x : ℝ => (1 - Real.exp (-(2 * x))) / (1 + Real.exp (-(2 * x))))
-      atTop (𝓝 ((1 - 0) / (1 + 0))) := by
-    refine ((tendsto_const_nhds.sub (Real.tendsto_exp_atBot.comp
-      (tendsto_neg_atBot_iff.mpr (tendsto_id.const_mul_atTop zero_lt_two)))).div
-      (tendsto_const_nhds.add (Real.tendsto_exp_atBot.comp
-      (tendsto_neg_atBot_iff.mpr (tendsto_id.const_mul_atTop zero_lt_two)))) (by norm_num))
-  simp only [sub_zero, add_zero, div_one] at h2
-  refine h2.congr fun x => ?_
-  have hexp : 0 < Real.exp (2 * x) := Real.exp_pos _
-  rw [Real.exp_neg]
-  field_simp [hexp.ne']
-
-private lemma integrable_exp_neg_abs_mul {c : ℝ} (hc : 0 < c) :
-    Integrable (fun y : ℝ => Real.exp (-c * |y|)) := by
-  have hIic : IntegrableOn (fun y : ℝ => Real.exp (-c * |y|)) (Iic 0) :=
-    (integrableOn_exp_mul_Iic hc 0).congr_fun
-      (fun y hy => by rw [abs_of_nonpos (mem_Iic.mp hy), neg_mul_neg]) measurableSet_Iic
-  have hIoi : IntegrableOn (fun y : ℝ => Real.exp (-c * |y|)) (Ioi 0) :=
-    (integrableOn_exp_mul_Ioi (neg_neg_iff_pos.mpr hc) 0).congr_fun
-      (fun y hy => by rw [abs_of_pos (mem_Ioi.mp hy)]) measurableSet_Ioi
-  rw [← integrableOn_univ, ← Iic_union_Ioi (a := (0 : ℝ))]
-  exact hIic.union hIoi
-
 private lemma integrable_exp_neg_pi_abs : Integrable (fun y : ℝ => Real.exp (-π * |y|)) :=
-  integrable_exp_neg_abs_mul Real.pi_pos
+  Cslib.ForMathlib.MeasureTheory.integrable_exp_neg_mul_abs Real.pi_pos
 
 /-! ### Strip Poisson kernel and holomorphic extension -/
 
@@ -215,43 +189,36 @@ private lemma hasDerivAt_stripPoissonRealKernel_antideriv {x : ℝ} (hx0 : 0 < x
       (fun u : ℝ => (1 / π) * Real.arctan (Real.tan (π * (1 - x) / 2) * Real.tanh (π * u / 2)))
       (stripPoissonRealKernel x y) y := by
   set α : ℝ := π * x / 2
-  have hα0 : 0 < α := by positivity
   have hsin_α : 0 < Real.sin α :=
-    Real.sin_pos_of_pos_of_lt_pi hα0 (by dsimp [α]; nlinarith [Real.pi_pos])
+    Real.sin_pos_of_pos_of_lt_pi (by positivity) (by dsimp [α]; nlinarith [Real.pi_pos])
   have htan : Real.tan (π * (1 - x) / 2) = Real.cos α / Real.sin α := by
     rw [show π * (1 - x) / 2 = π / 2 - α by dsimp [α]; ring, Real.tan_pi_div_two_sub,
       Real.tan_eq_sin_div_cos, inv_div]
-  have htanh_deriv : HasDerivAt (fun u : ℝ => Real.tanh (π * u / 2))
+  have htanh : HasDerivAt (fun u : ℝ => Real.tanh (π * u / 2))
       ((π / 2) / Real.cosh (π * y / 2) ^ 2) y := by
-    have hdiv := (Real.hasDerivAt_sinh (π * y / 2)).div (Real.hasDerivAt_cosh (π * y / 2))
-      (Real.cosh_pos _).ne'
+    have hd := ((Real.hasDerivAt_sinh (π * y / 2)).div (Real.hasDerivAt_cosh (π * y / 2))
+      (Real.cosh_pos _).ne').comp y (((hasDerivAt_id y).const_mul π).div_const 2)
     rw [show (Real.sinh / Real.cosh : ℝ → ℝ) = Real.tanh from
-      funext fun u => (Real.tanh_eq_sinh_div_cosh u).symm] at hdiv
-    refine (hdiv.comp y (by simpa using ((hasDerivAt_id y).const_mul π).div_const 2)).congr_deriv ?_
-    have hsq := Real.cosh_sq_sub_sinh_sq (π * y / 2)
+      funext fun u => (Real.tanh_eq_sinh_div_cosh u).symm] at hd
+    refine hd.congr_deriv ?_
     field_simp [(Real.cosh_pos (π * y / 2)).ne']
-    linarith
-  have harctan := (Real.hasDerivAt_arctan _).comp y
-    (htanh_deriv.const_mul (Real.tan (π * (1 - x) / 2)))
-  refine (harctan.const_mul (1 / π)).congr_deriv ?_
-  rw [htan, Real.tanh_eq_sinh_div_cosh]
-  have hcosh_pos : 0 < Real.cosh (π * y / 2) := Real.cosh_pos _
-  have hcosh_sq := Real.cosh_sq_sub_sinh_sq (π * y / 2)
-  have hcosh_double : Real.cosh (π * y) =
-      Real.cosh (π * y / 2) ^ 2 + Real.sinh (π * y / 2) ^ 2 := by
-    simpa [show 2 * (π * y / 2) = π * y by ring] using Real.cosh_two_mul (π * y / 2)
-  have hsin_double : Real.sin (π * x) = 2 * Real.sin α * Real.cos α := by
-    simpa [α, show 2 * α = π * x by dsimp [α]; ring] using Real.sin_two_mul α
-  have hcos_double : Real.cos (π * x) = 2 * Real.cos α ^ 2 - 1 := by
-    simpa [α, show 2 * α = π * x by dsimp [α]; ring] using Real.cos_two_mul α
+    nlinarith [Real.cosh_sq_sub_sinh_sq (π * y / 2)]
+  refine (((Real.hasDerivAt_arctan _).comp y
+    (htanh.const_mul (Real.tan (π * (1 - x) / 2)))).const_mul (1 / π)).congr_deriv ?_
+  rw [htan, Real.tanh_eq_sinh_div_cosh, stripPoissonRealKernel,
+    show Real.sin (π * x) = 2 * Real.sin α * Real.cos α by
+      simpa [α, show 2 * α = π * x by dsimp [α]; ring] using Real.sin_two_mul α,
+    show Real.cosh (π * y) - Real.cos (π * x) =
+        2 * (Real.sin α ^ 2 * Real.cosh (π * y / 2) ^ 2 +
+          Real.cos α ^ 2 * Real.sinh (π * y / 2) ^ 2) by
+      have h1 := Real.cosh_two_mul (π * y / 2)
+      have h2 := Real.cos_two_mul α
+      rw [show 2 * (π * y / 2) = π * y by ring] at h1
+      rw [show 2 * α = π * x by dsimp [α]; ring] at h2
+      nlinarith [Real.cosh_sq_sub_sinh_sq (π * y / 2), Real.sin_sq_add_cos_sq α]]
   have hden : 0 < Real.sin α ^ 2 * Real.cosh (π * y / 2) ^ 2 +
       Real.cos α ^ 2 * Real.sinh (π * y / 2) ^ 2 := by positivity
-  rw [stripPoissonRealKernel, hsin_double, hcos_double, hcosh_double,
-    show Real.cosh (π * y / 2) ^ 2 + Real.sinh (π * y / 2) ^ 2 - (2 * Real.cos α ^ 2 - 1) =
-      2 * (Real.sin α ^ 2 * Real.cosh (π * y / 2) ^ 2 +
-        Real.cos α ^ 2 * Real.sinh (π * y / 2) ^ 2) by
-      nlinarith [hcosh_sq, Real.sin_sq_add_cos_sq α]]
-  field_simp [Real.pi_ne_zero, hsin_α.ne', hcosh_pos.ne', hden.ne']
+  field_simp [Real.pi_ne_zero, hsin_α.ne', (Real.cosh_pos (π * y / 2)).ne', hden.ne']
 
 private lemma integrable_stripPoissonRealKernel {x : ℝ} (hx0 : 0 < x) (hx1 : x < 1) :
     Integrable (stripPoissonRealKernel x) := by
@@ -281,15 +248,14 @@ private lemma integral_stripPoissonRealKernel {x : ℝ} (hx0 : 0 < x) (hx1 : x <
     (1 / π) * Real.arctan (Real.tan (π * (1 - x) / 2) * Real.tanh (π * u / 2))
   have htop : Tendsto F atTop (𝓝 ((1 - x) / 2 : ℝ)) := by
     have ht : Tendsto (fun u : ℝ => Real.tanh (π * u / 2)) atTop (𝓝 (1 : ℝ)) :=
-      tendsto_tanh_atTop.comp <|
-        (tendsto_id.const_mul_atTop (by positivity : (0 : ℝ) < π / 2)).congr
-          fun u => by change (π / 2) * u = π * u / 2; ring
-    have ha := (Real.continuous_arctan.tendsto (Real.tan (π * (1 - x) / 2) * 1)).comp
-      (ht.const_mul (Real.tan (π * (1 - x) / 2)))
+      Cslib.ForMathlib.Real.tendsto_tanh_atTop.comp
+        ((tendsto_id.const_mul_atTop (half_pos Real.pi_pos)).congr fun _ => by
+          simp only [id_eq]; ring)
     have hval : (1 / π) * Real.arctan (Real.tan (π * (1 - x) / 2) * 1) = (1 - x) / 2 := by
       rw [mul_one, Real.arctan_tan (by nlinarith [Real.pi_pos]) (by nlinarith [Real.pi_pos])]
       field_simp [Real.pi_ne_zero]
-    exact hval ▸ ha.const_mul (1 / π)
+    exact hval ▸ ((Real.continuous_arctan.tendsto _).comp
+      (ht.const_mul (Real.tan (π * (1 - x) / 2)))).const_mul (1 / π)
   have hbot : Tendsto F atBot (𝓝 (-(1 - x) / 2 : ℝ)) := by
     have hneg : (fun u : ℝ => -F (-u)) = F := funext fun u => by
       dsimp [F]
@@ -297,10 +263,9 @@ private lemma integral_stripPoissonRealKernel {x : ℝ} (hx0 : 0 < x) (hx1 : x <
       ring
     rw [← hneg, show -(1 - x) / 2 = -((1 - x) / 2) by ring]
     exact (htop.comp tendsto_neg_atBot_atTop).neg
-  have hint := integral_of_hasDerivAt_of_tendsto
+  linarith [integral_of_hasDerivAt_of_tendsto
     (hasDerivAt_stripPoissonRealKernel_antideriv hx0 hx1)
-    (integrable_stripPoissonRealKernel hx0 hx1) hbot htop
-  linarith
+    (integrable_stripPoissonRealKernel hx0 hx1) hbot htop]
 
 private lemma stripPoissonHolomKernel_eq_sub {z : ℂ} (hz0 : 0 < z.re) (hz1 : z.re < 1) (y : ℝ) :
     stripPoissonHolomKernel z y =
@@ -447,7 +412,8 @@ private lemma integrable_one_add_abs_mul_exp_neg_pi_abs :
     Integrable (fun y : ℝ => (1 + |y|) * Real.exp (-π * |y|)) := by
   have hcont : Continuous (fun y : ℝ => (1 + |y|) * Real.exp (-π * |y|)) := by fun_prop
   have hexp : Integrable (fun y : ℝ => Real.exp (-(π - 1) * |y|)) :=
-    integrable_exp_neg_abs_mul (by linarith [Real.pi_gt_three] : 0 < π - 1)
+    Cslib.ForMathlib.MeasureTheory.integrable_exp_neg_mul_abs
+      (by linarith [Real.pi_gt_three] : 0 < π - 1)
   refine (hexp.const_mul 2).mono' hcont.aestronglyMeasurable (Eventually.of_forall fun y => ?_)
   rw [Real.norm_of_nonneg (by positivity)]
   have h1 : 1 + |y| ≤ 2 * Real.exp |y| := by
@@ -740,15 +706,18 @@ private lemma stripPoissonHolomKernel_neg {x : ℝ} (hx0 : 0 < x) (hx1 : x < 1) 
   field_simp [hw_nz, hsw0, h1sw0, hwn0']
   ring
 
+private lemma integrable_stripPoissonHolomKernel {x : ℝ} (hx0 : 0 < x) (hx1 : x < 1) :
+    Integrable (fun u : ℝ => stripPoissonHolomKernel (x : ℂ) u) := by
+  simpa using integrable_stripPoissonHolomKernel_mul (z := (x : ℂ)) (C := 1)
+    (f := fun _ : ℝ => (1 : ℝ)) zero_le_one continuous_const
+    (fun y => by
+      simp only [abs_one, one_mul, le_add_iff_nonneg_right]
+      exact Real.log_nonneg (by linarith [abs_nonneg y]))
+    (by simpa using hx0) (by simpa using hx1)
+
 private lemma integral_stripPoissonHolomKernel_real {x : ℝ} (hx0 : 0 < x) (hx1 : x < 1) :
     ∫ u : ℝ, stripPoissonHolomKernel (x : ℂ) u = ((1 - x : ℝ) : ℂ) := by
-  have hint : Integrable (fun u : ℝ => stripPoissonHolomKernel (x : ℂ) u) := by
-    simpa using integrable_stripPoissonHolomKernel_mul (z := (x : ℂ)) (C := 1)
-      (f := fun _ : ℝ => (1 : ℝ)) zero_le_one continuous_const
-      (fun y => by
-        simp only [abs_one, one_mul, le_add_iff_nonneg_right]
-        exact Real.log_nonneg (by linarith [abs_nonneg y]))
-      (by simpa using hx0) (by simpa using hx1)
+  have hint := integrable_stripPoissonHolomKernel hx0 hx1
   have hre : (∫ u : ℝ, stripPoissonHolomKernel (x : ℂ) u).re = 1 - x := by
     rw [← Complex.reCLM_apply, ← Complex.reCLM.integral_comp_comm hint]
     have hcongr : (fun u : ℝ => Complex.reCLM (stripPoissonHolomKernel (x : ℂ) u)) =
@@ -1181,29 +1150,24 @@ private lemma tendsto_stripPoissonAntideriv_mul_atBot {f : ℝ → ℝ} {C : ℝ
   let A : ℝ := (2 / π) * (C * (1 + |t|) + |f t|)
   have hA : 0 ≤ A := by positivity
   refine tendsto_zero_iff_norm_tendsto_zero.mpr (squeeze_zero'
-    (g := fun u : ℝ => A * ((1 + (-u)) * Real.exp (-(π * (-u)))))
+    (g := fun u : ℝ => (2 * A) * ((-u) * Real.exp (-(π * (-u)))))
     (Eventually.of_forall fun _ => norm_nonneg _) ?_ ?_)
   · filter_upwards [eventually_le_atBot (-1 : ℝ)] with u hu
     have hdom := norm_stripPoissonAntideriv_le x (lt_of_le_of_lt hu (by norm_num))
     simp only [antiderivDom, hu, ↓reduceIte] at hdom
     have h2 := abs_shift_sub_le hC hf_bound t u
+    rw [abs_of_nonpos (le_trans hu (by norm_num))] at h2
     rw [norm_mul, Complex.norm_real, Real.norm_eq_abs]
-    calc _ ≤ ((2 / π) * Real.exp (π * u)) * ((C * (1 + |t|) + |f t|) * (1 + |u|)) :=
+    calc _ ≤ ((2 / π) * Real.exp (π * u)) * ((C * (1 + |t|) + |f t|) * (1 + (-u))) :=
           mul_le_mul hdom h2 (abs_nonneg _) (by positivity)
-      _ = A * ((1 + (-u)) * Real.exp (-(π * (-u)))) := by
-          dsimp [A]; rw [abs_of_nonpos (le_trans hu (by norm_num))]; ring_nf
-  · have ht0 : Tendsto (fun v : ℝ => Real.exp (-(π * v))) atTop (𝓝 0) :=
-      Real.tendsto_exp_atBot.comp
-        (tendsto_neg_atBot_iff.mpr (tendsto_id.const_mul_atTop Real.pi_pos))
-    have ht1 : Tendsto (fun v : ℝ => v * Real.exp (-(π * v))) atTop (𝓝 0) := by
+      _ ≤ ((2 / π) * Real.exp (π * u)) * ((C * (1 + |t|) + |f t|) * (2 * (-u))) := by
+          gcongr; linarith
+      _ = (2 * A) * ((-u) * Real.exp (-(π * (-u)))) := by dsimp [A]; ring_nf
+  · have ht1 : Tendsto (fun v : ℝ => v * Real.exp (-(π * v))) atTop (𝓝 0) := by
       have h1 := ((Real.tendsto_pow_mul_exp_neg_atTop_nhds_zero 1).comp
         (tendsto_id.const_mul_atTop Real.pi_pos)).const_mul π⁻¹
       simpa [Real.pi_ne_zero, mul_left_comm, mul_assoc] using h1
-    have hcomp := ((ht0.add ht1).const_mul A).comp tendsto_neg_atBot_atTop
-    rw [add_zero, mul_zero] at hcomp
-    refine hcomp.congr' (Eventually.of_forall fun u => ?_)
-    dsimp [Function.comp_def]
-    ring
+    simpa [Function.comp_def, mul_zero] using (ht1.const_mul (2 * A)).comp tendsto_neg_atBot_atTop
 
 private lemma integral_Iic_stripPoissonHolomKernel_mul_sub {f f' : ℝ → ℝ} {C M : ℝ}
     (hC : 0 ≤ C) (hf_deriv : ∀ y, HasDerivAt f (f' y) y)
@@ -1251,15 +1215,13 @@ private lemma integral_Ioi_stripPoissonHolomKernel_mul_sub {f f' : ℝ → ℝ} 
     (hf'_bound : ∀ y : ℝ, |f' y| ≤ M) {z : ℂ} (hz0 : 0 < z.re) (hz1 : z.re < 1) :
     ∫ u in Ioi (0 : ℝ), stripPoissonHolomKernel (z.re : ℂ) u * ((f (z.im + u) - f z.im : ℝ) : ℂ) =
       ∫ u in Ioi (0 : ℝ), star (stripPoissonAntideriv z.re (-u)) * (f' (z.im + u) : ℂ) := by
-  let z' : ℂ := ((z.re : ℝ) : ℂ) + ((-z.im : ℝ) : ℂ) * I
-  have hz're : z'.re = z.re := by simp [z']
-  have hz'im : z'.im = -z.im := by simp [z']
-  have hibp := integral_Iic_stripPoissonHolomKernel_mul_sub (z := z') hC
+  have hibp := integral_Iic_stripPoissonHolomKernel_mul_sub (z := star z) hC
     (fun y => by simpa using (hf_deriv (-y)).comp y (hasDerivAt_neg y))
     (hf'_cont.comp continuous_neg).neg (fun y => by simpa [abs_neg] using hf_bound (-y))
-    (fun y => by simpa [abs_neg] using hf'_bound (-y)) (hz're ▸ hz0) (hz're ▸ hz1)
-  rw [hz're, hz'im] at hibp
-  simp only [Function.comp_apply, neg_neg] at hibp
+    (fun y => by simpa [abs_neg] using hf'_bound (-y))
+    (by simpa [RCLike.star_def] using hz0) (by simpa [RCLike.star_def] using hz1)
+  simp only [RCLike.star_def, Complex.conj_re, Complex.conj_im, Function.comp_apply,
+    neg_neg] at hibp
   have hlhs : ∫ u in Iic (0 : ℝ), stripPoissonHolomKernel (z.re : ℂ) u *
         ((f (-(-z.im + u)) - f z.im : ℝ) : ℂ) =
       starRingEnd ℂ (∫ u in Ioi (0 : ℝ), stripPoissonHolomKernel (z.re : ℂ) u *
@@ -1300,10 +1262,7 @@ private lemma poissonStripExt_eq_stripPoissonIntegral {f f' : ℝ → ℝ} {C M 
     simpa [fsh, Complex.ofReal_mul] using
       (integrable_tanh_shift_mul hC hf_cont hf_bound z.im).const_mul (I / 2)
   have hint_k0 : Integrable fk :=
-    integrable_stripPoissonHolomKernel_mul (abs_nonneg (f z.im)) continuous_const
-      (fun y => le_mul_of_one_le_right (abs_nonneg _)
-        (by linarith [Real.log_nonneg (by linarith [abs_nonneg y] : (1 : ℝ) ≤ 1 + |y|)]))
-      (by simpa using hz0) (by simpa using hz1)
+    (integrable_stripPoissonHolomKernel hz0 hz1).mul_const (f z.im : ℂ)
   have hsub_split :
       ∫ u : ℝ, fsub u = (∫ u in Iic (0 : ℝ), fsub u) + (∫ u in Ioi (0 : ℝ), fsub u) := by
     rw [← setIntegral_univ, ← Iic_union_Ioi (a := (0 : ℝ)),
