@@ -33,7 +33,17 @@ register_result "pinelis-two-smoothness" where
     Cslib.ForMathlib.Probability.IsTwoSmooth.condExp_cosh_norm_add_le,
     Cslib.ForMathlib.Probability.IsTwoSmooth.condExp_cosh_norm_add_le_cosh
   ]
-  review := .recorded
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet agent source check (agent review, not human review) by \
+    src-comm-19233-r2 at commit 69c465803d9cec6693b7e58639b4d199b24a6d11 \
+    (https://github.com/cslib-community/cslib-frontier/pull/19233#issuecomment-7887286874) and \
+    delta SOURCE PASS by src-comm-19233-d1 at commit 1a9fb08c6dc917c3b18f1c8c509ff3069db57fdf \
+    (https://github.com/cslib-community/cslib-frontier/pull/19233#issuecomment-7898134684). \
+    Edition arXiv:1208.2200v2 (44 pp., PDF SHA-256 \
+    7fa2aea5a6e5172629a3a75106b50fce4d3f7230130e1e113037c3e1ddf29245) primary-source visually \
+    checked (Section 2 pp. 3–7 and Section 3 pp. 8–12), alongside prior local inspection of \
+    Pinelis1994 published journal scan (SHA-256 \
+    37599d9c7dfe135319aac7f8af4d46e85241a80b2e43a8e34f4bddfb6e363ec9)."
   scope := "Defines (2, D)-uniform smoothness via (2.1) (IsTwoSmooth), proves Hilbert spaces \
     are (2, 1)-smooth and L^q spaces (2 ≤ q) are (2, √(q - 1))-smooth via PinelisTwoSmooth, \
     constructs the D²-Lipschitz Fréchet derivative of x ↦ ‖x‖² / 2, and proves finite-horizon \
@@ -63,7 +73,20 @@ register_result "pinelis-martingale-bounds" where
     Cslib.ForMathlib.Probability.IsTwoSmooth.measureReal_sup_norm_ge_le_bennett_pow,
     Cslib.ForMathlib.Probability.IsTwoSmooth.measureReal_sup_norm_ge_le_hoeffding
   ]
-  review := .recorded
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet agent source check (agent review, not human review) by \
+    src-comm-19233-r2 at commit 69c465803d9cec6693b7e58639b4d199b24a6d11 \
+    (https://github.com/cslib-community/cslib-frontier/pull/19233#issuecomment-7887286874) and \
+    delta SOURCE PASS by src-comm-19233-d1 at commit 1a9fb08c6dc917c3b18f1c8c509ff3069db57fdf \
+    (https://github.com/cslib-community/cslib-frontier/pull/19233#issuecomment-7898134684). \
+    Edition arXiv:1208.2200v2 (44 pp., PDF SHA-256 \
+    7fa2aea5a6e5172629a3a75106b50fce4d3f7230130e1e113037c3e1ddf29245) was primary-source \
+    visually checked (Section 3 pp. 8–12; alongside prior local inspection of Pinelis1994 \
+    published journal scan SHA-256 \
+    37599d9c7dfe135319aac7f8af4d46e85241a80b2e43a8e34f4bddfb6e363ec9), while Pinelis1999 \
+    (Ann. Probab. 27(4), p. 2119) is bibliographic DOI/Journal-ref metadata only (1-page journal \
+    PDF not inspected), per policy/statements.md; the exact Bernstein denominator is verified \
+    directly by minimizing the Section 3 variational bound."
   scope := "Finite-horizon maximal martingale tail inequalities (sup_{k ≤ n}, generalizing \
     infinite-horizon f^* by bounding each finite truncation) for (2, D)-smooth Banach spaces: \
     Theorem 3.1 (the Ψ = ‖·‖ specialization of Theorem 3.2 (3.1)–(3.2)), Theorem 3.3, \
@@ -100,7 +123,20 @@ register_result "pinelis-yurinskii-bounds" where
   corollaries := [
     Cslib.ForMathlib.Probability.yurinskii_measureReal_abs_sub_ge_le_hoeffding
   ]
-  review := .recorded
+  review := .externalAgentReviewed
+  reviewNote := "Outside-authoring-fleet agent source check (agent review, not human review) by \
+    src-comm-19233-r2 at commit 69c465803d9cec6693b7e58639b4d199b24a6d11 \
+    (https://github.com/cslib-community/cslib-frontier/pull/19233#issuecomment-7887286874) and \
+    delta SOURCE PASS by src-comm-19233-d1 at commit 1a9fb08c6dc917c3b18f1c8c509ff3069db57fdf \
+    (https://github.com/cslib-community/cslib-frontier/pull/19233#issuecomment-7898134684). \
+    Edition arXiv:1208.2200v2 (44 pp., PDF SHA-256 \
+    7fa2aea5a6e5172629a3a75106b50fce4d3f7230130e1e113037c3e1ddf29245) was primary-source \
+    visually checked (Section 5 Lemma 5.2 pp. 16–17 and Section 8 Theorems 8.5–8.7 pp. 32–36; \
+    alongside prior local inspection of Pinelis1994 published journal scan SHA-256 \
+    37599d9c7dfe135319aac7f8af4d46e85241a80b2e43a8e34f4bddfb6e363ec9), while Pinelis1999 \
+    (Ann. Probab. 27(4), p. 2119) is bibliographic DOI/Journal-ref metadata only (1-page journal \
+    PDF not inspected), per policy/statements.md; the exact Bernstein denominator is verified \
+    directly by minimizing the Section 3 variational bound."
   scope := "Two-sided non-maximal concentration inequalities for |‖∑_i X_i‖ - 𝔼‖∑_i X_i‖| of \
     independent vectors in an arbitrary separable Banach space (without smoothness assumptions), \
     corresponding to the x = 0 independent-sum special case combining Section 5 / \
