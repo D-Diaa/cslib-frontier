@@ -21,7 +21,9 @@ public import Mathlib.NumberTheory.NumberField.Units.Regulator
 import CslibFrontier.Foundations.AlgebraicGeometry.WeilHeightAndMahlerMeasure
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Hadamard
 import CslibFrontier.Tactic.LinarithCast
+import Mathlib.Algebra.Order.GroupWithZero.Finset
 import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
+import Mathlib.Data.Fin.Tuple.Basic
 import Mathlib.Data.Nat.Choose.Vandermonde
 import Mathlib.FieldTheory.IntermediateField.Adjoin.Defs
 import Mathlib.FieldTheory.Tower
@@ -33,9 +35,12 @@ import Mathlib.NumberTheory.NumberField.Discriminant.Basic
 import Mathlib.NumberTheory.NumberField.InfinitePlace.Basic
 import Mathlib.NumberTheory.NumberField.Norm
 import Mathlib.NumberTheory.NumberField.ProductFormula
+import Mathlib.Order.ConditionallyCompleteLattice.Finset
 import Mathlib.RingTheory.AlgebraTower
 import Mathlib.RingTheory.Discriminant
 import Mathlib.RingTheory.Ideal.Norm.AbsNorm
+import Mathlib.RingTheory.Localization.FractionRing
+import Mathlib.RingTheory.Localization.Integer
 
 /-!
 # Arakelov Heights, Discriminant Bounds, and Minkowski on the Unit Lattice
@@ -101,10 +106,8 @@ private lemma arakelovFiniteNorm_pos (w : FinitePlace K) {β : ι → K} (hβ : 
     (Finset.le_sup' (fun j => w (β j)) (Finset.mem_univ i))
 
 private lemma arakelovFiniteNorm_eq_iSup (w : FinitePlace K) (β : ι → K) :
-    arakelovFiniteNorm w β = ⨆ i : ι, w (β i) := by
-  refine le_antisymm ?_ (ciSup_le fun i => Finset.le_sup' (fun j => w (β j)) (Finset.mem_univ i))
-  exact Finset.sup'_le _ _ fun i _ =>
-    le_ciSup (f := fun j => w (β j)) (Set.Finite.bddAbove (Set.finite_range _)) i
+    arakelovFiniteNorm w β = ⨆ i : ι, w (β i) :=
+  Finset.sup'_univ_eq_ciSup fun i => w (β i)
 
 private lemma arakelovFiniteNorm_hasFiniteMulSupport {β : ι → K} (hβ : ∃ i, β i ≠ 0) :
     (fun w : FinitePlace K => arakelovFiniteNorm w β).HasFiniteMulSupport := by
@@ -144,15 +147,9 @@ private lemma arakelovInfNorm_smul (v : InfinitePlace K) (c : K) (β : ι → K)
 
 private lemma arakelovFiniteNorm_smul (w : FinitePlace K) (c : K) (β : ι → K) :
     arakelovFiniteNorm w (fun i => c * β i) = w c * arakelovFiniteNorm w β := by
-  simp only [arakelovFiniteNorm]
-  refine le_antisymm ?_ ?_
-  · refine Finset.sup'_le _ _ fun i _ => ?_
-    rw [map_mul]
-    exact mul_le_mul_of_nonneg_left (Finset.le_sup' (fun j => w (β j)) (Finset.mem_univ i))
-      (apply_nonneg w c)
-  · obtain ⟨i₀, _, hi₀⟩ := Finset.exists_mem_eq_sup' Finset.univ_nonempty (fun i => w (β i))
-    rw [hi₀, ← map_mul]
-    exact Finset.le_sup' (fun i => w (c * β i)) (Finset.mem_univ i₀)
+  simp only [arakelovFiniteNorm, map_mul]
+  exact (Finset.mul₀_sup' (apply_nonneg w c) (fun i => w (β i)) Finset.univ
+    Finset.univ_nonempty).symm
 
 /-- Projective invariance of `arakelovMulHeightPow` under nonzero scalar multiplication. -/
 public theorem arakelovMulHeightPow_smul {c : K} (hc : c ≠ 0) {β : ι → K} :
@@ -187,9 +184,6 @@ section DiscriminantBound
 
 variable {K : Type*} [Field K] [NumberField K]
 
-private lemma basis_nonempty {ι : Type*} (b : Module.Basis ι ℚ K) : Nonempty ι :=
-  b.index_nonempty
-
 private lemma prod_embeddings_infNorm_sq {ι : Type*} [Fintype ι]
     (e : ι ≃ (K →ₐ[ℚ] ℂ)) (β : ι → K) :
     ∏ j : ι, arakelovInfNorm (InfinitePlace.mk (e j).toRingHom) β ^ 2 =
@@ -214,9 +208,9 @@ private lemma prod_embeddings_infNorm_sq {ι : Type*} [Fintype ι]
 
 private lemma abs_discr_le_prod_infNorm_sq {ι : Type*} [Fintype ι] [DecidableEq ι]
     (b : Module.Basis ι ℚ K) :
-    letI := basis_nonempty b
+    letI := b.index_nonempty
     |(Algebra.discr ℚ b : ℝ)| ≤ (∏ v : InfinitePlace K, arakelovInfNorm v b ^ v.mult) ^ 2 := by
-  let := basis_nonempty b
+  let := b.index_nonempty
   let e : ι ≃ (K →ₐ[ℚ] ℂ) := Fintype.equivOfCardEq <| by
     rw [← Module.finrank_eq_card_basis b, AlgHom.card]
   let M : Matrix ι ι ℂ := (Algebra.embeddingsMatrixReindex ℚ ℂ b e).transpose
@@ -254,7 +248,7 @@ private lemma discr_integral_cardQuot_eq {ι : Type*} [Fintype ι] [DecidableEq 
     let N : Submodule ℤ (𝓞 K) := Submodule.span ℤ (Set.range β₀)
     (Algebra.discr ℚ b : ℚ) = ((Nat.card (𝓞 K ⧸ N) : ℤ) : ℚ) ^ 2 * (NumberField.discr K : ℚ) ∧
       1 ≤ Nat.card (𝓞 K ⧸ N) := by
-  let := basis_nonempty b
+  let := b.index_nonempty
   have hli : LinearIndependent ℤ β₀ := by
     refine LinearIndependent.of_comp ((Algebra.linearMap (𝓞 K) K).restrictScalars ℤ) ?_
     convert b.linearIndependent.restrict_scalars (smul_left_injective ℤ one_ne_zero) using 1
@@ -298,10 +292,10 @@ private lemma discr_integral_cardQuot_eq {ι : Type*} [Fintype ι] [DecidableEq 
 
 private lemma abs_discr_le_integral_rhs {ι : Type*} [Fintype ι] [DecidableEq ι]
     (b : Module.Basis ι ℚ K) (β₀ : ι → 𝓞 K) (hβ : ∀ i, (β₀ i : K) = b i) :
-    letI := basis_nonempty b
+    letI := b.index_nonempty
     (|NumberField.discr K| : ℝ) ≤ |(Algebra.discr ℚ b : ℝ)| *
       (∏ᶠ w : FinitePlace K, arakelovFiniteNorm w b) ^ 2 := by
-  let := basis_nonempty b
+  let := b.index_nonempty
   obtain ⟨hd_eq, hcard_pos⟩ := discr_integral_cardQuot_eq b β₀ hβ
   let N : Submodule ℤ (𝓞 K) := Submodule.span ℤ (Set.range β₀)
   let I : Ideal (𝓞 K) := Ideal.span (Set.range β₀)
@@ -353,34 +347,22 @@ private lemma abs_discr_le_integral_rhs {ι : Type*} [Fintype ι] [DecidableEq �
 
 private lemma exists_clear_denom_basis {ι : Type*} [Finite ι] (b : Module.Basis ι ℚ K) :
     ∃ (a : ℤ) (β₀ : ι → 𝓞 K), a ≠ 0 ∧ ∀ i, (β₀ i : K) = (a : K) * b i := by
-  let := Fintype.ofFinite ι
-  let a : ℤ := ∏ i : ι, ∏ j : Module.Free.ChooseBasisIndex ℤ (𝓞 K),
-    (((integralBasis K).repr (b i) j).den : ℤ)
-  have ha : a ≠ 0 := Finset.prod_ne_zero_iff.mpr fun i _ =>
-    Finset.prod_ne_zero_iff.mpr fun j _ =>
-      Int.natCast_ne_zero.mpr (((integralBasis K).repr (b i) j).pos.ne')
-  refine ⟨a, fun i => ∑ j, (a * ((integralBasis K).repr (b i) j).num /
-      (((integralBasis K).repr (b i) j).den : ℤ)) • RingOfIntegers.basis K j, ha, fun i => ?_⟩
+  obtain ⟨⟨a, ha⟩, hc⟩ := IsLocalization.exist_integer_multiples_of_finite (nonZeroDivisors ℤ)
+    (fun p : ι × Module.Free.ChooseBasisIndex ℤ (𝓞 K) => (integralBasis K).repr (b p.1) p.2)
+  have hq : ∀ p : ι × Module.Free.ChooseBasisIndex ℤ (𝓞 K),
+      ∃ z : ℤ, (z : ℚ) = (a : ℚ) * (integralBasis K).repr (b p.1) p.2 := fun p => by
+    obtain ⟨z, hz⟩ := hc p
+    exact ⟨z, by simpa [Algebra.smul_def] using hz⟩
+  choose c hcq using hq
+  refine ⟨a, fun i => ∑ j, c (i, j) • RingOfIntegers.basis K j, nonZeroDivisors.ne_zero ha,
+    fun i => ?_⟩
   rw [RingOfIntegers.coe_eq_algebraMap, map_sum]
   conv_rhs => rw [← (integralBasis K).sum_repr (b i), Finset.mul_sum]
   refine Finset.sum_congr rfl fun j _ => ?_
-  set q : ℚ := (integralBasis K).repr (b i) j
-  have hdvd_a : (q.den : ℤ) ∣ a :=
-    dvd_trans (Finset.dvd_prod_of_mem (fun j => (((integralBasis K).repr (b i) j).den : ℤ))
-        (Finset.mem_univ j))
-      (Finset.dvd_prod_of_mem (fun i => ∏ j : Module.Free.ChooseBasisIndex ℤ (𝓞 K),
-        (((integralBasis K).repr (b i) j).den : ℤ)) (Finset.mem_univ i))
-  have hdvd : (q.den : ℤ) ∣ a * q.num := dvd_mul_of_dvd_left hdvd_a q.num
-  have hq_den : ((q.den : ℤ) : ℚ) ≠ 0 := by exact_mod_cast q.den_nz
-  have hcast : ((a * q.num / (q.den : ℤ) : ℤ) : ℚ) = (a : ℚ) * q := by
-    rw [Int.cast_div hdvd hq_den, Int.cast_mul, Int.cast_natCast, mul_div_assoc, Rat.num_div_den]
-  have hK : (((a * q.num / (q.den : ℤ) : ℤ) : ℚ) : K) = (((a : ℚ) * q : ℚ) : K) :=
-    congrArg (algebraMap ℚ K) hcast
-  rw [map_zsmul, zsmul_eq_mul, ← RingOfIntegers.coe_eq_algebraMap,
-    show ((a * q.num / (q.den : ℤ) : ℤ) : K) = (((a * q.num / (q.den : ℤ) : ℤ) : ℚ) : K) by
-      norm_cast, hK]
-  simp only [Rat.cast_mul, Rat.cast_intCast, RingOfIntegers.basis, integralBasis_apply,
-    Algebra.smul_def, mul_assoc]
+  have hK : ((c (i, j) : ℤ) : K) = (a : K) * (((integralBasis K).repr (b i) j : ℚ) : K) := by
+    exact_mod_cast hcq (i, j)
+  rw [map_zsmul, zsmul_eq_mul, ← RingOfIntegers.coe_eq_algebraMap, hK]
+  simp only [RingOfIntegers.basis, integralBasis_apply, Algebra.smul_def, mul_assoc]
   rfl
 
 /-- **Akhtari–Vaaler Proposition 4.1 (eq. (4.12))**, discriminant-Arakelov bound:
@@ -555,22 +537,9 @@ public theorem towerBasis :
     let F : IntermediateField ℚ K := IntermediateField.adjoin ℚ (Set.range α)
     let E : IntermediateField F' K := IntermediateField.adjoin F' ({a} : Set K)
     have hEF : E.restrictScalars ℚ = F := by
-      dsimp only [E]
-      rw [IntermediateField.restrictScalars_adjoin]
-      refine le_antisymm ?_ ?_
-      · refine IntermediateField.adjoin_le_iff.mpr ?_
-        rintro x (hx | hx)
-        · refine (IntermediateField.adjoin_le_iff (F := ℚ)).mpr (fun y hy => ?_) hx
-          rcases hy with ⟨j, rfl⟩
-          exact IntermediateField.subset_adjoin _ _ ⟨j.castSucc, rfl⟩
-        · rw [Set.mem_singleton_iff.mp hx]
-          exact IntermediateField.subset_adjoin _ _ (Set.mem_range_self (Fin.last M))
-      · refine IntermediateField.adjoin_le_iff.mpr ?_
-        rintro _ ⟨m, rfl⟩
-        refine Fin.lastCases ?_ (fun j => ?_) m
-        · exact IntermediateField.subset_adjoin _ _ (Or.inr rfl)
-        · exact IntermediateField.subset_adjoin _ _
-            (Or.inl (IntermediateField.subset_adjoin _ _ (Set.mem_range_self j)))
+      dsimp only [E, F', F]
+      rw [IntermediateField.restrictScalars_adjoin, Set.union_singleton,
+        IntermediateField.adjoin_insert_adjoin, ← Fin.range_snoc, Fin.snoc_init_self]
     let ha_int : IsIntegral F' a := IsAlgebraic.isIntegral (Algebra.IsAlgebraic.isAlgebraic a)
     let pb : PowerBasis F' E := IntermediateField.adjoin.powerBasis ha_int
     have hpb_dim : 1 ≤ pb.dim := by
@@ -585,23 +554,20 @@ public theorem towerBasis :
       Fin.lastCases (hN_last.symm ▸ hpb_dim) fun j => (hN_cast j).symm ▸ hN' j
     let eqv : (∀ m : Fin (M + 1), Fin (N m)) ≃
         ((∀ j : Fin M, Fin (N' j)) × Fin pb.dim) :=
-      { toFun := fun f => (fun j => Fin.cast (hN_cast j) (f j.castSucc),
-          Fin.cast hN_last (f (Fin.last M)))
-        invFun := fun p => Fin.lastCases (motive := fun m => Fin (N m))
-          (Fin.cast hN_last.symm p.2) (fun j => Fin.cast (hN_cast j).symm (p.1 j))
-        left_inv := fun f => funext <| Fin.lastCases (by simp) (fun j => by simp)
-        right_inv := fun p => Prod.ext (funext fun j => by simp) (by simp) }
+      (Fin.snocEquiv fun m => Fin (N m)).symm.trans <| (Equiv.prodComm _ _).trans <|
+        Equiv.prodCongr (Equiv.piCongrRight fun j => finCongr (hN_cast j)) (finCongr hN_last)
     let eEF : E ≃ₐ[ℚ] F := IntermediateField.equivOfEq hEF
     let b : Module.Basis (∀ m : Fin (M + 1), Fin (N m)) ℚ F :=
       ((b'.smulTower pb.basis).reindex eqv.symm).map eEF.toLinearEquiv
     refine ⟨N, hN, b, fun f => ?_, ?_⟩
     · have hcoe : ((b f : F) : K) =
-          ((b' (fun j => Fin.cast (hN_cast j) (f j.castSucc)) : F') : K) *
-            (pb.basis (Fin.cast hN_last (f (Fin.last M))) : K) := by
+          ((b' (fun j => finCongr (hN_cast j) (f j.castSucc)) : F') : K) *
+            (pb.basis (finCongr hN_last (f (Fin.last M))) : K) := by
         simp only [b, Module.Basis.map_apply, Module.Basis.reindex_apply, Equiv.symm_symm, eqv,
-          Equiv.coe_fn_mk, Module.Basis.smulTower_apply, eEF, Algebra.smul_def]
+          Equiv.trans_apply, Equiv.prodComm_apply, Equiv.prodCongr_apply,
+          Fin.snocEquiv_symm_apply, Module.Basis.smulTower_apply, eEF, Algebra.smul_def]
         rfl
-      have hpb_val : (pb.basis (Fin.cast hN_last (f (Fin.last M))) : K) =
+      have hpb_val : (pb.basis (finCongr hN_last (f (Fin.last M))) : K) =
           a ^ (f (Fin.last M) : ℕ) := by
         rw [pb.basis_eq_pow]
         simp [pb, IntermediateField.adjoin.powerBasis_gen]
@@ -659,19 +625,9 @@ private lemma arakelovInfNorm_tower_step (v : InfinitePlace K) {M : ℕ} (α : F
   simp only [arakelovInfNorm]
   rw [← Real.sqrt_mul (Finset.sum_nonneg fun _ _ => sq_nonneg _)]
   congr 1
-  let eqv : (∀ m : Fin (M + 1), Fin (N m)) ≃
-      ((∀ j : Fin M, Fin (N j.castSucc)) × Fin (N (Fin.last M))) :=
-    { toFun := fun f => (fun j => f j.castSucc, f (Fin.last M))
-      invFun := fun p m => Fin.lastCases (motive := fun m => Fin (N m)) p.2 p.1 m
-      left_inv := fun f => funext <| Fin.lastCases (by simp) (fun j => by simp)
-      right_inv := fun p => Prod.ext (funext fun _ => by simp) (by simp) }
-  rw [Fintype.sum_equiv eqv _ (fun p =>
-    (v ((∏ j : Fin M, α j.castSucc ^ (p.1 j : ℕ)) * α (Fin.last M) ^ (p.2 : ℕ))) ^ 2)
-    (fun f => by rw [Fin.prod_univ_castSucc]; rfl)]
-  rw [Fintype.sum_prod_type]
-  simp_rw [map_mul, mul_pow]
-  rw [Finset.sum_mul]
-  refine Finset.sum_congr rfl fun f' _ => ?_
+  rw [← (Fin.snocEquiv fun m => Fin (N m)).sum_comp, Fintype.sum_prod_type]
+  simp_rw [Fin.snocEquiv_apply, Fin.prod_univ_castSucc, Fin.snoc_castSucc, Fin.snoc_last,
+    map_mul, mul_pow, ← Finset.sum_mul]
   rw [← Finset.mul_sum]
 
 /-- **Akhtari–Vaaler Lemma 5.3 multiplicative product identity (eq. (5.12))**:

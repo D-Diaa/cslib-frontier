@@ -13,10 +13,12 @@ public import Mathlib.NumberTheory.NumberField.CMField
 public import Mathlib.NumberTheory.NumberField.Discriminant.Defs
 public import Mathlib.NumberTheory.NumberField.Units.Regulator
 import CslibFrontier.Foundations.AlgebraicGeometry.WeilHeightAndMahlerMeasure
+import CslibFrontier.Foundations.Data.Nat.BigOperators
 import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.ArakelovDiscriminant
 import CslibFrontier.Foundations.NumberTheory.RegulatorLowerBound.DobrowolskiVoutier
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.Complex.ExponentialBounds
+import Mathlib.FieldTheory.Relrank
 import Mathlib.NumberTheory.NumberField.QuadraticField.Basic
 
 /-!
@@ -95,20 +97,10 @@ private lemma two_le_finrank_of_ne_top {K : Type*} [Field K] [NumberField K]
     {k' : Subfield K} (hk' : k' ≠ ⊤) : 2 ≤ Module.finrank k' K := by
   by_contra! hlt
   have hpos : 0 < Module.finrank k' K := Module.finrank_pos
-  have h1 : Module.finrank k' K = 1 := by omega
-  have hspan : Submodule.span k' ({(1 : K)} : Set K) = ⊤ :=
-    Submodule.eq_top_of_finrank_eq
-      ((finrank_span_singleton (one_ne_zero : (1 : K) ≠ 0)).trans h1.symm)
-  apply hk'
-  ext x
-  refine ⟨fun _ => trivial, fun _ => ?_⟩
-  have hx : x ∈ Submodule.span k' ({(1 : K)} : Set K) := hspan ▸ Submodule.mem_top
-  obtain ⟨c, hc⟩ := Submodule.mem_span_singleton.mp hx
-  have hmem : c • (1 : K) ∈ k' := by
-    change (c : K) * 1 ∈ k'
-    rw [mul_one]
-    exact c.property
-  rwa [hc] at hmem
+  have h1 : k'.relfinrank ⊤ = 1 := by
+    rw [Subfield.relfinrank_top_right]
+    omega
+  exact hk' (eq_top_iff.mpr (Subfield.relfinrank_eq_one_iff.mp h1))
 
 private lemma maximalRealSubfield_ne_top_of_isTotallyComplex (K : Type*) [Field K]
     [NumberField K] [IsTotallyComplex K] : maximalRealSubfield K ≠ ⊤ := by
@@ -273,21 +265,6 @@ private lemma two_le_natDegree_minpoly_of_unit {K : Type*} [Field K] [NumberFiel
     exact_mod_cast ha_sq
   have hu_sq : (u : K) ^ 2 = 1 := by rw [← hq, ← map_pow, hq_sq, map_one]
   exact hnt 2 (by decide) hu_sq
-
-private lemma sum_sub_one_le_prod :
-    ∀ (M : ℕ) (N : Fin M → ℕ), (∀ m, 1 ≤ N m) → ∑ m : Fin M, (N m - 1) ≤ ∏ m : Fin M, N m
-  | 0, _, _ => by simp
-  | M + 1, N, hN => by
-    rw [Fin.sum_univ_castSucc, Fin.prod_univ_castSucc]
-    have hIH := sum_sub_one_le_prod M (fun j => N j.castSucc) fun j => hN j.castSucc
-    have hP_pos : 1 ≤ ∏ j : Fin M, N j.castSucc :=
-      Finset.one_le_prod fun j _ => hN j.castSucc
-    have hQ_pos : 1 ≤ N (Fin.last M) := hN (Fin.last M)
-    have hmul : (∏ j : Fin M, N j.castSucc) + N (Fin.last M) - 1 ≤
-        (∏ j : Fin M, N j.castSucc) * N (Fin.last M) := by
-      zify [hP_pos, hQ_pos, show 1 ≤ (∏ j : Fin M, N j.castSucc) + N (Fin.last M) by omega]
-      nlinarith
-    omega
 
 private lemma liftUnitIntermediateField {K : Type*} [Field K] [NumberField K]
     (F : IntermediateField ℚ K) (u : (𝓞 K)ˣ) (hu : (u : K) ∈ F) :
@@ -562,8 +539,9 @@ private lemma akhtariVaaler_high_unit {K : Type*} [Field K] [NumberField K]
       · cast_linarith [hN j]
     rw [← Finset.sum_mul] at h1
     have hsumN : ∑ j : Fin (i.val + 1), (↑(N j) - 1 : ℝ) ≤ d := by
-      have hnat := sum_sub_one_le_prod (i.val + 1) N hN
-      rw [hNprod] at hnat
+      have hnat : ∑ j : Fin (i.val + 1), (N j - 1) ≤ d :=
+        (Nat.sum_sub_one_le_prod_sub_one Finset.univ fun j _ => hN j).trans
+          ((Nat.sub_le _ 1).trans_eq hNprod)
       have hcastR : ((∑ j : Fin (i.val + 1), (N j - 1) : ℕ) : ℝ) ≤ d := by exact_mod_cast hnat
       simpa [Nat.cast_sub (hN _)] using hcastR
     exact h1.trans (mul_le_mul_of_nonneg_right hsumN

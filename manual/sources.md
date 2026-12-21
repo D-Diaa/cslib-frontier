@@ -12378,7 +12378,7 @@ Cited in [Parsing/Schema.lean](../CslibFrontier/Algorithms/Lean/Parsing/Schema.l
 Joseph H. Silverman.
 "An inequality relating the regulator and the discriminant of a number field."
 *Journal of Number Theory* 19, 437–442, 1984 (bibliography key `Silverman1984`). https://doi.org/10.1016/0022-314X(84)90082-9 . Bibliographic metadata only; the 1984 journal PDF was not directly inspected locally, and the inequality statement (`c_d (log(γ_d D_k))^(r - ρ(k)) < Reg(k)` with `c_d = 2^(-4 d^2)` and `γ_d = d^(-d^log₂(8d))`) is verified via [akhtarivaaler2022](#akhtarivaaler2022) eqs. `(1.3)–(1.4)` (p. 1; CM-field remark on p. 2).
-Formalized unconditionally for all number fields of degree `d ≥ 2` in [RegulatorLowerBound.lean](../CslibFrontier/Foundations/NumberTheory/RegulatorLowerBound.lean) (`silverman_regulator_lower_bound`).
+Formalized unconditionally for all number fields `K` of degree `d ≥ 2` with `γ_d |discr K| > 1` (`γ_d = d^(-d^log₂(8d))`) in [RegulatorLowerBound.lean](../CslibFrontier/Foundations/NumberTheory/RegulatorLowerBound.lean) (`silverman_regulator_lower_bound`).
 
 <a id="silverman2009"></a>
 ## silverman2009
