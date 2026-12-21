@@ -208,7 +208,7 @@ private theorem subgaussianMatrix_covariance_tail_core {Ω m n : Type*} [Measura
   rw [finrank_euclideanSpace] at hscard
   let T : Ω → EuclideanSpace ℝ n →L[ℝ] EuclideanSpace ℝ n :=
     fun ω => Matrix.toEuclideanCLM (𝕜 := ℝ) (N⁻¹ • ((A ω)ᵀ * A ω) - cov)
-  have hT (ω : Ω) : (T ω).IsSymmetric := Cslib.ForMathlib.Matrix.isSymmetric_toEuclideanCLM <| by
+  have hT (ω : Ω) : (T ω).IsSymmetric := Matrix.isSymmetric_toEuclideanLin_iff.mpr <| by
     simp only [Matrix.IsHermitian, Matrix.conjTranspose_eq_transpose_of_trivial,
       Matrix.transpose_sub, Matrix.transpose_smul, Matrix.transpose_mul,
       Matrix.transpose_transpose, (hmom (Classical.arbitrary m)).symm]
@@ -216,7 +216,7 @@ private theorem subgaussianMatrix_covariance_tail_core {Ω m n : Type*} [Measura
     Cslib.ForMathlib.MeasureTheory.measureReal_opNorm_gt_le_of_quadratic_sphere_net
       μ T hT s (ε := 1 / 4) (t := η)
       (b := 2 * Real.exp (-((45 / 16 : ℝ) * d + t ^ 2 / (80 * K ^ 4))))
-      (by norm_num) hη (fun y hy => (hsunit y hy).le) hsnet fun y hy => by
+      (by norm_num) hη hsnet fun y hy => by
     have hset : {ω | η ≤ |inner ℝ (T ω y) y|} =
         {ω | η * N ≤ |∑ i : m, ((y.ofLp ⬝ᵥ A ω i) ^ 2 -
           ∫ x, (y.ofLp ⬝ᵥ A x i) ^ 2 ∂μ)|} := by
