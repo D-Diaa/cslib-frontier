@@ -72,19 +72,15 @@ register_result "hnf-relations-lattice" where
     Cslib.LinearAlgebra.HermiteNormalForm.hermiteBasis_eq_one_of_one_smul_mem,
     Cslib.LinearAlgebra.HermiteNormalForm.mem_rowSpan_iff_zmod
   ]
-  review := .recorded
-  reviewNote := "Author verified the local source PDF HNF_LabahnStorjohann_2605_07784.pdf \
-    (arXiv:2605.07784v1, SHA-256 \
-    bb189d011137e3e21b2810f40454c36391d315d350d810a65c1f1f156485fcdc) and visually inspected \
-    all 12 rendered 150-DPI PNG pages (pp. 1–12; p. 2 SHA-256 \
-    9f32fbad5a717e89e86e15fdb770a03386635b52d3e0225345e5c9af4b610189, p. 6 SHA-256 \
-    d9755af39ec66f9ace05ad797032e4d53a1f176822b273c2a22095294fb4a574, p. 7 SHA-256 \
-    6d6958419a6111678c4035721bdf0c1008db427099ff0535f3c5ce215a92f480, p. 8 SHA-256 \
-    6149e49d16f34442b0eb3f6447b34313b19c24d2b8673e343288365f6197722f, p. 9 SHA-256 \
-    2d2ecf830a2c3e3cbc6c243c6a4e34480d404badd53f7581e383130482296872, p. 10 SHA-256 \
-    d5f1cc285554f90fe5a09abc5703585ed63f091fcc60a6f34dea615e912619e) directly against all \
-    Lean definitions and statements (confirming row-vector convention p F = Q M matching \
-    HermiteAndSmith's IsIntHermiteRowForm and rowSpan); awaiting independent post-edit check."
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent source check (0 human reviews) by up-src-19405 \
+    on 2026-12-21 at commit f32394707098df455674fb408cda883ce43b2437 against \
+    LabahnStorjohann2026 (https://arxiv.org/pdf/2605.07784v1, 39 pp., SHA-256 \
+    bb189d011137e3e21b2810f40454c36391d315d350d810a65c1f1f156485fcdc), inspecting pdftotext \
+    and 150-DPI PNG pages 1–2 and 5–10 (pp. 2, 5–10: §1.1 eq. (1), §2.1 eq. (6)–(7), §2.2 Def. 3, \
+    Remark 4, Lemma 6, Example 7, §2.3 Lemma 9, §3.1 eq. (8)–(9), Lemma 13, §3.2 Lemma 14, \
+    §3.2.1 Lemmas 15–18) directly against all opened definitions, all 16 registered theorems, \
+    all 20 registered corollaries, Example 7 witnesses, and scope (6-point check PASS; PR #19405)."
   scope := "Purely algebraic formalization (without Real or Complex) over ℤ and ℤ/(N) of the \
     structural lattice, Smith-massager, and bounded-modulus HNF foundations of \
     [LabahnStorjohann2026] on top of HermiteAndSmith (using its row-vector Hermite form \
