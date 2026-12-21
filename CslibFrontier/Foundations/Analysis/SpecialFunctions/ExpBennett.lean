@@ -57,18 +57,16 @@ namespace Real
 
 private theorem sub_two_mul_exp_add_add_two_nonneg {u : ℝ} (hu : 0 ≤ u) :
     0 ≤ (u - 2) * exp u + u + 2 := by
-  have hd (x : ℝ) (_ : 0 ≤ x) :
+  have hd (x : ℝ) :
       HasDerivAt (fun y : ℝ => (y - 2) * exp y + y + 2) ((x - 1) * exp x + 1) x :=
     (((((hasDerivAt_id' x).sub_const 2).mul (hasDerivAt_exp x)).add
       (hasDerivAt_id' x)).add_const 2).congr_deriv (by ring)
   have hmono : MonotoneOn (fun y : ℝ => (y - 2) * exp y + y + 2) (Ici 0) :=
     monotoneOn_of_deriv_nonneg (convex_Ici 0)
-      (fun x hx => (hd x hx).continuousAt.continuousWithinAt)
-      (fun x hx => (hd x (Set.mem_Ioi.mp (interior_Ici (a := (0 : ℝ)) ▸ hx)).le).differentiableAt
-        |>.differentiableWithinAt)
-      fun x hx => by
-        have hx0 : 0 ≤ x := (Set.mem_Ioi.mp (interior_Ici (a := (0 : ℝ)) ▸ hx)).le
-        rw [(hd x hx0).deriv]
+      (fun x _ => (hd x).continuousAt.continuousWithinAt)
+      (fun x _ => (hd x).differentiableAt.differentiableWithinAt)
+      fun x _ => by
+        rw [(hd x).deriv]
         have h1 : (1 - x) * exp x ≤ 1 := by
           calc
             (1 - x) * exp x ≤ exp (-x) * exp x :=
