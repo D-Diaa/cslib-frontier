@@ -37,16 +37,21 @@ register_result "dedekind-zeta-three-four-one" where
     re_neg_logDeriv_dedekindZeta_three_four_one_nonneg,
     norm_dedekindZeta_three_four_one
   ]
-  review := .recorded
-  reviewNote := "Updated after da66ba28f55f65f9f15e9805a795dde0a825b861 for \
-    codex-edemaine-review-19115-layer2 items 1–4 \
-    (https://github.com/cslib-community/cslib-frontier/pull/19115#pullrequestreview-6435502320) \
-    against Landau1903 GDZ scan (PPN235181684_0056/LOG_0045, 27 pages, SHA-256 \
+  review := .agentReviewed
+  reviewNote := "Non-author agent 6-point primary-source check (0 human reviews) by up-src-19115 \
+    on 2026-12-21 at commit e8ed9919d9d1c42ebfbd8b20ed2dca540b84f90c (Foundations untouched; \
+    corrected Kadiri2012 63->64-char SHA-256), building on outside-fleet check \
+    codex-edemaine-review-19115-layer2 \
+    (https://github.com/cslib-community/cslib-frontier/pull/19115#pullrequestreview-6435502320 \
+    at da66ba28f55f65f9f15e9805a795dde0a825b861, delta at \
+    75a1f3d124cfac64cde64771d1a56623cf5a7225): verified Landau1903 GDZ scan \
+    (PPN235181684_0056/LOG_0045, 27 pages, SHA-256 \
     d893fa8837a60f9409293cc28372d6e255417ed82e23c5541fd736c2cd7b618d, Part I § 1 pp. 648–649 / \
     PDF pp. 5–6) and Kadiri2012 arXiv:1106.1868v1 PDF (19 pages, dated March 26, 2022, SHA-256 \
-    8c20f3fc7b27d080e97b1304bcf95f54cbf905fba59fbf1a3f0dc4d3e78d368, § 2 pp. 4–5 / PDF pp. 4–5); \
-    journal bibliographic metadata for Kadiri2012 verified via Crossref DOI record. Awaits delta \
-    source check on the updated head."
+    8c20f3fc7b27d080e97b1304bcf95f54cbf5905fba59fbf1a3f0dc4d3e78d368, §§ 2–2.1.1 pp. 4–5 / \
+    PDF pp. 4–5; journal bibliographic metadata via Crossref DOI record; \
+    https://github.com/cslib-community/cslib-frontier/pull/19115). Agent check is not human \
+    review."
   scope := "For any number field K and real σ > 1, t : ℝ, \
     re_neg_logDeriv_dedekindZeta_trigPoly_nonneg and \
     re_neg_logDeriv_dedekindZeta_three_four_one_nonneg prove positivity/inequality conclusions \
