@@ -70,16 +70,14 @@ namespace Cslib.ForMathlib.NumberTheory
 /-- Exact formula for `Re (1 / (s - α))`. -/
 theorem re_inv_sub_eq (s α : ℂ) :
     (1 / (s - α)).re = (s.re - α.re) / ((s.re - α.re) ^ 2 + (s.im - α.im) ^ 2) := by
-  have hns : Complex.normSq (s - α) = (s.re - α.re) ^ 2 + (s.im - α.im) ^ 2 := by
-    simp [Complex.normSq_apply, sq]
-  rw [one_div, Complex.inv_re, Complex.sub_re, hns]
+  rw [one_div, Complex.inv_re, Complex.normSq_apply, Complex.sub_re, Complex.sub_im, sq, sq]
 
 /-- `0 ≤ Re (1 / (s - α))` whenever `α.re ≤ s.re` and `s ≠ α`. -/
 theorem re_inv_sub_nonneg_of_re_le {s α : ℂ} (hre : α.re ≤ s.re) (hne : s ≠ α) :
     0 ≤ (1 / (s - α)).re := by
   have hns : 0 < (s.re - α.re) ^ 2 + (s.im - α.im) ^ 2 := by
-    have := Complex.normSq_pos.mpr (sub_ne_zero.mpr hne)
-    simpa [Complex.normSq_apply, sq] using this
+    simpa only [Complex.normSq_apply, Complex.sub_re, Complex.sub_im, sq] using
+      Complex.normSq_pos.mpr (sub_ne_zero.mpr hne)
   rw [re_inv_sub_eq]
   exact div_nonneg (sub_nonneg.mpr hre) hns.le
 
@@ -91,19 +89,24 @@ theorem re_inv_sub_add_one_sub_star_eq {s α : ℂ} (hs1 : s ≠ α) (hs2 : s �
         (((s.re - α.re) ^ 2 + (s.im - α.im) ^ 2) *
           ((s.re + α.re - 1) ^ 2 + (s.im - α.im) ^ 2)) := by
   have ha : (s.re - α.re) ^ 2 + (s.im - α.im) ^ 2 ≠ 0 := by
-    simpa [Complex.normSq_apply, sq] using (Complex.normSq_pos.mpr (sub_ne_zero.mpr hs1)).ne'
+    simpa only [Complex.normSq_apply, Complex.sub_re, Complex.sub_im, sq] using
+      (Complex.normSq_pos.mpr (sub_ne_zero.mpr hs1)).ne'
   have hb : (s.re + α.re - 1) ^ 2 + (s.im - α.im) ^ 2 ≠ 0 := by
     have hns : Complex.normSq (s - (1 - star α)) =
         (s.re + α.re - 1) ^ 2 + (s.im - α.im) ^ 2 := by
-      simp [Complex.normSq_apply, sq]
+      simp only [Complex.normSq_apply, Complex.sub_re, Complex.sub_im, Complex.one_re,
+        Complex.one_im, Complex.star_def, Complex.conj_re, Complex.conj_im, sq]
       ring
     exact hns ▸ (Complex.normSq_pos.mpr (sub_ne_zero.mpr hs2)).ne'
   have h1 := re_inv_sub_eq s α
   have h2 : (1 / (s - (1 - star α))).re =
       (s.re + α.re - 1) / ((s.re + α.re - 1) ^ 2 + (s.im - α.im) ^ 2) := by
     rw [re_inv_sub_eq]
-    have hre : s.re - (1 - star α).re = s.re + α.re - 1 := by simp; ring
-    have him : s.im - (1 - star α).im = s.im - α.im := by simp
+    have hre : s.re - (1 - star α).re = s.re + α.re - 1 := by
+      simp only [Complex.sub_re, Complex.one_re, Complex.star_def, Complex.conj_re]; ring
+    have him : s.im - (1 - star α).im = s.im - α.im := by
+      simp only [Complex.sub_im, Complex.one_im, Complex.star_def, Complex.conj_im,
+        sub_neg_eq_add, zero_add]
     rw [hre, him]
   rw [Complex.add_re, h1, h2]
   field_simp [ha, hb]
@@ -143,7 +146,7 @@ theorem re_inv_orbit_nonneg_of_abs_im_ge {s α : ℂ} (hσ : 1 / 2 ≤ s.re) (h�
       (1 / (s - α) + 1 / (s - star α) + 1 / (s - (1 - α)) + 1 / (s - (1 - star α))).re =
         (1 / (s - α) + 1 / (s - (1 - star α))).re +
           (1 / (s - star α) + 1 / (s - (1 - star (star α)))).re := by
-    simp [Complex.add_re]
+    simp only [Complex.add_re, star_star]
     ring
   rw [hsum]
   exact add_nonneg hp₁ hp₂
@@ -154,10 +157,13 @@ theorem re_inv_orbit_nonneg_of_re_mem {s α : ℂ} (hlo : 1 - s.re ≤ α.re) (h
     (h1 : s ≠ α) (h2 : s ≠ star α) (h3 : s ≠ 1 - α) (h4 : s ≠ 1 - star α) :
     0 ≤ (1 / (s - α) + 1 / (s - star α) + 1 / (s - (1 - α)) + 1 / (s - (1 - star α))).re := by
   have hr1 : 0 ≤ (1 / (s - α)).re := re_inv_sub_nonneg_of_re_le hhi h1
-  have hr2 : 0 ≤ (1 / (s - star α)).re := re_inv_sub_nonneg_of_re_le (by simpa using hhi) h2
-  have hr3 : 0 ≤ (1 / (s - (1 - α))).re := re_inv_sub_nonneg_of_re_le (by simp; linarith) h3
+  have hr2 : 0 ≤ (1 / (s - star α)).re :=
+    re_inv_sub_nonneg_of_re_le (by rw [Complex.star_def, Complex.conj_re]; exact hhi) h2
+  have hr3 : 0 ≤ (1 / (s - (1 - α))).re :=
+    re_inv_sub_nonneg_of_re_le (by rw [Complex.sub_re, Complex.one_re]; linarith) h3
   have hr4 : 0 ≤ (1 / (s - (1 - star α))).re :=
-    re_inv_sub_nonneg_of_re_le (by simp; linarith) h4
+    re_inv_sub_nonneg_of_re_le
+      (by rw [Complex.sub_re, Complex.one_re, Complex.star_def, Complex.conj_re]; linarith) h4
   simp only [Complex.add_re]
   linarith
 
@@ -205,7 +211,7 @@ private lemma riemannXi_ne_zero_of_not_mem_strip {z : ℂ} (hz : ¬ (0 < z.re �
       exact Complex.cpow_ne_zero_iff.mpr (Or.inl (Complex.ofReal_ne_zero.mpr Real.pi_pos.ne'))
   rcases not_and_or.mp hz with hle0 | hge1'
   · rw [← riemannXi_one_sub z]
-    exact hge1 (1 - z) (by simp; linarith [not_lt.mp hle0])
+    exact hge1 (1 - z) (by rw [Complex.sub_re, Complex.one_re]; linarith [not_lt.mp hle0])
   · exact hge1 z (not_lt.mp hge1')
 
 private lemma divisor_riemannXi_eq_divisor_riemannZeta (z : ℂ) :
@@ -304,8 +310,7 @@ private lemma riemannXi_logDeriv_one : logDeriv riemannXi 1 = completedRiemannZe
   have hlog0 : logDeriv riemannXi 0 = -logDeriv riemannXi 1 := by
     conv_lhs => rw [hcomp]
     rw [logDeriv_comp differentiable_riemannXi.differentiableAt hd_sub.differentiableAt,
-      hd_sub.deriv]
-    simp
+      hd_sub.deriv, sub_zero, mul_neg_one]
   rw [logDeriv_riemannXi_zero] at hlog0
   exact neg_inj.mp hlog0.symm
 
@@ -322,33 +327,22 @@ private lemma divisor_riemannXi_one_sub (z : ℂ) :
     rw [hd.deriv]; norm_num
   have hcomp := analyticOrderAt_comp_of_deriv_ne_zero (f := riemannXi) (by fun_prop) hg'
   rw [show (riemannXi ∘ fun w : ℂ => 1 - w) = riemannXi from funext riemannXi_one_sub] at hcomp
-  simp [analyticOrderNatAt, hcomp]
+  simp only [analyticOrderNatAt, hcomp]
 
 private noncomputable def oneSubDivisorEquiv :
-    DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1} ≃
-      DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1} where
-  toFun p :=
+    Equiv.Perm (DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1}) :=
+  let f : DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1} →
+      DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1} := fun p =>
     { val := 1 - p.val
-      ne_zero := by
-        have hmem := divisorZeroIndex_zeta_mem_strip p
-        exact ne_of_apply_ne Complex.re (by simp; linarith)
+      ne_zero := ne_of_apply_ne Complex.re (by
+        rw [Complex.sub_re, Complex.one_re, Complex.zero_re]
+        linarith [(divisorZeroIndex_zeta_mem_strip p).2])
       idx := p.idx
       idx_lt := by
         rw [← divisor_riemannXi_eq_divisor_riemannZeta (1 - p.val), divisor_riemannXi_one_sub,
           divisor_riemannXi_eq_divisor_riemannZeta p.val]
         exact p.idx_lt }
-  invFun p :=
-    { val := 1 - p.val
-      ne_zero := by
-        have hmem := divisorZeroIndex_zeta_mem_strip p
-        exact ne_of_apply_ne Complex.re (by simp; linarith)
-      idx := p.idx
-      idx_lt := by
-        rw [← divisor_riemannXi_eq_divisor_riemannZeta (1 - p.val), divisor_riemannXi_one_sub,
-          divisor_riemannXi_eq_divisor_riemannZeta p.val]
-        exact p.idx_lt }
-  left_inv p := by ext <;> simp
-  right_inv p := by ext <;> simp
+  Function.Involutive.toPerm f fun p => DivisorZeroIndex₀.ext (sub_sub_cancel 1 p.val) rfl
 
 /-- Real parts `(1 / p.val).re` are absolutely summable over nontrivial Riemann zeta zeros. -/
 theorem summable_re_inv_riemannZeta_zeros :
@@ -385,7 +379,8 @@ theorem summable_re_inv_sub_riemannZeta_zeros (s : ℂ) :
     exact (abs_sub s.re p.val.re).trans (add_le_add h1 h2)
   have hnorm_re : ‖(1 / (s - p.val)).re‖ = |s.re - p.val.re| / ‖s - p.val‖ ^ 2 := by
     rw [re_inv_sub_eq, ← show Complex.normSq (s - p.val) =
-        (s.re - p.val.re) ^ 2 + (s.im - p.val.im) ^ 2 from by simp [Complex.normSq_apply, sq],
+        (s.re - p.val.re) ^ 2 + (s.im - p.val.im) ^ 2 from by
+          rw [Complex.normSq_apply, Complex.sub_re, Complex.sub_im, sq, sq],
       Complex.normSq_eq_norm_sq, Real.norm_eq_abs, abs_div, abs_of_nonneg (sq_nonneg ‖s - p.val‖)]
   have hden : ‖p.val‖ ^ 2 / 4 ≤ ‖s - p.val‖ ^ 2 := by
     have h0 : 0 ≤ ‖p.val‖ / 2 := by positivity
@@ -425,7 +420,8 @@ theorem re_completedRiemannZeta₀_zero_eq_tsum :
       ∑' p : DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1},
         (1 / (1 - p.val) + 1 / p.val).re := by
     have h1 := congrArg Complex.re h2eq
-    rw [show (2 * completedRiemannZeta₀ 0).re = 2 * (completedRiemannZeta₀ 0).re by simp,
+    rw [show (2 * completedRiemannZeta₀ 0).re = 2 * (completedRiemannZeta₀ 0).re by
+        rw [Complex.mul_re, Complex.re_ofNat, Complex.im_ofNat, zero_mul, sub_zero],
       Complex.re_tsum hsum_pair] at h1
     exact h1
   have heq_sym :
@@ -530,7 +526,8 @@ theorem neg_re_logDeriv_riemannZeta_eq_kadiri {s : ℂ} (hs1 : s ≠ 1) (hz : ri
     simp only [Complex.add_re]
     exact (summable_re_inv_sub_riemannZeta_zeros s).tsum_add summable_re_inv_riemannZeta_zeros
   have hhalf_mul : ∀ x : ℂ, ((1 / 2 : ℂ) * x).re = (1 / 2 : ℝ) * x.re := fun x => by
-    simp [Complex.mul_re]
+    rw [Complex.mul_re, Complex.div_ofNat_re, Complex.one_re, Complex.div_ofNat_im,
+      Complex.one_im, zero_div, zero_mul, sub_zero]
   have hre_eq := congrArg Complex.re (logDeriv_riemannZeta_eq_tsum hs1 hz)
   simp only [Complex.add_re, Complex.sub_re] at hre_eq
   rw [hhalf_mul, Complex.ofReal_re, hhalf_mul, hre_tsum,
@@ -570,7 +567,8 @@ private example :
   refine ⟨re_inv_orbit_nonneg_of_re_mem (by norm_num) (by norm_num)
     (by norm_num [Complex.ext_iff]) (by norm_num [Complex.ext_iff])
     (by norm_num [Complex.ext_iff]) (by norm_num [Complex.ext_iff]), ?_⟩
-  exact tsum_re_inv_sub_zeta_zeros_nonneg_of_one_le_re (by simp)
+  exact tsum_re_inv_sub_zeta_zeros_nonneg_of_one_le_re
+    (by rw [Complex.add_re, Complex.one_re, Complex.I_re, add_zero])
 
 end Cslib.ForMathlib.NumberTheory
 

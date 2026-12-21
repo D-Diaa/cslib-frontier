@@ -48,8 +48,10 @@ qualitative `O(log (|t| + 2))` vertical-tail reciprocal-square consequence of [K
   multiplicity-weighted critical-strip zero count `N(T)` for `0 < z.im ≤ T` with crude global
   bound `(zetaZeroCount T : ℝ) ≤ 639 * T * Real.log T` (`2 ≤ T`), increment bound
   `zetaZeroCount_add_one_sub_cast_le`, and distinct-zero bridge `ncard_riemannZetaZeros_strip_le`.
-* `Cslib.ForMathlib.NumberTheory.tsum_inv_sq_im_sub_le`: qualitative Kadiri (2005) §4.1.2 Lemma 4.3
-  consequence `∑' ρ : |γ - t| ≥ 1, 1 / (γ - t) ^ 2 ≤ C * Real.log (|t| + 2)`.
+* `Cslib.ForMathlib.NumberTheory.card_divisorZeroIndex₀_box_le` and
+  `Cslib.ForMathlib.NumberTheory.tsum_inv_sq_im_sub_le`: unit-box `DivisorZeroIndex₀`
+  cardinality bound and qualitative Kadiri (2005) §4.1.2 Lemma 4.3 consequence
+  `∑' ρ : |γ - t| ≥ 1, 1 / (γ - t) ^ 2 ≤ C * Real.log (|t| + 2)`.
 
 ## References
 
@@ -71,10 +73,10 @@ namespace Cslib.ForMathlib.NumberTheory
 
 private lemma norm_riemannZeta_re_ge_three_halves_le (u : ℂ) (hu_re : 3 / 2 ≤ u.re) :
     ‖riemannZeta u‖ ≤ 4 + |u.im| := by
-  have hu1 : u ≠ 1 := fun h => by simp [h] at hu_re; norm_num at hu_re
+  have hu1 : u ≠ 1 := ne_of_apply_ne Complex.re (by rw [Complex.one_re]; linarith)
   have hbd := norm_riemannZeta_le_of_re_pos (by linarith : 0 < u.re) hu1
   have hu_sub1 : 1 / 2 ≤ ‖u - 1‖ := by
-    have hre : 1 / 2 ≤ (u - 1).re := by simp; linarith
+    have hre : 1 / 2 ≤ (u - 1).re := by rw [Complex.sub_re, Complex.one_re]; linarith
     linarith [Complex.abs_re_le_norm (u - 1), le_abs_self (u - 1).re]
   have hu_inv : ‖u - 1‖⁻¹ ≤ 2 := by
     linarith [inv_anti₀ (by norm_num : (0 : ℝ) < 1 / 2) hu_sub1]
@@ -92,69 +94,69 @@ private lemma norm_riemannZeta_re_ge_three_halves_le (u : ℂ) (hu_re : 3 / 2 �
 private lemma norm_riemannZeta_neg_half_line {s : ℂ} (hs : s.re = -(1 / 2 : ℝ)) :
     ‖riemannZeta s‖ ≤ (1 + |s.im|) * (4 + |s.im|) := by
   let u : ℂ := 1 - s
-  have hu_re : u.re = 3 / 2 := by simp [u, hs]; norm_num
-  have hu_im : u.im = -s.im := by simp [u]
+  have hu_re : u.re = 3 / 2 := by rw [Complex.sub_re, Complex.one_re, hs]; norm_num
+  have hu_im : u.im = -s.im := by rw [Complex.sub_im, Complex.one_im, zero_sub]
   have hu_nat : ∀ n : ℕ, u ≠ -(n : ℂ) := fun n h => by
     have hre := congrArg Complex.re h
-    simp only [Complex.neg_re, Complex.natCast_re, hu_re] at hre
+    rw [hu_re, Complex.neg_re, Complex.natCast_re] at hre
     linarith [Nat.cast_nonneg (α := ℝ) n]
-  have hu1 : u ≠ 1 := fun h => by simp [h] at hu_re; norm_num at hu_re
-  have hs_fe : riemannZeta s =
-      2 * (2 * (Real.pi : ℂ)) ^ (-u) * Complex.Gamma u *
-        Complex.cos ((Real.pi : ℂ) * u / 2) * riemannZeta u := by
-    rw [show s = 1 - u by simp [u]]
-    exact riemannZeta_one_sub hu_nat hu1
+  have hu1 : u ≠ 1 := ne_of_apply_ne Complex.re (by rw [Complex.one_re, hu_re]; norm_num)
+  have hs_fe := riemannZeta_one_sub hu_nat hu1
+  rw [show 1 - u = s by dsimp [u]; ring] at hs_fe
   have h2pi_pos : (0 : ℝ) < 2 * Real.pi := by positivity
   have hcpow : ‖(2 * (Real.pi : ℂ)) ^ (-u)‖ = (2 * Real.pi) ^ (-(3 / 2 : ℝ)) := by
-    have hcast : (2 * (Real.pi : ℂ)) = ((2 * Real.pi : ℝ) : ℂ) := by push_cast; rfl
-    rw [hcast, Complex.norm_cpow_eq_rpow_re_of_pos h2pi_pos, Complex.neg_re, hu_re]
-  let v : ℂ := 1 / 2 + ((-s.im : ℝ) : ℂ) * Complex.I
-  have huv : u = v + 1 := by
-    apply Complex.ext
-    · simp [u, v, hs]; norm_num
-    · simp [u, v, hu_im]
-  have hv_norm : ‖v‖ ≤ 1 + |s.im| := by
-    have h := Complex.norm_le_abs_re_add_abs_im v
-    have hre : |v.re| = 1 / 2 := by simp [v]
-    have him : |v.im| = |s.im| := by simp [v]
+    rw [show (2 * (Real.pi : ℂ)) = ((2 * Real.pi : ℝ) : ℂ) by push_cast; rfl,
+      Complex.norm_cpow_eq_rpow_re_of_pos h2pi_pos, Complex.neg_re, hu_re]
+  have hs_neg : -s = 1 / 2 + ((-s.im : ℝ) : ℂ) * Complex.I := by
+    conv_lhs => rw [← Complex.re_add_im (-s)]
+    rw [Complex.neg_re, hs, Complex.neg_im, Complex.ofReal_neg, Complex.ofReal_neg]; norm_num
+  have hgam_eq : Complex.Gamma u = -s * Complex.Gamma (-s) :=
+    (show u = -s + 1 by dsimp [u]; ring) ▸ Complex.Gamma_add_one (-s)
+      (ne_of_apply_ne Complex.re (by rw [Complex.neg_re, hs, Complex.zero_re]; norm_num))
+  have hsnorm : ‖-s‖ ≤ 1 + |s.im| := by
+    rw [norm_neg]
+    have h := Complex.norm_le_abs_re_add_abs_im s
+    rw [hs, show |-(1 / 2 : ℝ)| = 1 / 2 by norm_num] at h
     linarith
-  have hgam_eq : Complex.Gamma u = v * Complex.Gamma v :=
-    huv ▸ Complex.Gamma_add_one v (ne_of_apply_ne Complex.re (by simp [v]))
+  have hgam_bd : ‖Complex.Gamma (-s)‖ ≤
+      Real.sqrt (2 * Real.pi) * Real.exp (-(Real.pi * |s.im| / 2)) := by
+    rw [hs_neg, ← abs_neg s.im]
+    exact Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.half_vertical_norm_le_exp (-s.im)
   have hpi_const : 2 * (2 * Real.pi) ^ (-(3 / 2 : ℝ)) * Real.sqrt (2 * Real.pi) ≤ 1 := by
     rw [Real.sqrt_eq_rpow, mul_assoc, ← Real.rpow_add h2pi_pos,
       show -(3 / 2 : ℝ) + 1 / 2 = -1 by norm_num, Real.rpow_neg_one,
       show 2 * (2 * Real.pi)⁻¹ = Real.pi⁻¹ by field_simp [Real.pi_pos.ne']]
     exact inv_le_one_of_one_le₀ (by linarith [Real.two_le_pi])
-  have hexp_cancel : Real.exp (-(Real.pi * |-s.im| / 2)) * Real.exp (Real.pi * |s.im| / 2) = 1 := by
-    rw [abs_neg, ← Real.exp_add, neg_add_cancel, Real.exp_zero]
   have hcos : ‖Complex.cos ((Real.pi : ℂ) * u / 2)‖ ≤ Real.exp (Real.pi * |s.im| / 2) := by
-    simpa [hu_im, abs_neg] using norm_cos_pi_half_mul_le_exp u
+    simpa only [hu_im, abs_neg] using norm_cos_pi_half_mul_le_exp u
   have hzeta_u : ‖riemannZeta u‖ ≤ 4 + |s.im| := by
-    simpa [hu_im, abs_neg] using norm_riemannZeta_re_ge_three_halves_le u (by linarith)
+    simpa only [hu_im, abs_neg] using norm_riemannZeta_re_ge_three_halves_le u (by linarith)
   rw [hs_fe]
   simp only [norm_mul, Complex.norm_ofNat]
   rw [hcpow, hgam_eq, norm_mul]
-  calc 2 * (2 * Real.pi) ^ (-(3 / 2 : ℝ)) * (‖v‖ * ‖Complex.Gamma v‖) *
+  calc 2 * (2 * Real.pi) ^ (-(3 / 2 : ℝ)) * (‖-s‖ * ‖Complex.Gamma (-s)‖) *
         ‖Complex.cos ((Real.pi : ℂ) * u / 2)‖ * ‖riemannZeta u‖
       ≤ 2 * (2 * Real.pi) ^ (-(3 / 2 : ℝ)) * ((1 + |s.im|) *
-          (Real.sqrt (2 * Real.pi) * Real.exp (-(Real.pi * |-s.im| / 2)))) *
-          Real.exp (Real.pi * |s.im| / 2) * (4 + |s.im|) := by
-        gcongr
-        exact Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.half_vertical_norm_le_exp (-s.im)
+          (Real.sqrt (2 * Real.pi) * Real.exp (-(Real.pi * |s.im| / 2)))) *
+          Real.exp (Real.pi * |s.im| / 2) * (4 + |s.im|) := by gcongr
     _ = (2 * (2 * Real.pi) ^ (-(3 / 2 : ℝ)) * Real.sqrt (2 * Real.pi)) *
-          (Real.exp (-(Real.pi * |-s.im| / 2)) * Real.exp (Real.pi * |s.im| / 2)) *
+          (Real.exp (-(Real.pi * |s.im| / 2)) * Real.exp (Real.pi * |s.im| / 2)) *
           ((1 + |s.im|) * (4 + |s.im|)) := by ring
-    _ ≤ 1 * 1 * ((1 + |s.im|) * (4 + |s.im|)) := by rw [hexp_cancel]; gcongr
+    _ ≤ 1 * 1 * ((1 + |s.im|) * (4 + |s.im|)) := by
+          rw [← Real.exp_add, neg_add_cancel, Real.exp_zero]; gcongr
     _ = (1 + |s.im|) * (4 + |s.im|) := by ring
+
+private lemma norm_sub_one_le_four_add_abs_im {s : ℂ} (hlo : -(1 / 2 : ℝ) ≤ s.re)
+    (hhi : s.re ≤ 9 / 2) : ‖s - 1‖ ≤ 4 + |s.im| := by
+  have hre : |(s - 1).re| ≤ 4 := by
+    rw [Complex.sub_re, Complex.one_re, abs_le]; constructor <;> linarith
+  have him : |(s - 1).im| = |s.im| := by rw [Complex.sub_im, Complex.one_im, sub_zero]
+  linarith [Complex.norm_le_abs_re_add_abs_im (s - 1)]
 
 private lemma norm_lfunctionTrivChar₁_left_line {s : ℂ} (hs : s.re = -(1 / 2 : ℝ)) :
     ‖DirichletCharacter.LFunctionTrivChar₁ 1 s‖ ≤ (4 + |s.im|) ^ 3 := by
-  have hs1 : s ≠ 1 := fun h => by simp [h] at hs; norm_num at hs
-  have hs_sub1 : ‖s - 1‖ ≤ 4 + |s.im| := by
-    have h := Complex.norm_le_abs_re_add_abs_im (s - 1)
-    have ha : |(s - 1).re| = 3 / 2 := by simp [hs]; norm_num
-    have hb : |(s - 1).im| = |s.im| := by simp
-    linarith
+  have hs1 : s ≠ 1 := ne_of_apply_ne Complex.re (by rw [Complex.one_re]; linarith)
+  have hs_sub1 := norm_sub_one_le_four_add_abs_im hs.ge (hs.le.trans (by norm_num))
   have hzeta_s := norm_riemannZeta_neg_half_line hs
   rw [LFunctionTrivChar₁_apply_of_ne_one hs1, norm_mul]
   calc ‖s - 1‖ * ‖riemannZeta s‖
@@ -164,14 +166,10 @@ private lemma norm_lfunctionTrivChar₁_left_line {s : ℂ} (hs : s.re = -(1 / 2
 
 private lemma norm_lfunctionTrivChar₁_right_line {s : ℂ} (hs : s.re = 9 / 2) :
     ‖DirichletCharacter.LFunctionTrivChar₁ 1 s‖ ≤ (4 + |s.im|) ^ 3 := by
-  have hs1 : s ≠ 1 := fun h => by simp [h] at hs; norm_num at hs
+  have hs1 : s ≠ 1 := ne_of_apply_ne Complex.re (by rw [Complex.one_re]; linarith)
   have hzeta : ‖riemannZeta s‖ ≤ 4 + |s.im| :=
     norm_riemannZeta_re_ge_three_halves_le s (by linarith)
-  have hs_sub1 : ‖s - 1‖ ≤ 4 + |s.im| := by
-    have h := Complex.norm_le_abs_re_add_abs_im (s - 1)
-    have ha : |(s - 1).re| = 7 / 2 := by simp [hs]; norm_num
-    have hb : |(s - 1).im| = |s.im| := by simp
-    linarith
+  have hs_sub1 := norm_sub_one_le_four_add_abs_im (by linarith) hs.le
   rw [LFunctionTrivChar₁_apply_of_ne_one hs1, norm_mul]
   calc ‖s - 1‖ * ‖riemannZeta s‖
       ≤ (4 + |s.im|) * (4 + |s.im|) := by gcongr
@@ -246,18 +244,21 @@ theorem zetaZeroCount_def (T : ℝ) :
   unfold zetaZeroCount
   rfl
 
-private lemma divisor_strip_ne_zero_iff {z : ℂ} :
+private lemma analyticOnNhd_riemannZeta_strip :
+    AnalyticOnNhd ℂ riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1} :=
+  analyticOn_riemannZeta.mono fun _ hw h1 => by
+    rw [Set.mem_singleton_iff.mp h1] at hw; norm_num at hw
+
+private lemma divisor_strip_ne_zero {z : ℂ} :
     (MeromorphicOn.divisor riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1} z).toNat ≠ 0 →
       0 < z.re ∧ z.re < 1 ∧ riemannZeta z = 0 := by
   intro hne
   have hd_ne : MeromorphicOn.divisor riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1} z ≠ 0 :=
-    fun h => hne (by simp [h])
+    fun h => hne (by rw [h]; rfl)
   have hz_mem : z ∈ {w : ℂ | 0 < w.re ∧ w.re < 1} :=
     (MeromorphicOn.divisor riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1}).supportWithinDomain hd_ne
-  have hana : AnalyticOnNhd ℂ riemannZeta {w : ℂ | 0 < w.re ∧ w.re < 1} :=
-    analyticOn_riemannZeta.mono fun w hw h1 => by rw [h1] at hw; norm_num at hw
-  have hord_ne : analyticOrderNatAt riemannZeta z ≠ 0 := by
-    intro h0; apply hne; rw [divisor_eq_analyticOrderNatAt hana hz_mem, h0]; rfl
+  have hord_ne : analyticOrderNatAt riemannZeta z ≠ 0 := fun h0 =>
+    hne (by rw [divisor_eq_analyticOrderNatAt analyticOnNhd_riemannZeta_strip hz_mem, h0]; rfl)
   exact ⟨hz_mem.1, hz_mem.2, apply_eq_zero_of_analyticOrderNatAt_ne_zero hord_ne⟩
 
 private lemma compact_reProdIm_Icc (a b c d : ℝ) : IsCompact (Set.Icc a b ×ℂ Set.Icc c d) :=
@@ -272,7 +273,7 @@ private lemma finite_support_strip_box {a b : ℝ} :
   refine (compact_reProdIm_Icc 0 1 a b).inter_riemannZetaZeros_finite.subset fun z hz => ?_
   rw [Function.mem_support] at hz
   split_ifs at hz with him
-  · obtain ⟨h0, h1, hζ⟩ := divisor_strip_ne_zero_iff hz
+  · obtain ⟨h0, h1, hζ⟩ := divisor_strip_ne_zero hz
     exact ⟨⟨⟨h0.le, h1.le⟩, him⟩, hζ⟩
   · exact absurd rfl hz
 
@@ -283,7 +284,7 @@ private lemma finite_support_zeroCount (T : ℝ) :
   refine (compact_reProdIm_Icc 0 1 0 (max 0 T)).inter_riemannZetaZeros_finite.subset fun z hz => ?_
   rw [Function.mem_support] at hz
   split_ifs at hz with him
-  · obtain ⟨h0, h1, hζ⟩ := divisor_strip_ne_zero_iff hz
+  · obtain ⟨h0, h1, hζ⟩ := divisor_strip_ne_zero hz
     exact ⟨⟨⟨h0.le, h1.le⟩, ⟨him.1.le, him.2.trans (le_max_right _ _)⟩⟩, hζ⟩
   · exact absurd rfl hz
 
@@ -319,56 +320,64 @@ theorem zetaZeroCount_add_one_sub_le (T : ℝ) :
       (Function.support_add _ _)) fun z => ?_
   by_cases h1 : 0 < z.im ∧ z.im ≤ T + 1
   · by_cases h2 : 0 < z.im ∧ z.im ≤ T
-    · simp [h1, h2]
+    · simp only [h1, h2]; exact Nat.le_add_right _ _
     · have h3 : T ≤ z.im ∧ z.im ≤ T + 1 :=
         ⟨(lt_of_not_ge fun hle => h2 ⟨h1.1, hle⟩).le, h1.2⟩
-      simp [h1, h3]
-  · simp [h1]
+      simp only [h1, h3]; exact Nat.le_add_left _ _
+  · simp only [h1, ↓reduceIte]; exact Nat.zero_le _
+
+private lemma boxCenter_re_im (t : ℝ) :
+    (2 + ((t + 1 / 2 : ℝ) : ℂ) * Complex.I).re = 2 ∧
+      (2 + ((t + 1 / 2 : ℝ) : ℂ) * Complex.I).im = t + 1 / 2 := by
+  simp only [Complex.add_re, Complex.re_ofNat, Complex.mul_re, Complex.ofReal_re, Complex.I_re,
+    mul_zero, Complex.ofReal_im, Complex.I_im, mul_one, sub_zero, add_zero, Complex.add_im,
+    Complex.im_ofNat, Complex.mul_im, zero_add, and_self]
 
 private lemma norm_riemannZeta_two_add_ge (t : ℝ) :
     1 / 3 ≤ ‖riemannZeta (2 + ((t + 1 / 2 : ℝ) : ℂ) * Complex.I)‖ := by
   let c : ℂ := 2 + ((t + 1 / 2 : ℝ) : ℂ) * Complex.I
-  have hc_re : c.re = 2 := by simp [c]
-  have hc0 : c ≠ 0 := ne_of_apply_ne Complex.re (by simp [hc_re])
+  have hc_re : c.re = 2 := (boxCenter_re_im t).1
+  have hc0 : c ≠ 0 := ne_of_apply_ne Complex.re (by rw [hc_re, Complex.zero_re]; norm_num)
   have hterm : ∀ n : ℕ, ‖1 / (n : ℂ) ^ c‖ = 1 / (n : ℝ) ^ 2 := fun n => by
     rcases eq_or_ne n 0 with rfl | hn
-    · simp [hc0]
+    · rw [Nat.cast_zero, Complex.zero_cpow hc0, div_zero, norm_zero]
+      norm_num
     · have hn_pos : (0 : ℝ) < n := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hn)
       rw [norm_div, norm_one, ← Complex.ofReal_natCast,
         Complex.norm_cpow_eq_rpow_re_of_pos hn_pos, hc_re]
       norm_num
   have hs_norm : Summable (fun n : ℕ => ‖1 / (n : ℂ) ^ c‖) := by
-    simp only [hterm]
-    simpa only [← one_div] using hasSum_zeta_two.summable
+    simp_rw [hterm]; exact hasSum_zeta_two.summable
   have hsplit_c : riemannZeta c = 1 + ∑' n : ℕ, 1 / ((n + 2 : ℕ) : ℂ) ^ c := by
-    rw [zeta_eq_tsum_one_div_nat_cpow (by linarith), ← hs_norm.of_norm.sum_add_tsum_nat_add 2]
-    simp [Finset.sum_range_succ, hc0]
-  have hsplit_r : ∑' n : ℕ, (1 / ((n + 2 : ℕ) : ℝ) ^ 2) = Real.pi ^ 2 / 6 - 1 := by
+    rw [zeta_eq_tsum_one_div_nat_cpow (by linarith), ← hs_norm.of_norm.sum_add_tsum_nat_add 2,
+      Finset.sum_range_succ, Finset.sum_range_one]
+    simp only [Nat.cast_zero, Complex.zero_cpow hc0, div_zero, zero_add, Nat.cast_one,
+      Complex.one_cpow, div_one]
+  have hsplit_r : ∑' n : ℕ, ‖1 / ((n + 2 : ℕ) : ℂ) ^ c‖ = Real.pi ^ 2 / 6 - 1 := by
     have h := hasSum_zeta_two.tsum_eq
-    rw [← hasSum_zeta_two.summable.sum_add_tsum_nat_add 2] at h
-    simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add, Nat.cast_zero, ne_eq,
-      OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, div_zero, Nat.cast_one, one_pow,
-      div_one, Nat.cast_add, Nat.cast_ofNat] at h ⊢
+    rw [← hasSum_zeta_two.summable.sum_add_tsum_nat_add 2, Finset.sum_range_succ,
+      Finset.sum_range_one] at h
+    norm_num at h
+    simp_rw [hterm, one_div, Nat.cast_add, Nat.cast_ofNat]
     linarith
-  have hs_tail : Summable (fun n : ℕ => ‖1 / ((n + 2 : ℕ) : ℂ) ^ c‖) := by
-    simpa [Nat.cast_add, Nat.cast_ofNat] using (summable_nat_add_iff 2).mpr hs_norm
+  have hs_tail : Summable (fun n : ℕ => ‖1 / ((n + 2 : ℕ) : ℂ) ^ c‖) :=
+    (summable_nat_add_iff 2).mpr hs_norm
   have htail : ‖riemannZeta c - 1‖ ≤ Real.pi ^ 2 / 6 - 1 := by
     rw [show riemannZeta c - 1 = ∑' n : ℕ, 1 / ((n + 2 : ℕ) : ℂ) ^ c by linear_combination hsplit_c]
-    refine (norm_tsum_le_tsum_norm hs_tail).trans_eq ?_
-    simp_rw [hterm]
-    exact hsplit_r
+    exact (norm_tsum_le_tsum_norm hs_tail).trans_eq hsplit_r
   have hpi_bd : Real.pi ^ 2 / 6 - 1 < 2 / 3 := by nlinarith [Real.pi_lt_d2, Real.pi_pos]
-  have htri : 1 ≤ ‖riemannZeta c‖ + ‖riemannZeta c - 1‖ := by
-    simpa using norm_sub_le (riemannZeta c) (riemannZeta c - 1)
+  have htri := norm_sub_le (riemannZeta c) (riemannZeta c - 1)
+  rw [sub_sub_cancel, norm_one] at htri
   linarith
 
 private lemma norm_lfunctionTrivChar₁_center_ge (t : ℝ) :
     1 / 3 ≤ ‖DirichletCharacter.LFunctionTrivChar₁ 1 (2 + ((t + 1 / 2 : ℝ) : ℂ) * Complex.I)‖ := by
   let c : ℂ := 2 + ((t + 1 / 2 : ℝ) : ℂ) * Complex.I
-  have hc1 : c ≠ 1 := ne_of_apply_ne Complex.re (by simp [c])
+  have hc_re : c.re = 2 := (boxCenter_re_im t).1
+  have hc1 : c ≠ 1 := ne_of_apply_ne Complex.re (by rw [hc_re, Complex.one_re]; norm_num)
   have hc1_ge : 1 ≤ ‖c - 1‖ := by
-    have hre : (c - 1).re = 1 := by simp [c]; norm_num
-    simpa [hre] using Complex.abs_re_le_norm (c - 1)
+    have hre : (c - 1).re = 1 := by rw [Complex.sub_re, Complex.one_re, hc_re]; norm_num
+    simpa only [hre, abs_one] using Complex.abs_re_le_norm (c - 1)
   rw [LFunctionTrivChar₁_apply_of_ne_one hc1, norm_mul]
   exact le_trans (by norm_num)
     (mul_le_mul hc1_ge (norm_riemannZeta_two_add_ge t) (by norm_num) (norm_nonneg _))
@@ -377,10 +386,10 @@ private lemma unit_strip_box_subset_closedBall {t : ℝ} {z : ℂ} (hz0 : 0 < z.
     (hz1 : z.re < 1) (ht0 : t ≤ z.im) (ht1 : z.im ≤ t + 1) :
     z ∈ Metric.closedBall (2 + ((t + 1 / 2 : ℝ) : ℂ) * Complex.I) |(11 / 5 : ℝ)| := by
   let c : ℂ := 2 + ((t + 1 / 2 : ℝ) : ℂ) * Complex.I
+  obtain ⟨hc_re, hc_im⟩ := boxCenter_re_im t
   rw [abs_of_pos (by norm_num), Metric.mem_closedBall, Complex.dist_eq]
-  have hre : (z - c).re ^ 2 ≤ 4 := by rw [show (z - c).re = z.re - 2 by simp [c]]; nlinarith
-  have him : (z - c).im ^ 2 ≤ 1 / 4 := by
-    rw [show (z - c).im = z.im - (t + 1 / 2) by simp [c]]; nlinarith
+  have hre : (z - c).re ^ 2 ≤ 4 := by rw [Complex.sub_re, hc_re]; nlinarith
+  have him : (z - c).im ^ 2 ≤ 1 / 4 := by rw [Complex.sub_im, hc_im]; nlinarith
   have hns : ‖z - c‖ ^ 2 ≤ (11 / 5 : ℝ) ^ 2 := by
     rw [← Complex.normSq_eq_norm_sq, Complex.normSq_apply, ← sq, ← sq]; linarith
   nlinarith [norm_nonneg (z - c)]
@@ -399,10 +408,7 @@ private lemma divisor_lfunctionTrivChar₁_eq_strip {c : ℂ} {r : ℝ} {z : ℂ
   have hU : IsOpen U :=
     (isOpen_lt continuous_const Complex.continuous_re).inter
       (isOpen_lt Complex.continuous_re continuous_const)
-  have hana_zeta : AnalyticOnNhd ℂ riemannZeta U :=
-    analyticOn_riemannZeta.mono fun w hw h1 => by
-      simp only [U, Set.mem_ofPred_eq, Set.mem_singleton_iff.mp h1] at hw
-      norm_num at hw
+  have hana_zeta := analyticOnNhd_riemannZeta_strip
   have hana_L := analyticOnNhd_lfunctionTrivChar₁ (Metric.closedBall c |r|)
   have hz1 : z - 1 ≠ 0 := sub_ne_zero.mpr fun h => by rw [h] at hzU; norm_num at hzU
   have heq : DirichletCharacter.LFunctionTrivChar₁ 1 =ᶠ[𝓝 z] (fun w => w - 1) * riemannZeta :=
@@ -439,10 +445,13 @@ private lemma zetaUnitStripZeroCount_le_divisor_sum (t : ℝ) :
   refine Int.cast_le.mpr (finsum_le_finsum hfin_gz hfin_f fun z => ?_)
   by_cases hz : g z = 0
   · rw [hz, Nat.cast_zero]; exact MeromorphicOn.AnalyticOnNhd.divisor_nonneg hana_fr z
-  · have him : t ≤ z.im ∧ z.im ≤ t + 1 := by by_contra hnot; exact hz (by simp [g, hnot])
-    obtain ⟨hz0, hz1, _⟩ := divisor_strip_ne_zero_iff (by simpa [g, him] using hz)
-    simpa [g, him] using (divisor_lfunctionTrivChar₁_eq_strip (c := c) (r := (11 / 5 : ℝ))
-      ⟨hz0, hz1⟩ (unit_strip_box_subset_closedBall hz0 hz1 him.1 him.2)).le
+  · have him : t ≤ z.im ∧ z.im ≤ t + 1 := by
+      by_contra hnot; exact hz (by simp only [g, hnot, ↓reduceIte])
+    obtain ⟨hz0, hz1, _⟩ := divisor_strip_ne_zero
+      (by simpa only [g, him, and_self, ↓reduceIte] using hz)
+    simpa only [g, him, and_self, ↓reduceIte] using
+      (divisor_lfunctionTrivChar₁_eq_strip (c := c) (r := (11 / 5 : ℝ))
+        ⟨hz0, hz1⟩ (unit_strip_box_subset_closedBall hz0 hz1 him.1 him.2)).le
 
 private lemma jensen_log_ratio_le (t : ℝ) :
     Real.log (92 * (|t| + 7) ^ 3 / (1 / 3)) / Real.log ((5 / 2) / (11 / 5)) ≤
@@ -532,7 +541,7 @@ private lemma zetaZeroCount_le_ceil_sum (T : ℝ) :
   rw [finsum_eq_sum _ hfinT]
   have hpt : ∀ z ∈ hfinT.toFinset, gT z ≤ ∑ k ∈ Finset.range (Nat.ceil T), gB k z := fun z hz => by
     have him : 0 < z.im ∧ z.im ≤ T := by
-      by_contra hnot; exact (hfinT.mem_toFinset.mp hz) (by simp [hnot])
+      by_contra hnot; exact (hfinT.mem_toFinset.mp hz) (by simp only [hnot, ↓reduceIte])
     let k : ℕ := Nat.ceil z.im - 1
     have hk_pos : 1 ≤ Nat.ceil z.im := Nat.ceil_pos.mpr him.1
     have hk_lt : k < Nat.ceil T := by have := Nat.ceil_mono him.2; omega
@@ -540,7 +549,8 @@ private lemma zetaZeroCount_le_ceil_sum (T : ℝ) :
       rw [Nat.cast_sub hk_pos, Nat.cast_one]; linarith [Nat.ceil_lt_add_one him.1.le]
     have hk_hi : z.im ≤ (k : ℝ) + 1 := by
       rw [Nat.cast_sub hk_pos, Nat.cast_one, sub_add_cancel]; exact Nat.le_ceil z.im
-    have hsingle : gT z ≤ gB k z := by simp [gT, gB, him, hk_lo, hk_hi]
+    have hsingle : gT z ≤ gB k z := by
+      simp only [gT, gB, him, hk_lo, hk_hi, and_self, ↓reduceIte, le_rfl]
     exact hsingle.trans (Finset.single_le_sum (f := fun i => gB i z) (fun _ _ => Nat.zero_le _)
       (Finset.mem_range.mpr hk_lt))
   calc ∑ z ∈ hfinT.toFinset, gT z
@@ -567,18 +577,17 @@ theorem zetaZeroCount_le_explicit {T : ℝ} (hT : 2 ≤ T) :
     have hk_le_T : (k : ℝ) ≤ T := (Nat.lt_ceil.mp (Finset.mem_range.mp hk)).le
     have hbd := zetaUnitStripZeroCount_le (k : ℝ)
     rw [abs_of_nonneg (Nat.cast_nonneg k)] at hbd
-    have hfact : 0 ≤ (T - 2) * (T ^ 2 + 2 * T + 3) := mul_nonneg (by linarith) (by positivity)
-    have hpow : T + 2 ≤ T ^ (3 : ℕ) := by linarith
-    have hlog_k : Real.log ((k : ℝ) + 2) ≤ 3 * Real.log T := by
-      calc Real.log ((k : ℝ) + 2) ≤ Real.log (T ^ (3 : ℕ)) :=
-            Real.log_le_log (by positivity) (by linarith)
-        _ = 3 * Real.log T := by rw [Real.log_pow]; norm_num
+    have hlog_k : Real.log ((k : ℝ) + 2) ≤ 2 * Real.log T := by
+      calc Real.log ((k : ℝ) + 2) ≤ Real.log (T ^ (2 : ℕ)) :=
+            Real.log_le_log (by positivity) (by nlinarith)
+        _ = 2 * Real.log T := by rw [Real.log_pow]; norm_num
     linarith
   calc (zetaZeroCount T : ℝ)
       ≤ ∑ k ∈ Finset.range (Nat.ceil T), (zetaUnitStripZeroCount k : ℝ) := by
         exact_mod_cast zetaZeroCount_le_ceil_sum T
     _ ≤ ∑ _k ∈ Finset.range (Nat.ceil T), (426 * Real.log T) := Finset.sum_le_sum hterm
-    _ = (Nat.ceil T : ℝ) * (426 * Real.log T) := by simp [Finset.sum_const, nsmul_eq_mul]
+    _ = (Nat.ceil T : ℝ) * (426 * Real.log T) := by
+        rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
     _ ≤ ((3 / 2) * T) * (426 * Real.log T) := by gcongr
     _ = 639 * T * Real.log T := by ring
 
@@ -603,11 +612,7 @@ theorem ncard_riemannZetaZeros_strip_le (T : ℝ) :
   rw [zetaZeroCount_def, Set.ncard_eq_toFinset_card S_set hfin_set]
   have hfin_supp := finite_support_zeroCount T
   rw [finsum_eq_sum _ hfin_supp]
-  have hana : AnalyticOnNhd ℂ riemannZeta U :=
-    analyticOn_riemannZeta.mono fun w hw h1 => by
-      have hw1 : w = 1 := Set.mem_singleton_iff.mp h1
-      simp only [U, Set.mem_ofPred_eq, hw1] at hw
-      norm_num at hw
+  have hana := analyticOnNhd_riemannZeta_strip
   have hpt : ∀ z ∈ hfin_set.toFinset,
       1 ≤ (if 0 < z.im ∧ z.im ≤ T then (MeromorphicOn.divisor riemannZeta U z).toNat else 0) := by
     intro z hz
@@ -620,7 +625,7 @@ theorem ncard_riemannZetaZeros_strip_le (T : ℝ) :
     exact hpos
   have hsub : hfin_set.toFinset ⊆ hfin_supp.toFinset := fun z hz =>
     hfin_supp.mem_toFinset.mpr (Nat.ne_of_gt (hpt z hz))
-  calc hfin_set.toFinset.card = ∑ _z ∈ hfin_set.toFinset, 1 := by simp
+  calc hfin_set.toFinset.card = ∑ _z ∈ hfin_set.toFinset, 1 := Finset.card_eq_sum_ones _
     _ ≤ ∑ z ∈ hfin_set.toFinset,
           (if 0 < z.im ∧ z.im ≤ T then (MeromorphicOn.divisor riemannZeta U z).toNat else 0) :=
           Finset.sum_le_sum hpt
@@ -648,7 +653,7 @@ theorem card_divisorZeroIndex₀_box_le (t : ℝ)
   have h_maps : ∀ p ∈ F, φ p ∈ T_fin := fun p hp => by
     have him := hF p hp
     have hpos := p.divisor_pos
-    have hne : g p.val ≠ 0 := by dsimp [g]; simp only [him, and_self, ↓reduceIte]; omega
+    have hne : g p.val ≠ 0 := by dsimp [g]; split_ifs; omega
     exact Finset.mem_sigma.mpr ⟨hfin.mem_toFinset.mpr hne, Finset.mem_range.mpr p.idx_lt⟩
   have h_inj : Set.InjOn φ F := fun _ _ _ _ h => by
     obtain ⟨hval, hidx⟩ := Sigma.ext_iff.mp h
@@ -658,18 +663,18 @@ theorem card_divisorZeroIndex₀_box_le (t : ℝ)
   rw [zetaUnitStripZeroCount_def, finsum_eq_sum _ hfin]
   refine hcard.trans_eq (Finset.sum_congr rfl fun z hz => ?_)
   have him : t ≤ z.im ∧ z.im ≤ t + 1 := by
-    by_contra hnot; exact (hfin.mem_toFinset.mp hz) (by simp [hnot])
-  simp [him]
+    by_contra hnot; exact (hfin.mem_toFinset.mp hz) (by simp only [hnot, ↓reduceIte])
+  rw [Finset.card_range]
+  simp only [him, and_self, ↓reduceIte]
 
 private lemma summable_log_add_four_div_sq :
     Summable (fun k : ℕ => Real.log ((k : ℝ) + 4) / ((k : ℝ) + 1) ^ 2) := by
   have hs32 : Summable (fun k : ℕ => ((k : ℝ) + 1) ^ (-(3 / 2 : ℝ))) := by
     have h : Summable (fun k : ℕ => (((k : ℝ) + 1) ^ (3 / 2 : ℝ))⁻¹) := by
-      simpa [Nat.cast_add, Nat.cast_one] using
+      simpa only [Nat.cast_add, Nat.cast_one] using
         (summable_nat_add_iff 1).mpr
           (Real.summable_nat_rpow_inv.mpr (by norm_num : (1 : ℝ) < 3 / 2))
-    refine h.congr fun k => ?_
-    rw [Real.rpow_neg (by positivity)]
+    exact h.congr fun k => (Real.rpow_neg (by positivity) (3 / 2 : ℝ)).symm
   refine (hs32.mul_left 4).of_nonneg_of_le
     (fun k => div_nonneg (Real.log_nonneg (by linarith)) (sq_nonneg _)) fun k => ?_
   have hk1 : (0 : ℝ) < (k : ℝ) + 1 := by positivity
@@ -685,6 +690,15 @@ private lemma summable_log_add_four_div_sq :
     _ = 4 * ((k : ℝ) + 1) ^ (-(3 / 2 : ℝ)) := by
         rw [mul_div_assoc, ← Real.rpow_natCast ((k : ℝ) + 1) 2, ← Real.rpow_sub hk1]; norm_num
 
+private lemma tail_floor_bounds {x t : ℝ} {k : ℕ} (hx : 1 ≤ |x - t|)
+    (hk : k = Nat.floor |x - t| - 1) :
+    (k : ℝ) + 1 ≤ |x - t| ∧ |x - t| < (k : ℝ) + 2 := by
+  have hfl : 1 ≤ Nat.floor |x - t| := Nat.le_floor (by rwa [Nat.cast_one])
+  have h1 : (k : ℝ) + 1 = (Nat.floor |x - t| : ℝ) := by
+    rw [hk, Nat.cast_sub hfl, Nat.cast_one, sub_add_cancel]
+  exact ⟨h1 ▸ Nat.floor_le (abs_nonneg _),
+    (by linarith : (Nat.floor |x - t| : ℝ) + 1 = (k : ℝ) + 2) ▸ Nat.lt_floor_add_one _⟩
+
 private lemma kadiri_tail_half_card_le (t : ℝ) (k : ℕ) (pos : Bool)
     (G : Finset {p : DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1} //
       1 ≤ |p.val.im - t|})
@@ -695,19 +709,13 @@ private lemma kadiri_tail_half_card_le (t : ℝ) (k : ℕ) (pos : Bool)
     (card_divisorZeroIndex₀_box_le _ (G.image Subtype.val) fun p hp => ?_)
   obtain ⟨q, hqG, rfl⟩ := Finset.mem_image.mp hp
   obtain ⟨hqk, hqt⟩ := hG q hqG
-  have hfl_ge : 1 ≤ Nat.floor |q.val.val.im - t| := Nat.le_floor (by simpa using q.property)
-  have hcast1 : (k : ℝ) + 1 = (Nat.floor |q.val.val.im - t| : ℝ) := by
-    rw [hqk, Nat.cast_sub hfl_ge, Nat.cast_one, sub_add_cancel]
-  have hlo : (k : ℝ) + 1 ≤ |q.val.val.im - t| := hcast1 ▸ Nat.floor_le (abs_nonneg _)
-  have hhi : |q.val.val.im - t| < (k : ℝ) + 2 := by
-    rw [show (k : ℝ) + 2 = (Nat.floor |q.val.val.im - t| : ℝ) + 1 by linarith]
-    exact Nat.lt_floor_add_one _
+  obtain ⟨hlo, hhi⟩ := tail_floor_bounds q.property hqk
   cases pos
-  · have hlt : q.val.val.im < t := by
-      by_contra hle; simp [hle] at hqt
-    have habs : |q.val.val.im - t| = t - q.val.val.im := by rw [abs_of_neg (sub_neg.mpr hlt)]; ring
-    rw [habs] at hlo hhi; simp only [Bool.false_eq_true, ↓reduceIte]; constructor <;> linarith
-  · have hle : t ≤ q.val.val.im := by simpa using hqt.symm
+  · have hlt : q.val.val.im < t := lt_of_not_ge fun hle => by
+      rw [decide_eq_true hle] at hqt; exact Bool.false_ne_true hqt
+    rw [abs_of_neg (sub_neg.mpr hlt)] at hlo hhi
+    simp only [Bool.false_eq_true, ↓reduceIte]; constructor <;> linarith
+  · have hle : t ≤ q.val.val.im := of_decide_eq_true hqt.symm
     rw [abs_of_nonneg (sub_nonneg.mpr hle)] at hlo hhi
     simp only [↓reduceIte]; constructor <;> linarith
 
@@ -730,49 +738,41 @@ private lemma kadiri_tail_slice_bound (t : ℝ) (k : ℕ)
   let G_pos := G.filter fun p => t ≤ p.val.val.im
   let G_neg := G.filter fun p => ¬ t ≤ p.val.val.im
   have hterm : ∀ p ∈ G, 1 / (p.val.val.im - t) ^ 2 ≤ 1 / ((k : ℝ) + 1) ^ 2 := fun p hp => by
-    have hk_eq := (Finset.mem_filter.mp hp).2
-    have hfl_ge : 1 ≤ Nat.floor |p.val.val.im - t| := Nat.le_floor (by simpa using p.property)
-    have hcast : ((k : ℝ) + 1) ≤ |p.val.val.im - t| := by
-      rw [hk_eq, Nat.cast_sub hfl_ge, Nat.cast_one]
-      linarith [Nat.floor_le (abs_nonneg (p.val.val.im - t))]
+    have hcast := (tail_floor_bounds p.property (Finset.mem_filter.mp hp).2).1
     rw [← sq_abs (p.val.val.im - t)]
     exact div_le_div_of_nonneg_left (by norm_num) (by positivity)
       (pow_le_pow_left₀ (by positivity) hcast 2)
-  have hcard_pos := kadiri_tail_half_card_le t k true G_pos fun p hp =>
-    ⟨(Finset.mem_filter.mp (Finset.mem_filter.mp hp).1).2,
-      by simp [(Finset.mem_filter.mp hp).2]⟩
-  have hcard_neg := kadiri_tail_half_card_le t k false G_neg fun p hp =>
-    ⟨(Finset.mem_filter.mp (Finset.mem_filter.mp hp).1).2,
-      by simp [(Finset.mem_filter.mp hp).2]⟩
-  have hlog_pos := zetaUnitStripZeroCount_shift_le t ((k : ℝ) + 1)
+  have hcard_pos : (G_pos.card : ℝ) ≤ (zetaUnitStripZeroCount (t + (k + 1)) : ℝ) := by
+    exact_mod_cast kadiri_tail_half_card_le t k true G_pos fun p hp =>
+      ⟨(Finset.mem_filter.mp (Finset.mem_filter.mp hp).1).2,
+        (decide_eq_true (Finset.mem_filter.mp hp).2).symm⟩
+  have hcard_neg : (G_neg.card : ℝ) ≤ (zetaUnitStripZeroCount (t - (k + 2)) : ℝ) := by
+    exact_mod_cast kadiri_tail_half_card_le t k false G_neg fun p hp =>
+      ⟨(Finset.mem_filter.mp (Finset.mem_filter.mp hp).1).2,
+        (decide_eq_false (Finset.mem_filter.mp hp).2).symm⟩
+  have hlog_pos := zetaUnitStripZeroCount_shift_le t ((k : ℝ) + 1) (k := k)
     (by rw [abs_of_nonneg (by positivity)]; linarith)
-  have hlog_neg := zetaUnitStripZeroCount_shift_le t (-((k : ℝ) + 2))
+  have hlog_neg := zetaUnitStripZeroCount_shift_le t (-((k : ℝ) + 2)) (k := k)
     (by rw [abs_neg, abs_of_nonneg (by positivity)])
   have hsplit_sum : ∑ p ∈ G, 1 / (p.val.val.im - t) ^ 2 ≤ (G.card : ℝ) / ((k : ℝ) + 1) ^ 2 :=
-    (Finset.sum_le_sum hterm).trans_eq (by simp [Finset.sum_const, nsmul_eq_mul, div_eq_mul_inv])
-  have hcard_split : G.card = G_pos.card + G_neg.card :=
-    (Finset.card_filter_add_card_filter_not (s := G) (p := fun p => t ≤ p.val.val.im)).symm
-  have hcard_real : (G.card : ℝ) ≤ 2 * 142 * (Real.log (|t| + 2) + Real.log ((k : ℝ) + 4)) := by
-    have h1 : (G.card : ℝ) = (G_pos.card : ℝ) + (G_neg.card : ℝ) := by exact_mod_cast hcard_split
-    have hp : (G_pos.card : ℝ) ≤ (zetaUnitStripZeroCount (t + (k + 1)) : ℝ) := by
-      exact_mod_cast hcard_pos
-    have hn : (G_neg.card : ℝ) ≤ (zetaUnitStripZeroCount (t - (k + 2)) : ℝ) := by
-      exact_mod_cast hcard_neg
-    rw [show t + -((k : ℝ) + 2) = t - ((k : ℝ) + 2) by ring] at hlog_neg
-    linarith
-  exact hsplit_sum.trans (div_le_div_of_nonneg_right hcard_real (sq_nonneg _))
+    (Finset.sum_le_sum hterm).trans_eq
+      (by rw [Finset.sum_const, nsmul_eq_mul, one_div, div_eq_mul_inv])
+  have hcard_split : (G.card : ℝ) = (G_pos.card : ℝ) + (G_neg.card : ℝ) := by
+    exact_mod_cast (Finset.card_filter_add_card_filter_not (s := G)
+      (p := fun p => t ≤ p.val.val.im)).symm
+  rw [show t + -((k : ℝ) + 2) = t - ((k : ℝ) + 2) by ring] at hlog_neg
+  exact hsplit_sum.trans (div_le_div_of_nonneg_right (by linarith) (sq_nonneg _))
 
-private lemma kadiri_tail_finset_sum_le (t : ℝ)
-    (F : Finset {p : DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1} //
-      1 ≤ |p.val.im - t|}) :
-    ∑ p ∈ F, 1 / (p.val.val.im - t) ^ 2 ≤
-      (284 * ((Real.pi ^ 2 / 6) +
-        (∑' k : ℕ, Real.log ((k : ℝ) + 4) / ((k : ℝ) + 1) ^ 2) / Real.log 2) + 1) *
-        Real.log (|t| + 2) := by
+private lemma kadiri_tail_finset_sum_le :
+    ∃ C > 0, ∀ (t : ℝ)
+      (F : Finset {p : DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1} //
+        1 ≤ |p.val.im - t|}),
+      ∑ p ∈ F, 1 / (p.val.val.im - t) ^ 2 ≤ C * Real.log (|t| + 2) := by
   let S_log := ∑' k : ℕ, Real.log ((k : ℝ) + 4) / ((k : ℝ) + 1) ^ 2
   have hSlog_nonneg : 0 ≤ S_log :=
     tsum_nonneg fun k => div_nonneg (Real.log_nonneg (by linarith)) (sq_nonneg _)
   have hlog2_pos : 0 < Real.log 2 := Real.log_pos (by norm_num)
+  refine ⟨284 * ((Real.pi ^ 2 / 6) + S_log / Real.log 2) + 1, by positivity, fun t F => ?_⟩
   let K : ℕ := F.sup (fun p => Nat.floor |p.val.val.im - t|) + 1
   have hmaps : ∀ p ∈ F, (Nat.floor |p.val.val.im - t| - 1) ∈ Finset.range K := fun p hp =>
     Finset.mem_range.mpr (by
@@ -782,9 +782,12 @@ private lemma kadiri_tail_finset_sum_le (t : ℝ)
         2 * 142 * (Real.log (|t| + 2) + Real.log ((k : ℝ) + 4)) / ((k : ℝ) + 1) ^ 2 := by
     rw [← Finset.sum_fiberwise_of_maps_to hmaps (fun p => 1 / (p.val.val.im - t) ^ 2)]
     refine Finset.sum_le_sum fun k _ => ?_
-    simpa [eq_comm] using kadiri_tail_slice_bound t k F
+    simpa only [eq_comm] using kadiri_tail_slice_bound t k F
   have hs2 : HasSum (fun k : ℕ => (1 : ℝ) / ((k : ℝ) + 1) ^ 2) (Real.pi ^ 2 / 6) := by
-    simpa [Nat.cast_add, Nat.cast_one] using (hasSum_nat_add_iff' 1).mpr hasSum_zeta_two
+    have h := (hasSum_nat_add_iff' 1).mpr hasSum_zeta_two
+    simp only [Finset.sum_range_one, Nat.cast_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true,
+      zero_pow, div_zero, sub_zero, Nat.cast_add, Nat.cast_one] at h
+    exact h
   have hsplit : ∑ k ∈ Finset.range K,
       2 * 142 * (Real.log (|t| + 2) + Real.log ((k : ℝ) + 4)) / ((k : ℝ) + 1) ^ 2 =
       284 * (Real.log (|t| + 2) * ∑ k ∈ Finset.range K, (1 : ℝ) / ((k : ℝ) + 1) ^ 2 +
@@ -793,20 +796,17 @@ private lemma kadiri_tail_finset_sum_le (t : ℝ)
         ((k : ℝ) + 1) ^ 2 =
         284 * Real.log (|t| + 2) * ((1 : ℝ) / ((k : ℝ) + 1) ^ 2) +
           284 * (Real.log ((k : ℝ) + 4) / ((k : ℝ) + 1) ^ 2) := fun k => by ring
-    simp_rw [h1, Finset.sum_add_distrib, ← Finset.mul_sum]
-    ring
-  have hsum1 : ∑ k ∈ Finset.range K, (1 : ℝ) / ((k : ℝ) + 1) ^ 2 ≤ Real.pi ^ 2 / 6 :=
-    sum_le_hasSum (Finset.range K) (fun _ _ => by positivity) hs2
+    simp_rw [h1, Finset.sum_add_distrib, ← Finset.mul_sum]; ring
+  have hsum1 := sum_le_hasSum (Finset.range K) (fun _ _ => by positivity) hs2
   have hsum2 : ∑ k ∈ Finset.range K, Real.log ((k : ℝ) + 4) / ((k : ℝ) + 1) ^ 2 ≤ S_log :=
     summable_log_add_four_div_sq.sum_le_tsum (Finset.range K)
       fun _ _ => div_nonneg (Real.log_nonneg (by linarith)) (sq_nonneg _)
   have hlog_t : Real.log 2 ≤ Real.log (|t| + 2) :=
     Real.log_le_log (by norm_num) (by linarith [abs_nonneg t])
   have hSlog_le : S_log ≤ (S_log / Real.log 2) * Real.log (|t| + 2) := by
-    have h1 : 1 ≤ Real.log (|t| + 2) / Real.log 2 := (one_le_div hlog2_pos).mpr hlog_t
     rw [show (S_log / Real.log 2) * Real.log (|t| + 2) =
       S_log * (Real.log (|t| + 2) / Real.log 2) by ring]
-    exact le_mul_of_one_le_right hSlog_nonneg h1
+    exact le_mul_of_one_le_right hSlog_nonneg ((one_le_div hlog2_pos).mpr hlog_t)
   rw [hsplit] at hslice
   nlinarith [lt_of_lt_of_le hlog2_pos hlog_t]
 
@@ -821,24 +821,10 @@ theorem tsum_inv_sq_im_sub_le :
         1 ≤ |p.val.im - t|} => 1 / (p.val.val.im - t) ^ 2) ∧
       ∑' p : {p : DivisorZeroIndex₀ riemannZeta {z : ℂ | 0 < z.re ∧ z.re < 1} //
         1 ≤ |p.val.im - t|}, 1 / (p.val.val.im - t) ^ 2 ≤ C * Real.log (|t| + 2) := by
-  let S_log := ∑' k : ℕ, Real.log ((k : ℝ) + 4) / ((k : ℝ) + 1) ^ 2
-  let C : ℝ := 284 * ((Real.pi ^ 2 / 6) + S_log / Real.log 2) + 1
-  have hSlog_nonneg : 0 ≤ S_log :=
-    tsum_nonneg fun k => div_nonneg (Real.log_nonneg (by linarith)) (sq_nonneg _)
-  have hlog2_pos : 0 < Real.log 2 := Real.log_pos (by norm_num)
-  refine ⟨C, by positivity, fun t => ?_⟩
-  have hnonneg : 0 ≤ fun p : {p : DivisorZeroIndex₀ riemannZeta
-      {z : ℂ | 0 < z.re ∧ z.re < 1} // 1 ≤ |p.val.im - t|} =>
-      1 / (p.val.val.im - t) ^ 2 := fun _ => by positivity
-  exact ⟨summable_of_sum_le hnonneg (kadiri_tail_finset_sum_le t),
-    Real.tsum_le_of_sum_le hnonneg (kadiri_tail_finset_sum_le t)⟩
-
-private example :
-    zetaZeroCount 0 = 0 ∧
-    (zetaUnitStripZeroCount 0 : ℝ) ≤ 142 * Real.log 2 ∧
-    (zetaZeroCount 2 : ℝ) ≤ 639 * 2 * Real.log 2 := by
-  refine ⟨zetaZeroCount_eq_zero_of_nonpos le_rfl, ?_, zetaZeroCount_le_explicit (by norm_num)⟩
-  simpa using zetaUnitStripZeroCount_le 0
+  obtain ⟨C, hC, hbd⟩ := kadiri_tail_finset_sum_le
+  exact ⟨C, hC, fun t =>
+    ⟨summable_of_sum_le (fun _ => by positivity) (hbd t),
+     Real.tsum_le_of_sum_le (fun _ => by positivity) (hbd t)⟩⟩
 
 end Cslib.ForMathlib.NumberTheory
 
