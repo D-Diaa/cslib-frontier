@@ -45,7 +45,6 @@ theorem OuterMeasure.toReal_opNorm_gt_le_of_quadratic_sphere_net
     (m : OuterMeasure Ω) (hm : m Set.univ ≠ ⊤)
     (T : Ω → E →L[ℝ] E) (hT : ∀ ω, (T ω).IsSymmetric)
     (s : Finset E) {ε t b : ℝ} (hε : ε < 1 / 2) (ht : 0 ≤ t)
-    (hs : ∀ y ∈ s, ‖y‖ ≤ 1)
     (hnet : ∀ x : E, ‖x‖ = 1 → ∃ y ∈ s, ‖x - y‖ ≤ ε)
     (htail : ∀ y ∈ s, (m {ω | t ≤ |inner ℝ (T ω y) y|}).toReal ≤ b) :
     (m {ω | t / (1 - 2 * ε) < ‖T ω‖}).toReal ≤ (s.card : ℝ) * b := by
@@ -58,7 +57,7 @@ theorem OuterMeasure.toReal_opNorm_gt_le_of_quadratic_sphere_net
       by_contra hgt
       exact hnot (Set.mem_iUnion.mpr ⟨y, Set.mem_iUnion.mpr ⟨hy, le_of_not_ge hgt⟩⟩)
     have hnorm := Cslib.ForMathlib.ContinuousLinearMap.opNorm_le_of_quadratic_sphere_net
-      (T ω) (hT ω) s hε ht hs hnet hall
+      (T ω) (hT ω) s hε ht hnet hall
     exact (not_lt_of_ge hnorm) hω
   have hmE : m {ω | t / (1 - 2 * ε) < ‖T ω‖} ≠ ⊤ :=
     ne_top_of_le_ne_top hm (measure_mono (Set.subset_univ _))
@@ -78,13 +77,12 @@ theorem measureReal_opNorm_gt_le_of_quadratic_sphere_net
     (μ : Measure Ω) [IsFiniteMeasure μ]
     (T : Ω → E →L[ℝ] E) (hT : ∀ ω, (T ω).IsSymmetric)
     (s : Finset E) {ε t b : ℝ} (hε : ε < 1 / 2) (ht : 0 ≤ t)
-    (hs : ∀ y ∈ s, ‖y‖ ≤ 1)
     (hnet : ∀ x : E, ‖x‖ = 1 → ∃ y ∈ s, ‖x - y‖ ≤ ε)
     (htail : ∀ y ∈ s, μ.real {ω | t ≤ |inner ℝ (T ω y) y|} ≤ b) :
     μ.real {ω | t / (1 - 2 * ε) < ‖T ω‖} ≤ (s.card : ℝ) * b := by
   simpa only [measureReal_def, Measure.coe_toOuterMeasure] using
     OuterMeasure.toReal_opNorm_gt_le_of_quadratic_sphere_net μ.toOuterMeasure
-      (measure_lt_top μ Set.univ).ne T hT s hε ht hs hnet fun y hy => by
+      (measure_lt_top μ Set.univ).ne T hT s hε ht hnet fun y hy => by
         simpa only [measureReal_def, Measure.coe_toOuterMeasure] using htail y hy
 
 end Cslib.ForMathlib.MeasureTheory

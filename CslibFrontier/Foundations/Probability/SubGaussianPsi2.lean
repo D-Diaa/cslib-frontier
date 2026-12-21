@@ -13,6 +13,7 @@ public import Mathlib.Probability.Independence.Basic
 public import Mathlib.Probability.Moments.SubGaussian
 
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBennett
+import CslibFrontier.Foundations.Probability.IndepExpSum
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.MeasureTheory.Integral.IntegralEqImproper
 import Mathlib.MeasureTheory.Integral.Layercake
@@ -176,9 +177,13 @@ theorem hasSubgaussianPsi2_of_ae_abs_le {Ω : Type*} [MeasurableSpace Ω] {μ : 
 /-- Tail probability bound implied by `HasSubgaussianPsi2` ([Vershynin2012], Lemma 5.5,
 `(3) ⇒ (1)`). -/
 theorem HasSubgaussianPsi2.tail_le {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
-    [IsProbabilityMeasure μ] {X : Ω → ℝ} {K : ℝ} (hX : HasSubgaussianPsi2 X K μ)
+    {X : Ω → ℝ} {K : ℝ} (hX : HasSubgaussianPsi2 X K μ)
     {t : ℝ} (ht : 0 ≤ t) :
     μ.real {ω | t ≤ |X ω|} ≤ Real.exp (1 - (t / K) ^ 2) := by
+  have hint1 : Integrable (fun _ : Ω => (1 : ℝ)) μ :=
+    hX.integrable_exp_sq.mono' aestronglyMeasurable_const (Filter.Eventually.of_forall fun ω => by
+      simpa only [Real.norm_eq_abs, abs_one] using Real.one_le_exp (sq_nonneg (X ω / K)))
+  have : IsFiniteMeasure μ := (integrable_const_iff.mp hint1).resolve_left one_ne_zero
   have hmul : Real.exp ((t / K) ^ 2) * μ.real {ω | t ≤ |X ω|} ≤
       ∫ ω, Real.exp ((X ω / K) ^ 2) ∂μ := by
     have h1 : Real.exp ((t / K) ^ 2) * μ.real {ω | t ≤ |X ω|} ≤
@@ -609,24 +614,8 @@ theorem HasSubgaussianPsi2.mgf_sq_sub_integral_le {Ω : Type*} [MeasurableSpace 
     _ ≤ Real.exp (5 * s ^ 2) := by linarith [Real.add_one_le_exp (5 * s ^ 2)]
     _ = Real.exp (5 * K ^ 4 * θ ^ 2) := congrArg Real.exp (by dsimp only [s]; ring)
 
-/-- `AEMeasurable` generalization of `ProbabilityTheory.iIndepFun.integrable_exp_mul_sum` via
-`AEMeasurable.mk` representatives. -/
-theorem integrable_exp_mul_sum_of_aemeasurable {ι Ω : Type*} [MeasurableSpace Ω]
-    {μ : Measure Ω} [IsFiniteMeasure μ] {Y : ι → Ω → ℝ} (hindep : iIndepFun Y μ)
-    (hmeas : ∀ i, AEMeasurable (Y i) μ) {u : Finset ι} {t : ℝ}
-    (hint : ∀ i ∈ u, Integrable (fun ω => Real.exp (t * Y i ω)) μ) :
-    Integrable (fun ω => Real.exp (t * (∑ i ∈ u, Y i) ω)) μ := by
-  let Y' : ι → Ω → ℝ := fun i => (hmeas i).mk (Y i)
-  have hY'_ae : ∀ i, Y i =ᵐ[μ] Y' i := fun i => (hmeas i).ae_eq_mk
-  have hint' : Integrable (fun ω => Real.exp (t * (∑ i ∈ u, Y' i) ω)) μ :=
-    (hindep.congr hY'_ae).integrable_exp_mul_sum (fun i => (hmeas i).measurable_mk)
-      fun i hi => (hint i hi).congr ((hY'_ae i).mono fun _ h => by simp only [h])
-  exact hint'.congr ((eventuallyEq_sum fun i _ => (hY'_ae i).symm).mono fun ω h => by
-    dsimp only
-    exact congrArg (fun r => Real.exp (t * r)) h)
-
 private lemma measureReal_signed_sum_sq_ge_le {ι Ω : Type*} [Fintype ι] [MeasurableSpace Ω]
-    {μ : Measure Ω} [IsProbabilityMeasure μ] {Y : ι → Ω → ℝ} {K η θ : ℝ}
+    {μ : Measure Ω} {Y : ι → Ω → ℝ} {K η θ : ℝ}
     (hθ_nn : 0 ≤ θ) (hindepY : iIndepFun Y μ)
     (hmeasY : ∀ i, AEMeasurable (Y i) μ)
     (hint : ∀ i : ι, Integrable (fun ω => Real.exp (θ * Y i ω)) μ)
@@ -634,6 +623,7 @@ private lemma measureReal_signed_sum_sq_ge_le {ι Ω : Type*} [Fintype ι] [Meas
     (hquad : min (η ^ 2 / (20 * K ^ 4)) (η / (4 * K ^ 2)) ≤ θ * η - 5 * K ^ 4 * θ ^ 2) :
     μ.real {ω | η * Fintype.card ι ≤ (∑ i : ι, Y i) ω} ≤
       Real.exp (-(Fintype.card ι : ℝ) * min (η ^ 2 / (20 * K ^ 4)) (η / (4 * K ^ 2))) := by
+  have : IsProbabilityMeasure μ := hindepY.isProbabilityMeasure
   have hintS := integrable_exp_mul_sum_of_aemeasurable hindepY hmeasY (u := Finset.univ)
     (t := θ) fun i _ => hint i
   have hch := ProbabilityTheory.measure_ge_le_exp_mul_mgf (η * Fintype.card ι) hθ_nn hintS
@@ -660,11 +650,12 @@ private lemma measureReal_signed_sum_sq_ge_le {ι Ω : Type*} [Fintype ι] [Meas
 sub-Gaussian random variables (centered-square ($\psi_2^2$) special case of [Vershynin2012],
 Corollary 5.17). -/
 theorem measureReal_abs_sum_sq_sub_integral_ge_le {ι Ω : Type*} [Fintype ι] [MeasurableSpace Ω]
-    {μ : Measure Ω} [IsProbabilityMeasure μ] {X : ι → Ω → ℝ} {K : ℝ}
+    {μ : Measure Ω} {X : ι → Ω → ℝ} {K : ℝ}
     (hindep : iIndepFun X μ) (hsub : ∀ i, HasSubgaussianPsi2 (X i) K μ)
     {η : ℝ} (hη : 0 ≤ η) :
     μ.real {ω | η * Fintype.card ι ≤ |∑ i : ι, (X i ω ^ 2 - ∫ y, X i y ^ 2 ∂μ)|} ≤
       2 * Real.exp (-(Fintype.card ι : ℝ) * min (η ^ 2 / (20 * K ^ 4)) (η / (4 * K ^ 2))) := by
+  have : IsProbabilityMeasure μ := hindep.isProbabilityMeasure
   rcases Nat.eq_zero_or_pos (Fintype.card ι) with hN0 | hNpos
   · simp only [hN0, Nat.cast_zero]
     rw [neg_zero, zero_mul, Real.exp_zero, mul_one]
@@ -819,12 +810,13 @@ theorem isIsotropicVec_of_iIndepFun_coords {Ω n : Type*} [MeasurableSpace Ω] [
 a $\psi_2$ sub-Gaussian random vector at scale `10 * K` (wrt the Lemma 5.5(3) `exp((·/K)^2) ≤ e`
 normalization; [Vershynin2012], Lemma 5.24). -/
 theorem hasSubgaussianVecPsi2_of_iIndepFun_coords {Ω n : Type*} [MeasurableSpace Ω] [Fintype n]
-    {μ : Measure Ω} [IsProbabilityMeasure μ] {X : Ω → n → ℝ} {K : ℝ}
+    {μ : Measure Ω} {X : Ω → n → ℝ} {K : ℝ}
     (hK : 0 < K)
     (hindep : iIndepFun (fun i ω => X ω i) μ)
     (hsub : ∀ i : n, HasSubgaussianPsi2 (fun ω => X ω i) K μ)
     (hmean : ∀ i : n, ∫ ω, X ω i ∂μ = 0) :
     HasSubgaussianVecPsi2 X (10 * K) μ := by
+  have : IsProbabilityMeasure μ := hindep.isProbabilityMeasure
   refine ⟨mul_pos (by norm_num) hK, fun u hu => ?_⟩
   let c₀ : ℝ≥0 := Real.toNNReal (12 * K ^ 2)
   let c : n → ℝ≥0 := fun i => Real.toNNReal (u i ^ 2) * c₀

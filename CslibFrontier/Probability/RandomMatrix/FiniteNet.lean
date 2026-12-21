@@ -73,7 +73,7 @@ theorem toOuterMeasure_opNorm_gt_le_of_quadratic_tail {Ω : Type*} {n : ℕ}
   have hnet_le :=
     Cslib.ForMathlib.MeasureTheory.OuterMeasure.toReal_opNorm_gt_le_of_quadratic_sphere_net
       p.toOuterMeasure (toOuterMeasure_ne_top p _)
-      (fun ω => Matrix.toEuclideanCLM (𝕜 := ℝ) (M ω)) hsymm s hε ht hs
+      (fun ω => Matrix.toEuclideanCLM (𝕜 := ℝ) (M ω)) hsymm s hε ht
       (fun x hx => hnet x hx.le) fun y hy => htail y (hs y hy)
   rw [show (2 : ℝ) * ((1 : ℝ) / q) = 2 / (q : ℝ) by rw [mul_one_div]] at hnet_le
   exact hnet_le.trans (mul_le_mul_of_nonneg_right hcard' hb)
