@@ -48,10 +48,12 @@ on the circle `|z - 2| = 3 / 2` bound the tail, and `ζ(σ) < 0 < L(σ, χ)` on 
 
 ## References
 
-* H. Davenport, *Multiplicative Number Theory* [Davenport2000] (Landau's effective lower bound
-  for `L(1, χ)` and the Landau–Page theorem).
+* H. Davenport, *Multiplicative Number Theory* [Davenport2000] (topic-level background on
+  Landau's effective lower bound for `L(1, χ)` and the Landau–Page theorem; full text not locally
+  inspected).
 * H. L. Montgomery and R. C. Vaughan, *Multiplicative Number Theory I: Classical Theory*
-  [MontgomeryVaughan2007] (topic-level background on exceptional zeros).
+  [MontgomeryVaughan2007] (topic-level background on exceptional zeros; full text not locally
+  inspected).
 -/
 
 public section
@@ -59,10 +61,10 @@ public section
 set_option autoImplicit false
 set_option relaxedAutoImplicit false
 
-namespace Cslib.ForMathlib.NumberTheory.DirichletL
-
-open _root_.Complex DirichletCharacter Metric
+open Complex DirichletCharacter Metric
 open scoped Nat Topology ComplexOrder
+
+namespace Cslib.ForMathlib.NumberTheory.DirichletL
 
 variable {N : ℕ} [NeZero N] {χ : DirichletCharacter ℂ N}
 
@@ -427,7 +429,8 @@ theorem max_norm_LFunction_one_ge_of_isPrimitive {q₁ q₂ : ℕ} [NeZero q₁]
     have hbd := LFunction_apply_one_re_ge_of_no_real_zero hne hq
       (div_pos (by norm_num) (by linarith)) hno
     rw [min_eq_left hc] at hbd
-    calc (1 / 1530000000 : ℝ) / L = 1 / 510 * c := by simp only [c]; ring
+    calc (1 / 1530000000 : ℝ) / L = 1 / 510 * ((1 / 3000000 : ℝ) / L) := by ring
+      _ = 1 / 510 * c := rfl
       _ ≤ ‖LFunction χ 1‖ := hbd.trans (re_le_norm _)
   by_cases h1 : ∀ σ : ℝ, 1 - c < σ → σ < 1 → LFunction χ₁ σ ≠ 0
   · exact (hside hne₁ hq₁ hL₁ h1).trans (le_max_left _ _)
@@ -446,8 +449,9 @@ private example :
     χ₈ ≠ 1 ∧ χ₈ ^ 2 = 1 ∧ 0 < (LFunction χ₈ 1).re := by
   let χ₈ : DirichletCharacter ℂ 8 := ZMod.χ₈.ringHomComp (Int.castRingHom ℂ)
   have hne : χ₈ ≠ 1 := fun h1 ↦ by
-    have hval := congrArg (fun f : DirichletCharacter ℂ 8 ↦ f (3 : ZMod 8)) h1
-    simp [χ₈, ZMod.χ₈, MulChar.one_apply (by decide : IsUnit (3 : ZMod 8))] at hval
+    have hval : ((-1 : ℤ) : ℂ) = 1 := by
+      simpa [χ₈, ZMod.χ₈, MulChar.one_apply (by decide : IsUnit (3 : ZMod 8))] using
+        congrArg (fun f : DirichletCharacter ℂ 8 ↦ f (3 : ZMod 8)) h1
     norm_num at hval
   have hsq : χ₈ ^ 2 = 1 := MulChar.isQuadratic_iff_sq_eq_one.mp fun x ↦ by
     rcases ZMod.isQuadratic_χ₈ (x : ZMod 8) with h | h | h <;>
