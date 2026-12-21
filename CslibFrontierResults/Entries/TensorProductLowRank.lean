@@ -36,13 +36,17 @@ register_result "deshalit-parzanchevski-low-rank" where
     (SamuelSchlesinger) at aa65dfc1d13343717ab8439ed18106700ba39e2d on 2026-12-20 against \
     de Shalit–Parzanchevski arXiv:1211.3454v1 \
     (https://github.com/cslib-community/cslib-frontier/pull/19059#issuecomment-7879544288; \
-    0 human reviews); registered statements, referenced definitions, and manual/sources.md \
-    remain unchanged at HEAD."
+    0 human reviews). All 4 rank-≤ 3 and corank-≤ 3 lattice theorems, referenced definitions, \
+    and manual/sources.md remain unchanged from aa65dfc1d133; corollary \
+    two_mul_det_hadamard_fin_three weakened its symmetry hypothesis from \
+    (hG : G.IsSymm) (hH : H.IsSymm) to (h : G.IsSymm ∨ H.IsSymm) per PR #20001 review \
+    (strictly more general over any commutative ring; pending delta re-check)."
   scope := "Formalizes de Shalit and Parzanchevski Theorem 0.1 (eq. (0.3), p. 1) and its §1.5 \
     corank-≤ 3 duality corollary (eq. (1.32), pp. 6–7) for discrete Euclidean lattices L₁, L₂ \
     of arbitrary finite ranks, together with the general non-semistable extensions \
-    nd_min L₁ * nd_min L₂ ≤ nd S and the 18-term 3 × 3 symmetric Hadamard Gram identity \
-    (§1.4 Lemma 1.3 eq. (1.21), cleared of the factor 1 / 2 over any commutative ring). \
+    nd_min L₁ * nd_min L₂ ≤ nd S and the 18-term 3 × 3 Hadamard Gram identity \
+    (§1.4 Lemma 1.3 eq. (1.21), cleared of the factor 1 / 2 over any commutative ring whenever \
+    G.IsSymm ∨ H.IsSymm). \
     In multiplicative slope coordinates nd L = exp (-μ(L)), normalizedDet (tensorLattice L₁ L₂) \
     ≤ normalizedDet S encodes μ(S) ≤ μ(L₁ ⊗ L₂). Both the rank-≤ 3 and corank-≤ 3 statements \
     hold unconditionally for every nonzero sublattice S ≤ tensorLattice L₁ L₂ (the hypothesis \

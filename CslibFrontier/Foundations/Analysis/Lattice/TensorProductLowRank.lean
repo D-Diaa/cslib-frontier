@@ -27,9 +27,10 @@ corank-`≤ 3` duality corollary (§1.5 eq. (1.32), pp. 6–7) for discrete Eucl
 `L₁, L₂` of arbitrary finite ranks, together with the general non-semistable `minNormalizedDet`
 extensions:
 
-1. **Hadamard Gram identity (Lemma 1.3):** for any two symmetric `3 × 3` matrices `G, H` over a
-   commutative ring, `Cslib.ForMathlib.ZLattice.two_mul_det_hadamard_fin_three` establishes the
-   18-term relation ([deShalitParzanchevski2012] §1.4 eq. (1.21), pp. 4–5).
+1. **Hadamard Gram identity (Lemma 1.3):** for any two `3 × 3` matrices `G, H` over a
+   commutative ring with at least one symmetric (`G.IsSymm ∨ H.IsSymm`),
+   `Cslib.ForMathlib.ZLattice.two_mul_det_hadamard_fin_three` establishes the 18-term relation
+   ([deShalitParzanchevski2012] §1.4 eq. (1.21), pp. 4–5).
 2. **Rank-`≤ 3` sublattice theorem:**
    `Cslib.ForMathlib.ZLattice.normalizedDet_tensorLattice_sublattice_le_of_finrank_le_three` proves
    `nd_min L₁ * nd_min L₂ ≤ nd S` for every nonzero sublattice `S ≤ tensorLattice L₁ L₂` of
@@ -50,7 +51,7 @@ extensions:
 ## Main results
 
 * `Cslib.ForMathlib.ZLattice.two_mul_det_hadamard_fin_three`: Lemma 1.3 (18-term `3 × 3`
-  symmetric Hadamard Gram determinant relation).
+  Hadamard determinant relation when `G.IsSymm ∨ H.IsSymm`).
 * `Cslib.ForMathlib.ZLattice.normalizedDet_tensorLattice_sublattice_le_of_finrank_le_three` and
   `Cslib.ForMathlib.ZLattice.normalizedDet_tensorLattice_le_of_finrank_le_three`: rank-`≤ 3`
   tensor sublattice lower bounds ([deShalitParzanchevski2012] Theorem 0.1).
@@ -77,7 +78,7 @@ open ZLattice
 
 namespace Cslib.ForMathlib.ZLattice
 
-/-! ### 1. Symmetric `3 × 3` Hadamard Gram identities (Lemma 1.3) -/
+/-! ### 1. `3 × 3` Hadamard Gram identities (Lemma 1.3) -/
 
 section HadamardFinThree
 
@@ -104,11 +105,13 @@ private theorem minor2_fin3_vals {R : Type*} [CommRing R] (A : Matrix (Fin 3) (F
         A 0 0 * A 1 1 - A 0 1 * A 1 0 := by
   simp only [Matrix.det_fin_two, Matrix.submatrix_apply, succAbove_fin3_vals, and_self]
 
-/-- Explicit 18-term relation for the Hadamard product `G ⊙ H` of two symmetric `3 × 3` matrices
-over a commutative ring ([deShalitParzanchevski2012] §1.4 Lemma 1.3, eq. (1.21),
-`arXiv:1211.3454v1`, pp. 4–5, cleared of the factor `1 / 2`). -/
+/-- Explicit 18-term relation for the Hadamard product `G ⊙ H` of two `3 × 3` matrices over a
+commutative ring when at least one of `G` or `H` is symmetric
+([deShalitParzanchevski2012] §1.4 Lemma 1.3, eq. (1.21), `arXiv:1211.3454v1`, pp. 4–5, cleared
+of the factor `1 / 2`; in general `LHS - RHS` equals the product of the cyclic antisymmetric
+differences of `G` and `H`). -/
 theorem two_mul_det_hadamard_fin_three {R : Type*} [CommRing R]
-    {G H : Matrix (Fin 3) (Fin 3) R} (hG : G.IsSymm) (hH : H.IsSymm) :
+    {G H : Matrix (Fin 3) (Fin 3) R} (h : G.IsSymm ∨ H.IsSymm) :
     2 * (G ⊙ H).det =
       2 * (∏ i, G i i) * H.det + 2 * G.det * (∏ i, H i i)
         - ∑ i : Fin 3, G i i * (G.submatrix i.succAbove i.succAbove).det *
@@ -119,16 +122,19 @@ theorem two_mul_det_hadamard_fin_three {R : Type*} [CommRing R]
         - (∑ i : Fin 3, G i i * (G.submatrix i.succAbove i.succAbove).det) * H.det
         - G.det * (∑ i : Fin 3, H i i * (H.submatrix i.succAbove i.succAbove).det)
         + G.det * H.det := by
-  have hG10 : G 1 0 = G 0 1 := hG.apply 0 1
-  have hG20 : G 2 0 = G 0 2 := hG.apply 0 2
-  have hG21 : G 2 1 = G 1 2 := hG.apply 1 2
-  have hH10 : H 1 0 = H 0 1 := hH.apply 0 1
-  have hH20 : H 2 0 = H 0 2 := hH.apply 0 2
-  have hH21 : H 2 1 = H 1 2 := hH.apply 1 2
+  have symm_zero {A : Matrix (Fin 3) (Fin 3) R} (hA : A.IsSymm) :
+      A 0 1 * A 1 2 * A 2 0 - A 0 2 * A 1 0 * A 2 1 = 0 := by
+    rw [hA.apply 0 1, hA.apply 0 2, hA.apply 1 2]
+    ring
+  have hcyc :
+      (G 0 1 * G 1 2 * G 2 0 - G 0 2 * G 1 0 * G 2 1) *
+        (H 0 1 * H 1 2 * H 2 0 - H 0 2 * H 1 0 * H 2 1) = 0 :=
+    h.elim (fun hG => by rw [symm_zero hG, zero_mul])
+      (fun hH => by rw [symm_zero hH, mul_zero])
   rw [sum_erase_fin_three]
   simp only [Fin.sum_univ_three, Fin.prod_univ_three, Matrix.det_fin_three,
-    Matrix.hadamard_apply, minor2_fin3_vals, hG10, hG20, hG21, hH10, hH20, hH21]
-  ring
+    Matrix.hadamard_apply, minor2_fin3_vals]
+  linear_combination hcyc
 
 private theorem coplanar_gram_minor_identity {R : Type*} [CommRing R]
     {G : Matrix (Fin 3) (Fin 3) R} (hG : G.IsSymm) :
@@ -144,16 +150,16 @@ private theorem coplanar_gram_minor_identity {R : Type*} [CommRing R]
   ring
 
 private theorem det_hadamard_of_det_zero_eq {R : Type*} [CommRing R]
-    {G H : Matrix (Fin 3) (Fin 3) R} (hG : G.IsSymm) (hH : H.IsSymm)
+    {G H : Matrix (Fin 3) (Fin 3) R} (h : G.IsSymm ∨ H.IsSymm)
     (hG0 : G.det = 0) (hH0 : H.det = 0) :
     let L : Fin 3 → R := fun i => G i i * (G.submatrix i.succAbove i.succAbove).det
     let M : Fin 3 → R := fun i => H i i * (H.submatrix i.succAbove i.succAbove).det
     2 * (G ⊙ H).det =
       (-L 0 + L 1 + L 2) * M 0 + (L 0 - L 1 + L 2) * M 1 + (L 0 + L 1 - L 2) * M 2 := by
-  have h := two_mul_det_hadamard_fin_three hG hH
-  rw [hG0, hH0, sum_erase_fin_three] at h
-  simp only [Fin.sum_univ_three] at h
-  linear_combination h
+  have hGH := two_mul_det_hadamard_fin_three h
+  rw [hG0, hH0, sum_erase_fin_three] at hGH
+  simp only [Fin.sum_univ_three] at hGH
+  linear_combination hGH
 
 private theorem det_hadamard_coplanar_ge_two {G H : Matrix (Fin 3) (Fin 3) ℝ}
     (hG : G.IsSymm) (hH : H.IsSymm) (hG0 : G.det = 0) (hH0 : H.det = 0)
@@ -165,7 +171,7 @@ private theorem det_hadamard_coplanar_ge_two {G H : Matrix (Fin 3) (Fin 3) ℝ}
   let mH : Fin 3 → ℝ := fun i => (H.submatrix i.succAbove i.succAbove).det
   let L : Fin 3 → ℝ := fun i => G i i * mG i
   let M : Fin 3 → ℝ := fun i => H i i * mH i
-  have hGH := det_hadamard_of_det_zero_eq hG hH hG0 hH0
+  have hGH := det_hadamard_of_det_zero_eq (Or.inl hG) hG0 hH0
   have hcG := coplanar_gram_minor_identity hG
   have hcH := coplanar_gram_minor_identity hH
   rw [hG0] at hcG
@@ -239,10 +245,7 @@ private theorem exists_second_minimum_not_mem_line {S : Submodule ℤ E} [Discre
   obtain ⟨w₀, hw₀S, hw₀_not⟩ := hne
   let T : Set E := {v : E | v ∈ S ∧ v ∉ (ℝ ∙ α) ∧ ‖v‖ ≤ ‖w₀‖}
   have hT_fin : T.Finite :=
-    (Metric.finite_isBounded_inter_isClosed DiscreteTopology.isDiscrete
-      (Metric.isBounded_closedBall (x := (0 : E)) (r := ‖w₀‖))
-      S.toAddSubgroup.isClosed_of_discreteTopology).subset fun _ hv =>
-      ⟨by simpa only [Metric.mem_closedBall, dist_zero_right] using hv.2.2, hv.1⟩
+    (finite_mem_and_norm_le S ‖w₀‖).subset fun _ hv => ⟨hv.1, hv.2.2⟩
   obtain ⟨β, ⟨hβS, hβ_not, _⟩, hβ_min⟩ := Set.exists_min_image T norm hT_fin
     ⟨w₀, hw₀S, hw₀_not, le_rfl⟩
   have hβ_le : ∀ v ∈ S, v ∉ (ℝ ∙ α) → ‖β‖ ≤ ‖v‖ := fun v hvS hv_not =>
@@ -674,7 +677,7 @@ private theorem det_hadamard_proportional_pair_ge_one
   let H := Matrix.gram ℝ w
   have hG0 : G.det = 0 := gram_det_zero_of_not_li hdep_v
   have hH0 : H.det = 0 := gram_det_zero_of_not_li hdep_w
-  have hGH := det_hadamard_of_det_zero_eq (gram_isSymm v) (gram_isSymm w) hG0 hH0
+  have hGH := det_hadamard_of_det_zero_eq (Or.inl (gram_isSymm v)) hG0 hH0
   have hG11 : G 1 1 = r ^ 2 * G 0 0 := by
     simp only [G, Matrix.gram_apply, hv1, real_inner_smul_left, real_inner_smul_right]
     ring
@@ -926,7 +929,6 @@ private theorem normalizedDet_ge_of_finrank_eq_three
   have hdetU : 1 ≤ latticeDet U :=
     latticeDet_ge_one_of_finrank_eq_three_unit M₁ M₂ hminM₁ hminM₂ hU_le hU_rk
   have hndU : 1 ≤ normalizedDet U := by
-    have hU0 : U ≠ ⊥ := fun h => by rw [h, finrank_bot] at hU_rk; omega
     have hpow := normalizedDet_pow_finrank (by omega : 0 < finrank ℤ U)
     rw [hU_rk] at hpow
     exact (pow_le_pow_iff_left₀ zero_le_one (normalizedDet_nonneg U)
