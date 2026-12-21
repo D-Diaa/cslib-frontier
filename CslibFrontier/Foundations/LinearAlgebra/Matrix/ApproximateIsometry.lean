@@ -11,9 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.SingularValueWeyl
 public import Mathlib.Analysis.CStarAlgebra.Matrix
 import CslibFrontier.Foundations.Analysis.Normed.FiniteNet
-import CslibFrontier.Foundations.LinearAlgebra.Matrix.Spectral
 import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
 
 /-!
 # Matrix sphere-net bounds and approximate isometries
@@ -30,8 +28,8 @@ equivalence (`‖Bᵀ * B - 1‖ ≤ max δ (δ ^ 2)` vs `σ_k(B) ∈ [1 - δ, 1
 * `Cslib.ForMathlib.Matrix.l2_opNorm_le_of_quadratic_sphere_net`: quadratic-form discretization of
   the `L²` operator norm of a real symmetric matrix on a sphere `ε`-net ([Vershynin2012],
   Lemma 5.4).
-* `Cslib.ForMathlib.Matrix.singularValues_smul`: scaling `σ_k(c • A) = |c| * σ_k(A)` for real
-  matrices.
+* `Cslib.ForMathlib.Matrix.singularValues_smul`: scaling `σ_k(c • A) = ‖c‖ * σ_k(A)` over
+  `[RCLike 𝕜]`.
 * `Cslib.ForMathlib.Matrix.singularValues_mem_Icc_of_l2_opNorm_transpose_mul_sub_one_le`,
   `Cslib.ForMathlib.Matrix.l2_opNorm_transpose_mul_sub_one_le_of_singularValues_mem_Icc`:
   two-way approximate-isometry singular-value lemma ([Vershynin2012], Lemma 5.36).
@@ -64,62 +62,52 @@ theorem l2_opNorm_le_of_sphere_net {m n : Type*} [Fintype m] [Fintype n] [Decida
       Matrix.toLpLin_apply, EuclideanSpace.norm_eq, Real.norm_eq_abs, sq_abs]
   exact hnorm.symm ▸ hbound y hy
 
-/-- A real Hermitian (symmetric) matrix induces a symmetric `toEuclideanCLM`. -/
-theorem isSymmetric_toEuclideanCLM {n : Type*} [Fintype n] [DecidableEq n]
-    {A : Matrix n n ℝ} (hA : A.IsHermitian) :
-    (Matrix.toEuclideanCLM (𝕜 := ℝ) A).IsSymmetric := by
-  intro u v
-  change ⟪Matrix.toEuclideanCLM (𝕜 := ℝ) A u, v⟫ = ⟪u, Matrix.toEuclideanCLM (𝕜 := ℝ) A v⟫
-  rw [real_inner_comm, Matrix.inner_toEuclideanCLM, Matrix.inner_toEuclideanCLM,
-    Matrix.dotProduct_mulVec, dotProduct_comm, ← Matrix.vecMul_transpose,
-    show Aᵀ = A from by simpa only [Matrix.IsHermitian,
-      Matrix.conjTranspose_eq_transpose_of_trivial] using hA]
-
 /-- Quadratic-form discretization of the `L²` operator norm of a real symmetric matrix on a
 unit-sphere `ε`-net for `ε < 1 / 2` ([Vershynin2012], Lemma 5.4). -/
 theorem l2_opNorm_le_of_quadratic_sphere_net {n : Type*} [Fintype n] [DecidableEq n]
     {A : Matrix n n ℝ} (hA : A.IsHermitian) (s : Finset (EuclideanSpace ℝ n))
     {ε C : ℝ} (hε' : ε < 1 / 2) (hC : 0 ≤ C)
-    (hs : ∀ y ∈ s, ‖y‖ ≤ 1)
     (hnet : ∀ x : EuclideanSpace ℝ n, ‖x‖ = 1 → ∃ y ∈ s, ‖x - y‖ ≤ ε)
     (hbound : ∀ y ∈ s, |y.ofLp ⬝ᵥ (A *ᵥ y.ofLp)| ≤ C) :
     ‖A‖ ≤ C / (1 - 2 * ε) := by
   rw [← Matrix.l2_opNorm_toEuclideanCLM]
   refine Cslib.ForMathlib.ContinuousLinearMap.opNorm_le_of_quadratic_sphere_net _
-    (isSymmetric_toEuclideanCLM hA) s hε' hC hs hnet ?_
+    (Matrix.isSymmetric_toEuclideanLin_iff.mpr hA) s hε' hC hnet ?_
   intro y hy
   rw [real_inner_comm, Matrix.inner_toEuclideanCLM]
   exact hbound y hy
 
-private theorem singularValues_smul_le {m n : Type*} [Fintype m] [Fintype n] [DecidableEq n]
-    (c : ℝ) (B : Matrix m n ℝ) (k : Fin (Fintype.card n)) :
-    singularValues (c • B) k ≤ |c| * singularValues B k := by
+private theorem singularValues_smul_le {𝕜 : Type*} [RCLike 𝕜] {m n : Type*}
+    [Fintype m] [Fintype n] [DecidableEq n]
+    (c : 𝕜) (B : Matrix m n 𝕜) (k : Fin (Fintype.card n)) :
+    singularValues (c • B) k ≤ ‖c‖ * singularValues B k := by
   obtain ⟨W₁, hW₁, hge⟩ := exists_finrank_eq_le_norm_toEuclideanLin (c • B) k
   obtain ⟨W₂, hW₂, hle⟩ := exists_finrank_eq_norm_toEuclideanLin_le B k
-  have hsup : Module.finrank ℝ (W₁ ⊔ W₂ : Submodule ℝ (EuclideanSpace ℝ n)) ≤ Fintype.card n :=
+  have hsup : Module.finrank 𝕜 (W₁ ⊔ W₂ : Submodule 𝕜 (EuclideanSpace 𝕜 n)) ≤ Fintype.card n :=
     (Submodule.finrank_le _).trans finrank_euclideanSpace.le
   have hgr := Submodule.finrank_sup_add_finrank_inf_eq W₁ W₂
-  have hinf_pos : 0 < Module.finrank ℝ ↥(W₁ ⊓ W₂) := by omega
-  obtain ⟨⟨v, hv₁, hv₂⟩, hne⟩ := (Module.finrank_pos_iff_exists_ne_zero (R := ℝ)).mp hinf_pos
+  have hinf_pos : 0 < Module.finrank 𝕜 ↥(W₁ ⊓ W₂) := by omega
+  obtain ⟨⟨v, hv₁, hv₂⟩, hne⟩ := (Module.finrank_pos_iff_exists_ne_zero (R := 𝕜)).mp hinf_pos
   have hv_ne : v ≠ 0 := fun hv => hne (Subtype.ext hv)
-  have hnorm_smul : ‖toEuclideanLin (c • B) v‖ = |c| * ‖toEuclideanLin B v‖ := by
-    rw [map_smul, LinearMap.smul_apply, norm_smul, Real.norm_eq_abs]
+  have hnorm_smul : ‖toEuclideanLin (c • B) v‖ = ‖c‖ * ‖toEuclideanLin B v‖ := by
+    rw [map_smul, LinearMap.smul_apply, norm_smul]
   have h1 := hge v hv₁
-  have h2 := mul_le_mul_of_nonneg_left (hle v hv₂) (abs_nonneg c)
+  have h2 := mul_le_mul_of_nonneg_left (hle v hv₂) (norm_nonneg c)
   exact le_of_mul_le_mul_right (by linarith) (norm_pos_iff.mpr hv_ne)
 
-/-- Scaling of singular values under scalar multiplication on real matrices:
-`σ_k(c • A) = |c| * σ_k(A)`. -/
-theorem singularValues_smul {m n : Type*} [Fintype m] [Fintype n] [DecidableEq n]
-    (c : ℝ) (A : Matrix m n ℝ) (k : Fin (Fintype.card n)) :
-    singularValues (c • A) k = |c| * singularValues A k := by
+/-- Scaling of singular values under scalar multiplication over `[RCLike 𝕜]`:
+`σ_k(c • A) = ‖c‖ * σ_k(A)`. -/
+theorem singularValues_smul {𝕜 : Type*} [RCLike 𝕜] {m n : Type*}
+    [Fintype m] [Fintype n] [DecidableEq n]
+    (c : 𝕜) (A : Matrix m n 𝕜) (k : Fin (Fintype.card n)) :
+    singularValues (c • A) k = ‖c‖ * singularValues A k := by
   rcases eq_or_ne c 0 with rfl | hc
-  · simp only [zero_smul, singularValues_zero, abs_zero, zero_mul]
+  · simp only [zero_smul, singularValues_zero, norm_zero, zero_mul]
   refine le_antisymm (singularValues_smul_le c A k) ?_
   have h := singularValues_smul_le c⁻¹ (c • A) k
-  rw [inv_smul_smul₀ hc A, abs_inv] at h
-  have hmul := mul_le_mul_of_nonneg_left h (abs_nonneg c)
-  rwa [← mul_assoc, mul_inv_cancel₀ (abs_ne_zero.mpr hc), one_mul] at hmul
+  rw [inv_smul_smul₀ hc A, norm_inv] at h
+  have hmul := mul_le_mul_of_nonneg_left h (norm_nonneg c)
+  rwa [← mul_assoc, mul_inv_cancel₀ (norm_ne_zero_iff.mpr hc), one_mul] at hmul
 
 private theorem l2_opNorm_hermitian_sub_one_eq {n : Type*} [Fintype n] [DecidableEq n]
     {H : Matrix n n ℝ} (hH : H.IsHermitian) :
@@ -186,18 +174,18 @@ theorem singularValues_mem_Icc_of_l2_opNorm_inv_smul_transpose_mul_sub_one_le
     singularValues_mem_Icc_of_l2_opNorm_transpose_mul_sub_one_le B hδ (hBB ▸ hA) k
   have hsig : singularValues B k = (√N)⁻¹ * singularValues A k := by
     dsimp only [B]
-    rw [singularValues_smul (√N)⁻¹ A k, abs_of_pos (inv_pos.mpr hsqrtN)]
+    rw [singularValues_smul (√N)⁻¹ A k, Real.norm_of_nonneg (inv_pos.mpr hsqrtN).le]
   have hlo' := mul_le_mul_of_nonneg_left hlo hsqrtN.le
   have hhi' := mul_le_mul_of_nonneg_left hhi hsqrtN.le
   rw [hsig, ← mul_assoc, mul_inv_cancel₀ hsqrtN.ne', one_mul] at hlo' hhi'
   exact ⟨hlo', hhi'⟩
 
 /-- Converse direction of Vershynin's approximate-isometry lemma ([Vershynin2012], Lemma 5.36):
-if every singular value of `B` lies in `[1 - δ, 1 + δ]` for `δ ≥ 0`, then
+if every singular value of `B` lies in `[1 - δ, 1 + δ]`, then
 `‖Bᵀ * B - 1‖ ≤ 3 * max δ (δ ^ 2)`. -/
 theorem l2_opNorm_transpose_mul_sub_one_le_of_singularValues_mem_Icc
     {m n : Type*} [Fintype m] [Fintype n] [DecidableEq n]
-    (B : Matrix m n ℝ) {δ : ℝ} (hδ : 0 ≤ δ)
+    (B : Matrix m n ℝ) {δ : ℝ}
     (hB : ∀ k : Fin (Fintype.card n),
       1 - δ ≤ singularValues B k ∧ singularValues B k ≤ 1 + δ) :
     ‖Bᵀ * B - 1‖ ≤ 3 * max δ (δ ^ 2) := by
@@ -205,8 +193,9 @@ theorem l2_opNorm_transpose_mul_sub_one_le_of_singularValues_mem_Icc
   have hH : H.IsHermitian := Matrix.isHermitian_conjTranspose_mul_self B
   have hH_eq : H - 1 = Bᵀ * B - 1 := by
     simp only [H, Matrix.conjTranspose_eq_transpose_of_trivial]
-  rw [← hH_eq, l2_opNorm_hermitian_sub_one_eq hH,
-    pi_norm_le_iff_of_nonneg (by positivity)]
+  have hmax_nn : 0 ≤ 3 * max δ (δ ^ 2) :=
+    mul_nonneg (by norm_num) (le_max_of_le_right (sq_nonneg δ))
+  rw [← hH_eq, l2_opNorm_hermitian_sub_one_eq hH, pi_norm_le_iff_of_nonneg hmax_nn]
   intro i
   let k : Fin (Fintype.card n) := (Fintype.equivOfCardEq (Fintype.card_fin (Fintype.card n))).symm i
   have heig : hH.eigenvalues i = singularValues B k ^ 2 := by
@@ -215,6 +204,7 @@ theorem l2_opNorm_transpose_mul_sub_one_le_of_singularValues_mem_Icc
   rw [heig, Real.norm_eq_abs, abs_sub_le_iff]
   obtain ⟨hlo, hhi⟩ := hB k
   have hs_nn : 0 ≤ singularValues B k := singularValues_nonneg B k
+  have hδ : 0 ≤ δ := by linarith
   have hhi_sq : singularValues B k ^ 2 ≤ (1 + δ) ^ 2 := by nlinarith
   by_cases hδ1 : δ ≤ 1
   · have hmax : δ ≤ max δ (δ ^ 2) := le_max_left _ _

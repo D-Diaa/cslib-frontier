@@ -201,14 +201,13 @@ theorem opNorm_sphere_net_bounds {E F : Type*} [NormedAddCommGroup E] [NormedSpa
       le_csSup hS_bdd ⟨z, hz, rfl⟩
 
 /-- **Quadratic-form discretization on a sphere `ε`-net** ([Vershynin2012], Lemma 5.4, pp. 8–9):
-for a symmetric operator `T` and an `ε`-net `s` of the unit sphere (`ε < 1 / 2`,
-`∀ y ∈ s, ‖y‖ ≤ 1`), bounding `|inner ℝ (T y) y| ≤ C` on `s` yields `‖T‖ ≤ C / (1 - 2 * ε)`.
+for a symmetric operator `T` and an `ε`-net `s` of the unit sphere (`ε < 1 / 2`), bounding
+`|inner ℝ (T y) y| ≤ C` on `s` yields `‖T‖ ≤ C / (1 - 2 * ε)`.
 (Note: [Vershynin2012], Lemma 5.4 prints `ε ∈ [0, 1)`, which is tightened here to `ε < 1 / 2` so
 `1 - 2 * ε > 0`.) -/
 theorem opNorm_le_of_quadratic_sphere_net {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     (T : E →L[ℝ] E) (hT : T.IsSymmetric) (s : Finset E)
     {ε C : ℝ} (hε' : ε < 1 / 2) (hC : 0 ≤ C)
-    (hs : ∀ y ∈ s, ‖y‖ ≤ 1)
     (hnet : ∀ x : E, ‖x‖ = 1 → ∃ y ∈ s, ‖x - y‖ ≤ ε)
     (hbound : ∀ y ∈ s, |inner ℝ (T y) y| ≤ C) : ‖T‖ ≤ C / (1 - 2 * ε) := by
   have h1m2ε : 0 < 1 - 2 * ε := by linarith
@@ -216,44 +215,92 @@ theorem opNorm_le_of_quadratic_sphere_net {E : Type*} [NormedAddCommGroup E] [In
   · rw [opNorm_zero_of_subsingleton T]
     exact div_nonneg hC h1m2ε.le
   have hε0 : 0 ≤ ε := sphereNet_eps_nonneg s hnet
-  have hstep : ‖T‖ ≤ C + 2 * ε * ‖T‖ := by
-    conv_lhs => rw [T.norm_eq_iSup_rayleighQuotient hT]
-    apply ciSup_le
-    intro x
-    by_cases hx : x = 0
-    · simp only [hx, rayleighQuotient_apply_zero, abs_zero]
-      positivity
-    let u := ‖x‖⁻¹ • x
-    have hu : ‖u‖ = 1 := norm_smul_inv_norm hx
-    have hq : T.rayleighQuotient u = T.rayleighQuotient x :=
-      T.rayleigh_smul x (inv_ne_zero (norm_ne_zero_iff.mpr hx))
-    rw [← hq]
-    simp only [rayleighQuotient, reApplyInnerSelf_apply, RCLike.re_to_real, hu, one_pow, div_one]
-    obtain ⟨y, hy, huy⟩ := hnet u hu
-    have hTu : ‖T (u - y)‖ ≤ ‖T‖ * ε :=
-      (T.le_opNorm _).trans (mul_le_mul_of_nonneg_left huy (norm_nonneg T))
-    have hTy : ‖T y‖ ≤ ‖T‖ := by
-      simpa only [mul_one] using
-        (T.le_opNorm _).trans (mul_le_mul_of_nonneg_left (hs y hy) (norm_nonneg T))
-    have hd : |inner ℝ (T u) u - inner ℝ (T y) y| ≤ 2 * ε * ‖T‖ := by
-      calc
-        |inner ℝ (T u) u - inner ℝ (T y) y| =
-            |inner ℝ (T (u - y)) u + inner ℝ (T y) (u - y)| := by
-          rw [map_sub, inner_sub_left, inner_sub_right]
-          congr 1
-          ring
-        _ ≤ |inner ℝ (T (u - y)) u| + |inner ℝ (T y) (u - y)| := abs_add_le _ _
-        _ ≤ ‖T (u - y)‖ * ‖u‖ + ‖T y‖ * ‖u - y‖ :=
-          add_le_add (abs_real_inner_le_norm _ _) (abs_real_inner_le_norm _ _)
-        _ ≤ ‖T‖ * ε * 1 + ‖T‖ * ε := by gcongr; exact hu.le
-        _ = 2 * ε * ‖T‖ := by ring
-    calc
-      |inner ℝ (T u) u| =
-          |inner ℝ (T y) y + (inner ℝ (T u) u - inner ℝ (T y) y)| := by congr 1; ring
-      _ ≤ |inner ℝ (T y) y| + |inner ℝ (T u) u - inner ℝ (T y) y| := abs_add_le _ _
-      _ ≤ C + 2 * ε * ‖T‖ := add_le_add (hbound y hy) hd
-  apply (le_div_iff₀ h1m2ε).2
-  nlinarith
+  rcases (norm_nonneg T).eq_or_lt' with hT0 | hTpos
+  · exact hT0 ▸ div_nonneg hC h1m2ε.le
+  refine (le_div_iff₀ h1m2ε).2 (le_of_forall_pos_le_add fun δ hδ => ?_)
+  set η : ℝ := min (‖T‖ / 2) (min (δ / 8) (δ ^ 2 / (32 * ‖T‖)))
+  have hηpos : 0 < η := by positivity
+  have hlt : ‖T‖ - η < ⨆ x, |T.rayleighQuotient x| := by
+    rw [← T.norm_eq_iSup_rayleighQuotient hT]
+    linarith
+  obtain ⟨x, hxlt⟩ := (lt_ciSup_iff T.bddAbove_rayleighQuotient).mp hlt
+  have hx : x ≠ 0 := fun hx0 => by
+    simp only [hx0, rayleighQuotient_apply_zero, abs_zero] at hxlt
+    linarith [min_le_left (‖T‖ / 2) (min (δ / 8) (δ ^ 2 / (32 * ‖T‖)))]
+  let u := ‖x‖⁻¹ • x
+  have hu : ‖u‖ = 1 := norm_smul_inv_norm hx
+  have hqu : ‖T‖ - η < |inner ℝ (T u) u| := by
+    rw [← T.rayleigh_smul x (inv_ne_zero (norm_ne_zero_iff.mpr hx))] at hxlt
+    change ‖T‖ - η < |T.rayleighQuotient u| at hxlt
+    simpa only [rayleighQuotient, reApplyInnerSelf_apply, RCLike.re_to_real, hu, one_pow,
+      div_one] using hxlt
+  let σ : ℝ := if 0 ≤ inner ℝ (T u) u then 1 else -1
+  have hσ_abs : |σ| = 1 := by
+    dsimp [σ]
+    split_ifs <;> norm_num
+  have hSu_gt : ‖T‖ - η < σ * inner ℝ (T u) u := by
+    dsimp [σ]
+    split_ifs with hsign
+    · simpa [abs_of_nonneg hsign] using hqu
+    · simpa [abs_of_neg (lt_of_not_ge hsign)] using hqu
+  obtain ⟨y, hy, huy⟩ := hnet u hu
+  let t : ℝ := inner ℝ u (y - u)
+  let v : E := (y - u) - t • u
+  have huv : inner ℝ u v = 0 := by
+    simp only [v, inner_sub_right, inner_smul_right, real_inner_self_eq_norm_sq, hu, one_pow,
+      mul_one, t, sub_self]
+  have hyu_sq : t ^ 2 + ‖v‖ ^ 2 ≤ ε ^ 2 := by
+    have hperp : inner ℝ (t • u) v = 0 := by simp [inner_smul_left, huv]
+    calc t ^ 2 + ‖v‖ ^ 2 = ‖t • u‖ * ‖t • u‖ + ‖v‖ * ‖v‖ := by simp [norm_smul, hu, sq]
+      _ = ‖t • u + v‖ * ‖t • u + v‖ :=
+        (norm_add_sq_eq_norm_sq_add_norm_sq_of_inner_eq_zero _ _ hperp).symm
+      _ = ‖u - y‖ ^ 2 := by rw [← sq, show t • u + v = -(u - y) by simp [v], norm_neg]
+      _ ≤ ε ^ 2 := sq_le_sq' (by linarith [norm_nonneg (u - y)]) huy
+  have ht_le : -ε ≤ t ∧ t ≤ ε := abs_le_of_sq_le_sq' (by nlinarith [sq_nonneg ‖v‖]) hε0
+  have hv_le : ‖v‖ ≤ ε := (abs_le_of_sq_le_sq' (by nlinarith [sq_nonneg t]) hε0).2
+  have hSu_err : ‖σ • T u - ‖T‖ • u‖ ≤ δ / 4 := by
+    have hTu : ‖T u‖ ≤ ‖T‖ := by simpa [hu] using T.le_opNorm u
+    have hη_sq : η ≤ δ ^ 2 / (32 * ‖T‖) := (min_le_right _ _).trans (min_le_right _ _)
+    have h16 : 2 * ‖T‖ * (δ ^ 2 / (32 * ‖T‖)) = (δ / 4) ^ 2 := by
+      field_simp
+      ring
+    have hsq : ‖σ • T u - ‖T‖ • u‖ ^ 2 ≤ (δ / 4) ^ 2 := by
+      rw [norm_sub_sq_real]
+      simp only [norm_smul, Real.norm_eq_abs, hσ_abs, Real.norm_of_nonneg (norm_nonneg T), hu,
+        one_mul, mul_one, inner_smul_left, inner_smul_right, starRingEnd_apply, star_trivial]
+      nlinarith [norm_nonneg (T u)]
+    exact (abs_le_of_sq_le_sq' hsq (by positivity)).2
+  have hTy_eq : σ * inner ℝ (T y) y = (1 + t) ^ 2 * (σ * inner ℝ (T u) u) +
+      2 * (1 + t) * inner ℝ (σ • T u - ‖T‖ • u) v + σ * inner ℝ (T v) v := by
+    have hTuv : inner ℝ (T v) u = inner ℝ (T u) v := by
+      rw [hT.apply_clm v u, real_inner_comm v (T u)]
+    have hy_eq : y = (1 + t) • u + v := by
+      simp only [v, add_smul, one_smul]
+      abel
+    have huv0 : inner ℝ (‖T‖ • u) v = 0 := by simp [inner_smul_left, huv]
+    rw [hy_eq]
+    simp only [map_add, map_smul, inner_add_left, inner_add_right, inner_smul_left,
+      inner_smul_right, starRingEnd_apply, star_trivial, inner_sub_left, hTuv, huv0]
+    ring
+  have hSy_le : σ * inner ℝ (T y) y ≤ C :=
+    (le_abs_self _).trans <| by simpa only [abs_mul, hσ_abs, one_mul] using hbound y hy
+  have h1_le : (1 + t) ^ 2 * ‖T‖ - 4 * η ≤ (1 + t) ^ 2 * (σ * inner ℝ (T u) u) := by
+    have : (1 + t) ^ 2 ≤ 4 := by nlinarith
+    nlinarith
+  have h2_le : -(δ / 2) ≤ 2 * (1 + t) * inner ℝ (σ • T u - ‖T‖ • u) v := by
+    have hcs : |inner ℝ (σ • T u - ‖T‖ • u) v| ≤ (δ / 4) * (1 / 2) :=
+      (abs_real_inner_le_norm _ _).trans
+        (mul_le_mul hSu_err (by linarith) (norm_nonneg v) (by positivity))
+    nlinarith [neg_abs_le (inner ℝ (σ • T u - ‖T‖ • u) v)]
+  have h3_le : -(‖T‖ * ‖v‖ ^ 2) ≤ σ * inner ℝ (T v) v := by
+    have hSv : |σ * inner ℝ (T v) v| ≤ ‖T‖ * ‖v‖ ^ 2 := by
+      rw [abs_mul, hσ_abs, one_mul]
+      exact (abs_real_inner_le_norm _ _).trans (by nlinarith [T.le_opNorm v, norm_nonneg v])
+    linarith [neg_abs_le (σ * inner ℝ (T v) v)]
+  have hfac : 0 ≤ 2 * (t + ε) * (1 + t - ε) + ε ^ 2 :=
+    add_nonneg (mul_nonneg (mul_nonneg zero_le_two (by linarith)) (by linarith)) (sq_nonneg ε)
+  have hη_le : η ≤ δ / 8 := (min_le_right _ _).trans (min_le_left _ _)
+  nlinarith [norm_nonneg T]
 
 end Cslib.ForMathlib.ContinuousLinearMap
 
