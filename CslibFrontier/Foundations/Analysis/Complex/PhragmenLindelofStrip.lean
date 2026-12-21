@@ -30,6 +30,8 @@ Mathlib's vertical-strip Phragmén–Lindelöf principle (`PhragmenLindelof.vert
 * `Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_quadratic_exp_growth`: extends a constant
   vertical-edge bound `‖f s‖ ≤ C` across the closed strip `a ≤ s.re ≤ b` under
   quadratic-exponential growth.
+* `Cslib.ForMathlib.Complex.add_re_le_norm_add_ofReal`: lower bound `a + Q ≤ ‖s + Q‖` for
+  `a ≤ s.re`.
 * `Cslib.ForMathlib.Complex.norm_le_on_closed_strip_of_norm_add_pow_le`: extends a shifted
   power boundary bound `‖f s‖ ≤ H * ‖s + Q‖ ^ k` (`0 < a + Q`, `k : ℕ`) across `a ≤ s.re ≤ b`
   with no constant loss.
