@@ -12,7 +12,7 @@ import CslibFrontier.Foundations.Analysis.Lattice.SublatticeDet
 import CslibFrontier.Tactic.LinarithCast
 
 /-!
-# Gama–Nguyen and Aggarwal–Li–Nguyen slide reduction
+# Gama–Nguyen and Aggarwal–Li–Nguyen–Stephens-Davidowitz slide reduction
 
 This module formalizes blockwise slide reduction and its structural SVP/HSVP approximation bounds
 and algorithmic convergence following [AggarwalLiNguyenStephensDavidowitz2019] (reviewing and
@@ -22,10 +22,19 @@ see `SlideReductionLift` for `blockLift`, `IsBlockUpdate`, `slideDetPotential`, 
 and `slideSwapCount_le`.
 
 Note on dual reduction: in `[AggarwalLiNguyenStephensDavidowitz2019]` (§2.3, p. 8), the full
-`δ`-DSVP-reduced predicate additionally bundles `1/3`-LLL-reducedness of the dual block solely to
-bound intermediate bit-sizes; all geometric approximation guarantees and potential-decrease bounds
-use only the dual-SVP condition `IsDualSVPReduced`, which we keep separate here (see `IsReduced` /
-`IsSizeReduced` in `Reduced.lean` for LLL/size reduction).
+`δ`-DSVP-reduced predicate additionally bundles `1/3`-LLL-reducedness of the dual block to bound
+intermediate bit-sizes. `IsDualSVPReduced`, `IsSlideReduced`, and
+`slideReduce_isSlideReduced_of_integral` omit that `1/3`-LLL dual-block clause (weakening the
+output predicate relative to full `δ`-DSVP); all geometric approximation guarantees and
+potential-decrease bounds depend only on `IsDualSVPReduced`.
+
+Note on computability and algorithmic scope: `BlockSVPOracle`, `exactBlockSVPOracle`, `slideReduce`,
+and its step helpers are `noncomputable` functions over arbitrary real inner product spaces `E`,
+without integer/rational bit-length representation, oracle query-monad accounting, or Word-RAM /
+Turing-machine running-time claims; `slideReduce_isSlideReduced_of_integral` bounds the outer round
+count `T` only. The algorithm formalizes the standard `n = p * k` dual-swap schedule with the
+Gram–Schmidt norm check `θ * ‖b*_{(i+1)k}‖ < ‖c*_{(i+1)k}‖` (§4.1, p. 15); the §4.1 Algorithm 3 /
+Theorem 4.3 DBKZ-head schedule for non-divisible ranks and bit-size bounds remain out of scope.
 
 ## Main definitions
 
@@ -49,19 +58,18 @@ use only the dual-SVP condition `IsDualSVPReduced`, which we keep separate here 
   `Cslib.Algorithms.LatticeReduction.IsSlideReduced.isHSVPReduced`,
   `Cslib.Algorithms.LatticeReduction.IsSlideReduced.isSVPReduced`: telescopic Gram–Schmidt and
   block-determinant chains, Hermite-factor bound `(δ² γ_k)^{(n-1)/(2(k-1))}`, and SVP
-  approximation factor `δ (δ² γ_k)^{(n-k)/(k-1)}` (Gama–Nguyen Theorem 1; Theorem A.1).
+  approximation factor `δ (δ² γ_k)^{(n-k)/(k-1)}` (Gama–Nguyen Theorem 1; Appendix A, Eqs. (7)–(9)).
 * `Cslib.Algorithms.LatticeReduction.IsSmallSlideReduced.minimum_projBlock_le`: sublinear SVP
   approximation bound for `k + 2 ≤ n ≤ 2k` (Theorem 3.2).
 * `Cslib.Algorithms.LatticeReduction.IsGenSlideReduced.isHSVPReduced`,
   `Cslib.Algorithms.LatticeReduction.IsGenSlideReduced.isSVPReduced_of_lt`: generalized HSVP and
-  gap-SVP bounds for `n = pk + q ≥ 2k` (Theorem 4.2, eqs. (5)–(6)).
-* `Cslib.Algorithms.LatticeReduction.slideSwapCount_le`,
-  `Cslib.Algorithms.LatticeReduction.slideReduce_isSlideReduced_of_integral`,
-  `Cslib.Algorithms.LatticeReduction.slideReduce_exists_isSlideReduced`: polynomial dual-swap count
-  and slide-reduction termination guarantees for integral-Gram and arbitrary real lattices.
-* `Cslib.Algorithms.LatticeReduction.mordell_inequality_dvd`,
-  `Cslib.Algorithms.LatticeReduction.mordell_inequality`: Mordell's inequality
-  `γ_n ≤ γ_k^{(n-1)/(k-1)}` for `2 ≤ k ≤ n` (§4, p. 14).
+  conditional SVP bound when `λ₁(B) < λ₁(B_{[0..k+q)})` (Theorem 4.2, eqs. (5)–(6)).
+* `Cslib.Algorithms.LatticeReduction.slideReduce_isSlideReduced_of_integral`,
+  `Cslib.Algorithms.LatticeReduction.slideReduce_exists_isSlideReduced`: polynomial round bound on
+  integral-Gram lattices and arbitrary-lattice termination guarantees (`slideSwapCount_le` lives in
+  `SlideReductionLift`).
+* `Cslib.Algorithms.LatticeReduction.mordell_inequality`: Mordell's inequality
+  `γ_n ≤ γ_k^{(n-1)/(k-1)}` for `2 ≤ k ≤ n` (§4, p. 14; Mordell 1944).
 
 ## References
 
@@ -74,19 +82,20 @@ public section
 namespace Cslib.Algorithms.LatticeReduction
 
 open InnerProductSpace Module ZLattice
+open Cslib.ForMathlib.ZLattice Cslib.ForMathlib.InnerProductSpace
 open scoped RealInnerProductSpace
 
 /-! ### 4. Slide reduction predicates and structural SVP/HSVP approximation theorems -/
 
 section SlideReductionStruct
 
-private theorem eta_sq_eq (δ : ℝ) (_hδ : 0 ≤ δ) {k : ℕ} (hk : 0 < k) :
+private theorem eta_sq_eq (δ : ℝ) {k : ℕ} (hk : 0 < k) :
     (δ * Real.sqrt (hermiteConstant k)) ^ 2 = δ ^ 2 * hermiteConstant k := by
   rw [mul_pow, Real.sq_sqrt (hermiteConstant_pos hk).le]
 
 private theorem eta_rpow_two (δ : ℝ) (hδ : 0 ≤ δ) {k : ℕ} (hk : 0 < k) (x : ℝ) :
     (δ * Real.sqrt (hermiteConstant k)) ^ (2 * x) = (δ ^ 2 * hermiteConstant k) ^ x := by
-  rw [Real.rpow_mul (mul_nonneg hδ (Real.sqrt_nonneg _)), Real.rpow_two, eta_sq_eq δ hδ hk]
+  rw [Real.rpow_mul (mul_nonneg hδ (Real.sqrt_nonneg _)), Real.rpow_two, eta_sq_eq δ hk]
 
 private theorem one_le_delta_sq_mul_hermite {δ : ℝ} (hδ : 1 ≤ δ) {k : ℕ} (hk : 0 < k) :
     1 ≤ δ ^ 2 * hermiteConstant k := by
@@ -110,7 +119,9 @@ projected block `B_{[i*k+1 .. (i+1)*k+1)}` (`0 < k`) is `δ`-dual-SVP-reduced. -
 /-- Gama–Nguyen blockwise `(δ, k)`-slide reduction (`[AggarwalLiNguyenStephensDavidowitz2019]`,
 §2.3 and Appendix A): `b : Fin n → E` is `ℝ`-linearly independent, every primal block
 `B_{[ik..(i+1)k)}` is `δ`-SVP-reduced, and every dual block `B_{[ik+1..(i+1)k+1)}` is
-`δ`-dual-SVP-reduced. -/
+`δ`-dual-SVP-reduced. Note: when `k = 0` or `n < k`, both block conditions hold vacuously so
+`IsSlideReduced k δ b` degenerates to `LinearIndependent ℝ b`; when `k ∤ n`, entries at indices
+`≥ ⌊n / k⌋ * k + 1` remain unconstrained. -/
 structure IsSlideReduced (k : ℕ) (δ : ℝ) {n : ℕ} (b : Fin n → E) : Prop where
   /-- The basis vectors are linearly independent over `ℝ`. -/
   linearIndependent : LinearIndependent ℝ b
@@ -157,7 +168,7 @@ theorem IsSlideReduced.tail {k m n : ℕ} {δ : ℝ} {b : Fin n → E}
 
 /-- Shifting by `d` into a `(p * k)`-suffix whose shifted blocks satisfy primal SVP and dual DSVP
 reduction yields `IsSlideReduced k δ (projBlock b d (p * k) _)`. -/
-theorem isSlideReduced_projBlock_of_shift {k d p n : ℕ} {δ : ℝ} {b : Fin n → E}
+private theorem isSlideReduced_projBlock_of_shift {k d p n : ℕ} {δ : ℝ} {b : Fin n → E}
     (hli : LinearIndependent ℝ b) (hdp : d + p * k ≤ n)
     (hp : ∀ i : ℕ, 0 < k → (hi : i < p) →
       IsSVPReduced δ (projBlock b (d + i * k) k
@@ -189,19 +200,18 @@ theorem isSlideReduced_projBlock_of_shift {k d p n : ℕ} {δ : ℝ} {b : Fin n 
 theorem IsSlideReduced.twinReduced_head {k n : ℕ} {δ : ℝ} {b : Fin n → E}
     (hb : IsSlideReduced k δ b) (hk : 0 < k) (hkn : k + 1 ≤ n) :
     IsTwinReduced (δ * Real.sqrt (hermiteConstant k)) (projBlock b 0 (k + 1) (by omega)) := by
-  have hδ : 0 ≤ δ := (hb.pos hk (by omega)).le
   refine ⟨linearIndependent_projBlock hb.linearIndependent (by omega), ?_, ?_⟩
   · rw [projBlock_projBlock b (by omega) (by omega),
       projBlock_congr_eq b (show 0 + 0 = 0 * k by omega) (by omega) (by omega)]
     exact (hb.primalBlocks 0 hk
-      (by simp only [zero_add, one_mul]; exact Nat.le_of_succ_le hkn)).isHSVPReduced hδ
+      (by simp only [zero_add, one_mul]; exact Nat.le_of_succ_le hkn)).isHSVPReduced
       (linearIndependent_projBlock hb.linearIndependent _)
   · rw [projBlock_projBlock b (by omega) (by omega),
       projBlock_congr_eq b (show 0 + 1 = 0 * k + 1 by omega) (by omega) (by omega)]
-    exact (hb.dualBlocks 0 hk (by simpa using hkn)).isDualHSVPReduced hδ
+    exact (hb.dualBlocks 0 hk (by simpa using hkn)).isDualHSVPReduced
 
 /-- Single-block Gram–Schmidt bound: `‖b 0‖ ≤ (δ² γ_k)^{k/(k-1)} · ‖b*_k‖`. -/
-theorem IsSlideReduced.norm_zero_le_gramSchmidt {k n : ℕ} {δ : ℝ} {b : Fin n → E}
+private theorem IsSlideReduced.norm_zero_le_gramSchmidt {k n : ℕ} {δ : ℝ} {b : Fin n → E}
     (hb : IsSlideReduced k δ b) (hk : 2 ≤ k) (hkn : k + 1 ≤ n) :
     ‖b ⟨0, by omega⟩‖ ≤
       (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / ((k : ℝ) - 1)) *
@@ -233,7 +243,7 @@ theorem IsSlideReduced.norm_gramSchmidt_chain {k n : ℕ} {δ : ℝ} {b : Fin n 
     intro hi
     have hi0 : 0 < n := by simpa using hi
     have hfin : (⟨0 * k, hi⟩ : Fin n) = ⟨0, hi0⟩ := Fin.ext (Nat.zero_mul k)
-    rw [hfin, gramSchmidt_mk_zero b hi0, show ((0 * k : ℕ) : ℝ) / ((k : ℝ) - 1) = 0 by simp,
+    rw [hfin, gramSchmidt_mk_zero ℝ b hi0, show ((0 * k : ℕ) : ℝ) / ((k : ℝ) - 1) = 0 by simp,
       Real.rpow_zero, one_mul]
   | succ i ih =>
     intro hi
@@ -242,10 +252,8 @@ theorem IsSlideReduced.norm_gramSchmidt_chain {k n : ℕ} {δ : ℝ} {b : Fin n 
     have h1 := hb.norm_zero_le_gramSchmidt hk hkn
     have htail := ih (hb.tail (m := n - k) (by omega)) (by omega : i * k < n - k)
     have hgs0 : projBlock b k (n - k) (by omega) ⟨0, by omega⟩ =
-        gramSchmidt ℝ b ⟨k, by omega⟩ := by
-      rw [← gramSchmidt_mk_zero (projBlock b k (n - k) (by omega)) (by omega),
-        gramSchmidt_projBlock]
-      simp
+        gramSchmidt ℝ b ⟨k, by omega⟩ :=
+      projBlock_zero_eq_gramSchmidt b (by omega) (by omega)
     have hgsi : gramSchmidt ℝ (projBlock b k (n - k) (by omega)) ⟨i * k, by omega⟩ =
         gramSchmidt ℝ b ⟨(i + 1) * k, hi⟩ := by
       rw [gramSchmidt_projBlock]
@@ -281,144 +289,80 @@ theorem norm_gramSchmidt_projBlock_chain {k d m n : ℕ} {δ : ℝ} {b : Fin n �
       (δ ^ 2 * hermiteConstant k) ^ (((i * k : ℕ) : ℝ) / ((k : ℝ) - 1)) *
         ‖gramSchmidt ℝ b ⟨d + i * k, by omega⟩‖ := by
   have hc := hb.norm_gramSchmidt_chain hk hi
-  have h0 : projBlock b d m hdm ⟨0, Nat.zero_lt_of_lt hi⟩ = gramSchmidt ℝ b ⟨d, by omega⟩ := by
-    rw [← gramSchmidt_mk_zero (projBlock b d m hdm) (Nat.zero_lt_of_lt hi), gramSchmidt_projBlock]
-    simp
+  have h0 : projBlock b d m hdm ⟨0, Nat.zero_lt_of_lt hi⟩ = gramSchmidt ℝ b ⟨d, by omega⟩ :=
+    projBlock_zero_eq_gramSchmidt b hdm (Nat.zero_lt_of_lt hi)
   have hi' : gramSchmidt ℝ (projBlock b d m hdm) ⟨i * k, hi⟩ =
       gramSchmidt ℝ b ⟨d + i * k, by omega⟩ := by
     rw [gramSchmidt_projBlock]
   rwa [h0, hi'] at hc
 
-private theorem blockDet_step_zero_mid {k n : ℕ} {δ : ℝ} {b : Fin n → E}
-    (hb : IsSlideReduced k δ b) (hk : 2 ≤ k) (h2k : 2 * k ≤ n) :
-    ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 1 (k - 1) (by omega)))) ≤
-        (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / 2) *
-          ‖gramSchmidt ℝ b ⟨k, by omega⟩‖ ^ (k - 1) ∧
-      ‖gramSchmidt ℝ b ⟨k, by omega⟩‖ ^ k ≤
-        (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / 2) *
-          ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b k k (by omega)))) := by
-  have hk0 : 0 < k := by omega
-  have hδ : 0 ≤ δ := (hb.pos hk0 (by omega)).le
-  have htw := twinReduced_pow_bounds (hb.twinReduced_head hk0 (by omega)) hk
-  have heta : (δ * Real.sqrt (hermiteConstant k)) ^ k =
-      (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / 2) := by
-    rw [← Real.rpow_natCast (δ * _)]
-    conv_lhs => rw [show (k : ℝ) = 2 * ((k : ℝ) / 2) by ring]
-    rw [eta_rpow_two δ hδ hk0]
-  have hmid :
-      ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 1 (k - 1) (by omega)))) ≤
-        (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / 2) *
-          ‖gramSchmidt ℝ b ⟨k, by omega⟩‖ ^ (k - 1) := by
-    have h2' := htw.2
-    rw [projBlock_projBlock b (by omega) (by omega),
-      projBlock_congr_eq b (show 0 + 1 = 1 by omega) (by omega) (by omega)] at h2'
-    have hgs : gramSchmidt ℝ (projBlock b 0 (k + 1) (by omega)) ⟨k, Nat.lt_succ_self k⟩ =
-        gramSchmidt ℝ b ⟨k, by omega⟩ := by
-      rw [gramSchmidt_projBlock]; simp
-    rwa [hgs, heta] at h2'
-  have htail_hsvp := (hb.primalBlocks 1 hk0 (by omega)).isHSVPReduced hδ
-    (linearIndependent_projBlock hb.linearIndependent (a := 1 * k) (l := k) (by omega))
-  have htail_gs : projBlock b (1 * k) k (by omega) ⟨0, hk0⟩ = gramSchmidt ℝ b ⟨k, by omega⟩ := by
-    rw [← gramSchmidt_mk_zero (projBlock b (1 * k) k (by omega)) hk0, gramSchmidt_projBlock]
-    simp
-  have htail_pow := isHSVPReduced_pow_le hk0 htail_hsvp _ htail_gs
-  have htail_eq :
-      ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b (1 * k) k (by omega)))) =
-        ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b k k (by omega)))) :=
-    latticeDet_span_projBlock_congr b (one_mul k) rfl (by omega) (by omega)
-  rw [htail_eq, heta] at htail_pow
-  exact ⟨hmid, htail_pow⟩
-
 private theorem blockDet_step_zero {k n : ℕ} {δ : ℝ} {b : Fin n → E}
     (hb : IsSlideReduced k δ b) (hk : 2 ≤ k) (h2k : 2 * k ≤ n) :
-    ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 k (by omega)))) ≤
+    latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 k (by omega)))) ≤
       (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) ^ 2 / ((k : ℝ) - 1)) *
-        ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b k k (by omega)))) := by
+        latticeDet (Submodule.span ℤ (Set.range (projBlock b k k (by omega)))) := by
   have hk0 : 0 < k := by omega
+  have hδ : 0 ≤ δ := (hb.pos hk0 (by omega)).le
   have h1pos : 0 < δ ^ 2 * hermiteConstant k :=
     lt_of_lt_of_le zero_lt_one (one_le_delta_sq_mul_hermite (hb.one_le hk0 (by omega)) hk0)
-  have hdet0 : ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 k (by omega)))) =
-      ‖b ⟨0, by omega⟩‖ *
-        ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 1 (k - 1) (by omega)))) := by
-    have hsplit := latticeDet_span_projBlock_congr b (a₁ := 0) (a₂ := 0)
-      (l₁ := k) (l₂ := 1 + (k - 1)) rfl (by omega) (by omega) (by omega)
-    have hadd := latticeDet_span_projBlock_add hb.linearIndependent (a := 0) (l₁ := 1) (l₂ := k - 1)
-      (by omega)
-    have h01 : ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 1 (by omega)))) =
-        ‖b ⟨0, by omega⟩‖ := by
-      rw [latticeDet_span_projBlock hb.linearIndependent, Fin.prod_univ_one]
-      simp only [Fin.val_zero, add_zero]
-      rw [show (⟨0, Nat.lt_of_lt_of_le (Nat.zero_lt_succ 0) (by omega)⟩ : Fin n) =
-        ⟨0, by omega⟩ from rfl, gramSchmidt_mk_zero b (by omega)]
-    have hR := latticeDet_span_projBlock_congr b (a₁ := 0 + 1) (a₂ := 1)
-      (l₁ := k - 1) (l₂ := k - 1) (zero_add 1) rfl (by omega) (by omega)
-    rw [hsplit, hadd, h01, hR]
-  obtain ⟨hmid, htail_pow⟩ := blockDet_step_zero_mid hb hk h2k
-  have hb0 := hb.norm_zero_le_gramSchmidt hk (by omega)
-  have hgs_nn : 0 ≤ ‖gramSchmidt ℝ b ⟨k, by omega⟩‖ := norm_nonneg _
-  have hpow_mul : ‖gramSchmidt ℝ b ⟨k, by omega⟩‖ * ‖gramSchmidt ℝ b ⟨k, by omega⟩‖ ^ (k - 1) =
-      ‖gramSchmidt ℝ b ⟨k, by omega⟩‖ ^ k := by
-    rw [mul_comm, ← pow_succ, Nat.sub_add_cancel hk0]
   have hk1 : (k : ℝ) - 1 ≠ 0 := by cast_linarith
-  calc ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 k (by omega))))
-      = ‖b ⟨0, by omega⟩‖ *
-          ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 1 (k - 1) (by omega)))) :=
-        hdet0
-    _ ≤ ((δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / ((k : ℝ) - 1)) *
-            ‖gramSchmidt ℝ b ⟨k, by omega⟩‖) *
+  have hpre := (hb.twinReduced_head hk0 (by omega)).latticeDet_prefix_le hk
+  rw [projBlock_projBlock b (by omega) (by omega),
+    projBlock_congr_eq b (zero_add 0) (by omega) (by omega), gramSchmidt_projBlock] at hpre
+  simp only [zero_add] at hpre
+  rw [show (k : ℝ) * ((k : ℝ) + 1) / ((k : ℝ) - 1) =
+      2 * ((k : ℝ) * ((k : ℝ) + 1) / (2 * ((k : ℝ) - 1))) by field_simp [hk1],
+    eta_rpow_two δ hδ hk0] at hpre
+  have htail := isHSVPReduced_pow_le hk0
+    ((hb.primalBlocks 1 hk0 (by omega)).isHSVPReduced
+      (linearIndependent_projBlock hb.linearIndependent (a := 1 * k) (l := k) (by omega)))
+  have hgs : projBlock b (1 * k) k (by omega) ⟨0, hk0⟩ = gramSchmidt ℝ b ⟨k, by omega⟩ := by
+    rw [projBlock_congr_eq b (one_mul k) (by omega) (by omega),
+      projBlock_zero_eq_gramSchmidt b (by omega) hk0]
+  rw [hgs, latticeDet_span_projBlock_congr b (one_mul k) rfl (by omega) (by omega),
+    ← Real.rpow_natCast (δ * _), show (k : ℝ) = 2 * ((k : ℝ) / 2) by ring,
+    eta_rpow_two δ hδ hk0] at htail
+  calc latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 k (by omega))))
+      ≤ (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) * ((k : ℝ) + 1) / (2 * ((k : ℝ) - 1))) *
+          ‖gramSchmidt ℝ b ⟨k, by omega⟩‖ ^ k := hpre
+    _ ≤ (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) * ((k : ℝ) + 1) / (2 * ((k : ℝ) - 1))) *
           ((δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / 2) *
-            ‖gramSchmidt ℝ b ⟨k, by omega⟩‖ ^ (k - 1)) :=
-        mul_le_mul hb0 hmid (ZLattice.latticeDet_nonneg _)
-          (mul_nonneg (Real.rpow_nonneg h1pos.le _) hgs_nn)
-    _ = (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / ((k : ℝ) - 1)) *
-          (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / 2) *
-          ‖gramSchmidt ℝ b ⟨k, by omega⟩‖ ^ k := by
-        rw [← hpow_mul]; ring
-    _ ≤ (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / ((k : ℝ) - 1)) *
-          (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / 2) *
-          ((δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) / 2) *
-            ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b k k (by omega))))) :=
-        mul_le_mul_of_nonneg_left htail_pow
-          (mul_nonneg (Real.rpow_nonneg h1pos.le _) (Real.rpow_nonneg h1pos.le _))
+            latticeDet (Submodule.span ℤ (Set.range (projBlock b k k (by omega))))) :=
+        mul_le_mul_of_nonneg_left htail (Real.rpow_nonneg h1pos.le _)
     _ = (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) ^ 2 / ((k : ℝ) - 1)) *
-          ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b k k (by omega)))) := by
-        rw [← mul_assoc, ← Real.rpow_add h1pos, ← Real.rpow_add h1pos]
+          latticeDet (Submodule.span ℤ (Set.range (projBlock b k k (by omega)))) := by
+        rw [← mul_assoc, ← Real.rpow_add h1pos]
         congr 2
         field_simp [hk1]
         ring
 
-/-- Single-step block determinant ratio: `det(B_{[i*k..(i+1)*k)}) ≤ (δ² γ_k)^{k²/(k-1)} ·
-det(B_{[(i+1)*k..(i+2)*k)})`. -/
-theorem IsSlideReduced.blockDet_step {k n : ℕ} {δ : ℝ} {b : Fin n → E}
+private theorem IsSlideReduced.blockDet_step {k n : ℕ} {δ : ℝ} {b : Fin n → E}
     (hb : IsSlideReduced k δ b) (hk : 2 ≤ k) {i : ℕ} (hi : (i + 2) * k ≤ n) :
-    ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b (i * k) k (by nlinarith)))) ≤
+    latticeDet (Submodule.span ℤ (Set.range (projBlock b (i * k) k (by nlinarith)))) ≤
       (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) ^ 2 / ((k : ℝ) - 1)) *
-        ZLattice.latticeDet
+        latticeDet
           (Submodule.span ℤ (Set.range (projBlock b ((i + 1) * k) k (by nlinarith)))) := by
   have hik2 : i * k + 2 * k ≤ n := by rw [← Nat.add_mul]; exact hi
-  have hik_le : i * k ≤ n := by omega
-  have hsh : IsSlideReduced k δ (projBlock b (i * k) (n - i * k) (by omega)) := by
-    refine ⟨linearIndependent_projBlock hb.linearIndependent _, ?_, ?_⟩
-    · intro j hk0 hj
-      have hj' : j * k + k ≤ n - i * k := by rw [← Nat.add_one_mul]; exact hj
-      have h1' : (i + j + 1) * k ≤ n := by rw [Nat.add_one_mul, Nat.add_mul]; omega
-      rw [projBlock_projBlock b (by omega) hj',
-        projBlock_congr_eq b (show i * k + j * k = (i + j) * k by ring)
+  have hsh : IsSlideReduced k δ (projBlock b (i * k) (2 * k) hik2) :=
+    isSlideReduced_projBlock_of_shift hb.linearIndependent hik2
+      (fun j hk0 hj => by
+        have hmul : (j + 1) * k ≤ 2 * k := Nat.mul_le_mul_right k hj
+        rw [Nat.add_one_mul] at hmul
+        rw [projBlock_congr_eq b (show i * k + j * k = (i + j) * k by ring)
           (by omega) (by rw [Nat.add_mul]; omega)]
-      exact hb.primalBlocks (i + j) hk0 h1'
-    · intro j hk0 hj
-      have hj' : j * k + 1 + k ≤ n - i * k := by rw [Nat.add_one_mul] at hj; omega
-      have h1' : (i + j + 1) * k + 1 ≤ n := by rw [Nat.add_one_mul, Nat.add_mul]; omega
-      rw [projBlock_projBlock b (by omega) hj',
-        projBlock_congr_eq b (show i * k + (j * k + 1) = (i + j) * k + 1 by ring)
+        exact hb.primalBlocks (i + j) hk0 (by rw [Nat.add_one_mul, Nat.add_mul]; omega))
+      (fun j hk0 hj => by
+        have hmul : (j + 1 + 1) * k ≤ 2 * k := Nat.mul_le_mul_right k hj
+        rw [Nat.add_one_mul, Nat.add_one_mul] at hmul
+        rw [projBlock_congr_eq b (show i * k + j * k + 1 = (i + j) * k + 1 by ring)
           (by omega) (by rw [Nat.add_mul]; omega)]
-      exact hb.dualBlocks (i + j) hk0 h1'
-  have hstep := blockDet_step_zero hsh hk (by omega)
-  rw [projBlock_projBlock b (by omega) (by omega),
-    projBlock_congr_eq b (show i * k + 0 = i * k by ring) (by omega) (by nlinarith),
-    projBlock_projBlock b (by omega) (by omega),
-    projBlock_congr_eq b (show i * k + k = (i + 1) * k by ring)
-      (by omega) (by nlinarith)] at hstep
+        exact hb.dualBlocks (i + j) hk0 (by rw [Nat.add_one_mul, Nat.add_mul]; omega))
+  have hstep := blockDet_step_zero hsh hk le_rfl
+  rw [projBlock_projBlock b hik2 (by omega),
+    projBlock_congr_eq b (show i * k + 0 = i * k by ring) (by nlinarith) (by nlinarith),
+    projBlock_projBlock b hik2 (by omega),
+    projBlock_congr_eq b (show i * k + k = (i + 1) * k by ring) (by nlinarith) (by nlinarith)]
+    at hstep
   exact hstep
 
 /-- Telescopic block-determinant ratio (`Gama–Nguyen Theorem 1`): for `i ≤ j` with `(j+1)k ≤ n`,
@@ -426,9 +370,9 @@ theorem IsSlideReduced.blockDet_step {k n : ℕ} {δ : ℝ} {b : Fin n → E}
 theorem IsSlideReduced.blockDet_chain {k n : ℕ} {δ : ℝ} {b : Fin n → E}
     (hb : IsSlideReduced k δ b) (hk : 2 ≤ k) {i j : ℕ} (hij : i ≤ j)
     (hj : (j + 1) * k ≤ n) :
-    ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b (i * k) k (by nlinarith)))) ≤
+    latticeDet (Submodule.span ℤ (Set.range (projBlock b (i * k) k (by nlinarith)))) ≤
       (δ ^ 2 * hermiteConstant k) ^ (((j - i : ℕ) : ℝ) * (k : ℝ) ^ 2 / ((k : ℝ) - 1)) *
-        ZLattice.latticeDet
+        latticeDet
           (Submodule.span ℤ (Set.range (projBlock b (j * k) k (by nlinarith)))) := by
   obtain ⟨t, rfl⟩ := Nat.exists_eq_add_of_le hij
   rw [Nat.add_sub_cancel_left]
@@ -443,18 +387,18 @@ theorem IsSlideReduced.blockDet_chain {k n : ℕ} {δ : ℝ} {b : Fin n → E}
     have hcongr := latticeDet_span_projBlock_congr b
       (a₁ := (i + 1 + t) * k) (a₂ := (i + (t + 1)) * k) (l₁ := k) (l₂ := k)
       (by ring_nf) rfl (by nlinarith) (by nlinarith)
-    calc ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b (i * k) k (by nlinarith))))
+    calc latticeDet (Submodule.span ℤ (Set.range (projBlock b (i * k) k (by nlinarith))))
         ≤ (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) ^ 2 / ((k : ℝ) - 1)) *
-            ZLattice.latticeDet
+            latticeDet
               (Submodule.span ℤ (Set.range (projBlock b ((i + 1) * k) k (by nlinarith)))) := hstep
       _ ≤ (δ ^ 2 * hermiteConstant k) ^ ((k : ℝ) ^ 2 / ((k : ℝ) - 1)) *
             ((δ ^ 2 * hermiteConstant k) ^ ((t : ℝ) * (k : ℝ) ^ 2 / ((k : ℝ) - 1)) *
-              ZLattice.latticeDet
+              latticeDet
                 (Submodule.span ℤ
                   (Set.range (projBlock b ((i + 1 + t) * k) k (by nlinarith))))) := by
           gcongr
       _ = (δ ^ 2 * hermiteConstant k) ^ (((t + 1 : ℕ) : ℝ) * (k : ℝ) ^ 2 / ((k : ℝ) - 1)) *
-            ZLattice.latticeDet
+            latticeDet
               (Submodule.span ℤ
                 (Set.range (projBlock b ((i + (t + 1)) * k) k (by nlinarith)))) := by
           rw [← mul_assoc, ← Real.rpow_add h1pos, hcongr]
@@ -479,7 +423,7 @@ theorem IsSlideReduced.isHSVPReduced {k p n : ℕ} {δ : ℝ} {b : Fin n → E}
     rcases Nat.eq_zero_or_pos p with rfl | hp0
     · have hnk : n = k := by nlinarith
       subst hnk
-      have hp0' := (hb.primalBlocks 0 hk0 (by simp)).isHSVPReduced hδ
+      have hp0' := (hb.primalBlocks 0 hk0 (by simp)).isHSVPReduced
         (linearIndependent_projBlock hb.linearIndependent (a := 0 * n) (l := n) (by simp))
       rw [projBlock_congr_eq b (zero_mul n) (by simp) (by simp), projBlock_zero_self] at hp0'
       have heq : δ * Real.sqrt (hermiteConstant n) =
@@ -489,7 +433,7 @@ theorem IsSlideReduced.isHSVPReduced {k p n : ℕ} {δ : ℝ} {b : Fin n → E}
       rwa [heq] at hp0'
     · let η := (δ ^ 2 * hermiteConstant k) ^ (1 / (2 * ((k : ℝ) - 1)))
       have hη : 0 ≤ η := Real.rpow_nonneg h1pos.le _
-      have hp1_base := (hb.primalBlocks 0 hk0 (by nlinarith)).isHSVPReduced hδ
+      have hp1_base := (hb.primalBlocks 0 hk0 (by nlinarith)).isHSVPReduced
         (linearIndependent_projBlock hb.linearIndependent (a := 0 * k) (l := k) (by nlinarith))
       rw [projBlock_congr_eq b (zero_mul k) (by nlinarith) (by nlinarith)] at hp1_base
       have hp1_exp : η ^ ((k : ℝ) - 1) = δ * Real.sqrt (hermiteConstant k) := by
@@ -567,36 +511,10 @@ theorem IsSlideReduced.isSVPReduced {k p n : ℕ} {δ : ℝ} {b : Fin n → E}
           exact Real.one_le_rpow h1le (div_nonneg (by cast_linarith) (by cast_linarith))
         exact le_mul_of_one_le_left (ZLattice.minimum_nonneg _) hpow_ge
 
-/-- Monotonic relaxation of the SVP approximation bound to exponent `(n - 1) / (k - 1)`. -/
-theorem IsSlideReduced.isSVPReduced_coarse {k p n : ℕ} {δ : ℝ} {b : Fin n → E}
-    (hb : IsSlideReduced k δ b) (hk : 2 ≤ k) (hp : 1 ≤ p) (hn : n = p * k) :
-    IsSVPReduced (δ * (δ ^ 2 * hermiteConstant k) ^ (((n : ℝ) - 1) / ((k : ℝ) - 1))) b := by
-  have hk0 : 0 < k := by omega
-  have h1le := one_le_delta_sq_mul_hermite (hb.one_le hk0 (by nlinarith)) hk0
-  have hδ0 : 0 ≤ δ := (hb.pos hk0 (by nlinarith)).le
-  have hexp : (((n : ℝ) - k) / ((k : ℝ) - 1)) ≤ (((n : ℝ) - 1) / ((k : ℝ) - 1)) :=
-    div_le_div_of_nonneg_right (by cast_linarith) (by cast_linarith)
-  exact (hb.isSVPReduced hk hp hn).mono
-    (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le h1le hexp) hδ0)
-
-/-- **Theorem A.1, Eq. (8)** (`[AggarwalLiNguyenStephensDavidowitz2019]`, p. 18) for a slide-reduced
-projected suffix `B_{[d..d+p*k)}`. -/
-theorem theoremA1_hsvp {k p d n : ℕ} {δ : ℝ} {b : Fin n → E} (hdp : d + p * k ≤ n)
-    (hb : IsSlideReduced k δ (projBlock b d (p * k) hdp)) (hk : 2 ≤ k) (hp : 1 ≤ p) :
-    IsHSVPReduced ((δ ^ 2 * hermiteConstant k) ^ ((((p * k : ℕ) : ℝ) - 1) / (2 * ((k : ℝ) - 1))))
-      (projBlock b d (p * k) hdp) :=
-  hb.isHSVPReduced hk hp rfl
-
-/-- **Theorem A.1, Eq. (9)** (`[AggarwalLiNguyenStephensDavidowitz2019]`, p. 18) for a slide-reduced
-projected suffix `B_{[d..d+p*k)}`. -/
-theorem theoremA1_svp {k p d n : ℕ} {δ : ℝ} {b : Fin n → E} (hdp : d + p * k ≤ n)
-    (hb : IsSlideReduced k δ (projBlock b d (p * k) hdp)) (hk : 2 ≤ k) (hp : 1 ≤ p) :
-    IsSVPReduced (δ * (δ ^ 2 * hermiteConstant k) ^ ((((p * k : ℕ) : ℝ) - k) / ((k : ℝ) - 1)))
-      (projBlock b d (p * k) hdp) :=
-  hb.isSVPReduced hk hp rfl
-
 /-- Generalized `(δ, k)`-slide reduction for `n = k + q` with `2 ≤ q ≤ k`
-(`[AggarwalLiNguyenStephensDavidowitz2019]`, §3, Definition 3.1, p. 11). -/
+(`[AggarwalLiNguyenStephensDavidowitz2019]`, §3, Definition 3.1, p. 11): `B_{[0..q)}` is
+`δ`-SVP-reduced, `B_{[i..n)}` is `δ`-SVP-reduced for `q ≤ i ≤ max (k - 1) q`, and `B_{[1..q+1)}`
+is `δ`-dual-SVP-reduced. -/
 structure IsSmallSlideReduced (k q : ℕ) (δ : ℝ) {n : ℕ} (b : Fin n → E) : Prop where
   /-- The basis vectors are linearly independent over `ℝ`. -/
   linearIndependent : LinearIndependent ℝ b
@@ -626,15 +544,13 @@ private theorem smallSlide_twinReduced {k q n : ℕ} {δ : ℝ} {b : Fin n → E
   have hq := hb.hq
   have hqk := hb.hqk
   have hn := hb.hn
-  have hq0 : 0 < q := by omega
-  have hδ : 0 ≤ δ := le_trans zero_le_one hb.one_le
   refine ⟨linearIndependent_projBlock hb.linearIndependent (by omega), ?_, ?_⟩
   · rw [projBlock_projBlock b (by omega) (by omega),
       projBlock_congr_eq b (zero_add 0) (by omega) (by omega)]
-    exact hb.primalZero.isHSVPReduced hδ (linearIndependent_projBlock hb.linearIndependent _)
+    exact hb.primalZero.isHSVPReduced (linearIndependent_projBlock hb.linearIndependent _)
   · rw [projBlock_projBlock b (by omega) (by omega),
       projBlock_congr_eq b (zero_add 1) (by omega) (by omega)]
-    exact hb.dual.isDualHSVPReduced hδ
+    exact hb.dual.isDualHSVPReduced
 
 private theorem smallSlide_case_gap {k q n : ℕ} {δ : ℝ} {b : Fin n → E}
     (hb : IsSmallSlideReduced k q δ b) (i : ℕ) (hiq : q ≤ i) (himax : i ≤ max (k - 1) q)
@@ -643,158 +559,24 @@ private theorem smallSlide_case_gap {k q n : ℕ} {δ : ℝ} {b : Fin n → E}
         have := le_trans himax (max_le (Nat.sub_le k 1) hb.hqk)
         have := hb.hq; have := hb.hn; omega⟩‖) :
     ZLattice.minimum (Submodule.span ℤ (Set.range (projBlock b 0 k
-        (by have := hb.hqk; have := hb.hn; omega)))) =
+        (by have := hb.hqk; have := hb.hn; omega)))) ≤
       ZLattice.minimum (Submodule.span ℤ (Set.range b)) := by
-  have hq := hb.hq
-  have hqk := hb.hqk
-  have hn := hb.hn
-  have hn0 : 0 < n := by omega
+  have hq := hb.hq; have hqk := hb.hqk; have hn := hb.hn
   have hik : i ≤ k := le_trans himax (max_le (Nat.sub_le k 1) hqk)
   have hin : i < n := by omega
-  have hmin_le : ZLattice.minimum (Submodule.span ℤ (Set.range b)) ≤
-      ZLattice.minimum (Submodule.span ℤ (Set.range (projBlock b 0 k (by omega)))) := by
-    obtain ⟨u, hu_mem, hu0, hu_norm⟩ :=
-      exists_shortest_vector_span
-        (linearIndependent_projBlock hb.linearIndependent (a := 0) (l := k) (by omega)) (by omega)
-    rw [← hu_norm]
-    refine ZLattice.minimum_le_norm ?_ hu0
-    have hsub : Submodule.span ℤ (Set.range (projBlock b 0 k (by omega))) ≤
-        Submodule.span ℤ (Set.range b) := by
-      refine Submodule.span_le.2 fun _ ⟨j, hj⟩ => ?_
-      rw [← hj, projBlock_zero b (by omega)]
-      exact Submodule.subset_span ⟨Fin.castLE (by omega) j, rfl⟩
-    exact hsub hu_mem
-  refine le_antisymm ?_ hmin_le
-  obtain ⟨u, hu_mem, hu0, hu_min⟩ := exists_shortest_vector_span hb.linearIndependent hn0
   by_contra! hnot
-  have hnot_i : u ∉ Submodule.span ℤ (Set.range (projBlock b 0 i (by omega))) := by
-    intro hmem
-    have hsub : Submodule.span ℤ (Set.range (projBlock b 0 i (by omega))) ≤
-        Submodule.span ℤ (Set.range (projBlock b 0 k (by omega))) := by
-      refine Submodule.span_le.2 fun _ ⟨j, hj⟩ => ?_
-      rw [← hj, projBlock_zero b (by omega), projBlock_zero b (by omega)]
-      exact Submodule.subset_span ⟨Fin.castLE hik j, by simp⟩
-    exact hnot.not_ge (hu_min ▸ ZLattice.minimum_le_norm (hsub hmem) hu0)
-  have hπ0 := projVec_ne_zero_of_not_mem_prefix hb.linearIndependent hin hu_mem hnot_i
-  have hπmem := projVec_mem_span_tail hin.le hu_mem
-  obtain ⟨hni, hδle⟩ := hb.primalTail i hiq himax
-  have hgs_eq : projBlock b i (n - i) (by omega) ⟨0, hni⟩ = gramSchmidt ℝ b ⟨i, hin⟩ := by
-    rw [← gramSchmidt_mk_zero (projBlock b i (n - i) (by omega)) hni, gramSchmidt_projBlock]
-    simp
-  rw [hgs_eq] at hδle
-  have hδpos : 0 ≤ δ := le_trans zero_le_one hb.one_le
-  have hcontr : ‖gramSchmidt ℝ b ⟨i, hin⟩‖ ≤
-      δ * ZLattice.minimum (Submodule.span ℤ (Set.range b)) :=
-    hδle.trans (mul_le_mul_of_nonneg_left
-      ((ZLattice.minimum_le_norm hπmem hπ0).trans ((norm_projVec_le b i u).trans_eq hu_min)) hδpos)
-  exact hgt.not_ge hcontr
-
-private theorem smallSlide_latticeDet_head_le {k q n : ℕ} {δ : ℝ} {b : Fin n → E}
-    (hb : IsSmallSlideReduced k q δ b)
-    (hle_q : ‖gramSchmidt ℝ b ⟨q, by have := hb.hq; have := hb.hqk; have := hb.hn; omega⟩‖ ≤
-      δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) :
-    ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 q
-        (by have := hb.hqk; have := hb.hn; omega)))) ≤
-      (δ ^ 2 * hermiteConstant q) ^ ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) *
-        (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ q := by
-  have hq : 2 ≤ q := hb.hq
-  have hqk : q ≤ k := hb.hqk
-  have hn : n = k + q := hb.hn
-  have hq0 : 0 < q := by omega
-  have hδ : 0 ≤ δ := le_trans zero_le_one hb.one_le
-  have hq1pos : 0 < δ ^ 2 * hermiteConstant q :=
-    lt_of_lt_of_le zero_lt_one (one_le_delta_sq_mul_hermite hb.one_le hq0)
-  have htw := (smallSlide_twinReduced hb).latticeDet_rpow_bounds hq
-  have hdet_eq :
-      ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 (q + 1) (by omega)))) =
-      ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 q (by omega)))) *
-        ‖gramSchmidt ℝ b ⟨q, by omega⟩‖ := by
-    have hadd := latticeDet_span_projBlock_add hb.linearIndependent (a := 0) (l₁ := q) (l₂ := 1)
-      (by omega)
-    have hlast : ZLattice.latticeDet
-        (Submodule.span ℤ (Set.range (projBlock b (0 + q) 1 (by omega)))) =
-        ‖gramSchmidt ℝ b ⟨q, by omega⟩‖ := by
-      rw [latticeDet_span_projBlock hb.linearIndependent, Fin.prod_univ_one]
-      simp
-    rw [hadd, hlast]
-  have hgs_pos : 0 < ‖gramSchmidt ℝ b ⟨q, by omega⟩‖ :=
-    norm_pos_iff.2 (gramSchmidt_ne_zero _ hb.linearIndependent)
-  have hgs_eq : gramSchmidt ℝ (projBlock b 0 (q + 1) (by omega)) ⟨q, Nat.lt_succ_self q⟩ =
-      gramSchmidt ℝ b ⟨q, by omega⟩ := by
-    rw [gramSchmidt_projBlock]; simp
-  have hpow := pow_le_pow_left₀ (Real.rpow_nonneg (ZLattice.latticeDet_nonneg _) _) htw.2 (q + 1)
-  rw [rpow_inv_pow_cancel (ZLattice.latticeDet_nonneg _) (Nat.succ_pos q), hdet_eq, hgs_eq, mul_pow,
-    show ‖gramSchmidt ℝ b ⟨q, by omega⟩‖ ^ (q + 1) =
-      ‖gramSchmidt ℝ b ⟨q, by omega⟩‖ ^ q * ‖gramSchmidt ℝ b ⟨q, by omega⟩‖ by rw [pow_succ],
-    ← mul_assoc] at hpow
-  have hdet_q := le_of_mul_le_mul_right hpow hgs_pos
-  have hq1 : (q : ℝ) - 1 ≠ 0 := by cast_linarith
-  have heta : ((δ * Real.sqrt (hermiteConstant q)) ^ ((q : ℝ) / ((q : ℝ) - 1))) ^ (q + 1) =
-      (δ ^ 2 * hermiteConstant q) ^ ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) := by
-    rw [← Real.rpow_natCast (_ ^ _), ← Real.rpow_mul (mul_nonneg hδ (Real.sqrt_nonneg _)),
-      show (q : ℝ) / ((q : ℝ) - 1) * ((q + 1 : ℕ) : ℝ) =
-        2 * ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) by
-        rw [Nat.cast_add_one]; field_simp [hq1],
-      eta_rpow_two δ hδ hq0]
-  rw [heta] at hdet_q
-  calc ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 q (by omega))))
-      ≤ (δ ^ 2 * hermiteConstant q) ^ ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) *
-          ‖gramSchmidt ℝ b ⟨q, by omega⟩‖ ^ q := hdet_q
-    _ ≤ (δ ^ 2 * hermiteConstant q) ^ ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) *
-          (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ q := by
-        gcongr
-
-private theorem smallSlide_comb_det_le {k q n : ℕ} {δ : ℝ} {b : Fin n → E}
-    (hb : IsSmallSlideReduced k q δ b)
-    (hle : ∀ i : ℕ, (hiq : q ≤ i) → (him : i ≤ max (k - 1) q) →
-      ‖gramSchmidt ℝ b ⟨i, by
-        have := le_trans him (max_le (Nat.sub_le k 1) hb.hqk)
-        have := hb.hq; have := hb.hn; omega⟩‖ ≤
-        δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) :
-    ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 k
-        (by have := hb.hqk; have := hb.hn; omega)))) ≤
-      (δ ^ 2 * hermiteConstant q) ^ ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) *
-        (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ k := by
-  have hq : 2 ≤ q := hb.hq
-  have hqk : q ≤ k := hb.hqk
-  have hn : n = k + q := hb.hn
-  have hδ : 0 ≤ δ := le_trans zero_le_one hb.one_le
-  have hdet_k : ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 k (by omega)))) =
-      ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 q (by omega)))) *
-        ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b q (k - q) (by omega)))) := by
-    have hs := latticeDet_span_projBlock_congr b (a₁ := 0) (a₂ := 0) (l₁ := k) (l₂ := q + (k - q))
-      rfl (by omega) (by omega) (by omega)
-    have ha := latticeDet_span_projBlock_add hb.linearIndependent (a := 0) (l₁ := q) (l₂ := k - q)
-      (by omega)
-    have hr := latticeDet_span_projBlock_congr b (a₁ := 0 + q) (a₂ := q) (l₁ := k - q) (l₂ := k - q)
-      (zero_add q) rfl (by omega) (by omega)
-    rw [hs, ha, hr]
-  have htail_le :
-      ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b q (k - q) (by omega)))) ≤
-      (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ (k - q) := by
-    rw [latticeDet_span_projBlock hb.linearIndependent]
-    calc ∏ j : Fin (k - q), ‖gramSchmidt ℝ b ⟨q + j, by omega⟩‖
-        ≤ ∏ _j : Fin (k - q), (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) := by
-          refine Finset.prod_le_prod₀ (fun _ _ => norm_nonneg _) fun j _ => ?_
-          exact hle (q + j) (by omega) (le_max_of_le_left (by omega))
-      _ = (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ (k - q) := by
-          simp [Finset.prod_const, Finset.card_univ, Fintype.card_fin]
-  have hhead_le := smallSlide_latticeDet_head_le hb (hle q le_rfl (le_max_right _ _))
-  have hlam_nn : 0 ≤ δ * ZLattice.minimum (Submodule.span ℤ (Set.range b)) :=
-    mul_nonneg hδ (ZLattice.minimum_nonneg _)
-  have hbase_nn : 0 ≤ δ ^ 2 * hermiteConstant q :=
-    (lt_of_lt_of_le zero_lt_one (one_le_delta_sq_mul_hermite hb.one_le (by omega))).le
-  rw [hdet_k]
-  calc ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 q (by omega)))) *
-        ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b q (k - q) (by omega))))
-      ≤ ((δ ^ 2 * hermiteConstant q) ^ ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) *
-          (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ q) *
-        (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ (k - q) :=
-        mul_le_mul hhead_le htail_le (ZLattice.latticeDet_nonneg _)
-          (mul_nonneg (Real.rpow_nonneg hbase_nn _) (pow_nonneg hlam_nn _))
-    _ = (δ ^ 2 * hermiteConstant q) ^ ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) *
-          (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ k := by
-        rw [mul_assoc, ← pow_add, Nat.add_sub_of_le hqk]
+  obtain ⟨u, hu_mem, hu0, hu_norm⟩ := exists_shortest_vector_span
+    (linearIndependent_projBlock hb.linearIndependent (a := 0) (l := i) (by omega)) (by omega)
+  have hu_sub : Submodule.span ℤ (Set.range (projBlock b 0 i (by omega))) ≤
+      Submodule.span ℤ (Set.range (projBlock b 0 k (by omega))) := by
+    refine Submodule.span_le.2 fun _ ⟨j, hj⟩ => ?_
+    rw [← hj, projBlock_zero b (by omega), projBlock_zero b (by omega)]
+    exact Submodule.subset_span ⟨Fin.castLE hik j, by simp⟩
+  have hlt_i : ZLattice.minimum (Submodule.span ℤ (Set.range b)) <
+      ZLattice.minimum (Submodule.span ℤ (Set.range (projBlock b 0 i (by omega)))) :=
+    hnot.trans_le (hu_norm ▸ ZLattice.minimum_le_norm (hu_sub hu_mem) hu0)
+  exact hgt.not_ge (norm_gramSchmidt_le_of_isSVPReduced_tail hb.linearIndependent hin
+    (hb.primalTail i hiq himax) hlt_i)
 
 private theorem smallSlide_case_det {k q n : ℕ} {δ : ℝ} {b : Fin n → E}
     (hb : IsSmallSlideReduced k q δ b)
@@ -809,46 +591,59 @@ private theorem smallSlide_case_det {k q n : ℕ} {δ : ℝ} {b : Fin n → E}
         (δ ^ 2 * hermiteConstant q) ^
           ((((q : ℝ) + 1) / ((q : ℝ) - 1)) * (((n : ℝ) - k) / (2 * k))) *
         ZLattice.minimum (Submodule.span ℤ (Set.range b)) := by
-  have hq : 2 ≤ q := hb.hq
-  have hqk : q ≤ k := hb.hqk
-  have hn : n = k + q := hb.hn
+  have hq := hb.hq; have hqk := hb.hqk; have hn := hb.hn
   have hk0 : 0 < k := by omega
+  have hq0 : 0 < q := by omega
   have hδ : 0 ≤ δ := le_trans zero_le_one hb.one_le
   have hlam_nn : 0 ≤ δ * ZLattice.minimum (Submodule.span ℤ (Set.range b)) :=
     mul_nonneg hδ (ZLattice.minimum_nonneg _)
   have hbase_nn : 0 ≤ δ ^ 2 * hermiteConstant q :=
-    (lt_of_lt_of_le zero_lt_one (one_le_delta_sq_mul_hermite hb.one_le (by omega))).le
-  have hcomb := smallSlide_comb_det_le hb hle
-  have hmin_k := minimum_le_sqrt_hermiteConstant_mul_latticeDet hk0
-    (linearIndependent_projBlock hb.linearIndependent (a := 0) (l := k) (by omega))
-  have hrpow := Real.rpow_le_rpow (ZLattice.latticeDet_nonneg _) hcomb
-    (inv_nonneg.2 (Nat.cast_nonneg k))
-  have hq_nn : 0 ≤ (δ ^ 2 * hermiteConstant q) ^ ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) :=
-    Real.rpow_nonneg hbase_nn _
-  rw [Real.mul_rpow hq_nn (pow_nonneg hlam_nn _), ← Real.rpow_mul hbase_nn,
-    ← Real.rpow_natCast (δ * _) k, ← Real.rpow_mul hlam_nn,
-    mul_inv_cancel₀ (by exact_mod_cast hk0.ne'), Real.rpow_one] at hrpow
-  have hexp_eq : (q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1)) * (k : ℝ)⁻¹ =
-      (((q : ℝ) + 1) / ((q : ℝ) - 1)) * (((n : ℝ) - k) / (2 * k)) := by
-    have hnk : (n : ℝ) - k = q := by rw [hn, Nat.cast_add]; ring
-    have hq1 : (q : ℝ) - 1 ≠ 0 := by cast_linarith
-    have hk1' : (k : ℝ) ≠ 0 := by exact_mod_cast hk0.ne'
-    rw [hnk]
-    field_simp [hq1, hk1']
-  rw [hexp_eq] at hrpow
+    (lt_of_lt_of_le zero_lt_one (one_le_delta_sq_mul_hermite hb.one_le hq0)).le
+  have hq1 : (q : ℝ) - 1 ≠ 0 := by cast_linarith
+  have hhead_pre := (smallSlide_twinReduced hb).latticeDet_prefix_le hq
+  rw [projBlock_projBlock b (by omega) (by omega),
+    projBlock_congr_eq b (zero_add 0) (by omega) (by omega), gramSchmidt_projBlock] at hhead_pre
+  simp only [zero_add] at hhead_pre
+  rw [show (q : ℝ) * ((q : ℝ) + 1) / ((q : ℝ) - 1) =
+      2 * ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) by field_simp [hq1],
+    eta_rpow_two δ hδ hq0] at hhead_pre
+  have hhead_le := hhead_pre.trans <| mul_le_mul_of_nonneg_left
+    (pow_le_pow_left₀ (norm_nonneg _) (hle q le_rfl (le_max_right _ _)) q)
+    (Real.rpow_nonneg hbase_nn _)
+  have htail_le :
+      latticeDet (Submodule.span ℤ (Set.range (projBlock b q (k - q) (by omega)))) ≤
+        (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ (k - q) := by
+    rw [latticeDet_span_projBlock hb.linearIndependent]
+    calc _ ≤ ∏ _j : Fin (k - q), (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) :=
+          Finset.prod_le_prod₀ (fun _ _ => norm_nonneg _) fun (j : Fin (k - q)) _ =>
+            hle (q + j) (by omega) (le_max_of_le_left (by have := j.isLt; omega))
+      _ = _ := by simp
+  have hcomb : latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 k (by omega)))) ≤
+      (δ ^ 2 * hermiteConstant q) ^ ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) *
+        (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ k := by
+    rw [latticeDet_span_projBlock_congr b rfl (Nat.add_sub_of_le hqk).symm (by omega) (by omega),
+      latticeDet_span_projBlock_add hb.linearIndependent (a := 0) (l₁ := q) (l₂ := k - q)
+        (by omega), latticeDet_span_projBlock_congr b (zero_add q) rfl (by omega) (by omega)]
+    calc _ ≤ ((δ ^ 2 * hermiteConstant q) ^ ((q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1))) *
+          (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ q) *
+          (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b))) ^ (k - q) :=
+          mul_le_mul hhead_le htail_le (latticeDet_nonneg _) (by positivity)
+      _ = _ := by rw [mul_assoc, ← pow_add, Nat.add_sub_of_le hqk]
+  have hrpow := Real.rpow_le_rpow (latticeDet_nonneg _) hcomb (inv_nonneg.2 (Nat.cast_nonneg k))
+  have hnk : (n : ℝ) - k = q := by rw [hn, Nat.cast_add]; ring
+  have hk1' : (k : ℝ) ≠ 0 := by exact_mod_cast hk0.ne'
+  rw [Real.mul_rpow (Real.rpow_nonneg hbase_nn _) (pow_nonneg hlam_nn _),
+    ← Real.rpow_mul hbase_nn, Real.pow_rpow_inv_natCast hlam_nn hk0.ne',
+    show (q : ℝ) * ((q : ℝ) + 1) / (2 * ((q : ℝ) - 1)) * (k : ℝ)⁻¹ =
+      (((q : ℝ) + 1) / ((q : ℝ) - 1)) * (((n : ℝ) - k) / (2 * k)) by
+      rw [hnk]; field_simp [hq1, hk1']] at hrpow
   calc ZLattice.minimum (Submodule.span ℤ (Set.range (projBlock b 0 k (by omega))))
       ≤ Real.sqrt (hermiteConstant k) *
-          ZLattice.latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 k (by omega)))) ^
-            ((k : ℝ)⁻¹) := hmin_k
-    _ ≤ Real.sqrt (hermiteConstant k) *
-          ((δ ^ 2 * hermiteConstant q) ^
-              ((((q : ℝ) + 1) / ((q : ℝ) - 1)) * (((n : ℝ) - k) / (2 * k))) *
-            (δ * ZLattice.minimum (Submodule.span ℤ (Set.range b)))) := by
-        gcongr
-    _ = δ * Real.sqrt (hermiteConstant k) *
-          (δ ^ 2 * hermiteConstant q) ^
-            ((((q : ℝ) + 1) / ((q : ℝ) - 1)) * (((n : ℝ) - k) / (2 * k))) *
-          ZLattice.minimum (Submodule.span ℤ (Set.range b)) := by ring
+          latticeDet (Submodule.span ℤ (Set.range (projBlock b 0 k (by omega)))) ^ ((k : ℝ)⁻¹) :=
+        minimum_le_sqrt_hermiteConstant_mul_latticeDet hk0
+          (linearIndependent_projBlock hb.linearIndependent (a := 0) (l := k) (by omega))
+    _ ≤ Real.sqrt (hermiteConstant k) * _ := mul_le_mul_of_nonneg_left hrpow (Real.sqrt_nonneg _)
+    _ = _ := by ring
 
 /-- **Theorem 3.2** of `[AggarwalLiNguyenStephensDavidowitz2019]` (p. 11): if `b : Fin n → E` with
 `n = k + q` (`2 ≤ q ≤ k`) is `(δ, k)`-slide-reduced (`IsSmallSlideReduced k q δ b`), then
@@ -867,20 +662,17 @@ theorem IsSmallSlideReduced.minimum_projBlock_le {k q n : ℕ} {δ : ℝ} {b : F
           have := le_trans him (max_le (Nat.sub_le k 1) hb.hqk)
           have := hb.hq; have := hb.hn; omega⟩‖
   · obtain ⟨i, hiq, himax, hgt⟩ := hgap
-    rw [smallSlide_case_gap hb i hiq himax hgt]
-    have hq0 : 0 < q := by have := hb.hq; omega
-    have hk0 : 0 < k := by have := hb.hqk; omega
-    have h1le_k : 1 ≤ δ * Real.sqrt (hermiteConstant k) :=
-      one_le_mul_of_one_le_of_one_le hb.one_le (Real.one_le_sqrt.2 (one_le_hermiteConstant hk0))
+    have hq' := hb.hq; have hkn' : k ≤ n := by have := hb.hn; omega
+    have h1le_k : 1 ≤ δ * Real.sqrt (hermiteConstant k) := one_le_mul_of_one_le_of_one_le
+      hb.one_le (Real.one_le_sqrt.2 (one_le_hermiteConstant (by have := hb.hqk; omega)))
     have h1le_q : 1 ≤ (δ ^ 2 * hermiteConstant q) ^
-        ((((q : ℝ) + 1) / ((q : ℝ) - 1)) * (((n : ℝ) - k) / (2 * k))) := by
-      have hq' : 2 ≤ q := hb.hq
-      have hkn' : k ≤ n := by have := hb.hn; omega
-      exact Real.one_le_rpow (one_le_delta_sq_mul_hermite hb.one_le hq0)
+        ((((q : ℝ) + 1) / ((q : ℝ) - 1)) * (((n : ℝ) - k) / (2 * k))) :=
+      Real.one_le_rpow (one_le_delta_sq_mul_hermite hb.one_le (by omega))
         (mul_nonneg (div_nonneg (by positivity) (by cast_linarith))
           (div_nonneg (by cast_linarith) (by positivity)))
-    exact le_mul_of_one_le_left (ZLattice.minimum_nonneg _)
-      (one_le_mul_of_one_le_of_one_le h1le_k h1le_q)
+    exact (smallSlide_case_gap hb i hiq himax hgt).trans
+      (le_mul_of_one_le_left (ZLattice.minimum_nonneg _)
+        (one_le_mul_of_one_le_of_one_le h1le_k h1le_q))
   · push Not at hgap
     exact smallSlide_case_det hb hgap
 
@@ -1107,19 +899,27 @@ section SlideReductionAlgorithm
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
 
 /-- A `δ`-SVP oracle on rank-`k` lattices in `E`: given an `ℝ`-linearly independent family
-`u : Fin k → E`, returns an `ℝ`-linearly independent `δ`-SVP-reduced basis of `span ℤ (range u)`.
--/
+`u : Fin k → E`, returns a `δ`-SVP-reduced `ℤ`-basis of `span ℤ (range u)`. -/
 structure BlockSVPOracle (E : Type*) [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     (k : ℕ) (δ : ℝ) where
   /-- Returns a `δ`-SVP-reduced basis of the lattice spanned by `u`. -/
   solve : {u : Fin k → E} → LinearIndependent ℝ u → (Fin k → E)
-  /-- The returned family is `ℝ`-linearly independent. -/
-  li : ∀ {u : Fin k → E} (hu : LinearIndependent ℝ u), LinearIndependent ℝ (solve hu)
   /-- The returned family spans the same integer lattice as `u`. -/
   span_eq : ∀ {u : Fin k → E} (hu : LinearIndependent ℝ u),
     Submodule.span ℤ (Set.range (solve hu)) = Submodule.span ℤ (Set.range u)
   /-- The returned family is `δ`-SVP-reduced. -/
   svpReduced : ∀ {u : Fin k → E} (hu : LinearIndependent ℝ u), IsSVPReduced δ (solve hu)
+
+/-- A `BlockSVPOracle` output is automatically `ℝ`-linearly independent since it has cardinality
+`k` and spans the `k`-dimensional real space `span ℝ (range u)`. -/
+theorem BlockSVPOracle.li {k : ℕ} {δ : ℝ} (oracle : BlockSVPOracle E k δ)
+    {u : Fin k → E} (hu : LinearIndependent ℝ u) : LinearIndependent ℝ (oracle.solve hu) := by
+  rw [linearIndependent_iff_card_eq_finrank_span]
+  have hV : Submodule.span ℝ (Set.range (oracle.solve hu)) = Submodule.span ℝ (Set.range u) := by
+    rw [← Submodule.span_span_of_tower ℤ ℝ (Set.range (oracle.solve hu)), oracle.span_eq hu,
+      Submodule.span_span_of_tower ℤ ℝ]
+  dsimp only [Set.finrank]
+  rw [hV, finrank_span_eq_card hu]
 
 private noncomputable def primalSolve {k : ℕ} {δ : ℝ} (oracle : BlockSVPOracle E k δ)
     (i : ℕ) {n : ℕ} (b : Fin n → E) (hli : LinearIndependent ℝ b) (hi : (i + 1) * k ≤ n) :
@@ -1130,7 +930,7 @@ private noncomputable def primalSolve {k : ℕ} {δ : ℝ} (oracle : BlockSVPOra
 private theorem isBlockUpdate_primalSolve {k : ℕ} {δ : ℝ} (oracle : BlockSVPOracle E k δ)
     (i : ℕ) {n : ℕ} (b : Fin n → E) (hli : LinearIndependent ℝ b) (hi : (i + 1) * k ≤ n) :
     IsBlockUpdate (i * k) k b (primalSolve oracle i b hli hi) :=
-  isBlockUpdate_blockLift hli (i * k) k _ _ (oracle.li _) (oracle.span_eq _)
+  isBlockUpdate_blockLift hli (i * k) k _ _ (oracle.span_eq _)
 
 private theorem isSVPReduced_primalSolve {k : ℕ} {δ : ℝ} (oracle : BlockSVPOracle E k δ)
     (i : ℕ) {n : ℕ} (b : Fin n → E) (hli : LinearIndependent ℝ b) (hi : (i + 1) * k ≤ n) :
@@ -1155,7 +955,7 @@ private noncomputable def primalSweepAux {k : ℕ} {δ : ℝ} (oracle : BlockSVP
       let c := primalSolve oracle m prev.val prev.property.1 hm
       have hupd := isBlockUpdate_primalSolve oracle m prev.val prev.property.1 hm
       ⟨c, hupd.li, hupd.span_eq.trans prev.property.2.1,
-        (hupd.slideDetPotential_eq_of_primal prev.property.1).trans prev.property.2.2⟩
+        hupd.slideDetPotential_eq_of_primal.trans prev.property.2.2⟩
     else prev
 
 private theorem primalSweepAux_primal {k : ℕ} {δ : ℝ} (oracle : BlockSVPOracle E k δ)
@@ -1173,7 +973,7 @@ private theorem primalSweepAux_primal {k : ℕ} {δ : ℝ} (oracle : BlockSVPOra
       have hupd := isBlockUpdate_primalSolve oracle m
         (primalSweepAux oracle b hli m).val (primalSweepAux oracle b hli m).property.1 hm
       rcases Nat.lt_succ_iff_lt_or_eq.1 him with hlt | rfl
-      · rw [hupd.projBlock_eq_of_primal_before hlt hi]
+      · rw [hupd.projBlock_eq_of_primal_before hlt]
         exact ih i hlt hk hi
       · exact isSVPReduced_primalSolve oracle i _ _ hi
     · simp only [hm, ↓reduceDIte]
@@ -1181,155 +981,126 @@ private theorem primalSweepAux_primal {k : ℕ} {δ : ℝ} (oracle : BlockSVPOra
       · exact ih i hlt hk hi
       · exact absurd hi hm
 
+open Classical in
 private noncomputable def dualSolve {k : ℕ} {δ : ℝ} (oracle : BlockSVPOracle E k δ) (θ : ℝ)
     (i : ℕ) {n : ℕ} (b : Fin n → E) (hli : LinearIndependent ℝ b) (hi : (i + 1) * k + 1 ≤ n) :
-    Fin n → E :=
-  open Classical in
-  if IsDualSVPReduced (θ * δ) (projBlock b (i * k + 1) k (by rw [Nat.add_one_mul] at hi; omega))
-  then b
+    { c : Fin n → E // LinearIndependent ℝ c ∧
+      Submodule.span ℤ (Set.range c) = Submodule.span ℤ (Set.range b) } × Bool :=
+  let ha : i * k + 1 + k ≤ n := by rw [Nat.add_one_mul] at hi; omega
+  let hli_u : LinearIndependent ℝ (projBlock b (i * k + 1) k ha) :=
+    linearIndependent_projBlock hli ha
+  let hw_li := oracle.li (linearIndependent_revDualFamily hli_u)
+  let c_proj := revDualFamily hw_li
+  let hc_span : Submodule.span ℤ (Set.range c_proj) =
+      Submodule.span ℤ (Set.range (projBlock b (i * k + 1) k ha)) := by
+    have hrw := span_revDualFamily_eq_of_span_eq hw_li (linearIndependent_revDualFamily hli_u)
+      (oracle.span_eq (linearIndependent_revDualFamily hli_u))
+    rwa [revDualFamily_revDualFamily hli_u] at hrw
+  let c := blockLift b (i * k + 1) k ha c_proj
+  let hupd := isBlockUpdate_blockLift hli (i * k + 1) k ha c_proj hc_span
+  if θ * ‖gramSchmidt ℝ b ⟨(i + 1) * k, by omega⟩‖ <
+      ‖gramSchmidt ℝ c ⟨(i + 1) * k, by omega⟩‖ then
+    (⟨c, hupd.li, hupd.span_eq⟩, true)
   else
-    let ha : i * k + 1 + k ≤ n := by rw [Nat.add_one_mul] at hi; omega
-    let hli_u : LinearIndependent ℝ (projBlock b (i * k + 1) k ha) :=
-      linearIndependent_projBlock hli ha
-    blockLift b (i * k + 1) k ha (revDualFamily (oracle.li (linearIndependent_revDualFamily hli_u)))
+    (⟨b, hli, rfl⟩, false)
 
-private theorem dualSolve_props {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 < θ) (hδ : 0 < δ)
+private theorem dualSolve_spec {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 ≤ θ)
     (oracle : BlockSVPOracle E k δ) (i : ℕ) {n : ℕ} (b : Fin n → E)
     (hli : LinearIndependent ℝ b) (hi : (i + 1) * k + 1 ≤ n) :
-    LinearIndependent ℝ (dualSolve oracle θ i b hli hi) ∧
-      Submodule.span ℤ (Set.range (dualSolve oracle θ i b hli hi)) =
-        Submodule.span ℤ (Set.range b) ∧
-      slideDetPotential k (dualSolve oracle θ i b hli hi) ≤ slideDetPotential k b ∧
-      (IsDualSVPReduced (θ * δ) (projBlock b (i * k + 1) k
-          (by rw [Nat.add_one_mul] at hi; omega)) → dualSolve oracle θ i b hli hi = b) ∧
-      (¬ IsDualSVPReduced (θ * δ) (projBlock b (i * k + 1) k
-          (by rw [Nat.add_one_mul] at hi; omega)) →
-        slideDetPotential k (dualSolve oracle θ i b hli hi) < θ⁻¹ * slideDetPotential k b) := by
+    ((dualSolve oracle θ i b hli hi).2 = false →
+      (dualSolve oracle θ i b hli hi).1.val = b ∧
+        IsDualSVPReduced (θ * δ) (projBlock b (i * k + 1) k
+          (by rw [Nat.add_one_mul] at hi; omega))) ∧
+    ((dualSolve oracle θ i b hli hi).2 = true →
+      slideDetPotential k (dualSolve oracle θ i b hli hi).1.val <
+        θ⁻¹ * slideDetPotential k b) ∧
+    slideDetPotential k (dualSolve oracle θ i b hli hi).1.val ≤ slideDetPotential k b := by
   classical
   have ha : i * k + 1 + k ≤ n := by rw [Nat.add_one_mul] at hi; omega
-  by_cases hred : IsDualSVPReduced (θ * δ) (projBlock b (i * k + 1) k ha)
-  · rw [dualSolve]
-    split_ifs with h
-    · exact ⟨hli, rfl, le_rfl, fun _ => rfl, fun h' => absurd hred h'⟩
-    · exact absurd hred h
-  · rw [dualSolve]
-    split_ifs with h
-    · exact absurd h hred
-    let u := projBlock b (i * k + 1) k ha
-    let hli_u : LinearIndependent ℝ u := linearIndependent_projBlock hli ha
-    let hw_li := oracle.li (linearIndependent_revDualFamily hli_u)
-    let c_proj := revDualFamily hw_li
-    have hc_span : Submodule.span ℤ (Set.range c_proj) = Submodule.span ℤ (Set.range u) := by
-      have hrw := span_revDualFamily_eq_of_span_eq hw_li (linearIndependent_revDualFamily hli_u)
-        (oracle.span_eq (linearIndependent_revDualFamily hli_u))
-      rwa [revDualFamily_revDualFamily hli_u] at hrw
-    have hupd := isBlockUpdate_blockLift hli (i * k + 1) k ha c_proj
-      (linearIndependent_revDualFamily hw_li) hc_span
-    have hc_mem : ∀ j : Fin k, c_proj j ∈ Submodule.span ℤ (Set.range u) := fun j =>
-      hc_span ▸ Submodule.subset_span ⟨j, rfl⟩
-    have hpb : projBlock (blockLift b (i * k + 1) k ha c_proj) (i * k + 1) k ha = c_proj :=
-      projBlock_blockLift b (i * k + 1) k ha c_proj hc_mem
-    have hdual_c : IsDualSVPReduced δ
-        (projBlock (blockLift b (i * k + 1) k ha c_proj) (i * k + 1) k ha) := by
-      rw [hpb]
+  let hli_u := linearIndependent_projBlock hli ha
+  let hw_li := oracle.li (linearIndependent_revDualFamily hli_u)
+  let c_proj := revDualFamily hw_li
+  have hc_span : Submodule.span ℤ (Set.range c_proj) =
+      Submodule.span ℤ (Set.range (projBlock b (i * k + 1) k ha)) := by
+    have hrw := span_revDualFamily_eq_of_span_eq hw_li (linearIndependent_revDualFamily hli_u)
+      (oracle.span_eq (linearIndependent_revDualFamily hli_u))
+    rwa [revDualFamily_revDualFamily hli_u] at hrw
+  let c := blockLift b (i * k + 1) k ha c_proj
+  have hupd := isBlockUpdate_blockLift hli (i * k + 1) k ha c_proj hc_span
+  have hθ0 : 0 < θ := lt_of_lt_of_le zero_lt_one hθ
+  dsimp only [dualSolve]
+  split_ifs with hlt
+  · have hstep := dualSwapStep_of_gramSchmidt_lt hθ0 hi hupd hlt
+    have hlt_pot := hstep.slideDetPotential_lt hk
+    have hle_pot : slideDetPotential k c ≤ slideDetPotential k b :=
+      hlt_pot.le.trans (mul_le_of_le_one_left (slideDetPotential_pos k hli).le
+        (inv_le_one_of_one_le₀ hθ))
+    exact ⟨False.elim, fun _ => hlt_pot, hle_pot⟩
+  · have hc_mem :
+        ∀ j : Fin k, c_proj j ∈ Submodule.span ℤ (Set.range (projBlock b (i * k + 1) k ha)) :=
+      fun j => hc_span ▸ Submodule.subset_span ⟨j, rfl⟩
+    have hdual_c : IsDualSVPReduced δ (projBlock c (i * k + 1) k ha) := by
+      rw [show projBlock c (i * k + 1) k ha = c_proj from
+        projBlock_blockLift b (i * k + 1) k ha c_proj hc_mem]
       refine ⟨linearIndependent_revDualFamily hw_li, ?_⟩
       rw [revDualFamily_revDualFamily hw_li]
       exact oracle.svpReduced _
-    have hstep := dualSwapStep_of_blockUpdate hli hk hθ hδ hi hupd
-      (by rw [hpb]; exact hc_span) hdual_c hred
-    have hlt := hstep.slideDetPotential_lt hli hk
-    have hle : slideDetPotential k (blockLift b (i * k + 1) k ha c_proj) ≤
-        slideDetPotential k b := by
-      have hinv : θ⁻¹ ≤ 1 := inv_le_one_of_one_le₀ hθ.le
-      have hpot := slideDetPotential_pos k hli
-      exact hlt.le.trans (mul_le_of_le_one_left hpot.le hinv)
-    exact ⟨hupd.li, hupd.span_eq, hle, fun h => absurd h hred, fun _ => hlt⟩
+    have hdual_b := isDualSVPReduced_of_gramSchmidt_le hθ0 hupd hdual_c (not_lt.1 hlt)
+    exact ⟨fun _ => ⟨rfl, hdual_b⟩, False.elim, le_rfl⟩
 
-private noncomputable def dualSweepAux {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 < θ)
-    (hδ : 0 < δ) (oracle : BlockSVPOracle E k δ) {n : ℕ} (b : Fin n → E)
-    (hli : LinearIndependent ℝ b) :
+private noncomputable def dualSweepAux {k : ℕ} {δ : ℝ} (oracle : BlockSVPOracle E k δ) (θ : ℝ)
+    {n : ℕ} (b : Fin n → E) (hli : LinearIndependent ℝ b) :
     ℕ → { c : Fin n → E // LinearIndependent ℝ c ∧
-      Submodule.span ℤ (Set.range c) = Submodule.span ℤ (Set.range b) ∧
-      slideDetPotential k c ≤ slideDetPotential k b }
-  | 0 => ⟨b, hli, rfl, le_rfl⟩
+      Submodule.span ℤ (Set.range c) = Submodule.span ℤ (Set.range b) } × Bool
+  | 0 => (⟨b, hli, rfl⟩, false)
   | m + 1 =>
-    let prev := dualSweepAux hk hθ hδ oracle b hli m
+    let prev := dualSweepAux oracle θ b hli m
     if hm : (m + 1) * k + 1 ≤ n then
-      let c := dualSolve oracle θ m prev.val prev.property.1 hm
-      have hp := dualSolve_props hk hθ hδ oracle m prev.val prev.property.1 hm
-      ⟨c, hp.1, hp.2.1.trans prev.property.2.1, hp.2.2.1.trans prev.property.2.2⟩
+      let step := dualSolve oracle θ m prev.1.val prev.1.property.1 hm
+      (⟨step.1.val, step.1.property.1, step.1.property.2.trans prev.1.property.2⟩,
+        prev.2 || step.2)
     else prev
 
-private theorem dualSweepAux_eq_of_forall {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 < θ)
-    (hδ : 0 < δ) (oracle : BlockSVPOracle E k δ) {n : ℕ} (b : Fin n → E)
-    (hli : LinearIndependent ℝ b) (m : ℕ)
-    (hred : ∀ i < m, (hi : (i + 1) * k + 1 ≤ n) →
-      IsDualSVPReduced (θ * δ) (projBlock b (i * k + 1) k
-        (by rw [Nat.add_one_mul] at hi; omega))) :
-    (dualSweepAux hk hθ hδ oracle b hli m).val = b := by
+private theorem dualSweepAux_spec {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 ≤ θ)
+    (oracle : BlockSVPOracle E k δ) {n : ℕ} (b : Fin n → E)
+    (hli : LinearIndependent ℝ b) (m : ℕ) :
+    ((dualSweepAux oracle θ b hli m).2 = false →
+      (dualSweepAux oracle θ b hli m).1.val = b ∧
+        ∀ i < m, (hi : (i + 1) * k + 1 ≤ n) →
+          IsDualSVPReduced (θ * δ) (projBlock b (i * k + 1) k
+            (by rw [Nat.add_one_mul] at hi; omega))) ∧
+    ((dualSweepAux oracle θ b hli m).2 = true →
+      slideDetPotential k (dualSweepAux oracle θ b hli m).1.val <
+        θ⁻¹ * slideDetPotential k b) ∧
+    slideDetPotential k (dualSweepAux oracle θ b hli m).1.val ≤ slideDetPotential k b := by
+  have hθ0 : 0 < θ := lt_of_lt_of_le zero_lt_one hθ
   induction m with
-  | zero => rfl
+  | zero => exact ⟨fun _ => ⟨rfl, fun i hi => absurd hi (Nat.not_lt_zero i)⟩,
+      fun h => Bool.noConfusion h, le_rfl⟩
   | succ m ih =>
-    have hprev := ih fun i hi => hred i (Nat.lt_succ_of_lt hi)
     dsimp only [dualSweepAux]
     by_cases hm : (m + 1) * k + 1 ≤ n
     · simp only [hm, ↓reduceDIte]
-      have hp := dualSolve_props hk hθ hδ oracle m _
-        (dualSweepAux hk hθ hδ oracle b hli m).property.1 hm
-      have hred_m : IsDualSVPReduced (θ * δ)
-          (projBlock (dualSweepAux hk hθ hδ oracle b hli m).val (m * k + 1) k
-            (by rw [Nat.add_one_mul] at hm; omega)) := by
-        simpa [hprev] using hred m (Nat.lt_succ_self m) hm
-      exact (hp.2.2.2.1 hred_m).trans hprev
-    · simp only [hm, ↓reduceDIte]
-      exact hprev
-
-private theorem dualSweepAux_lt_of_exists {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 < θ)
-    (hδ : 0 < δ) (oracle : BlockSVPOracle E k δ) {n : ℕ} (b : Fin n → E)
-    (hli : LinearIndependent ℝ b) (m : ℕ)
-    (hex : ∃ i < m, ∃ (hi : (i + 1) * k + 1 ≤ n),
-      ¬ IsDualSVPReduced (θ * δ) (projBlock b (i * k + 1) k
-        (by rw [Nat.add_one_mul] at hi; omega))) :
-    slideDetPotential k (dualSweepAux hk hθ hδ oracle b hli m).val <
-      θ⁻¹ * slideDetPotential k b := by
-  induction m with
-  | zero =>
-    obtain ⟨i, hi, _⟩ := hex
-    omega
-  | succ m ih =>
-    dsimp only [dualSweepAux]
-    by_cases hprev : ∃ i < m, ∃ (hi : (i + 1) * k + 1 ≤ n),
-        ¬ IsDualSVPReduced (θ * δ) (projBlock b (i * k + 1) k
-          (by rw [Nat.add_one_mul] at hi; omega))
-    · have hih := ih hprev
-      by_cases hm : (m + 1) * k + 1 ≤ n
-      · simp only [hm, ↓reduceDIte]
-        have hp := dualSolve_props hk hθ hδ oracle m _
-          (dualSweepAux hk hθ hδ oracle b hli m).property.1 hm
-        exact hp.2.2.1.trans_lt hih
-      · simp only [hm, ↓reduceDIte]
-        exact hih
-    · have hforall : ∀ i < m, (hi : (i + 1) * k + 1 ≤ n) →
-          IsDualSVPReduced (θ * δ) (projBlock b (i * k + 1) k
-            (by rw [Nat.add_one_mul] at hi; omega)) := by
-        intro i him hi
-        by_contra hnot
-        exact hprev ⟨i, him, hi, hnot⟩
-      obtain ⟨i, him, hm_i, hnot_i⟩ := hex
-      have him_eq : i = m := by
+      have hs := dualSolve_spec hk hθ oracle m _ (dualSweepAux oracle θ b hli m).1.property.1 hm
+      refine ⟨fun hfalse => ?_, fun htrue => ?_, hs.2.2.trans ih.2.2⟩
+      · rcases Bool.or_eq_false_iff.1 hfalse with ⟨hprev, hstep⟩
+        obtain ⟨hprev_eq, hprev_all⟩ := ih.1 hprev
+        obtain ⟨hstep_eq, hstep_red⟩ := hs.1 hstep
+        refine ⟨hstep_eq.trans hprev_eq, fun i him hi => ?_⟩
         rcases Nat.lt_succ_iff_lt_or_eq.1 him with hlt | rfl
-        · exact absurd (hforall i hlt hm_i) hnot_i
-        · rfl
-      subst him_eq
-      simp only [hm_i, ↓reduceDIte]
-      have hpeq := dualSweepAux_eq_of_forall hk hθ hδ oracle b hli i hforall
-      have hp := dualSolve_props hk hθ hδ oracle i _
-        (dualSweepAux hk hθ hδ oracle b hli i).property.1 hm_i
-      have hnot_prev : ¬ IsDualSVPReduced (θ * δ)
-          (projBlock (dualSweepAux hk hθ hδ oracle b hli i).val (i * k + 1) k
-            (by rw [Nat.add_one_mul] at hm_i; omega)) := by
-        simpa [hpeq] using hnot_i
-      simpa [hpeq] using hp.2.2.2.2 hnot_prev
+        · exact hprev_all i hlt hi
+        · simpa [hprev_eq] using hstep_red
+      · rcases Bool.or_eq_true_iff.1 htrue with hprev | hstep
+        · exact hs.2.2.trans_lt (ih.2.1 hprev)
+        · exact (hs.2.1 hstep).trans_le
+            (mul_le_mul_of_nonneg_left ih.2.2 (inv_nonneg.2 hθ0.le))
+    · simp only [hm, ↓reduceDIte]
+      refine ⟨fun hfalse => ?_, ih.2.1, ih.2.2⟩
+      obtain ⟨hprev_eq, hprev_all⟩ := ih.1 hfalse
+      refine ⟨hprev_eq, fun i him hi => ?_⟩
+      rcases Nat.lt_succ_iff_lt_or_eq.1 him with hlt | rfl
+      · exact hprev_all i hlt hi
+      · exact absurd hi hm
 
 private noncomputable def slideInit {k : ℕ} (hk : 0 < k) {δ : ℝ} (oracle : BlockSVPOracle E k δ)
     {n : ℕ} (b : Fin n → E) (hli : LinearIndependent ℝ b) :
@@ -1347,7 +1118,7 @@ private theorem slideInit_pot_eq {k : ℕ} (hk : 0 < k) {δ : ℝ} (oracle : Blo
     slideDetPotential k (slideInit hk oracle b hli).val = slideDetPotential k b :=
   (primalSweepAux oracle b hli (n / k)).property.2.2
 
-private noncomputable def slideRound {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 < θ) (hδ : 0 < δ)
+private noncomputable def slideRound {k : ℕ} (hk : 0 < k) (θ : ℝ) {δ : ℝ}
     (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
     (s : { c : Fin n → E // LinearIndependent ℝ c ∧
       Submodule.span ℤ (Set.range c) = Submodule.span ℤ (Set.range b₀) ∧
@@ -1355,154 +1126,168 @@ private noncomputable def slideRound {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ :
     { c : Fin n → E // LinearIndependent ℝ c ∧
       Submodule.span ℤ (Set.range c) = Submodule.span ℤ (Set.range b₀) ∧
       IsPrimalBlockSVPReduced k δ c } :=
-  open Classical in
-  if IsDualBlockReduced k (θ * δ) s.val then s
-  else
-    let sd := dualSweepAux hk hθ hδ oracle s.val s.property.1 (n / k)
-    let sp := slideInit hk oracle sd.val sd.property.1
-    ⟨sp.val, sp.property.1, sp.property.2.1.trans (sd.property.2.1.trans s.property.2.1),
+  let sd := dualSweepAux oracle θ s.val s.property.1 (n / k)
+  if sd.2 then
+    let sp := slideInit hk oracle sd.1.val sd.1.property.1
+    ⟨sp.val, sp.property.1, sp.property.2.1.trans (sd.1.property.2.trans s.property.2.1),
       sp.property.2.2⟩
+  else s
 
 /-- `T` rounds of Gama–Nguyen blockwise slide reduction using a `δ`-SVP rank-`k` oracle `oracle`
-and slack `θ > 1` (`[AggarwalLiNguyenStephensDavidowitz2019]`, §2.3 & §4.1). -/
-noncomputable def slideReduce {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 < θ)
-    (hδ : 0 < δ) (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
+and slack `θ` (`[AggarwalLiNguyenStephensDavidowitz2019]`, §2.3 & §4.1). Note: `slideReduce` is
+`noncomputable` over `ℝ` (with no bit-size representation or runtime accounting), uses the standard
+`n = p * k` dual-swap loop with the §4.1 norm comparison `θ * ‖b*_{(i+1)k}‖ < ‖c*_{(i+1)k}‖`, and
+omits the `1/3`-LLL dual-block clause. -/
+noncomputable def slideReduce {k : ℕ} (hk : 0 < k) (θ : ℝ) {δ : ℝ}
+    (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
     (hli : LinearIndependent ℝ b₀) (T : ℕ) : Fin n → E :=
-  (Nat.iterate (slideRound hk hθ hδ oracle b₀) T (slideInit hk oracle b₀ hli)).val
+  (Nat.iterate (slideRound hk θ oracle b₀) T (slideInit hk oracle b₀ hli)).val
 
 /-- `slideReduce` preserves `ℝ`-linear independence for any round count `T`. -/
-theorem slideReduce_li {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 < θ) (hδ : 0 < δ)
+theorem slideReduce_li {k : ℕ} (hk : 0 < k) (θ : ℝ) {δ : ℝ}
     (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
     (hli : LinearIndependent ℝ b₀) (T : ℕ) :
-    LinearIndependent ℝ (slideReduce hk hθ hδ oracle b₀ hli T) := by
+    LinearIndependent ℝ (slideReduce hk θ oracle b₀ hli T) := by
   unfold slideReduce
-  exact (Nat.iterate (slideRound hk hθ hδ oracle b₀) T (slideInit hk oracle b₀ hli)).property.1
+  exact (Nat.iterate (slideRound hk θ oracle b₀) T (slideInit hk oracle b₀ hli)).property.1
 
 /-- `slideReduce` preserves the generated lattice `span ℤ (range b₀)` for any round count `T`. -/
-theorem slideReduce_span_eq {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 < θ) (hδ : 0 < δ)
+theorem slideReduce_span_eq {k : ℕ} (hk : 0 < k) (θ : ℝ) {δ : ℝ}
     (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
     (hli : LinearIndependent ℝ b₀) (T : ℕ) :
-    Submodule.span ℤ (Set.range (slideReduce hk hθ hδ oracle b₀ hli T)) =
+    Submodule.span ℤ (Set.range (slideReduce hk θ oracle b₀ hli T)) =
       Submodule.span ℤ (Set.range b₀) := by
   unfold slideReduce
-  exact (Nat.iterate (slideRound hk hθ hδ oracle b₀) T (slideInit hk oracle b₀ hli)).property.2.1
+  exact (Nat.iterate (slideRound hk θ oracle b₀) T (slideInit hk oracle b₀ hli)).property.2.1
 
-private theorem slideReduce_primal {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 < θ) (hδ : 0 < δ)
+private theorem slideReduce_primal {k : ℕ} (hk : 0 < k) (θ : ℝ) {δ : ℝ}
     (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
     (hli : LinearIndependent ℝ b₀) (T : ℕ) :
-    IsPrimalBlockSVPReduced k δ (slideReduce hk hθ hδ oracle b₀ hli T) := by
+    IsPrimalBlockSVPReduced k δ (slideReduce hk θ oracle b₀ hli T) := by
   unfold slideReduce
-  exact (Nat.iterate (slideRound hk hθ hδ oracle b₀) T (slideInit hk oracle b₀ hli)).property.2.2
+  exact (Nat.iterate (slideRound hk θ oracle b₀) T (slideInit hk oracle b₀ hli)).property.2.2
 
-private theorem slideReduce_succ_of_dual {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 < θ)
-    (hδ : 0 < δ) (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
-    (hli : LinearIndependent ℝ b₀) (T : ℕ)
-    (hred : IsDualBlockReduced k (θ * δ) (slideReduce hk hθ hδ oracle b₀ hli T)) :
-    slideReduce hk hθ hδ oracle b₀ hli (T + 1) =
-      slideReduce hk hθ hδ oracle b₀ hli T := by
-  rw [slideReduce, Function.iterate_succ_apply', slideRound]
-  split_ifs with h
-  · rfl
-  · exact absurd hred h
+private theorem dualSweepAux_snd_congr {k : ℕ} {δ : ℝ} (oracle : BlockSVPOracle E k δ) (θ : ℝ)
+    {n : ℕ} {b₁ b₂ : Fin n → E} (h : b₁ = b₂) (h1 : LinearIndependent ℝ b₁)
+    (h2 : LinearIndependent ℝ b₂) (m : ℕ) :
+    (dualSweepAux oracle θ b₁ h1 m).2 = (dualSweepAux oracle θ b₂ h2 m).2 := by
+  subst h; rfl
 
-private theorem slideReduce_round_dichotomy {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 < θ)
-    (hδ : 0 < δ) (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
+private theorem slideRound_val_of_false {k : ℕ} (hk : 0 < k) (θ : ℝ) {δ : ℝ}
+    (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
+    (s : { c : Fin n → E // LinearIndependent ℝ c ∧
+      Submodule.span ℤ (Set.range c) = Submodule.span ℤ (Set.range b₀) ∧
+      IsPrimalBlockSVPReduced k δ c })
+    (hf : (dualSweepAux oracle θ s.val s.property.1 (n / k)).2 = false) :
+    (slideRound hk θ oracle b₀ s).val = s.val := by
+  simp [slideRound, hf]
+
+private theorem slideRound_val_of_true {k : ℕ} (hk : 0 < k) (θ : ℝ) {δ : ℝ}
+    (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
+    (s : { c : Fin n → E // LinearIndependent ℝ c ∧
+      Submodule.span ℤ (Set.range c) = Submodule.span ℤ (Set.range b₀) ∧
+      IsPrimalBlockSVPReduced k δ c })
+    (ht : (dualSweepAux oracle θ s.val s.property.1 (n / k)).2 = true) :
+    (slideRound hk θ oracle b₀ s).val =
+      (slideInit hk oracle
+        (dualSweepAux oracle θ s.val s.property.1 (n / k)).1.val
+        (dualSweepAux oracle θ s.val s.property.1 (n / k)).1.property.1).val := by
+  simp [slideRound, ht]
+
+private theorem slideReduce_round_dichotomy {k : ℕ} (hk : 0 < k) {θ δ : ℝ} (hθ : 1 ≤ θ)
+    (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
     (hli : LinearIndependent ℝ b₀) (T : ℕ) :
-    IsDualBlockReduced k (θ * δ) (slideReduce hk hθ hδ oracle b₀ hli T) ∨
-      slideDetPotential k (slideReduce hk hθ hδ oracle b₀ hli T) * θ ^ T ≤
+    (dualSweepAux oracle θ (slideReduce hk θ oracle b₀ hli T)
+        (slideReduce_li hk θ oracle b₀ hli T) (n / k)).2 = false ∨
+      slideDetPotential k (slideReduce hk θ oracle b₀ hli T) * θ ^ T ≤
         slideDetPotential k b₀ := by
-  classical
+  have hθ0 : 0 < θ := lt_of_lt_of_le zero_lt_one hθ
   induction T with
   | zero =>
     right
     rw [slideReduce, Function.iterate_zero_apply, pow_zero, mul_one]
     exact (slideInit_pot_eq hk oracle b₀ hli).le
   | succ T ih =>
-    rcases ih with hred | hpot
+    rcases ih with hfalse | hpot
     · left
-      rw [slideReduce_succ_of_dual hk hθ hδ oracle b₀ hli T hred]
-      exact hred
-    · by_cases hred : IsDualBlockReduced k (θ * δ) (slideReduce hk hθ hδ oracle b₀ hli T)
-      · left
-        rw [slideReduce_succ_of_dual hk hθ hδ oracle b₀ hli T hred]
-        exact hred
+      have heq : slideReduce hk θ oracle b₀ hli (T + 1) =
+          slideReduce hk θ oracle b₀ hli T := by
+        rw [slideReduce, Function.iterate_succ_apply']
+        exact slideRound_val_of_false hk θ oracle b₀ _ hfalse
+      exact (dualSweepAux_snd_congr oracle θ heq _ _ (n / k)).trans hfalse
+    · by_cases hsw : (dualSweepAux oracle θ (slideReduce hk θ oracle b₀ hli T)
+          (slideReduce_li hk θ oracle b₀ hli T) (n / k)).2 = true
       · right
-        have hex : ∃ i < n / k, ∃ (hi : (i + 1) * k + 1 ≤ n),
-            ¬ IsDualSVPReduced (θ * δ)
-              (projBlock (slideReduce hk hθ hδ oracle b₀ hli T) (i * k + 1) k
-                (by rw [Nat.add_one_mul] at hi; omega)) := by
-          have hex0 : ∃ i, ∃ (hi : (i + 1) * k + 1 ≤ n),
-              ¬ IsDualSVPReduced (θ * δ)
-                (projBlock (slideReduce hk hθ hδ oracle b₀ hli T) (i * k + 1) k
-                  (by rw [Nat.add_one_mul] at hi; omega)) := by
-            by_contra hno
-            exact hred fun i _ hi => by
-              by_contra hni
-              exact hno ⟨i, hi, hni⟩
-          obtain ⟨i, hi, hni⟩ := hex0
-          have hik : i.succ * k ≤ n := by
-            have : (i + 1) * k ≤ n := by omega
-            simpa [Nat.succ_eq_add_one] using this
-          exact ⟨i, Nat.lt_of_lt_of_le (Nat.lt_succ_self i) ((Nat.le_div_iff_mul_le hk).2 hik),
-            hi, hni⟩
-        have hlt_dual := dualSweepAux_lt_of_exists hk hθ hδ oracle
-          (slideReduce hk hθ hδ oracle b₀ hli T) (slideReduce_li hk hθ hδ oracle b₀ hli T)
-          (n / k) hex
-        have heq_pot : slideDetPotential k (slideReduce hk hθ hδ oracle b₀ hli (T + 1)) =
+        have hlt_dual := (dualSweepAux_spec hk hθ oracle
+          (slideReduce hk θ oracle b₀ hli T) (slideReduce_li hk θ oracle b₀ hli T) (n / k)).2.1
+          hsw
+        have heq_pot : slideDetPotential k (slideReduce hk θ oracle b₀ hli (T + 1)) =
             slideDetPotential k
-              (dualSweepAux hk hθ hδ oracle (slideReduce hk hθ hδ oracle b₀ hli T)
-                (slideReduce_li hk hθ hδ oracle b₀ hli T) (n / k)).val := by
-          rw [slideReduce, Function.iterate_succ_apply', slideRound]
-          split_ifs with h
-          · exact absurd h hred
-          · exact slideInit_pot_eq hk oracle _ _
-        have hθ0 : 0 < θ := by linarith
-        have hmul : slideDetPotential k (slideReduce hk hθ hδ oracle b₀ hli (T + 1)) * θ ≤
-            slideDetPotential k (slideReduce hk hθ hδ oracle b₀ hli T) := by
+              (dualSweepAux oracle θ (slideReduce hk θ oracle b₀ hli T)
+                (slideReduce_li hk θ oracle b₀ hli T) (n / k)).1.val := by
+          rw [slideReduce, Function.iterate_succ_apply',
+            slideRound_val_of_true hk θ oracle b₀ _ hsw, slideInit_pot_eq]; rfl
+        have hmul : slideDetPotential k (slideReduce hk θ oracle b₀ hli (T + 1)) * θ ≤
+            slideDetPotential k (slideReduce hk θ oracle b₀ hli T) := by
           rw [← heq_pot, inv_mul_eq_div, lt_div_iff₀ hθ0] at hlt_dual
           exact hlt_dual.le
-        calc slideDetPotential k (slideReduce hk hθ hδ oracle b₀ hli (T + 1)) * θ ^ (T + 1)
-            = slideDetPotential k (slideReduce hk hθ hδ oracle b₀ hli (T + 1)) * θ * θ ^ T := by
-              rw [pow_succ]
-              ring
-          _ ≤ slideDetPotential k (slideReduce hk hθ hδ oracle b₀ hli T) * θ ^ T :=
+        calc slideDetPotential k (slideReduce hk θ oracle b₀ hli (T + 1)) * θ ^ (T + 1)
+            = slideDetPotential k (slideReduce hk θ oracle b₀ hli (T + 1)) * θ * θ ^ T := by
+              rw [pow_succ]; ring
+          _ ≤ slideDetPotential k (slideReduce hk θ oracle b₀ hli T) * θ ^ T :=
               mul_le_mul_of_nonneg_right hmul (pow_nonneg hθ0.le T)
           _ ≤ slideDetPotential k b₀ := hpot
+      · left
+        have hfalse : (dualSweepAux oracle θ (slideReduce hk θ oracle b₀ hli T)
+            (slideReduce_li hk θ oracle b₀ hli T) (n / k)).2 = false :=
+          Bool.eq_false_iff.2 hsw
+        have heq : slideReduce hk θ oracle b₀ hli (T + 1) =
+            slideReduce hk θ oracle b₀ hli T := by
+          rw [slideReduce, Function.iterate_succ_apply']
+          exact slideRound_val_of_false hk θ oracle b₀ _ hfalse
+        exact (dualSweepAux_snd_congr oracle θ heq _ _ (n / k)).trans hfalse
 
 private theorem slideReduce_isSlideReduced_of_pot_lt {k : ℕ} (hk : 0 < k) {θ δ L_pot : ℝ}
-    (hθ : 1 < θ) (hδ : 0 < δ) (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
+    (hθ : 1 ≤ θ) (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
     (hli : LinearIndependent ℝ b₀) (T : ℕ)
-    (hL_low : L_pot ≤ slideDetPotential k (slideReduce hk hθ hδ oracle b₀ hli T))
+    (hL_low : L_pot ≤ slideDetPotential k (slideReduce hk θ oracle b₀ hli T))
     (hT : slideDetPotential k b₀ < L_pot * θ ^ T) :
-    IsSlideReduced k (θ * δ) (slideReduce hk hθ hδ oracle b₀ hli T) := by
-  have hdual : IsDualBlockReduced k (θ * δ) (slideReduce hk hθ hδ oracle b₀ hli T) := by
-    rcases slideReduce_round_dichotomy hk hθ hδ oracle b₀ hli T with h | hpot
+    IsSlideReduced k (θ * δ) (slideReduce hk θ oracle b₀ hli T) := by
+  have hfalse : (dualSweepAux oracle θ (slideReduce hk θ oracle b₀ hli T)
+      (slideReduce_li hk θ oracle b₀ hli T) (n / k)).2 = false := by
+    rcases slideReduce_round_dichotomy hk hθ oracle b₀ hli T with h | hpot
     · exact h
     · exfalso
-      have hθ0 : 0 ≤ θ ^ T := pow_nonneg (by linarith : 0 ≤ θ) T
+      have hθ0 : 0 ≤ θ ^ T := pow_nonneg (le_trans zero_le_one hθ) T
       have hcontra : L_pot * θ ^ T ≤ slideDetPotential k b₀ :=
         (mul_le_mul_of_nonneg_right hL_low hθ0).trans hpot
       linarith
+  have hdual_all := (dualSweepAux_spec hk hθ oracle (slideReduce hk θ oracle b₀ hli T)
+    (slideReduce_li hk θ oracle b₀ hli T) (n / k)).1 hfalse |>.2
   exact
-    { linearIndependent := slideReduce_li hk hθ hδ oracle b₀ hli T
-      primalBlocks := fun i hk0 hi =>
-        ((slideReduce_primal hk hθ hδ oracle b₀ hli T i hk0 hi).mono
-          (le_mul_of_one_le_left hδ.le hθ.le))
-      dualBlocks := hdual }
+    { linearIndependent := slideReduce_li hk θ oracle b₀ hli T
+      primalBlocks := fun i hk0 hi => by
+        have hpr := slideReduce_primal hk θ oracle b₀ hli T i hk0 hi
+        have hδ1 := hpr.one_le (linearIndependent_projBlock (slideReduce_li hk θ oracle b₀ hli T) _)
+        exact hpr.mono (le_mul_of_one_le_left (le_trans zero_le_one hδ1) hθ)
+      dualBlocks := fun i hk0 hi => hdual_all i
+        (Nat.lt_of_lt_of_le (Nat.lt_succ_self i)
+          ((Nat.le_div_iff_mul_le hk0).2 (by rw [Nat.succ_eq_add_one]; omega))) hi }
 
 /-- **Polynomial round complexity on integral-Gram lattices**
 (`[AggarwalLiNguyenStephensDavidowitz2019]`, §2.3, p. 8; §4.1, p. 15): running `slideReduce` for
 `T > (k · (⌊n/k⌋(⌊n/k⌋ + 1)/2)) * log B / (2 * log θ)` rounds from an integral-Gram basis `b₀`
-with `‖b₀ j‖² ≤ B` produces a `(θ * δ, k)`-slide-reduced basis of `span ℤ (range b₀)`. -/
+with `‖b₀ j‖² ≤ B` produces a `(θ * δ, k)`-slide-reduced basis of `span ℤ (range b₀)` (outer
+round count only, omitting bit-size bounds and the `1/3`-LLL dual-block clause). -/
 theorem slideReduce_isSlideReduced_of_integral {k : ℕ} (hk : 0 < k) {θ δ B : ℝ}
-    (hθ : 1 < θ) (hδ : 0 < δ) (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
+    (hθ : 1 < θ) (oracle : BlockSVPOracle E k δ) {n : ℕ} (b₀ : Fin n → E)
     (hli : LinearIndependent ℝ b₀) (hint : HasIntegralGram b₀)
     (hB : ∀ j : Fin n, ‖b₀ j‖ ^ 2 ≤ B) (T : ℕ)
     (hT : ((k * ((n / k) * (n / k + 1) / 2) : ℕ) : ℝ) * Real.log B / (2 * Real.log θ) < T) :
-    IsSlideReduced k (θ * δ) (slideReduce hk hθ hδ oracle b₀ hli T) := by
+    IsSlideReduced k (θ * δ) (slideReduce hk θ oracle b₀ hli T) := by
   rcases Nat.eq_zero_or_pos n with rfl | hn0
   · exact
-      { linearIndependent := slideReduce_li hk hθ hδ oracle b₀ hli T
+      { linearIndependent := slideReduce_li hk θ oracle b₀ hli T
         primalBlocks := fun i hk0 hi => by
           have : 1 ≤ (i + 1) * k := Nat.mul_pos (Nat.succ_pos i) hk0
           omega
@@ -1526,126 +1311,126 @@ theorem slideReduce_isSlideReduced_of_integral {k : ℕ} (hk : 0 < k) {θ δ B :
       rw [one_mul]
       have habs := sq_lt_sq.1 hsq_lt
       rwa [abs_of_pos (slideDetPotential_pos k hli), abs_of_nonneg (pow_nonneg hθ0.le T)] at habs
-    have hintT : HasIntegralGram (slideReduce hk hθ hδ oracle b₀ hli T) :=
+    have hintT : HasIntegralGram (slideReduce hk θ oracle b₀ hli T) :=
       hint.of_span_le fun j =>
-        (slideReduce_span_eq hk hθ hδ oracle b₀ hli T) ▸ Submodule.subset_span ⟨j, rfl⟩
-    exact slideReduce_isSlideReduced_of_pot_lt hk hθ hδ oracle b₀ hli T
-      (one_le_slideDetPotential k (slideReduce_li hk hθ hδ oracle b₀ hli T) hintT) hpot_lt
+        (slideReduce_span_eq hk θ oracle b₀ hli T) ▸ Submodule.subset_span ⟨j, rfl⟩
+    exact slideReduce_isSlideReduced_of_pot_lt hk hθ.le oracle b₀ hli T
+      (one_le_slideDetPotential k (slideReduce_li hk θ oracle b₀ hli T) hintT) hpot_lt
 
-/-- Termination of `slideReduce` on arbitrary finite-dimensional real lattices via
-`minNormalizedDet`. -/
-theorem slideReduce_exists_isSlideReduced [FiniteDimensional ℝ E] {k : ℕ} (hk : 0 < k)
-    {θ δ : ℝ} (hθ : 1 < θ) (hδ : 0 < δ) (oracle : BlockSVPOracle E k δ) {n : ℕ}
+/-- Termination of `slideReduce` on arbitrary real lattices via `minNormalizedDet`. -/
+theorem slideReduce_exists_isSlideReduced {k : ℕ} (hk : 0 < k)
+    {θ δ : ℝ} (hθ : 1 < θ) (oracle : BlockSVPOracle E k δ) {n : ℕ}
     (b₀ : Fin n → E) (hli : LinearIndependent ℝ b₀) :
-    ∃ T : ℕ, IsSlideReduced k (θ * δ) (slideReduce hk hθ hδ oracle b₀ hli T) := by
-  rcases Nat.eq_zero_or_pos n with rfl | hn0
-  · exact ⟨0,
-      { linearIndependent := slideReduce_li hk hθ hδ oracle b₀ hli 0
-        primalBlocks := fun i hk0 hi => by
-          have : 1 ≤ (i + 1) * k := Nat.mul_pos (Nat.succ_pos i) hk0
-          omega
-        dualBlocks := fun i _ hi => by omega }⟩
-  · let L_pot := ∏ i ∈ Finset.Icc 1 (n / k),
-      ZLattice.minNormalizedDet (Submodule.span ℤ (Set.range b₀)) ^ (i * k)
-    have hL_pos : 0 < L_pot := prod_minNormalizedDet_pos k hli hn0
-    obtain ⟨T, hT⟩ := pow_unbounded_of_one_lt (slideDetPotential k b₀ / L_pot) hθ
-    have hT' : slideDetPotential k b₀ < L_pot * θ ^ T := by
-      rw [div_lt_iff₀ hL_pos, mul_comm] at hT
-      exact hT
-    exact ⟨T, slideReduce_isSlideReduced_of_pot_lt hk hθ hδ oracle b₀ hli T
-      (slideDetPotential_ge_minNormalizedDet k (slideReduce_li hk hθ hδ oracle b₀ hli T)
-        (slideReduce_span_eq hk hθ hδ oracle b₀ hli T)) hT'⟩
+    ∃ T : ℕ, IsSlideReduced k (θ * δ) (slideReduce hk θ oracle b₀ hli T) := by
+  let L_pot := ∏ i ∈ Finset.Icc 1 (n / k),
+    minNormalizedDet (Submodule.span ℤ (Set.range b₀)) ^ (i * k)
+  have hL_pos : 0 < L_pot := prod_minNormalizedDet_pos k hli
+  obtain ⟨T, hT⟩ := pow_unbounded_of_one_lt (slideDetPotential k b₀ / L_pot) hθ
+  have hT' : slideDetPotential k b₀ < L_pot * θ ^ T := by
+    rw [div_lt_iff₀ hL_pos, mul_comm] at hT
+    exact hT
+  exact ⟨T, slideReduce_isSlideReduced_of_pot_lt hk hθ.le oracle b₀ hli T
+    (slideDetPotential_ge_minNormalizedDet k (slideReduce_li hk θ oracle b₀ hli T)
+      (slideReduce_span_eq hk θ oracle b₀ hli T).le) hT'⟩
 
 open Classical in
 private noncomputable def exactBlockSVPAux (E : Type*) [NormedAddCommGroup E]
-    [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] {k : ℕ} (hk : 0 < k)
+    [InnerProductSpace ℝ E] {k : ℕ} (hk : 0 < k)
     {u : Fin k → E} (hli : LinearIndependent ℝ u) :
     { w : Fin k → E // LinearIndependent ℝ w ∧
       Submodule.span ℤ (Set.range w) = Submodule.span ℤ (Set.range u) ∧
       IsSVPReduced 1 w } :=
+  let V := Submodule.span ℝ (Set.range u)
+  letI : FiniteDimensional ℝ V := FiniteDimensional.span_of_finite ℝ (Set.finite_range u)
+  let uV : Fin k → V := fun i => ⟨u i, Submodule.subset_span ⟨i, rfl⟩⟩
+  have hliV : LinearIndependent ℝ uV := hli.of_comp V.subtype
   let N := Submodule.span ℤ (Set.range u)
+  let NV := Submodule.span ℤ (Set.range uV)
   let v₁ := Classical.choose (exists_shortest_vector_span hli hk)
   let hv₁ := Classical.choose_spec (exists_shortest_vector_span hli hk)
-  let S := Submodule.span ℤ {v₁}
-  letI : DiscreteTopology N := ZLattice.discreteTopology_span_int hli
-  have hSN : IsSaturated S N := by
+  have hv₁V_mem : v₁ ∈ V := by
+    rw [show V = Submodule.span ℝ (Set.range u) from rfl, ← Submodule.span_span_of_tower ℤ ℝ]
+    exact Submodule.subset_span hv₁.1
+  let v₁V : V := ⟨v₁, hv₁V_mem⟩
+  have hv₁V_NV : v₁V ∈ NV := by
+    obtain ⟨z, hz⟩ := (Submodule.mem_span_range_iff_exists_fun ℤ).1 hv₁.1
+    have hsum : ∑ i : Fin k, z i • uV i = v₁V := by
+      exact Subtype.ext (by simpa [uV, v₁V] using hz)
+    exact hsum ▸ Submodule.sum_mem _ fun i _ =>
+      Submodule.smul_mem _ _ (Submodule.subset_span ⟨i, rfl⟩)
+  let SV := Submodule.span ℤ {v₁V}
+  letI : DiscreteTopology NV := ZLattice.discreteTopology_span_int hliV
+  have hNV_map : NV.map (V.subtype.restrictScalars ℤ) = N := by
+    simp only [NV, N, Submodule.map_span]
+    congr 1; ext x; simp [uV]
+  have hSN : IsSaturated SV NV := by
     have hinf := Cslib.ForMathlib.ZLattice.inf_span_singleton_eq_of_minimum N hv₁.1 hv₁.2.1 hv₁.2.2
-    refine ⟨Submodule.span_le.2 (Set.singleton_subset_iff.2 hv₁.1), fun x hx hxsp => ?_⟩
-    have hle : Submodule.span ℝ (S : Set E) ≤ ℝ ∙ v₁ := Submodule.span_le.2 fun y hy => by
+    refine ⟨Submodule.span_le.2 (Set.singleton_subset_iff.2 hv₁V_NV), fun x hx hxsp => ?_⟩
+    have hxN : (x : E) ∈ N := hNV_map ▸ Submodule.mem_map_of_mem hx
+    have hle : Submodule.span ℝ (SV : Set V) ≤ ℝ ∙ v₁V := Submodule.span_le.2 fun y hy => by
       obtain ⟨m, rfl⟩ := Submodule.mem_span_singleton.1 hy
       rw [← Int.cast_smul_eq_zsmul ℝ]
-      exact Submodule.smul_mem _ (m : ℝ) (Submodule.mem_span_singleton_self v₁)
-    have hmem : x ∈ N ⊓ (ℝ ∙ v₁).restrictScalars ℤ := ⟨hx, hle hxsp⟩
-    change x ∈ ℤ ∙ Classical.choose (exists_shortest_vector_span hli hk)
-    rwa [← hinf]
-  have h1_li : LinearIndependent ℝ (fun _ : Fin 1 => v₁) :=
-    linearIndependent_unique_iff.2 hv₁.2.1
-  have h1_sp : Submodule.span ℤ (Set.range fun _ : Fin 1 => v₁) = S := by
-    simp [S, Set.range_const]
+      exact Submodule.smul_mem _ (m : ℝ) (Submodule.mem_span_singleton_self v₁V)
+    obtain ⟨r, hr⟩ := Submodule.mem_span_singleton.1 (hle hxsp)
+    have hxr : (x : E) ∈ (ℝ ∙ v₁).restrictScalars ℤ :=
+      Submodule.mem_span_singleton.2 ⟨r, congrArg Subtype.val hr⟩
+    have hmem_inf : (x : E) ∈ N ⊓ (ℝ ∙ v₁).restrictScalars ℤ := ⟨hxN, hxr⟩
+    rw [hinf] at hmem_inf
+    obtain ⟨m, hm⟩ := Submodule.mem_span_singleton.1 hmem_inf
+    exact Submodule.mem_span_singleton.2 ⟨m, Subtype.ext hm⟩
+  have h1_li : LinearIndependent ℝ (fun _ : Fin 1 => v₁V) :=
+    linearIndependent_unique_iff.2 (fun h0 => hv₁.2.1 (congrArg Subtype.val h0))
+  have h1_sp : Submodule.span ℤ (Set.range fun _ : Fin 1 => v₁V) = SV := by
+    simp [SV, Set.range_const]
   let ext := Cslib.ForMathlib.ZLattice.exists_basis_extend_of_isSaturated
-    hSN (fun _ : Fin 1 => v₁) h1_li h1_sp
+    hSN (fun _ : Fin 1 => v₁V) h1_li h1_sp
   let k₂ := Classical.choose ext
-  let c := Classical.choose (Classical.choose_spec ext)
-  have hc := Classical.choose_spec (Classical.choose_spec ext)
-  have hrk : Module.finrank ℤ N = k := by
-    rw [Module.finrank_eq_card_basis (Basis.span (hli.restrict_scalars' ℤ)), Fintype.card_fin]
-  have hk_sum : 1 + k₂ = k := hc.1.trans hrk
-  let w : Fin k → E := fun i => Fin.append (fun _ : Fin 1 => v₁) c (finCongr hk_sum.symm i)
-  have hw_sp : Submodule.span ℤ (Set.range w) = N := by
-    change Submodule.span ℤ (Set.range ((Fin.append (fun _ : Fin 1 => v₁) c) ∘
-      finCongr hk_sum.symm)) = N
+  let cV := Classical.choose (Classical.choose_spec ext)
+  have hcV := Classical.choose_spec (Classical.choose_spec ext)
+  have hrk : Module.finrank ℤ NV = k := by
+    rw [Module.finrank_eq_card_basis (Basis.span (hliV.restrict_scalars' ℤ)), Fintype.card_fin]
+  have hk_sum : 1 + k₂ = k := hcV.1.trans hrk
+  let wV : Fin k → V := fun i => Fin.append (fun _ : Fin 1 => v₁V) cV (finCongr hk_sum.symm i)
+  let w : Fin k → E := fun i => (wV i : E)
+  have hwV_sp : Submodule.span ℤ (Set.range wV) = NV := by
+    change Submodule.span ℤ (Set.range ((Fin.append (fun _ : Fin 1 => v₁V) cV) ∘
+      finCongr hk_sum.symm)) = NV
     rw [Set.range_comp, (finCongr hk_sum.symm).range_eq_univ, Set.image_univ]
-    exact hc.2.2.1
-  ⟨w, hc.2.1.comp _ (finCongr hk_sum.symm).injective, hw_sp, hk, by
+    exact hcV.2.2.1
+  have hw_sp : Submodule.span ℤ (Set.range w) = N := by
+    have hmap := congrArg (Submodule.map (V.subtype.restrictScalars ℤ)) hwV_sp
+    rw [Submodule.map_span, ← Set.range_comp] at hmap
+    exact hmap.trans hNV_map
+  have hw_li : LinearIndependent ℝ w :=
+    (hcV.2.1.comp _ (finCongr hk_sum.symm).injective).map' V.subtype (Submodule.ker_subtype V)
+  ⟨w, hw_li, hw_sp, hk, by
     have hidx : finCongr hk_sum.symm ⟨0, hk⟩ = Fin.castAdd k₂ (0 : Fin 1) := Fin.ext rfl
-    rw [show w ⟨0, hk⟩ = Fin.append (fun _ : Fin 1 => v₁) c (finCongr hk_sum.symm ⟨0, hk⟩) from rfl,
-      hidx, Fin.append_left, hw_sp, one_mul]
+    rw [show w ⟨0, hk⟩ = ((Fin.append (fun _ : Fin 1 => v₁V) cV
+      (finCongr hk_sum.symm ⟨0, hk⟩) : V) : E) from rfl, hidx, Fin.append_left, hw_sp, one_mul]
     exact hv₁.2.2.le⟩
 
-/-- Every finite-dimensional real inner product space admits an exact (`1`-SVP) rank-`k` block
-oracle for every `k > 0`, obtained by extending a shortest nonzero vector to a `ℤ`-basis via
-`exists_basis_extend_of_isSaturated`. -/
+/-- Every real inner product space admits a `noncomputable` exact (`1`-SVP) rank-`k` block
+oracle for every `k > 0` (without bit-complexity bounds), obtained by restricting to the `k`-span
+and extending a shortest nonzero vector to a `ℤ`-basis via `exists_basis_extend_of_isSaturated`. -/
 noncomputable def exactBlockSVPOracle (E : Type*) [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    [FiniteDimensional ℝ E] {k : ℕ} (hk : 0 < k) : BlockSVPOracle E k 1 where
+    {k : ℕ} (hk : 0 < k) : BlockSVPOracle E k 1 where
   solve hu := (exactBlockSVPAux E hk hu).val
-  li hu := (exactBlockSVPAux E hk hu).property.1
   span_eq hu := (exactBlockSVPAux E hk hu).property.2.1
   svpReduced hu := (exactBlockSVPAux E hk hu).property.2.2
 
-private theorem le_rpow_of_forall_one_lt_sq {a b e : ℝ} (hb : 0 < b) (he : 0 ≤ e)
+private theorem le_rpow_of_forall_one_lt_sq {a b e : ℝ} (hb : 0 < b) (_he : 0 ≤ e)
     (h : ∀ θ : ℝ, 1 < θ → a ≤ (θ ^ 2 * b) ^ e) : a ≤ b ^ e := by
-  rcases eq_or_lt_of_le he with rfl | he0
-  · simpa using h 2 one_lt_two
-  · by_contra hnot
-    have hlt : b ^ e < a := lt_of_not_ge hnot
-    have hbe_pos : 0 < b ^ e := Real.rpow_pos_of_pos hb e
-    have h1_lt : 1 < a / b ^ e := (one_lt_div hbe_pos).2 hlt
-    have hexp_pos : 0 < 1 / (2 * e) := div_pos zero_lt_one (mul_pos zero_lt_two he0)
-    let r := (a / b ^ e) ^ (1 / (2 * e))
-    have hr1 : 1 < r :=
-      (Real.one_rpow (1 / (2 * e))) ▸ Real.rpow_lt_rpow zero_le_one h1_lt hexp_pos
-    let θ := (1 + r) / 2
-    have hθ1 : 1 < θ := by
-      dsimp [θ]
-      linarith
-    have hθr : θ < r := by
-      dsimp [θ]
-      linarith
-    have hpow_lt : θ ^ (2 * e) < r ^ (2 * e) :=
-      Real.rpow_lt_rpow (by linarith) hθr (mul_pos zero_lt_two he0)
-    have hr_pow : r ^ (2 * e) = a / b ^ e := by
-      dsimp [r]
-      rw [← Real.rpow_mul (by positivity),
-        show 1 / (2 * e) * (2 * e) = 1 by field_simp [he0.ne'], Real.rpow_one]
-    have hθ_eq : (θ ^ 2 * b) ^ e = θ ^ (2 * e) * b ^ e := by
-      rw [Real.mul_rpow (by positivity) hb.le, ← Real.rpow_natCast θ 2,
-        ← Real.rpow_mul (by linarith), Nat.cast_ofNat, mul_comm 2 e]
-    have hcontra : a < a := by
-      calc a ≤ (θ ^ 2 * b) ^ e := h θ hθ1
-        _ = θ ^ (2 * e) * b ^ e := hθ_eq
-        _ < (a / b ^ e) * b ^ e := mul_lt_mul_of_pos_right (hpow_lt.trans_eq hr_pow) hbe_pos
-        _ = a := div_mul_cancel₀ a hbe_pos.ne'
-    exact lt_irrefl a hcontra
+  have h_tend : Filter.Tendsto (fun θ : ℝ => (θ ^ 2 * b) ^ e)
+      (nhdsWithin 1 (Set.Ioi 1)) (nhds (b ^ e)) := by
+    have hbase : Filter.Tendsto (fun θ : ℝ => θ ^ 2 * b)
+        (nhdsWithin 1 (Set.Ioi 1)) (nhds b) := by
+      have hcw : Filter.Tendsto (fun θ : ℝ => θ ^ 2 * b)
+          (nhdsWithin 1 (Set.Ioi 1)) (nhds ((1 : ℝ) ^ 2 * b)) :=
+        (((continuousAt_id (x := (1 : ℝ))).pow 2).mul_const b).continuousWithinAt
+      simpa only [one_pow, one_mul] using hcw
+    exact hbase.rpow_const (Or.inl hb.ne')
+  exact le_of_tendsto_of_tendsto tendsto_const_nhds h_tend
+    (eventually_nhdsWithin_of_forall fun θ (hθ : θ ∈ Set.Ioi (1 : ℝ)) => h θ hθ)
 
 private theorem exists_basis_isZLattice {n : ℕ}
     (L : Submodule ℤ (EuclideanSpace ℝ (Fin n))) [DiscreteTopology L] [IsZLattice ℝ L] :
@@ -1663,65 +1448,24 @@ private theorem ratio_le_of_norm_zero_le {n : ℕ}
     (L : Submodule ℤ (EuclideanSpace ℝ (Fin n))) [DiscreteTopology L] [IsZLattice ℝ L]
     (hn : 0 < n) {b : Fin n → EuclideanSpace ℝ (Fin n)} (hli : LinearIndependent ℝ b)
     (hsp : Submodule.span ℤ (Set.range b) = L) {C : ℝ}
-    (hb0 : ‖b ⟨0, hn⟩‖ ≤ C * ZLattice.latticeDet L ^ (((n : ℕ) : ℝ)⁻¹)) :
+    (hb0 : ‖b ⟨0, hn⟩‖ ≤ C * latticeDet L ^ (((n : ℕ) : ℝ)⁻¹)) :
     ZLattice.minimum L ^ 2 /
         ZLattice.covolume L MeasureTheory.volume ^ ((2 : ℝ) / n) ≤ C ^ 2 := by
   have hmem : b ⟨0, hn⟩ ∈ L := hsp ▸ Submodule.subset_span ⟨⟨0, hn⟩, rfl⟩
   have hmin : ZLattice.minimum L ≤ ‖b ⟨0, hn⟩‖ :=
     ZLattice.minimum_le_norm hmem (hli.ne_zero ⟨0, hn⟩)
-  have hdet_pos : 0 < ZLattice.latticeDet L := ZLattice.latticeDet_pos L
-  have hsq : ZLattice.minimum L ^ 2 ≤ C ^ 2 * ZLattice.latticeDet L ^ ((2 : ℝ) / n) := by
+  have hdet_pos : 0 < latticeDet L := latticeDet_pos L
+  have hsq : ZLattice.minimum L ^ 2 ≤ C ^ 2 * latticeDet L ^ ((2 : ℝ) / n) := by
     have h1 := pow_le_pow_left₀ (ZLattice.minimum_nonneg L) (hmin.trans hb0) 2
     rw [mul_pow, ← Real.rpow_natCast (_ ^ _), ← Real.rpow_mul hdet_pos.le, Nat.cast_ofNat,
       inv_mul_eq_div] at h1
     exact h1
-  rw [← ZLattice.latticeDet_eq_covolume L]
+  rw [← latticeDet_eq_covolume L]
   exact (div_le_iff₀ (Real.rpow_pos_of_pos hdet_pos _)).2 hsq
-
-/-- **Blockwise Mordell's inequality** via slide reduction
-(`[AggarwalLiNguyenStephensDavidowitz2019]`, §4, p. 14): for `k ≥ 2` and `p ≥ 1`,
-`γ_{p k} ≤ γ_k^{(p k - 1) / (k - 1)}`. -/
-theorem mordell_inequality_dvd {k p : ℕ} (hk : 2 ≤ k) (hp : 1 ≤ p) :
-    hermiteConstant (p * k) ≤ hermiteConstant k ^ (((p * k : ℝ) - 1) / ((k : ℝ) - 1)) := by
-  have hk0 : 0 < k := by omega
-  have hpk0 : 0 < p * k := Nat.mul_pos hp hk0
-  have h2k : (2 : ℝ) ≤ k := by exact_mod_cast hk
-  have hk1 : (k : ℝ) - 1 ≠ 0 := by linarith
-  have hexp_nn : 0 ≤ (((p * k : ℕ) : ℝ) - 1) / ((k : ℝ) - 1) := by
-    have h1 : (1 : ℝ) ≤ (p * k : ℕ) := by exact_mod_cast hpk0
-    exact div_nonneg (by linarith) (by linarith)
-  refine hermiteConstant_le_of_forall hpk0 fun L _ _ => ?_
-  obtain ⟨b₀, hli₀, hsp₀⟩ := exists_basis_isZLattice L
-  let oracle := exactBlockSVPOracle (EuclideanSpace ℝ (Fin (p * k))) hk0
-  have hstep : ∀ θ : ℝ, 1 < θ →
-      ZLattice.minimum L ^ 2 /
-          ZLattice.covolume L MeasureTheory.volume ^ ((2 : ℝ) / ((p * k : ℕ) : ℝ)) ≤
-        (θ ^ 2 * hermiteConstant k) ^ ((((p * k : ℕ) : ℝ) - 1) / ((k : ℝ) - 1)) := by
-    intro θ hθ
-    obtain ⟨T, hb⟩ := slideReduce_exists_isSlideReduced hk0 hθ one_pos oracle b₀ hli₀
-    have hb_sp : Submodule.span ℤ (Set.range (slideReduce hk0 hθ one_pos oracle b₀ hli₀ T)) =
-        L :=
-      (slideReduce_span_eq hk0 hθ one_pos oracle b₀ hli₀ T).trans hsp₀
-    have hsvp := hb.isHSVPReduced hk hp rfl
-    rw [mul_one] at hb hsvp
-    obtain ⟨_, hnorm⟩ := hsvp
-    rw [hb_sp] at hnorm
-    have hbase_nn : 0 ≤ θ ^ 2 * hermiteConstant k :=
-      mul_nonneg (sq_nonneg θ) (hermiteConstant_pos hk0).le
-    have hC := ratio_le_of_norm_zero_le L hpk0 hb.linearIndependent hb_sp hnorm
-    have hsq :
-        ((θ ^ 2 * hermiteConstant k) ^ ((((p * k : ℕ) : ℝ) - 1) / (2 * ((k : ℝ) - 1)))) ^ 2 =
-          (θ ^ 2 * hermiteConstant k) ^ ((((p * k : ℕ) : ℝ) - 1) / ((k : ℝ) - 1)) := by
-      rw [← Real.rpow_natCast (_ ^ _), ← Real.rpow_mul hbase_nn, Nat.cast_ofNat]
-      congr 1
-      field_simp [hk1]
-    exact hC.trans_eq hsq
-  have hres := le_rpow_of_forall_one_lt_sq (hermiteConstant_pos hk0) hexp_nn hstep
-  simpa only [Nat.cast_mul] using hres
 
 /-- One-step Mordell inequality (`γ_{d + 1} ≤ γ_d^{d / (d - 1)}` for `d ≥ 2`), obtained from
 `slideReduce` with `k = d` and `Fact 2.1` (`IsTwinReduced.latticeDet_rpow_bounds`). -/
-theorem mordell_inequality_succ {d : ℕ} (hd : 2 ≤ d) :
+private theorem mordell_inequality_succ {d : ℕ} (hd : 2 ≤ d) :
     hermiteConstant (d + 1) ≤ hermiteConstant d ^ ((d : ℝ) / ((d : ℝ) - 1)) := by
   have hd0 : 0 < d := by omega
   have h2d : (2 : ℝ) ≤ d := by exact_mod_cast hd
@@ -1731,30 +1475,19 @@ theorem mordell_inequality_succ {d : ℕ} (hd : 2 ≤ d) :
   obtain ⟨b₀, hli₀, hsp₀⟩ := exists_basis_isZLattice L
   refine le_rpow_of_forall_one_lt_sq (hermiteConstant_pos hd0) hexp_nn fun θ hθ => ?_
   let oracle := exactBlockSVPOracle (EuclideanSpace ℝ (Fin (d + 1))) hd0
-  obtain ⟨T, hb⟩ := slideReduce_exists_isSlideReduced hd0 hθ one_pos oracle b₀ hli₀
-  have hb_sp : Submodule.span ℤ (Set.range (slideReduce hd0 hθ one_pos oracle b₀ hli₀ T)) = L :=
-    (slideReduce_span_eq hd0 hθ one_pos oracle b₀ hli₀ T).trans hsp₀
+  obtain ⟨T, hb⟩ := slideReduce_exists_isSlideReduced hd0 hθ oracle b₀ hli₀
+  have hb_sp : Submodule.span ℤ (Set.range (slideReduce hd0 θ oracle b₀ hli₀ T)) = L :=
+    (slideReduce_span_eq hd0 θ oracle b₀ hli₀ T).trans hsp₀
   rw [mul_one] at hb
   have hθ0 : 0 ≤ θ := by linarith
-  have hpr : IsHSVPReduced (θ * Real.sqrt (hermiteConstant d))
-      (projBlock (slideReduce hd0 hθ one_pos oracle b₀ hli₀ T) 0 d (by omega)) := by
-    have hp0 := (hb.primalBlocks 0 hd0 (by omega)).isHSVPReduced hθ0
-      (linearIndependent_projBlock hb.linearIndependent _)
-    rwa [projBlock_congr_eq _ (zero_mul d) (by omega) (by omega)] at hp0
-  have hdu : IsDualHSVPReduced (θ * Real.sqrt (hermiteConstant d))
-      (projBlock (slideReduce hd0 hθ one_pos oracle b₀ hli₀ T) 1 d (by omega)) := by
-    have hd0' := (hb.dualBlocks 0 hd0 (by omega)).isDualHSVPReduced hθ0
-    rwa [projBlock_congr_eq _ (by omega : 0 * d + 1 = 1) (by omega) (by omega)] at hd0'
-  have htwin : IsTwinReduced (θ * Real.sqrt (hermiteConstant d))
-      (slideReduce hd0 hθ one_pos oracle b₀ hli₀ T) :=
-    ⟨hb.linearIndependent, hpr, hdu⟩
-  have hlow := (htwin.latticeDet_rpow_bounds hd).1
-  rw [hb_sp] at hlow
+  have hlow := ((hb.twinReduced_head hd0 le_rfl).latticeDet_rpow_bounds hd).1
+  rw [projBlock_zero_self, hb_sp, show (0 : Fin (d + 1)) = ⟨0, Nat.succ_pos d⟩ from Fin.ext rfl]
+    at hlow
   have hbase_pos : 0 < θ * Real.sqrt (hermiteConstant d) :=
     mul_pos (by linarith) (Real.sqrt_pos.2 (hermiteConstant_pos hd0))
-  have hnorm : ‖slideReduce hd0 hθ one_pos oracle b₀ hli₀ T ⟨0, Nat.succ_pos d⟩‖ ≤
+  have hnorm : ‖slideReduce hd0 θ oracle b₀ hli₀ T ⟨0, Nat.succ_pos d⟩‖ ≤
       (θ * Real.sqrt (hermiteConstant d)) ^ ((d : ℝ) / ((d : ℝ) - 1)) *
-        ZLattice.latticeDet L ^ (((d + 1 : ℕ) : ℝ)⁻¹) := by
+        latticeDet L ^ (((d + 1 : ℕ) : ℝ)⁻¹) := by
     have hmul := mul_le_mul_of_nonneg_left hlow
       (Real.rpow_nonneg hbase_pos.le ((d : ℝ) / ((d : ℝ) - 1)))
     rw [← mul_assoc, ← Real.rpow_add hbase_pos,
@@ -1768,7 +1501,7 @@ theorem mordell_inequality_succ {d : ℕ} (hd : 2 ≤ d) :
       mul_comm _ 2, ← eta_rpow_two θ hθ0 hd0]
   exact hC.trans_eq hsq
 
-/-- **Mordell's inequality** (`[AggarwalLiNguyenStephensDavidowitz2019]`, §4, p. 14):
+/-- **Mordell's inequality** (`[AggarwalLiNguyenStephensDavidowitz2019]`, §4, p. 14; Mordell 1944):
 for all `2 ≤ k ≤ n`, `γ_n ≤ γ_k^{(n - 1) / (k - 1)}`. -/
 theorem mordell_inequality {k n : ℕ} (hk : 2 ≤ k) (hkn : k ≤ n) :
     hermiteConstant n ≤ hermiteConstant k ^ (((n : ℝ) - 1) / ((k : ℝ) - 1)) := by
@@ -1812,56 +1545,24 @@ private lemma isDualSVPReduced_of_orthonormal {E : Type*} [NormedAddCommGroup E]
     [InnerProductSpace ℝ E] {l : ℕ} (hl : 0 < l) {u : Fin l → E} (hu : Orthonormal ℝ u) :
     IsDualSVPReduced 1 u := by
   have hli := hu.linearIndependent
-  have hsp_eq : Submodule.span ℤ (Set.range (revDualFamily hli)) =
-      Submodule.span ℤ (Set.range u) := by
-    refine le_antisymm (Submodule.span_le.2 fun x hx => ?_) (Submodule.span_le.2 fun x hx => ?_)
-    · obtain ⟨i, rfl⟩ := hx
-      have hmem := (mem_span_revDualFamily_iff hli).1 (Submodule.subset_span ⟨i, rfl⟩)
-      obtain ⟨r, hr⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).1 hmem.1
-      have hr_int : ∀ j : Fin l, ∃ z : ℤ, r j = (z : ℝ) := fun j => by
-        obtain ⟨z, hz⟩ := hmem.2 (u j) (Submodule.subset_span ⟨j, rfl⟩)
-        refine ⟨z, ?_⟩
-        rw [← hz, ← hr, sum_inner, Finset.sum_eq_single_of_mem j (Finset.mem_univ j)]
-        · rw [real_inner_smul_left, real_inner_self_eq_norm_sq, hu.1 j, one_pow, mul_one]
-        · intro t _ htj
-          rw [real_inner_smul_left, hu.2 htj, mul_zero]
-      choose z hz using hr_int
-      rw [← hr]
-      refine Submodule.sum_mem _ fun j _ => ?_
-      rw [hz j, Int.cast_smul_eq_zsmul ℝ]
-      exact Submodule.smul_mem _ _ (Submodule.subset_span ⟨j, rfl⟩)
-    · obtain ⟨j, rfl⟩ := hx
-      refine (mem_span_revDualFamily_iff hli).2 ⟨Submodule.subset_span ⟨j, rfl⟩, fun y hy => ?_⟩
-      obtain ⟨c, rfl⟩ := (Submodule.mem_span_range_iff_exists_fun ℤ).1 hy
-      refine ⟨c j, ?_⟩
-      simp_rw [← Int.cast_smul_eq_zsmul ℝ, inner_sum, real_inner_smul_right]
-      rw [Finset.sum_eq_single_of_mem j (Finset.mem_univ j)]
-      · rw [real_inner_self_eq_norm_sq, hu.1 j, one_pow, mul_one]
-      · intro t _ htj
-        rw [hu.2 htj.symm, mul_zero]
-  have hL : Submodule.span ℤ (Set.range u) ≠ ⊥ := fun h0 => hli.ne_zero ⟨0, hl⟩ <|
-    (Submodule.mem_bot ℤ).1 (h0 ▸ Submodule.subset_span ⟨⟨0, hl⟩, rfl⟩)
-  refine ⟨hli, hl, ?_⟩
-  rw [hsp_eq, norm_revDualFamily_zero hl hli, one_mul]
-  have hgs : gramSchmidt ℝ u ⟨l - 1, Nat.sub_lt hl zero_lt_one⟩ =
-      u ⟨l - 1, Nat.sub_lt hl zero_lt_one⟩ := by
-    refine (eq_gramSchmidt_of_sub_mem_of_mem_orthogonal ?_ ?_).symm
-    · rw [sub_self]
-      exact Submodule.zero_mem _
-    · have hsub : Submodule.span ℝ (u '' Set.Iio ⟨l - 1, Nat.sub_lt hl zero_lt_one⟩) ≤
-          (ℝ ∙ u ⟨l - 1, Nat.sub_lt hl zero_lt_one⟩)ᗮ := by
-        refine Submodule.span_le.2 ?_
-        rintro _ ⟨j, hj, rfl⟩
-        rw [SetLike.mem_coe, Submodule.mem_orthogonal]
-        intro z hz
-        obtain ⟨r, rfl⟩ := Submodule.mem_span_singleton.1 hz
-        rw [real_inner_smul_left, hu.2 (Fin.ne_of_lt (Set.mem_Iio.1 hj)).symm, mul_zero]
-      rw [Submodule.mem_orthogonal]
-      intro y hy
-      rw [real_inner_comm]
-      exact hsub hy _ (Submodule.mem_span_singleton_self _)
-  rw [hgs, hu.1 ⟨l - 1, Nat.sub_lt hl zero_lt_one⟩, inv_one]
-  exact (ZLattice.le_minimum_iff hL).2 fun _ hv hv0 => orthonormal_norm_ge_one hu hv hv0
+  have heq : revDualFamily hli = u ∘ Fin.rev := by
+    ext i
+    obtain ⟨c, hc⟩ := (Submodule.mem_span_range_iff_exists_fun ℝ).1
+      (Submodule.sub_mem _ (revDualFamily_mem_span hli i) (Submodule.subset_span ⟨Fin.rev i, rfl⟩))
+    have hc0 : ∀ t : Fin l, c t = 0 := fun t => by
+      have hinner : c t = ⟪revDualFamily hli i - u (Fin.rev i), u t⟫_ℝ := by
+        rw [← hc, sum_inner, Finset.sum_eq_single_of_mem t (Finset.mem_univ t)]
+        · rw [real_inner_smul_left, real_inner_self_eq_norm_sq, hu.1 t, one_pow, mul_one]
+        · intro s _ hst
+          rw [real_inner_smul_left, hu.2 hst, mul_zero]
+      rw [hinner, inner_sub_left, inner_revDualFamily hli]
+      by_cases hit : Fin.rev i = t
+      · subst hit; simp [hu.1 _]
+      · simp [hit, hu.2 hit]
+    exact sub_eq_zero.1 <| hc.symm.trans <| Finset.sum_eq_zero fun t _ => by rw [hc0 t, zero_smul]
+  have hu_rev : Orthonormal ℝ (u ∘ Fin.rev) :=
+    ⟨fun i => hu.1 (Fin.rev i), fun {_ _} h => hu.2 (Fin.rev_injective.ne h)⟩
+  exact ⟨hli, heq ▸ isSVPReduced_of_orthonormal hl hu_rev⟩
 
 private example :
     IsSlideReduced 2 1 (EuclideanSpace.basisFun (Fin 4) ℝ) := by
@@ -1870,13 +1571,15 @@ private example :
     { linearIndependent := e.orthonormal.linearIndependent
       primalBlocks := fun i hk hi => by
         have hblk : Orthonormal ℝ (projBlock e (i * 2) 2 (by omega)) := by
-          rw [projBlock_orthonormal e.orthonormal]
-          exact e.orthonormal.comp _ fun _ _ h => Fin.ext (by simpa [Fin.ext_iff] using h)
+          rw [projBlock_of_orthogonal e.orthonormal.2]
+          exact ⟨fun j => e.orthonormal.1 _, fun {_ _} h =>
+            e.orthonormal.2 (fun h' => h (Fin.ext (by simp [Fin.ext_iff] at h'; omega)))⟩
         exact isSVPReduced_of_orthonormal hk hblk
       dualBlocks := fun i hk hi => by
         have hblk : Orthonormal ℝ (projBlock e (i * 2 + 1) 2 (by omega)) := by
-          rw [projBlock_orthonormal e.orthonormal]
-          exact e.orthonormal.comp _ fun _ _ h => Fin.ext (by simpa [Fin.ext_iff] using h)
+          rw [projBlock_of_orthogonal e.orthonormal.2]
+          exact ⟨fun j => e.orthonormal.1 _, fun {_ _} h =>
+            e.orthonormal.2 (fun h' => h (Fin.ext (by simp [Fin.ext_iff] at h'; omega)))⟩
         exact isDualSVPReduced_of_orthonormal hk hblk }
 
 private example :
