@@ -26,10 +26,47 @@ import Mathlib.Tactic.Ring
 # Quantum Singular Value Transformation (QSVT)
 
 This module formalizes orthogonal projectors (`OrthogonalProj`), singular value transformations
-`svTransformOdd` and `svTransformEven` ([GilyenSuLowWiebe2019], Definition 16, p. 17), alternating
+`svTransformOdd` and `svTransformEven` ([GilyenSuLowWiebe2019], Definition 16, p. 18), alternating
 phase sequences `altPhaseSeq` (Definition 15, p. 17), Jordan-subspace QSVT (**Theorem 17**, p. 18),
 real-polynomial QSVT via linear combination of `±Φ` (**Corollary 18**, p. 19), and block-encoding
 extraction (`blockExtract_altPhaseSeq_odd`, `blockExtract_altPhaseSeq_even`).
+
+## Main definitions
+
+* `Cslib.Quantum.QSVT.OrthogonalProj`: orthogonal projector `Π : Matrix ι ι ℂ` with `Πᴴ = Π` and
+  `Π * Π = Π`.
+* `Cslib.Quantum.QSVT.projReflect`, `Cslib.Quantum.QSVT.phaseOp`: reflection `2Π - I` and
+  projector-controlled phase operator `e^{i φ (2Π - I)}`.
+* `Cslib.Quantum.QSVT.singularValue`: nonnegative `i`-th singular value `√(λ_i(Aᴴ * A))`.
+* `Cslib.Quantum.QSVT.svTransformEven`, `Cslib.Quantum.QSVT.svTransformOdd`: even and odd
+  singular value transformations ([GilyenSuLowWiebe2019], Definition 16, p. 18).
+* `Cslib.Quantum.QSVT.altPhaseSeq`: alternating phase modulation sequence `U_Φ`
+  ([GilyenSuLowWiebe2019], Definition 15, p. 17).
+* `Cslib.Quantum.QSVT.qspRealCtrlU`: controlled alternating phase sequence
+  `|0⟩⟨0| ⊗ U_Φ + |1⟩⟨1| ⊗ U_{-Φ}` ([GilyenSuLowWiebe2019], Corollary 18, p. 19).
+
+## Main results
+
+* `Cslib.Quantum.QSVT.l2_opNorm_svTransformEven_le`,
+  `Cslib.Quantum.QSVT.l2_opNorm_svTransformOdd_le`: `L2Operator`-norm bounds for singular value
+  transformations on `[0, R]`.
+* `Cslib.Quantum.QSVT.svTransformEven_polynomial`, `Cslib.Quantum.QSVT.svTransformOdd_polynomial`:
+  agreement of polynomial QSVT with `Polynomial.aeval (Aᴴ * A) Q` and
+  `A * Polynomial.aeval (Aᴴ * A) Q`.
+* `Cslib.Quantum.QSVT.proj_altPhaseSeq_odd_of_qspReflect`,
+  `Cslib.Quantum.QSVT.proj_altPhaseSeq_even_of_qspReflect`: Jordan-subspace QSVT reduction
+  ([GilyenSuLowWiebe2019], Theorem 17, p. 18).
+* `Cslib.Quantum.QSVT.exists_altPhaseSeq_odd`, `Cslib.Quantum.QSVT.exists_altPhaseSeq_even`,
+  `Cslib.Quantum.QSVT.exists_altPhaseSeq_of_real`: uniform phase existence for complex and real QSVT
+  polynomials ([GilyenSuLowWiebe2019], Theorem 17 and Corollary 18, pp. 18–20).
+* `Cslib.Quantum.QSVT.blockExtract_altPhaseSeq_odd`,
+  `Cslib.Quantum.QSVT.blockExtract_altPhaseSeq_even`: ancilla block extraction of alternating phase
+  sequences.
+
+## References
+
+* [A. Gilyén, Y. Su, G. H. Low, N. Wiebe, *Quantum singular value transformation and beyond:
+  exponential improvements for quantum matrix arithmetics*][GilyenSuLowWiebe2019], §3.2–§3.3.
 -/
 
 @[expose] public section
@@ -203,14 +240,14 @@ theorem singularValue_mem_Icc {A : Matrix m n ℂ} {R : ℝ} (hA : ‖A‖ ≤ R
     ((le_abs_self _).trans (hle.trans (pow_le_pow_left₀ (norm_nonneg _) hA 2)))
 
 /-- Even singular value transformation `f^{(SV,even)}(A) = V diag(f(σ_i)) Vᴴ`
-([GilyenSuLowWiebe2019], Definition 16, p. 17). -/
+([GilyenSuLowWiebe2019], Definition 16, p. 18). -/
 noncomputable def svTransformEven (f : ℝ → ℂ) (A : Matrix m n ℂ) : Matrix n n ℂ :=
   let hH := isHermitian_conjTranspose_mul_self A
   (hH.eigenvectorUnitary : Matrix n n ℂ) * diagonal (fun i => f (singularValue A i)) *
     (hH.eigenvectorUnitary : Matrix n n ℂ)ᴴ
 
 /-- Odd singular value transformation `f^{(SV,odd)}(A) = A V diag(f(σ_i)/σ_i) Vᴴ` (with `0` at
-`σ_i = 0`, matching [GilyenSuLowWiebe2019], Definition 16, p. 17). -/
+`σ_i = 0`, matching [GilyenSuLowWiebe2019], Definition 16, p. 18). -/
 noncomputable def svTransformOdd (f : ℝ → ℂ) (A : Matrix m n ℂ) : Matrix m n ℂ :=
   A * svTransformEven (fun x => if x = 0 then 0 else f x / (x : ℂ)) A
 
@@ -354,8 +391,7 @@ theorem l2_opNorm_svTransformEven_sub_le {f g : ℝ → ℂ} {A : Matrix m n ℂ
   rw [← svTransformEven_sub]
   exact l2_opNorm_svTransformEven_le hA hfg
 
-/-- Singular-value closeness bound for odd transformations (`h0 : f 0 = g 0` is unnecessary since
-`svTransformOdd` vanishes at `0`). -/
+/-- Singular-value closeness bound for odd transformations on `[0, R]`. -/
 theorem l2_opNorm_svTransformOdd_sub_le_of_singular_values {f g : ℝ → ℂ} {A : Matrix m n ℂ}
     {R C : ℝ} (hA : ‖A‖ ≤ R) (hfg : ∀ x ∈ Set.Icc 0 R, ‖f x - g x‖ ≤ C) :
     ‖svTransformOdd f A - svTransformOdd g A‖ ≤ C := by
@@ -1086,27 +1122,16 @@ section AncillaBlock
 
 variable {κ ι : Type*} [Fintype κ] [DecidableEq κ] [Fintype ι] [DecidableEq ι]
 
-private lemma ancillaKet_mul_blockExtract (k₀ : κ) (B : Matrix (κ × ι) (κ × ι) ℂ) :
-    (ancillaKet (ι := ι) k₀)ᴴ * B * ancillaKet k₀ = blockExtract k₀ B := by
-  ext i j
-  simp only [Matrix.mul_apply, conjTranspose_apply, ancillaKet, blockExtract_apply]
-  have h1 : ∀ p : κ × ι, (if p.1 = k₀ ∧ p.2 = j then 1 else (0 : ℂ)) =
-      if p = (k₀, j) then 1 else 0 := fun ⟨a, b⟩ => by
-    simp only [Prod.mk.injEq]
-  have h2 : ∀ q : κ × ι, (if q.1 = k₀ ∧ q.2 = i then 1 else (0 : ℂ)) =
-      if q = (k₀, i) then 1 else 0 := fun ⟨a, b⟩ => by
-    simp only [Prod.mk.injEq]
-  simp [h1, h2]
-
 private lemma blockExtract_ancillaProj_conj (k₀ : κ) (X : Matrix (κ × ι) (κ × ι) ℂ) :
     blockExtract k₀ (ancillaProj k₀ * X * ancillaProj k₀) = blockExtract k₀ X := by
   let K := ancillaKet (ι := ι) k₀
   have hKK : Kᴴ * K = 1 := conjTranspose_ancillaKet_mul_ancillaKet k₀
   calc blockExtract k₀ (ancillaProj k₀ * X * ancillaProj k₀)
       = Kᴴ * ((K * Kᴴ) * X * (K * Kᴴ)) * K := by
-        rw [← ancillaKet_mul_blockExtract k₀, ancillaKet_mul_conjTranspose]
+        rw [blockExtract_eq_conjTranspose_mul k₀, ancillaKet_mul_conjTranspose]
     _ = (Kᴴ * K) * (Kᴴ * X * K) * (Kᴴ * K) := by simp only [Matrix.mul_assoc]
-    _ = blockExtract k₀ X := by rw [hKK, one_mul, mul_one, ancillaKet_mul_blockExtract]
+    _ = blockExtract k₀ X := by
+        rw [hKK, one_mul, mul_one, ← blockExtract_eq_conjTranspose_mul]
 
 private lemma ancillaProj_conj_ancillaProj (k₀ : κ) (U : Matrix (κ × ι) (κ × ι) ℂ) :
     ancillaProj k₀ * U * ancillaProj k₀ = ancillaKet k₀ * blockExtract k₀ U * (ancillaKet k₀)ᴴ := by
@@ -1116,13 +1141,13 @@ private lemma ancillaProj_conj_ancillaProj (k₀ : κ) (U : Matrix (κ × ι) (�
     _ = ancillaKet k₀ * ((ancillaKet k₀)ᴴ * U * ancillaKet k₀) * (ancillaKet k₀)ᴴ := by
         simp only [Matrix.mul_assoc]
     _ = ancillaKet k₀ * blockExtract k₀ U * (ancillaKet k₀)ᴴ := by
-        rw [ancillaKet_mul_blockExtract]
+        rw [← blockExtract_eq_conjTranspose_mul]
 
 private lemma blockExtract_svTransformEven_ancillaProj (k₀ : κ)
     (U : Matrix (κ × ι) (κ × ι) ℂ) (f : ℝ → ℂ) :
     blockExtract k₀ (svTransformEven f (ancillaProj k₀ * U * ancillaProj k₀)) =
       svTransformEven f (blockExtract k₀ U) := by
-  rw [← ancillaKet_mul_blockExtract k₀, ancillaProj_conj_ancillaProj k₀ U]
+  rw [blockExtract_eq_conjTranspose_mul k₀, ancillaProj_conj_ancillaProj k₀ U]
   exact svTransformEven_isometry_conj (conjTranspose_ancillaKet_mul_ancillaKet k₀)
     (conjTranspose_ancillaKet_mul_ancillaKet k₀) _ f
 
@@ -1136,7 +1161,7 @@ theorem blockExtract_altPhaseSeq_odd {U : Matrix (κ × ι) (κ × ι) ℂ}
   change blockExtract k₀ (P₀.toMatrix * altPhaseSeq U P₀ P₀ Φ * P₀.toMatrix) =
     blockExtract k₀ (altPhaseSeq U P₀ P₀ Φ) at hblk
   rw [← hblk, proj_altPhaseSeq_odd_of_qspReflect hU P₀ P₀ hd P Φ hΦ,
-    ← ancillaKet_mul_blockExtract k₀]
+    blockExtract_eq_conjTranspose_mul k₀]
   change (ancillaKet k₀)ᴴ * svTransformOdd (fun x => P.eval (x : ℂ))
     (ancillaProj k₀ * U * ancillaProj k₀) * ancillaKet k₀ = _
   rw [ancillaProj_conj_ancillaProj k₀ U]

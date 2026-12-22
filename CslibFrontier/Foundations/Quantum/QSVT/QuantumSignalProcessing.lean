@@ -28,17 +28,20 @@ following Gilyén–Su–Low–Wiebe ([GilyenSuLowWiebe2019], §3.1, pp. 7–14)
    `R(x)` ([GilyenSuLowWiebe2019], Definition 7), and the alternating products `U_Φ(x)` and
    `∏_{j=1}^d exp(i φ_j σ_z) R(x)`.
 2. **Chebyshev recovery (`qspUnitary_zero`, `qspReflect_chebyshev`):** evaluating `qspUnitary` at
-   zero phases and `qspReflect` at `(1 - d) π / 2, π / 2, …, π / 2` yields the Chebyshev
-   polynomials `T_d` and `U_{d-1}` ([GilyenSuLowWiebe2019], Lemma 9, p. 13).
+   zero phases produces `T_d` on the diagonal and `i U_{d-1} √(1 - x²)` off the diagonal, while
+   evaluating `qspReflect` at `(1 - d) π / 2, π / 2, …, π / 2` yields `T_d` in the `(false, false)`
+   entry ([GilyenSuLowWiebe2019], Lemma 9, p. 13).
 3. **Full `SU(2)` QSP characterization (`qspUnitary_iff_polynomials`):** `U_Φ(x)` implements a pair
    `(P, Q)` on `x ∈ [-1, 1]` iff `deg P ≤ k`, `deg Q < k`, `P` has parity `k mod 2`, `Q` has
    parity `(k + 1) mod 2`, and `‖P(x)‖^2 + (1 - x^2) ‖Q(x)‖^2 = 1` on `[-1, 1]`
    ([GilyenSuLowWiebe2019], Theorem 3, pp. 8–9).
-4. **Polynomial completion and real QSP (`exists_Q_of_P`, `exists_P_of_Q`,
-   `even_nonneg_eq_sq_add_one_sub_sq`, `exists_complex_qsp_of_real`,
-   `qspReflect_of_qspUnitary`, `exists_qspReflect_of_real`):** exact constructive characterizations
-   of achievable complex and real QSP polynomials ([GilyenSuLowWiebe2019], Theorems 4–5, Lemma 6,
-   and Corollaries 8 and 10, pp. 10–14).
+4. **Polynomial completion and reflection/real QSP (`qspReflect_of_qspUnitary`,
+   `exists_qspReflect_of_P`, `exists_qspReflect_of_real`):** combining the noncomputable
+   characterizations imported from `QSPPolynomials.lean` (`exists_Q_of_P`, `exists_P_of_Q`,
+   `even_nonneg_eq_sq_add_one_sub_sq`, `exists_complex_qsp_of_real`, using `Complex.exists_root`)
+   with `qspUnitary_iff_polynomials` yields existence characterizations of achievable complex and
+   real reflection-QSP polynomials ([GilyenSuLowWiebe2019], Theorems 4–5, Lemma 6, and
+   Corollaries 8 and 10, pp. 10–14).
 
 ## Main definitions
 
@@ -561,7 +564,7 @@ end ChebyshevQSP
 section Theorem3
 
 /-- Target `SU(2)` matrix `[[P(x), i Q(x) √(1-x²)], [i Q*(x) √(1-x²), P*(x)]]`
-([GilyenSuLowWiebe2019], Eq. (2), p. 8). -/
+([GilyenSuLowWiebe2019], Eq. (3), p. 8). -/
 @[expose] noncomputable def qspMatrix (P Q : Polynomial ℂ) (x : ℝ) : Matrix Bool Bool ℂ :=
   of fun a b => match a, b with
     | false, false => P.eval (x : ℂ)

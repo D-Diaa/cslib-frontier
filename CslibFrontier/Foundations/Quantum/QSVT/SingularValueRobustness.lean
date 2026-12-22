@@ -26,10 +26,30 @@ import Mathlib.Tactic.Ring
 # Robustness and Uniform Real-Polynomial QSVT
 
 This module formalizes robustness of singular value transformations with respect to operator-norm
-perturbations (**Lemma 22** of [GilyenSuLowWiebe2019], p. 22) via LCU mixing (`lcuUnitary`) and the
-2×2 rotation `twoRot`, its rectangular generalization `l2_opNorm_svTransform_sub_le_sqrt`,
+perturbations (**Lemma 22** of [GilyenSuLowWiebe2019], pp. 23–24) via LCU mixing (`lcuUnitary`) and
+a 2×2 rotation (`twoRot`), its rectangular generalization `l2_opNorm_svTransform_sub_le_sqrt`,
 deterministic QSVT block encoding `IsBlockEncoding.svTransform_of_qspReflect`, and real-polynomial
 QSVT (`exists_svTransform_of_real`, Corollary 18, p. 19).
+
+## Main definitions
+
+* `Cslib.Quantum.QSVT.qspRealBlockUnitary`: Hadamard LCU block encoding mixing `altPhaseSeq` over
+  `Φ` and `-Φ` ([GilyenSuLowWiebe2019], Corollary 18, p. 19).
+
+## Main results
+
+* `Cslib.Quantum.QSVT.l2_opNorm_svTransform_sub_le_sqrt`: perturbation bound
+  `‖f^{(SV)}(A) - f^{(SV)}(Ã)‖ ≤ 4 d √‖A - Ã‖` for rectangular contractions
+  ([GilyenSuLowWiebe2019], Lemma 22, pp. 23–24).
+* `Cslib.Quantum.QSVT.IsBlockEncoding.svTransform_of_qspReflect`: deterministic QSVT block-encoding
+  error transfer from a known `qspReflect` phase sequence.
+* `Cslib.Quantum.QSVT.exists_svTransform_of_real`: uniform real-polynomial QSVT block encoding
+  ([GilyenSuLowWiebe2019], Corollary 18 and Lemma 22, pp. 19, 23–24).
+
+## References
+
+* [A. Gilyén, Y. Su, G. H. Low, N. Wiebe, *Quantum singular value transformation and beyond:
+  exponential improvements for quantum matrix arithmetics*][GilyenSuLowWiebe2019], §3.2–§3.3.
 -/
 
 @[expose] public section
