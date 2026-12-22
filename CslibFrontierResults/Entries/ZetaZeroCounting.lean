@@ -48,16 +48,22 @@ register_result "zeta-zero-counting" where
     Cslib.ForMathlib.NumberTheory.ncard_riemannZetaZeros_strip_le,
     Cslib.ForMathlib.NumberTheory.card_divisorZeroIndex₀_box_le
   ]
-  review := .recorded
-  reviewNote := "Recorded locators for Kadiri2005 (arXiv:math/0401238v1, pp. 1, 3, 13, 23-25; \
-    Acta Arith. 117(4), 2005, 303-339) and Hadamard1893 (NUMDAM scan JMPA_1893_4_9__171_0, \
-    Part III §§36-37, printed pp. 211-214 / PDF pp. 42-45); passed outside-authoring-fleet \
-    source check src-comm-19185-r2 at 77b2d2215a00 \
-    (https://github.com/cslib-community/cslib-frontier/pull/19185#issuecomment-7887556716), then \
-    updated for claude-rev-19185-0665 \
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent source check (0 human reviews occurred): prior \
+    outside-authoring-fleet 6-pt check src-comm-19185-r2 passed at 77b2d2215a00 \
+    (https://github.com/cslib-community/cslib-frontier/pull/19185#issuecomment-7887556716); \
+    fresh non-author delta+whole 6-pt check by up-src-19185 on 2026-12-22 at f2c394206c99 \
+    visually verified Kadiri2005 arXiv:math/0401238v1 (32 pp., SHA-256 \
+    131603d16feee8edc597ff9b7194b8b93ff48335c68295e984a72c94e1c661d2, pp. 1, 3, 13, 23-25; \
+    noting Acta Arith. 117(4) pp. 329-331 difference) and Hadamard1893 NUMDAM scan \
+    JMPA_1893_4_9__171_0 (46 pp., SHA-256 \
+    572bc10ad6861735733f3ab13c50e9321d584660088d49d0017b0a1d42c64312, Part III §§36-37, \
+    printed pp. 211-214 / PDF pp. 42-45), and verified claude-rev-19185-0665 \
     (https://github.com/cslib-community/cslib-frontier/pull/19185#issuecomment-7924324419) \
-    removing unused four-zero orbit corollaries and refining locators/docstrings while keeping \
-    registered theorems unchanged, awaiting delta source check."
+    locator/scope fixes (unused 4-zero orbit corollaries dropped, 13 corollaries & 2 \
+    theorems unchanged; §1 eq. (1) + p. 3 positivity consequence, 1 ≤ s.re extension, \
+    Backlund unnumbered p. 24 display vs eq. (33) sandwich, shared strip helpers in \
+    CompletedXi.lean)."
   scope := "HadamardLogDerivative proves unconditional Hadamard-type logarithmic derivative \
     identities for riemannZeta over DivisorZeroIndex₀ in {w : ℂ | 0 < w.re ∧ w.re < 1} by \
     reusing riemannXi (CompletedXi.lean and RiemannZetaHadamard.lean), the cancellation identity \
