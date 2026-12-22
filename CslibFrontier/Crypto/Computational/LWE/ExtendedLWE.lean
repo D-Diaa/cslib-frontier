@@ -36,22 +36,21 @@ PPT runtime bounds or constructive wrappers for `extLWEReduceDist` / `multiExtLW
 
 * `Cslib.Crypto.LWE.ExtendedLWE.extLWEReduceDist`: pullback distinguisher on FirstErrorless LWE
   induced by `extLWERedKernel`.
-* `Cslib.Crypto.LWE.ExtendedLWE.extColReal`, `extColUnif`: single-column real and uniform
-  `extLWE` distributions conditioned on a shared matrix `A`.
+* `Cslib.Crypto.LWE.ExtendedLWE.extColReal`, `extColUnif`: single-column real (`extColReal`,
+  conditioned on shared matrix `A`) and uniform (`extColUnif`, independent of `A`) `extLWE`
+  distributions.
 * `Cslib.Crypto.LWE.ExtendedLWE.multiExtLWEHybDist`: hybrid single-secret reduction distinguisher
-  for Lemma 4.8.
+  for Lemma 4.8 (with measurability/`[0, 1]` bounds `measurable_extLWEReduceDist`,
+  `extLWEReduceDist_mem_Icc`, `multiExtLWEHybDist_stage2_meas`, `multiExtLWEHybDist_mem_Icc`).
 * Re-exports the ExtendedLWE submodules (defining `extLWEAdvantage`,
   `firstErrorlessReduceDist`, `HasBasisQuality`, and `extLWERedKernel`).
 
 ## Main results
 
-* `Cslib.Crypto.LWE.ExtendedLWE.measurable_extLWEReduceDist`, `extLWEReduceDist_mem_Icc`,
-  `multiExtLWEHybDist_mem_Icc`: measurability and `[0, 1]`-boundedness of `extLWEReduceDist` and
-  `multiExtLWEHybDist`.
-* `Cslib.Crypto.LWE.ExtendedLWE.firstErrorlessToExtLWE`, `firstErrorlessToExtLWE_avg`,
-  `firstErrorlessToExtLWE_adaptive`: fixed-secret, averaged-secret, and two-stage adaptive exact
-  distributional / TV-distance inequalities toward Lemma 4.7 of
-  [BrakerskiLangloisPeikertRegevStehle2013] (pp. 15–16).
+* `Cslib.Crypto.LWE.ExtendedLWE.firstErrorlessToExtLWE`, `firstErrorlessToExtLWE_avg_witness`,
+  `firstErrorlessToExtLWE_avg`, `firstErrorlessToExtLWE_adaptive`: fixed-secret, explicit-witness
+  averaged-secret, averaged-secret, and two-stage adaptive exact distributional / TV-distance
+  inequalities toward Lemma 4.7 of [BrakerskiLangloisPeikertRegevStehle2013] (pp. 15–16).
 * `Cslib.Crypto.LWE.ExtendedLWE.firstErrorlessToExtLWE_of_log_le`,
   `firstErrorlessToExtLWE_binary`: corollaries combining
   `CompositeNormalForm.smoothingParameter_gridLattice_le` (proved via [MicciancioRegev2007]
@@ -89,20 +88,11 @@ public section
 
 lemma measurable_extLWEReduceDist {m n : ℕ} (q : ℕ) [NeZero q] (z : Fin m → ℤ) (ξ α : ℝ)
     {s_p : ℝ} (U : Matrix (Fin m) (Fin m) ℤ) (hs_p : 0 < s_p)
-    {D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ}
-    (hD_bd : ∀ y, D y ∈ Set.Icc 0 1) :
-    Measurable (extLWEReduceDist (n := n) q z ξ α U hs_p D) := by
-  have heq : extLWEReduceDist (n := n) q z ξ α U hs_p D =
-      fun x_fe => (∑' y : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ,
-        ENNReal.ofReal (D y) * extLWERedKernel q z ξ α U hs_p x_fe {y}).toReal := by
-    ext x_fe
-    rw [extLWEReduceDist, integral_eq_lintegral_of_nonneg_ae
-      (.of_forall fun y => (hD_bd y).1) (measurable_of_countable _).aestronglyMeasurable,
-      lintegral_countable']
-  rw [heq]
-  refine Measurable.ennreal_toReal (Measurable.tsum fun y => measurable_const.mul ?_)
-  exact (Measure.measurable_coe (measurableSet_singleton y)).comp
-    (measurable_extLWERedKernel q z ξ α U hs_p)
+    (D : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ → ℝ) :
+    Measurable (extLWEReduceDist (n := n) q z ξ α U hs_p D) :=
+  ((measurable_of_countable D).stronglyMeasurable.integral_kernel
+    (κ := ⟨extLWERedKernel q z ξ α U hs_p,
+      measurable_extLWERedKernel q z ξ α U hs_p⟩)).measurable
 
 lemma extLWEReduceDist_mem_Icc {m n : ℕ} (q : ℕ) [NeZero q] (z : Fin m → ℤ) (ξ α : ℝ)
     {s_p : ℝ} (U : Matrix (Fin m) (Fin m) ℤ) (hs_p : 0 < s_p)
@@ -184,7 +174,11 @@ private lemma firstErrorlessToExtLWE_kernel_bounds {n m q : ℕ} [NeZero q] [NeZ
   rw [integral_bind_eq_of_bound (firstErrorlessUnifVec n m q) K hmK hD_meas hD_bd] at h2
   exact ⟨h1, abs_sub_comm (∫ x, B x ∂firstErrorlessUnifVec n m q) _ ▸ h2⟩
 
-private lemma firstErrorlessToExtLWE_avg_witness {n m q : ℕ} [NeZero q] [NeZero m]
+/-- Explicit-witness averaged-secret exact distributional step toward `#16720`
+([BrakerskiLangloisPeikertRegevStehle2013], Lemma 4.7, pp. 15–16) without modeling PPT runtime
+bounds: given an explicit quality-`ξ` unimodular basis `U` and `0 < s_p`, `extLWEReduceDist`
+bounds `extLWEAdvantage` for arbitrary `s_dist` up to `4 * ε`. -/
+lemma firstErrorlessToExtLWE_avg_witness {n m q : ℕ} [NeZero q] [NeZero m]
     (s_dist : PMF (Fin n → ZMod q)) {z : Fin m → ℤ} {ξ α s_p ε : ℝ} (hξ : 0 < ξ) (hα : 0 < α)
     (hs_p : 0 < s_p) (hε : 0 < ε) (hη_s : ZLattice.smoothingParameter (gridLattice m q) ε ≤ s_p)
     (hη_α : ZLattice.smoothingParameter (gridLattice (m - 1) q) ε ≤ α)
@@ -214,7 +208,7 @@ private lemma firstErrorlessToExtLWE_avg_witness {n m q : ℕ} [NeZero q] [NeZer
 [BrakerskiLangloisPeikertRegevStehle2013], Lemma 4.7, pp. 15–16) without modeling PPT runtime
 bounds: `FirstErrorless` with `torusGaussian α` reduces to `extLWE` with
 `discreteGaussian (gridLattice m q) t 0` for `t = √((ξ * α) ^ 2 + s_p ^ 2)` within full-`L¹`
-`tvDist ≤ 2 * ε` per side (total loss at most `4 * ε`). -/
+`tvDist ≤ 4 * ε` (half-`L¹` `≤ 2 * ε`) per side (total loss at most `4 * ε`). -/
 theorem firstErrorlessToExtLWE {n m q : ℕ} [NeZero q] [NeZero m] (s : Fin n → ZMod q)
     {z : Fin m → ℤ} {ξ α s_p ε : ℝ} (hξ : 0 < ξ) (hα : 0 < α) (hs_p : 0 < s_p)
     (hε : 0 < ε) (hη_s : ZLattice.smoothingParameter (gridLattice m q) ε ≤ s_p)
@@ -259,51 +253,46 @@ theorem firstErrorlessToExtLWE_avg {n m q : ℕ} [NeZero q] [NeZero m]
   have hs_p : 0 < s_p := (ZLattice.smoothingParameter_pos (gridLattice m q) hε).trans_le hη_s
   obtain ⟨U, hU⟩ := hz
   exact ⟨extLWEReduceDist (n := n) q z ξ α U hs_p D,
-    measurable_extLWEReduceDist q z ξ α U hs_p hD_bd,
+    measurable_extLWEReduceDist q z ξ α U hs_p D,
     extLWEReduceDist_mem_Icc q z ξ α U hs_p hD_bd,
     firstErrorlessToExtLWE_avg_witness s_dist hξ hα hs_p hε hη_s hη_α U hU hD_bd⟩
 
 private lemma measurable_stage2_kernel_uncurry {Γ α δ β : Type*} [MeasurableSpace Γ]
     [Countable α] [MeasurableSpace α] [MeasurableSingletonClass α] [MeasurableSpace δ]
-    [Countable β] [MeasurableSpace β] [MeasurableSingletonClass β] (stage2 : Γ → β → ℝ)
-    (h2_meas : Measurable (Function.uncurry stage2)) (h2_bd : ∀ γ y, stage2 γ y ∈ Set.Icc 0 1)
+    [MeasurableSpace β] (stage2 : Γ → β → ℝ)
+    (h2_meas : Measurable (Function.uncurry stage2))
     (κ : α → δ → Measure β) (hκ : ∀ a, Measurable (κ a))
-    (hfin : ∀ a d, IsFiniteMeasure (κ a d)) :
+    (hbound : ∀ a d, κ a d Set.univ ≤ 1) :
     Measurable fun q : (α × Γ) × δ => ∫ y, stage2 q.fst.snd y ∂κ q.fst.fst q.snd := by
-  have heq : (fun q : (α × Γ) × δ => ∫ y, stage2 q.fst.snd y ∂κ q.fst.fst q.snd) =
-      fun q => (∑' y : β, ENNReal.ofReal (stage2 q.fst.snd y) * κ q.fst.fst q.snd {y}).toReal := by
-    ext ⟨p, d⟩
-    have _ := hfin p.fst d
-    rw [integral_eq_lintegral_of_nonneg_ae (.of_forall fun y => (h2_bd p.snd y).1)
-      (measurable_of_countable _).aestronglyMeasurable, lintegral_countable']
-  rw [heq]
-  exact Measurable.ennreal_toReal (Measurable.tsum fun y => (ENNReal.measurable_ofReal.comp
-    ((h2_meas.comp (measurable_id.prodMk measurable_const)).comp
-      (measurable_snd.comp measurable_fst))).mul
-    ((measurable_from_prod_countable_right (f := fun ad : α × δ => κ ad.1 ad.2 {y})
-      fun a => (Measure.measurable_coe (measurableSet_singleton y)).comp (hκ a)).comp
-      ((measurable_fst.comp measurable_fst).prodMk measurable_snd)))
+  let κ' : ProbabilityTheory.Kernel ((α × Γ) × δ) β :=
+    ⟨fun q => κ q.1.1 q.2,
+      have hκ' : Measurable fun p : α × δ => κ p.1 p.2 :=
+        measurable_from_prod_countable_right hκ
+      hκ'.comp ((measurable_fst.comp measurable_fst).prodMk measurable_snd)⟩
+  have _ : ProbabilityTheory.IsFiniteKernel κ' := ⟨1, ENNReal.one_lt_top, fun q => hbound q.1.1 q.2⟩
+  have hf : StronglyMeasurable
+      (Function.uncurry fun q : (α × Γ) × δ => stage2 q.1.2) :=
+    (h2_meas.comp
+      ((measurable_snd.comp (measurable_fst.comp measurable_fst)).prodMk
+        measurable_snd)).stronglyMeasurable
+  exact (hf.integral_kernel_prod_right (κ := κ')).measurable
 
 private lemma measurable_eval_countable {Γ α β : Type*} [MeasurableSpace Γ]
     [Countable α] [MeasurableSpace α] [MeasurableSingletonClass α]
-    [Countable β] [MeasurableSpace β] [MeasurableSingletonClass β]
-    (stage2 : Γ → β → ℝ) (h2_meas : Measurable (Function.uncurry stage2))
-    (h2_bd : ∀ γ y, stage2 γ y ∈ Set.Icc 0 1)
+    [MeasurableSpace β] (stage2 : Γ → β → ℝ) (h2_meas : Measurable (Function.uncurry stage2))
     (ρ_of : α → Measure β) (hρ : ∀ a, IsProbabilityMeasure (ρ_of a)) :
     Measurable fun p : α × Γ => ∫ y, stage2 p.snd y ∂ρ_of p.fst :=
-  (measurable_stage2_kernel_uncurry (δ := Unit) stage2 h2_meas h2_bd (fun a _ => ρ_of a)
-    (fun _ => measurable_const)
-    fun a _ => ⟨lt_of_eq_of_lt (@measure_univ _ _ (ρ_of a) (hρ a)) ENNReal.one_lt_top⟩).comp
+  (measurable_stage2_kernel_uncurry (δ := Unit) stage2 h2_meas (fun a _ => ρ_of a)
+    (fun _ => measurable_const) fun a _ => (@measure_univ _ _ (ρ_of a) (hρ a)).le).comp
     (measurable_id.prodMk (measurable_const : Measurable fun _ : α × Γ => ()))
 
 private lemma integrable_eval_countable {Γ α β : Type*} [MeasurableSpace Γ]
-    [Countable α] [MeasurableSpace α] [MeasurableSingletonClass α]
-    [Countable β] [MeasurableSpace β] [MeasurableSingletonClass β]
+    [Countable α] [MeasurableSpace α] [MeasurableSingletonClass α] [MeasurableSpace β]
     {μ : Measure (α × Γ)} [IsProbabilityMeasure μ] (stage2 : Γ → β → ℝ)
     (h2_meas : Measurable (Function.uncurry stage2)) (h2_bd : ∀ γ y, stage2 γ y ∈ Set.Icc 0 1)
     (ρ_of : α → Measure β) (hρ : ∀ a, IsProbabilityMeasure (ρ_of a)) :
     Integrable (fun p : α × Γ => ∫ y, stage2 p.snd y ∂ρ_of p.fst) μ :=
-  Integrable.of_mem_Icc 0 1 (measurable_eval_countable stage2 h2_meas h2_bd ρ_of hρ).aemeasurable
+  Integrable.of_mem_Icc 0 1 (measurable_eval_countable stage2 h2_meas ρ_of hρ).aemeasurable
     (.of_forall fun p =>
       @Cslib.ForMathlib.MeasureTheory.integral_mem_Icc _ _ (ρ_of p.fst) (hρ p.fst) _
         (h2_bd p.snd))
@@ -342,11 +331,15 @@ theorem firstErrorlessToExtLWE_adaptive {n m q : ℕ} [NeZero q] [NeZero m] {Γ 
   let B_pos (p : (Fin m → ℤ) × Γ) x : ℝ := ∫ y, stage2 p.snd y ∂K_of p.fst x
   let B_avg (x : Fin m → (Fin n → ZMod q) × UnitAddCircle) : ℝ := ∫ p, B_pos p x ∂stage1
   have hm_joint : Measurable (Function.uncurry B_pos) :=
-    measurable_stage2_kernel_uncurry stage2 h2_meas h2_bd K_of (fun z => by
+    measurable_stage2_kernel_uncurry stage2 h2_meas K_of (fun z => by
         by_cases h : HasBasisQuality z ξ
         · simpa only [K_of, h, ↓reduceDIte] using measurable_extLWERedKernel q z ξ α _ hs_p
         · simp [K_of, h])
-      fun z _ => by dsimp only [K_of]; split_ifs <;> infer_instance
+      fun z _ => by
+        dsimp only [K_of]
+        split_ifs
+        · exact measure_univ.le
+        · simp
   have hB_pos_bd (p x) : B_pos p x ∈ Set.Icc 0 1 := if h : HasBasisQuality p.fst ξ then by
       simpa [B_pos, K_of, h] using Cslib.ForMathlib.MeasureTheory.integral_mem_Icc _ (h2_bd p.snd)
     else by simp [B_pos, K_of, h]
@@ -405,7 +398,8 @@ private lemma log_thresh_pos (m q : ℕ) [NeZero m] [NeZero q] {ε : ℝ} (hε :
 Lemma 3.3 / `λ_m(ℤ^m) ≤ 1` and matching the BLPRS13 Lemma 2.5 `gridLattice` formula, with
 [BrakerskiLangloisPeikertRegevStehle2013], Lemma 4.7, pp. 15–16) without modeling PPT runtime
 bounds: replaces the lattice smoothing parameter assumptions with
-`√(log (2 * m * (1 + 1 / ε)) / π) / q ≤ min α s_p`. -/
+`√(log (2 * m * (1 + 1 / ε)) / π) / q ≤ min α s_p`, yielding an existential measurable
+`[0, 1]`-valued distinguisher `∃ B` on `FirstErrorless`. -/
 theorem firstErrorlessToExtLWE_of_log_le {n m q : ℕ} [NeZero q] [NeZero m]
     (s_dist : PMF (Fin n → ZMod q)) {z : Fin m → ℤ} {ξ α s_p ε : ℝ} (hξ : 0 < ξ)
     (hε : 0 < ε)
@@ -445,7 +439,8 @@ theorem firstErrorlessToExtLWE_of_log_le {n m q : ℕ} [NeZero q] [NeZero m]
 
 /-- Exact binary-hint distributional step toward `#16720` (`z ∈ {0, 1}^m`, Claim 4.6 p. 15 and
 Lemma 4.7 pp. 15–16 of [BrakerskiLangloisPeikertRegevStehle2013]) without modeling PPT runtime
-bounds: binary `z` automatically enjoys basis quality `ξ = 2`. -/
+bounds: binary `z` automatically enjoys basis quality `ξ = 2`, yielding an existential measurable
+`[0, 1]`-valued distinguisher `∃ B` on `FirstErrorless`. -/
 theorem firstErrorlessToExtLWE_binary {n m q : ℕ} [NeZero q] [NeZero m]
     (s_dist : PMF (Fin n → ZMod q)) {z : Fin m → ℤ} (hz : ∀ i : Fin m, z i ∈ ({0, 1} : Set ℤ))
     {α s_p ε : ℝ} (hε : 0 < ε)
@@ -472,17 +467,21 @@ theorem firstErrorlessToExtLWE_binary {n m q : ℕ} [NeZero q] [NeZero m]
   (s_dist.toMeasure.prod (ZLattice.discreteGaussian (gridLattice m q) r hr 0).toMeasure).map
     fun p => (fun i => A i ⬝ᵥ p.fst + gridMod q p.snd.val i, extHint q z p.snd.val)
 
-/-- Single-column uniform `extLWE` distribution conditioned on shared matrix `A`. -/
+/-- Single-column uniform `extLWE` distribution (independent of shared matrix `A`, with error
+distribution `χ` specialized to `D_{gridLattice m q, r, 0}`). -/
 @[expose] noncomputable def extColUnif (m q : ℕ) [NeZero q] {r : ℝ} (hr : 0 < r)
     (z : Fin m → ℤ) : Measure ((Fin m → ZMod q) × ℤ) :=
   ((Cslib.Probability.PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure.prod
     (ZLattice.discreteGaussian (gridLattice m q) r hr 0).toMeasure).map
     fun p => (p.fst, extHint q z p.snd.val)
 
-instance instIsProbabilityMeasure_extColReal {n m q : ℕ} [NeZero q]
+instance instIsProbabilityMeasure_extColReal {n m q : ℕ}
     (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r) (z : Fin m → ℤ)
     (A : Fin m → Fin n → ZMod q) :
     IsProbabilityMeasure (extColReal s_dist hr z A) := by
+  have : Countable (ZMod q) := (Nat.eq_zero_or_pos q).elim
+    (fun h => h ▸ inferInstanceAs (Countable ℤ))
+    (fun h => letI : NeZero q := ⟨h.ne'⟩; inferInstance)
   unfold extColReal
   exact (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr
     inferInstance
@@ -513,45 +512,23 @@ private instance instIsProbabilityMeasure_multiExtLWEHybrid (k t n m q : ℕ) [N
 private lemma multiExtLWEHybrid_zero_eq_real (t n m q : ℕ) [NeZero q]
     (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r) (z : Fin m → ℤ) :
     multiExtLWEHybrid 0 t n m q s_dist hr z = multiExtLWERealSample t n m q s_dist hr z := by
-  let μ_se := s_dist.toMeasure.prod (ZLattice.discreteGaussian (gridLattice m q) r hr 0).toMeasure
-  have hpi (A : Fin m → Fin n → ZMod q) :
-      (Measure.pi fun l : Fin t =>
-        if l.val < 0 then extColUnif m q hr z else extColReal s_dist hr z A) =
-      (Measure.pi fun _ : Fin t => μ_se).map (fun p j =>
-        (fun i => A i ⬝ᵥ (p j).fst + gridMod q (p j).snd.val i, extHint q z (p j).snd.val)) := by
-    simp only [Nat.not_lt_zero, ↓reduceIte]
-    unfold extColReal
-    rw [← Measure.pi_map_pi (fun _ => (measurable_of_countable _).aemeasurable)]
-  unfold multiExtLWEHybrid multiExtLWERealSample
-  ext S hS
-  rw [Measure.bind_apply hS (measurable_of_countable _).aemeasurable,
-    Measure.map_apply (measurable_of_countable _) hS,
-    Measure.prod_apply ((measurable_of_countable _) hS)]
-  refine lintegral_congr fun A => ?_
-  rw [hpi A, Measure.map_map (measurable_of_countable _) (measurable_of_countable _),
-    Measure.map_apply (measurable_of_countable _) hS]
+  rw [multiExtLWEHybrid, multiExtLWERealSample,
+    Measure.map_prod_eq_bind _ _ (measurable_of_countable _)]
+  refine Measure.bind_congr_right (.of_forall fun A => ?_)
+  simp only [Nat.not_lt_zero, ↓reduceIte, extColReal,
+    ← Measure.pi_map_pi fun _ => (measurable_of_countable _).aemeasurable,
+    Measure.map_map (measurable_of_countable _) (measurable_of_countable _)]
   rfl
 
 private lemma multiExtLWEHybrid_self_eq_unif (t n m q : ℕ) [NeZero q]
     (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r) (z : Fin m → ℤ) :
     multiExtLWEHybrid t t n m q s_dist hr z = multiExtLWEUnifSample t n m q hr z := by
-  let μ_ue := ((Cslib.Probability.PMF.uniformOfFintype (Fin m → ZMod q)).toMeasure).prod
-    (ZLattice.discreteGaussian (gridLattice m q) r hr 0).toMeasure
-  unfold multiExtLWEHybrid multiExtLWEUnifSample
-  ext S hS
-  rw [Measure.bind_apply hS (measurable_of_countable _).aemeasurable,
-    Measure.map_apply (measurable_of_countable _) hS,
-    Measure.prod_apply ((measurable_of_countable _) hS)]
-  refine lintegral_congr fun A => ?_
-  have hpiA : (Measure.pi fun l : Fin t =>
-      if l.val < t then extColUnif m q hr z else extColReal s_dist hr z A) =
-      (Measure.pi fun _ : Fin t => μ_ue).map
-        (fun p j => ((p j).fst, extHint q z (p j).snd.val)) := by
-    simp only [Fin.isLt, ↓reduceIte]
-    unfold extColUnif
-    rw [← Measure.pi_map_pi (fun _ => (measurable_of_countable _).aemeasurable)]
-  rw [hpiA, Measure.map_map (measurable_of_countable _) (measurable_of_countable _),
-    Measure.map_apply (measurable_of_countable _) hS]
+  rw [multiExtLWEHybrid, multiExtLWEUnifSample,
+    Measure.map_prod_eq_bind _ _ (measurable_of_countable _)]
+  refine Measure.bind_congr_right (.of_forall fun A => ?_)
+  simp only [Fin.isLt, ↓reduceIte, extColUnif,
+    ← Measure.pi_map_pi fun _ => (measurable_of_countable _).aemeasurable,
+    Measure.map_map (measurable_of_countable _) (measurable_of_countable _)]
   rfl
 
 /-- Single-secret reduction distinguisher for hybrid step `j : Fin t` in Lemma 4.8: places the
@@ -601,47 +578,55 @@ private lemma singleExt_eq_bind_col (isUnif : Bool) {n m q : ℕ} [NeZero q]
     · simp only [Bool.false_eq_true, ↓reduceIte, extLWERealAvg, extLWERealSample, extColReal]
       rw [Measure.bind_apply ((measurable_of_countable _) (measurableSet_singleton _))
           (measurable_of_countable _).aemeasurable, lintegral_fintype,
-        Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply _ _ (measurable_of_countable _)
-          (measurableSet_singleton _), Finset.sum_mul]
+        Measure.map_apply (measurable_of_countable _) (measurableSet_singleton _),
+        Measure.prod_apply ((measurable_of_countable _) (measurableSet_singleton _)),
+        lintegral_fintype, Finset.sum_mul]
       refine Finset.sum_congr rfl fun s _ => ?_
+      let S : Set ↥(gridLattice m q) :=
+        {g | (fun i => A0 i ⬝ᵥ s + gridMod q g.val i) = b0 ∧ extHint q z g.val = h0}
       rw [PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _),
-        Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply_eq_single _ _
-          (measurable_of_countable _)
-          ((measurableSet_singleton _).preimage (measurable_of_countable _)) A0]
-      · let S : Set ↥(gridLattice m q) :=
-          {g | (fun i => A0 i ⬝ᵥ s + gridMod q g.val i) = b0 ∧ extHint q z g.val = h0}
-        rw [PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _),
+        Measure.map_apply (measurable_of_countable _)
+          ((measurableSet_singleton _).preimage (measurable_of_countable _)),
+        Measure.prod_apply (((measurableSet_singleton _).preimage
+          (measurable_of_countable _)).preimage (measurable_of_countable _)),
+        lintegral_fintype, Finset.sum_eq_single A0]
+      · rw [PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _),
           show Prod.mk A0 ⁻¹' _ = S from Set.ext fun g => by simp [S, funext_iff, Prod.ext_iff],
           show Prod.mk s ⁻¹' _ = S from Set.ext fun g => by simp [S, funext_iff, Prod.ext_iff]]
         ring
-      · intro A hA
-        ext g
-        simp only [Set.mem_preimage, Set.mem_singleton_iff, Set.mem_empty_iff_false, iff_false,
-          Prod.ext_iff, funext_iff]
-        exact fun h => hA (funext fun i => funext (h.1 i))
+      · intro A _ hA
+        have hpre : Prod.mk A ⁻¹' ((fun y : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ =>
+              (fun i => (y.fst i).fst, (fun i => (y.fst i).snd, y.snd))) ⁻¹' {(A0, (b0, h0))} |>
+            fun T => (fun p : (Fin m → Fin n → ZMod q) × ↥(gridLattice m q) =>
+              (fun i => (p.fst i, p.fst i ⬝ᵥ s + gridMod q p.snd.val i),
+                extHint q z p.snd.val)) ⁻¹' T) = ∅ := by
+          ext g; simp only [Set.mem_preimage, Set.mem_singleton_iff, Set.mem_empty_iff_false,
+            iff_false, Prod.ext_iff, funext_iff]
+          exact fun h => hA (funext fun i => funext (h.1 i))
+        rw [hpre, measure_empty, zero_mul]
+      · exact fun h => absurd (Finset.mem_univ _) h
     · simp only [↓reduceIte, extLWEUnifSample, extColUnif]
-      rw [Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply_eq_single _ _
-          (measurable_of_countable _)
-          ((measurableSet_singleton _).preimage (measurable_of_countable _))
-          (fun i => (A0 i, b0 i)),
-        Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply_eq_single _ _
-          (measurable_of_countable _) (measurableSet_singleton _) b0]
-      · let S : Set ↥(gridLattice m q) := {g | extHint q z g.val = h0}
-        rw [show Prod.mk (fun i => (A0 i, b0 i)) ⁻¹' _ = S from Set.ext fun g => by simp [S],
-          show Prod.mk b0 ⁻¹' _ = S from Set.ext fun g => by simp [S],
+      let S : Set ↥(gridLattice m q) := {g | extHint q z g.val = h0}
+      have hpreL : (fun p : (Fin m → (Fin n → ZMod q) × ZMod q) × ↥(gridLattice m q) =>
+            ((fun i => (p.1 i).1, (fun i => (p.1 i).2, extHint q z p.2.val)))) ⁻¹'
+            {(A0, (b0, h0))} = {(fun i => (A0 i, b0 i))} ×ˢ S := by
+        ext ⟨au, g⟩; simp [S, Prod.ext_iff, funext_iff, forall_and, and_assoc]
+      have hpreR : (fun p : (Fin m → ZMod q) × ↥(gridLattice m q) => (p.1, extHint q z p.2.val)) ⁻¹'
+            {(b0, h0)} = {b0} ×ˢ S := by
+        ext ⟨b, g⟩; simp [S, Prod.ext_iff]
+      rw [Measure.map_apply (measurable_of_countable _)
+            ((measurableSet_singleton _).preimage (measurable_of_countable _)),
+          Set.preimage_preimage, hpreL, Measure.prod_prod,
+          Measure.map_apply (measurable_of_countable _) (measurableSet_singleton _),
+          hpreR, Measure.prod_prod,
+          PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _),
+          PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _),
           PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _)]
-        simp only [Cslib.Probability.PMF.uniformOfFintype_apply, Fintype.card_prod, Fintype.card_pi,
-          ZMod.card, Finset.prod_const, Finset.card_univ, Fintype.card_fin, ← pow_mul, mul_pow,
-          Nat.cast_mul, Nat.cast_pow]
-        rw [ENNReal.mul_inv (by simp) (by simp)]
-        ring
-      · intro b hb
-        exact Set.ext fun g => by simp [hb]
-      · intro au hau
-        ext g
-        simp only [Set.mem_preimage, Set.mem_singleton_iff, Set.mem_empty_iff_false, iff_false,
-          Prod.ext_iff, funext_iff]
-        exact fun h => hau (funext fun i => Prod.ext (funext (h.1 i)) (h.2.1 i))
+      simp only [Cslib.Probability.PMF.uniformOfFintype_apply, Fintype.card_prod, Fintype.card_pi,
+        ZMod.card, Finset.prod_const, Finset.card_univ, Fintype.card_fin, ← pow_mul, mul_pow,
+        Nat.cast_mul, Nat.cast_pow]
+      rw [ENNReal.mul_inv (by simp) (by simp)]
+      ring
   · intro A _ hA
     rw [Measure.map_apply (measurable_of_countable _) (measurableSet_singleton _),
       show (fun col => (A, col)) ⁻¹' {(A0, (b0, h0))} = ∅ from
@@ -747,10 +732,10 @@ private lemma multiExtLWEHyb_step (t n m q : ℕ) [NeZero q]
     rw [hL, hR, extLWEAdvantage]
 
 /-- Exact multi-secret hybrid step toward `#16720` (BLPRS13 Lemma 4.8,
-[BrakerskiLangloisPeikertRegevStehle2013], pp. 16–17) without modeling PPT runtime bounds: for
-any `t ≥ 0` and any secret distribution `s_dist : PMF (Fin n → ZMod q)`, the multi-secret
-`extLWE` advantage of `D` is bounded by the sum of `t` single-secret `extLWE` advantages of
-`multiExtLWEHybDist`. -/
+[BrakerskiLangloisPeikertRegevStehle2013], pp. 16–17, with error distribution `χ` specialized to
+`D_{gridLattice m q, r, 0}`) without modeling PPT runtime bounds: for any `t ≥ 0` and any secret
+distribution `s_dist : PMF (Fin n → ZMod q)`, the multi-secret `extLWE` advantage of `D` is
+bounded by the sum of `t` single-secret `extLWE` advantages of `multiExtLWEHybDist`. -/
 theorem extLWEHyb (t n m q : ℕ) [NeZero q] (s_dist : PMF (Fin n → ZMod q))
     {r : ℝ} (hr : 0 < r) (z : Fin m → ℤ)
     {D : (Fin m → Fin n → ZMod q) × (Fin t → (Fin m → ZMod q) × ℤ) → ℝ}
@@ -792,49 +777,49 @@ theorem extLWEHyb_le_mul (t n m q : ℕ) [NeZero q] (s_dist : PMF (Fin n → ZMo
           hsingle _ (multiExtLWEHybDist_mem_Icc t n m q s_dist hr z hD_bd j)
     _ = (t : ℝ) * δ := by simp
 
-private lemma multiExtLWEHybDist_stage2_meas (t n m q : ℕ) [NeZero q] {Γ : Type*}
+/-- Joint measurability of `multiExtLWEHybDist` in `((z, st), y)` for two-stage adaptive
+reductions. -/
+lemma multiExtLWEHybDist_stage2_meas (t n m q : ℕ) [NeZero q] {Γ : Type*}
     [MeasurableSpace Γ] (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r)
     (stage2 : Γ → (Fin m → Fin n → ZMod q) × (Fin t → (Fin m → ZMod q) × ℤ) → ℝ)
-    (h2_meas : Measurable (Function.uncurry stage2))
-    (h2_bd : ∀ γ y, stage2 γ y ∈ Set.Icc 0 1) (j : Fin t) :
+    (h2_meas : Measurable (Function.uncurry stage2)) (j : Fin t) :
     Measurable (Function.uncurry fun (p : (Fin m → ℤ) × Γ)
       (y : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) =>
       multiExtLWEHybDist t n m q s_dist hr p.fst (stage2 p.snd) j y) := by
   cases t with
   | zero => exact Fin.elim0 j
   | succ t' =>
-    let restM (z : Fin m → ℤ) (A : Fin m → Fin n → ZMod q) :
-        Measure (Fin t' → (Fin m → ZMod q) × ℤ) :=
+    let restM : ((Fin m → ℤ) × Γ) × ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) →
+        Measure (Fin t' → (Fin m → ZMod q) × ℤ) := fun q' =>
       Measure.pi fun l' : Fin t' =>
-        if (j.succAbove l').val < j.val then extColUnif m q hr z else extColReal s_dist hr z A
-    have hrest_prob (z : Fin m → ℤ) (A : Fin m → Fin n → ZMod q) :
-        IsProbabilityMeasure (restM z A) := Measure.pi.instIsProbabilityMeasure _
-    have heq : (Function.uncurry fun (p : (Fin m → ℤ) × Γ)
-          (y : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) =>
-          multiExtLWEHybDist (t' + 1) n m q s_dist hr p.fst (stage2 p.snd) j y) =
-        fun q' => (∑' rest, ENNReal.ofReal (stage2 q'.fst.snd
-          ((fun i => (q'.snd.fst i).fst),
-            Fin.insertNthEquiv (fun _ => (Fin m → ZMod q) × ℤ) j
-              ((fun i => (q'.snd.fst i).snd, q'.snd.snd), rest))) *
-          restM q'.fst.fst (fun i => (q'.snd.fst i).fst) {rest}).toReal := by
-      ext q'
-      have _ := hrest_prob q'.fst.fst (fun i => (q'.snd.fst i).fst)
-      change ∫ rest, stage2 q'.fst.snd _ ∂(restM q'.fst.fst _) = _
-      rw [integral_eq_lintegral_of_nonneg_ae (.of_forall fun _ => (h2_bd _ _).1)
-        (measurable_of_countable _).aestronglyMeasurable, lintegral_countable']
-    rw [heq]
-    refine Measurable.ennreal_toReal (Measurable.tsum fun rest => ?_)
-    have hm_y : Measurable fun y : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ =>
-        ((fun i => (y.fst i).fst),
-          Fin.insertNthEquiv (fun _ : Fin (t' + 1) => (Fin m → ZMod q) × ℤ) j
-            ((fun i => (y.fst i).snd, y.snd), rest)) :=
-      measurable_of_countable _
-    exact (ENNReal.measurable_ofReal.comp
-        (h2_meas.comp ((measurable_snd.comp measurable_fst).prodMk (hm_y.comp measurable_snd)))).mul
-      ((measurable_of_countable fun z_y : (Fin m → ℤ) ×
-          ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) =>
-        restM z_y.fst (fun i => (z_y.snd.fst i).fst) {rest}).comp
-        ((measurable_fst.comp measurable_fst).prodMk measurable_snd))
+        if (j.succAbove l').val < j.val then extColUnif m q hr q'.1.1
+        else extColReal s_dist hr q'.1.1 (fun i => (q'.2.1 i).1)
+    have hm_rest : Measurable restM :=
+      (measurable_of_countable fun p : (Fin m → ℤ) × (Fin m → Fin n → ZMod q) =>
+        Measure.pi fun l' : Fin t' =>
+          if (j.succAbove l').val < j.val then extColUnif m q hr p.1
+          else extColReal s_dist hr p.1 p.2).comp
+        ((measurable_fst.comp measurable_fst).prodMk
+          (measurable_pi_iff.mpr fun i => measurable_fst.comp
+            ((measurable_pi_apply i).comp (measurable_fst.comp measurable_snd))))
+    let κ : ProbabilityTheory.Kernel
+        (((Fin m → ℤ) × Γ) × ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ))
+        (Fin t' → (Fin m → ZMod q) × ℤ) := ⟨restM, hm_rest⟩
+    have _ : ProbabilityTheory.IsMarkovKernel κ := ⟨fun _ => Measure.pi.instIsProbabilityMeasure _⟩
+    have hf : StronglyMeasurable (Function.uncurry fun
+        (q' : ((Fin m → ℤ) × Γ) × ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ))
+        (rest : Fin t' → (Fin m → ZMod q) × ℤ) =>
+        stage2 q'.1.2 ((fun i => (q'.2.1 i).1),
+          (Fin.insertNthEquiv (fun _ => (Fin m → ZMod q) × ℤ) j)
+            ((fun i => (q'.2.1 i).2, q'.2.2), rest))) :=
+      (h2_meas.comp ((measurable_snd.comp (measurable_fst.comp measurable_fst)).prodMk
+        ((measurable_of_countable fun p :
+            ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) × (Fin t' → (Fin m → ZMod q) × ℤ) =>
+            ((fun i => (p.1.1 i).1),
+              (Fin.insertNthEquiv (fun _ => (Fin m → ZMod q) × ℤ) j)
+                ((fun i => (p.1.1 i).2, p.1.2), p.2))).comp
+          ((measurable_snd.comp measurable_fst).prodMk measurable_snd)))).stronglyMeasurable
+    exact (hf.integral_kernel_prod_right (κ := κ)).measurable
 
 private lemma extLWEHyb_adaptive_step (t n m q : ℕ) [NeZero q] {Γ : Type*} [MeasurableSpace Γ]
     (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r)
@@ -855,7 +840,7 @@ private lemma extLWEHyb_adaptive_step (t n m q : ℕ) [NeZero q] {Γ : Type*} [M
       (multiExtLWEHybrid_step_integrals s_dist hr p.fst (h2_bd p.snd) j).1
     have hR (p : (Fin m → ℤ) × Γ) :=
       (multiExtLWEHybrid_step_integrals s_dist hr p.fst (h2_bd p.snd) j).2
-    have hB_meas := multiExtLWEHybDist_stage2_meas (t' + 1) n m q s_dist hr stage2 h2_meas h2_bd j
+    have hB_meas := multiExtLWEHybDist_stage2_meas (t' + 1) n m q s_dist hr stage2 h2_meas j
     have hB_bd (p : (Fin m → ℤ) × Γ) (y : (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) :
         B p y ∈ Set.Icc 0 1 :=
       multiExtLWEHybDist_mem_Icc (t' + 1) n m q s_dist hr p.fst (h2_bd p.snd) j y
@@ -866,14 +851,15 @@ private lemma extLWEHyb_adaptive_step (t n m q : ℕ) [NeZero q] {Γ : Type*} [M
             ∂(stage1.map fun p => (p.fst, p)) =
           ∫ p, (∫ y, B p y ∂ρ_of p.fst) ∂stage1 :=
       integral_map (measurable_fst.prodMk measurable_id).aemeasurable
-        (measurable_eval_countable B hB_meas hB_bd ρ_of hρ).aestronglyMeasurable
+        (measurable_eval_countable B hB_meas ρ_of hρ).aestronglyMeasurable
     rw [extLWEAdaptiveAdvantage,
       hmap_int (fun z => extLWERealAvg m q s_dist hr z) (fun _ => inferInstance),
       hmap_int (fun z => extLWEUnifSample n m q hr z) (fun _ => inferInstance)]
 
 /-- Two-stage adaptive multi-secret hybrid step toward `#16720` (BLPRS13 Lemma 4.8,
 [BrakerskiLangloisPeikertRegevStehle2013], pp. 16–17) without modeling PPT runtime bounds: for
-any measure `stage1` producing `(z, st)` and `[0, 1]`-bounded stage-2 distinguisher `stage2`, the
+any measure `stage1` producing `(z, st)` (when `stage1` is non-integrable or infinite, the outer
+Bochner integrals default to `0`) and `[0, 1]`-bounded stage-2 distinguisher `stage2`, the
 multi-secret adaptive distinguishing advantage is at most the sum over `j : Fin t` of the
 single-secret adaptive advantages of
 `fun p y => multiExtLWEHybDist t n m q s_dist hr p.fst (stage2 p.snd) j y`. -/
@@ -922,7 +908,7 @@ theorem extLWEHyb_adaptive_le_mul (t n m q : ℕ) [NeZero q] {Γ : Type*} [Measu
         extLWEHyb_adaptive t n m q s_dist hr stage1 stage2 h2_meas h2_bd
     _ ≤ ∑ _j : Fin t, δ := Finset.sum_le_sum fun j _ => hsingle _
         (fun p y => multiExtLWEHybDist_mem_Icc t n m q s_dist hr p.fst (h2_bd p.snd) j y)
-        (multiExtLWEHybDist_stage2_meas t n m q s_dist hr stage2 h2_meas h2_bd j)
+        (multiExtLWEHybDist_stage2_meas t n m q s_dist hr stage2 h2_meas j)
     _ = (t : ℝ) * δ := by simp
 
 /-! ## Concrete Inline Examples (`n = 2, m = 3, q = 15, z = ![1, 0, 1]`) -/

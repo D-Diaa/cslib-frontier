@@ -11,9 +11,10 @@ public import CslibFrontier.Init
 public import Mathlib.MeasureTheory.Constructions.Pi
 public import Mathlib.MeasureTheory.Measure.GiryMonad
 public import Mathlib.MeasureTheory.Measure.Prod
-public import Mathlib.Probability.ProbabilityMassFunction.Basic
 
 import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
+import Mathlib.Probability.Kernel.Composition.MeasureComp
+import Mathlib.Probability.Kernel.MeasurableLIntegral
 
 /-!
 # Pushforward and Giry-bind identities for product measures
@@ -27,9 +28,6 @@ import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
   right factor `ν.bind κ`.
 * `MeasureTheory.Measure.map_prod_eq_of_ae`: a pushforward of `μ.prod ν` equals `τ` whenever
   almost every fiber pushforward along `ν` equals `τ`.
-* `Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply` and
-  `Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply_eq_single`: compute `(μ.toMeasure.prod
-  ν).map f` on a measurable set as a finite sum over a `PMF` first factor, or a single fiber.
 * `Cslib.ForMathlib.MeasureTheory.map_proj_injective_pi`: projecting a product probability measure
   along an injective index map `idx : Fin n → Fin m₀` recovers the `Fin n`-indexed product.
 -/
@@ -79,19 +77,29 @@ theorem map_prod_eq_of_ae (μ : Measure α) [SFinite μ] (ν : Measure β) [IsPr
 
 end MeasureTheory.Measure
 
-open MeasureTheory
+open MeasureTheory ProbabilityTheory
 
 namespace Cslib.ForMathlib.MeasureTheory
 
 /-- Commutes `Measure.map F` into a `bind` over a Markov kernel on the right factor. -/
 theorem prod_bind_map {α β δ γ : Type*} [MeasurableSpace α] [MeasurableSpace β]
     [MeasurableSpace δ] [MeasurableSpace γ] (μ : Measure α) (ν : Measure β)
-    [IsProbabilityMeasure ν] (κ : β → Measure δ) (hmκ : Measurable κ)
-    [∀ x, IsProbabilityMeasure (κ x)] (F : α × δ → γ) (hmF : Measurable F)
-    (hm_bind : Measurable fun p : α × β => (κ p.2).map fun y => F (p.1, y)) :
+    [SFinite ν] (κ : β → Measure δ) (hmκ : Measurable κ)
+    [∀ x, IsProbabilityMeasure (κ x)] (F : α × δ → γ) (hmF : Measurable F) :
     (μ.prod (ν.bind κ)).map F = (μ.prod ν).bind fun p => (κ p.2).map fun y => F (p.1, y) := by
-  have _ : IsProbabilityMeasure (ν.bind κ) :=
-    isProbabilityMeasure_bind hmκ.aemeasurable (.of_forall fun _ => inferInstance)
+  let κ0 : Kernel β δ := ⟨κ, hmκ⟩
+  have _ : IsMarkovKernel κ0 := ⟨fun _ => inferInstance⟩
+  have _ : SFinite (ν.bind κ) := inferInstanceAs (SFinite (κ0 ∘ₘ ν))
+  let κ' : Kernel (α × β) δ := ⟨fun p => κ p.2, hmκ.comp measurable_snd⟩
+  have hm_bind : Measurable fun p : α × β => (κ p.2).map fun y => F (p.1, y) := by
+    refine Measure.measurable_of_measurable_coe _ fun S hS => ?_
+    have hpre : MeasurableSet {q : (α × β) × δ | F (q.1.1, q.2) ∈ S} :=
+      (hmF.comp (measurable_fst.fst.prodMk measurable_snd)) hS
+    have heq : (fun p : α × β => ((κ p.2).map fun y => F (p.1, y)) S) =
+        fun p => κ' p (Prod.mk p ⁻¹' {q | F (q.1.1, q.2) ∈ S}) := funext fun _ =>
+      Measure.map_apply (hmF.comp (measurable_const.prodMk measurable_id)) hS
+    rw [heq]
+    exact Kernel.measurable_kernel_prodMk_left_of_finite (κ := κ') hpre fun _ => inferInstance
   ext S hS
   rw [Measure.map_apply hmF hS, Measure.prod_apply (hmF hS),
     Measure.bind_apply hS hm_bind.aemeasurable,
@@ -101,31 +109,6 @@ theorem prod_bind_map {α β δ γ : Type*} [MeasurableSpace α] [MeasurableSpac
   rw [Measure.bind_apply ((hmF hS).preimage measurable_prodMk_left) hmκ.aemeasurable]
   exact lintegral_congr fun _ =>
     (Measure.map_apply (hmF.comp (measurable_const.prodMk measurable_id)) hS).symm
-
-/-- Measure of `S` under mapping a product `μ.toMeasure.prod ν` as a finite weighted sum over
-the first coordinate. -/
-theorem map_prod_fintype_apply {α β γ : Type*} [Fintype α] [MeasurableSpace α]
-    [MeasurableSingletonClass α] [MeasurableSpace β] [MeasurableSpace γ]
-    (μ : PMF α) (ν : Measure β) [SFinite ν] {f : α × β → γ} (hf : Measurable f)
-    {S : Set γ} (hS : MeasurableSet S) :
-    ((μ.toMeasure.prod ν).map f) S = ∑ a : α, ν (Prod.mk a ⁻¹' (f ⁻¹' S)) * μ a := by
-  rw [Measure.map_apply hf hS, Measure.prod_apply (hf hS), lintegral_fintype]
-  exact Finset.sum_congr rfl fun a _ => by
-    rw [PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _)]
-
-/-- Specialization of `map_prod_fintype_apply` when only a single fiber `a0 : α` is nonempty. -/
-theorem map_prod_fintype_apply_eq_single {α β γ : Type*} [Finite α]
-    [MeasurableSpace α] [MeasurableSingletonClass α] [MeasurableSpace β] [MeasurableSpace γ]
-    (μ : PMF α) (ν : Measure β) [SFinite ν] {f : α × β → γ} (hf : Measurable f)
-    {S : Set γ} (hS : MeasurableSet S) (a0 : α)
-    (hf0 : ∀ a, a ≠ a0 → Prod.mk a ⁻¹' (f ⁻¹' S) = ∅) :
-    ((μ.toMeasure.prod ν).map f) S = ν (Prod.mk a0 ⁻¹' (f ⁻¹' S)) * μ a0 := by
-  classical
-  have := Fintype.ofFinite α
-  rw [map_prod_fintype_apply μ ν hf hS, Finset.sum_eq_single a0]
-  · intro a _ ha
-    rw [hf0 a ha, measure_empty, zero_mul]
-  · exact fun h => absurd (Finset.mem_univ _) h
 
 /-- Projecting an `m₀`-fold product probability measure along an injective index map
 `idx : Fin n → Fin m₀` produces the `n`-fold product measure. -/

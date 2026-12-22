@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Kernel
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Quality
 
 import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.EllipsoidTiling
+import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.ReductionHelpers
 import CslibFrontier.Foundations.MeasureTheory.Measure.ProdMap
 import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Map
 import CslibFrontier.Foundations.MeasureTheory.Measure.TotalVariation.Prod
@@ -22,8 +23,8 @@ import CslibFrontier.Foundations.Probability.Gaussian.Measure
 import CslibFrontier.Foundations.Probability.Gaussian.PeikertCoupling
 import CslibFrontier.Foundations.Probability.Gaussian.PeikertSample
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
-import CslibFrontier.Probability.Uniform
-import CslibFrontier.Tactic.UniformRelabel
+import CslibFrontier.Probability.Uniform.Translate
+import Mathlib.LinearAlgebra.Matrix.ToLinearEquiv
 import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
 
 /-!
@@ -31,6 +32,18 @@ import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
 
 Total-variation bound between the pushed-forward uniform `FirstErrorless` distribution under
 `extLWERedKernel` and `extLWEUnifSample`.
+
+## Main results
+
+* `Cslib.Crypto.LWE.ExtendedLWE.tvDist_extLWERedKernel_unif_le`: bounds the total-variation
+  distance between `(extLWERedKernel q z ξ α U hs_p) ∘ₘ (firstErrorlessUnifVec n m q)` and
+  `extLWEUnifSample` by `4 * ε`.
+
+## References
+
+* [Z. Brakerski, A. Langlois, C. Peikert, O. Regev, and D. Stehlé, *Classical Hardness of
+  Learning with Errors*][BrakerskiLangloisPeikertRegevStehle2013], Section 4.2 (Lemma 4.7 proof,
+  pp. 15–16 of arXiv:1306.0281v1).
 -/
 
 open scoped Matrix Matrix.Norms.L2Operator BigOperators
@@ -53,40 +66,6 @@ private instance isProbabilityMeasure_restrict_Ioc_zero_one :
 private instance isProbabilityMeasure_continuousGaussian_fact {m : ℕ} (s : ℝ) [hs : Fact (0 < s)] :
     IsProbabilityMeasure (continuousGaussianMeasure (E := EuclideanSpace ℝ (Fin m)) s) :=
   ProbabilityTheory.isProbabilityMeasure_gaussianWeight s hs.out
-
-private lemma extLWERedBtilde_unif_eq {m n : ℕ} (q : ℕ) [NeZero q] [NeZero m]
-    (U : Matrix (Fin m) (Fin m) ℤ) (a' : Fin m → Fin n → ZMod q) (u0 : ZMod q)
-    (u' : Fin (m - 1) → UnitAddCircle) (g' : Fin (m - 1) → ℝ) (f : Fin m → ℝ) (i : Fin m) :
-    let b' : Fin m → UnitAddCircle := fun j =>
-      if hj : j.val = 0 then ZMod.toAddCircle u0
-      else u' ⟨j.val - 1, by omega⟩ + ((g' ⟨j.val - 1, by omega⟩ : ℝ) : UnitAddCircle)
-    let x_fe : Fin m → (Fin n → ZMod q) × UnitAddCircle := fun j => (a' j, b' j)
-    let w0 : EuclideanSpace ℝ (Fin m) :=
-      fracVecLin q fun k => U k ⟨0, NeZero.pos m⟩ * (u0.val : ℤ)
-    let x : EuclideanSpace ℝ (Fin m) := WithLp.toLp 2
-      ((dropFirstCol U).map (Int.cast : ℤ → ℝ) *ᵥ ((fun k => liftCircle (u' k)) + g') + f)
-    ((extLWERedBtilde U x_fe f) i : UnitAddCircle) = ((w0 i + x i : ℝ) : UnitAddCircle) := by
-  intro b' x_fe w0 x
-  rw [show ((extLWERedBtilde U x_fe f) i : UnitAddCircle) =
-      (∑ j, (U i j) • (x_fe j).snd) + (f i : UnitAddCircle) from coe_liftCircle _,
-    ← Equiv.sum_comp (unitFinPredEquiv m), Fintype.sum_sum_type, Finset.univ_unique,
-    Finset.sum_singleton]
-  dsimp only [unitFinPredEquiv, Equiv.coe_fn_mk, Sum.elim_inl, Sum.elim_inr]
-  have hs0 : (U i ⟨0, NeZero.pos m⟩) • (x_fe ⟨0, NeZero.pos m⟩).snd =
-      (((fracVecLin q fun k => U k ⟨0, NeZero.pos m⟩ * (u0.val : ℤ)) i : ℝ) : UnitAddCircle) := by
-    simp only [x_fe, b', ↓reduceDIte, ZMod.toAddCircle_apply, ← QuotientAddGroup.mk_zsmul]
-    congr 1; simp [fracVecLin, toVecℤ, zsmul_eq_mul]; ring
-  have hs1 (k : Fin (m - 1)) : (U i ⟨k.val + 1, by omega⟩) • (x_fe ⟨k.val + 1, by omega⟩).snd =
-      (((U i ⟨k.val + 1, by omega⟩ : ℝ) * (liftCircle (u' k) + g' k) : ℝ) : UnitAddCircle) := by
-    simp only [x_fe, b', Nat.add_eq_zero_iff, one_ne_zero, and_false, ↓reduceDIte,
-      add_tsub_cancel_right]
-    conv_lhs => rw [← coe_liftCircle (u' k), ← QuotientAddGroup.mk_add,
-      ← QuotientAddGroup.mk_zsmul]
-    congr 1; simp [zsmul_eq_mul]; ring
-  rw [hs0]
-  simp_rw [hs1]
-  rw [← QuotientAddGroup.mk_sum, add_assoc, ← QuotientAddGroup.mk_add, ← QuotientAddGroup.mk_add]
-  congr 1
 
 private noncomputable def latticeUCoordsEquiv {m : ℕ} (q : ℕ) [NeZero q] [NeZero m]
     (U : Matrix (Fin m) (Fin m) ℤ) (hU : IsUnit U.det) :
@@ -140,10 +119,11 @@ private lemma latticeUCoordsEquiv_hint_and_mod {m : ℕ} (q : ℕ) [NeZero q] [N
     by_cases hj : j = 0 <;> simp [finProdTailSplit, hj]
 
 private noncomputable def unifOutMap {m n : ℕ} (q : ℕ) [NeZero m]
-    (U : Matrix (Fin m) (Fin m) ℤ) (hU : IsUnit U.det)
+    (U : Matrix (Fin m) (Fin m) ℤ)
     (p : (Fin m → Fin n → ZMod q) × (ZMod q × ((Fin (m - 1) → ZMod q) × ℤ))) :
     (Fin m → (Fin n → ZMod q) × ZMod q) × ℤ :=
-  (fun i => (p.1 i, zmodMatEquiv q U hU (finProdTailSplit m (p.2.1, p.2.2.1)) i), p.2.2.2)
+  (fun i => (p.1 i, ((U.map (Int.cast : ℤ → ZMod q)) *ᵥ
+    finProdTailSplit m (p.2.1, p.2.2.1)) i), p.2.2.2)
 
 private noncomputable def unifRedFullKernel {m : ℕ} (q : ℕ) [NeZero q] [NeZero m]
     (z : Fin m → ℤ) {ξ s_p : ℝ} (U : Matrix (Fin m) (Fin m) ℤ) (hU : IsQualityBasis z ξ U)
@@ -161,7 +141,7 @@ private noncomputable def unifMidOutKernel {m n : ℕ} (q : ℕ) [NeZero q] [NeZ
     (hs_p : 0 < s_p) (p : (Fin m → Fin n → ZMod q) × (ZMod q × ((Fin (m - 1) → ℝ) ×
       EuclideanSpace ℝ (Fin m)))) : Measure ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) :=
   (unifRedFullKernel q z U hU hs_p p.2.2).map fun r =>
-    unifOutMap q U hU.left (p.1, (p.2.1 + r.1, r.2))
+    unifOutMap q U (p.1, (p.2.1 + r.1, r.2))
 
 private noncomputable def unifRedTail {m : ℕ} (q : ℕ) [NeZero q] [NeZero m]
     (z : Fin m → ℤ) (ξ α : ℝ) {s_p : ℝ} (U : Matrix (Fin m) (Fin m) ℤ)
@@ -201,7 +181,7 @@ private lemma measurable_unifMidOutKernel {m n : ℕ} (q : ℕ) [NeZero q] [NeZe
     (by fun_prop)
     fun q' : ((Fin m → Fin n → ZMod q) × ZMod q) × ↥(gridLattice m q) =>
       let r := (latticeUCoordsEquiv q U hU.left).symm q'.2
-      unifOutMap q U hU.left (q'.1.1, (q'.1.2 + (r.1 : ZMod q), (fun j => (r.2 j : ZMod q),
+      unifOutMap q U (q'.1.1, (q'.1.2 + (r.1 : ZMod q), (fun j => (r.2 j : ZMod q),
         (∑ i, U i ⟨0, NeZero.pos m⟩ * z i) * r.1)))
 
 private instance isProbabilityMeasure_unifRedFullKernel {m : ℕ} (q : ℕ) [NeZero q] [NeZero m]
@@ -230,33 +210,6 @@ private instance isProbabilityMeasure_unifIdealTail (m q : ℕ) [NeZero q] {t : 
     (z : Fin m → ℤ) : IsProbabilityMeasure (unifIdealTail m q ht z) :=
   (Measure.isProbabilityMeasure_map_iff (measurable_of_countable _).aemeasurable).mpr inferInstance
 
-private lemma prod_uniform_add_map {α β : Type*} [Fintype α] [AddCommGroup α]
-    [MeasurableSpace α] [MeasurableSingletonClass α] [MeasurableSpace β] (ρ : Measure (α × β))
-    [IsProbabilityMeasure ρ] :
-    let μ := (Cslib.Probability.PMF.uniformOfFintype α).toMeasure
-    (μ.prod ρ).map (fun p : α × (α × β) => (p.1 + p.2.1, p.2.2)) = μ.prod (ρ.map Prod.snd) := by
-  intro μ
-  have hm1 : Measurable fun p : α × (α × β) => (p.1 + p.2.1, p.2.2) :=
-    ((measurable_of_countable (fun q : α × α => q.1 + q.2)).comp
-      (measurable_fst.prodMk (measurable_fst.comp measurable_snd))).prodMk
-      (measurable_snd.comp measurable_snd)
-  rw [← Measure.prod_swap (μ := ρ) (ν := μ), Measure.map_map hm1 measurable_swap,
-    Measure.map_prod_eq_bind ρ μ (hm1.comp measurable_swap)]
-  symm
-  rw [← Measure.prod_swap (μ := ρ.map Prod.snd) (ν := μ),
-    Measure.map_map_prod_left ρ μ measurable_snd measurable_swap,
-    Measure.map_prod_eq_bind ρ μ
-      (by fun_prop : Measurable fun x : (α × β) × α => (x.1.2, x.2).swap)]
-  refine Measure.bind_congr_right (.of_forall fun x => ?_)
-  dsimp only [μ]
-  change Measure.map (fun b => (b, x.2)) (Cslib.Probability.PMF.uniformOfFintype α).toMeasure =
-    Measure.map (fun b => (b + x.1, x.2)) (Cslib.Probability.PMF.uniformOfFintype α).toMeasure
-  conv_lhs => rw [← Cslib.Probability.PMF.uniformOfFintype_map_add_right x.1]
-  have hmx : Measurable fun b : α => (b, x.2) := measurable_id.prodMk measurable_const
-  rw [← PMF.toMeasure_map _ _ (measurable_of_countable _),
-    Measure.map_map hmx (measurable_of_countable _)]
-  rfl
-
 private lemma extLWERedStep_unif_eq {n m q : ℕ} [NeZero q] [NeZero m]
     {z : Fin m → ℤ} {ξ s_p : ℝ} (hs_p : 0 < s_p) (U : Matrix (Fin m) (Fin m) ℤ)
     (hU : IsQualityBasis z ξ U) (a' : Fin m → Fin n → ZMod q) (u0 : ZMod q)
@@ -272,27 +225,25 @@ private lemma extLWERedStep_unif_eq {n m q : ℕ} [NeZero q] [NeZero m]
   have htx : WithLp.toLp 2 (U' *ᵥ ((fun j => liftCircle (u' j)) + g') + f) =
       WithLp.toLp 2 (U' *ᵥ (fun j => liftCircle (u' j))) + WithLp.toLp 2 (U' *ᵥ g' + f) := by
     rw [Matrix.mulVec_add]; ext i; simp [add_assoc]
-  obtain ⟨v_0, hbt, hout⟩ := extLWERedOut_shift q hU (fun j => (a' j, b' j))
-    (fun k => U k ⟨0, NeZero.pos m⟩ * (u0.val : ℤ))
-    (fun k => (U k ⟨0, NeZero.pos m⟩ : ZMod q) * u0) (fun _ => by simp)
-    (fun j => liftCircle (u' j)) g' f (extLWERedBtilde_unif_eq q U a' u0 u' g' f)
-  rw [extLWERedStep, hbt, htx, ← ZLattice.map_add_discreteGaussian (gridLattice m q) s_p hs_p _ v_0,
-    ← PMF.toMeasure_map _ _ (measurable_of_countable _), Measure.map_map (measurable_of_countable _)
-    (measurable_of_countable _), unifMidOutKernel, unifRedFullKernel,
+  rw [extLWERedStep_eq_discreteGaussian_map q hs_p hU (fun j => (a' j, b' j))
+      (finProdTailSplit m (u0, 0)) _ rfl (fun j => liftCircle (u' j)) g' f fun j => by
+        by_cases hj : j = 0
+        · subst hj; simp [b', finProdTailSplit]
+        · have hjv : j.val ≠ 0 := fun h => hj (Fin.ext h)
+          simp [b', finProdTailSplit, hj, hjv, coe_liftCircle],
+    htx, unifMidOutKernel, unifRedFullKernel,
     Measure.map_map (measurable_of_countable _) (measurable_of_countable _)]
   refine congrArg (fun fn => Measure.map fn _) (funext fun y => ?_)
-  dsimp only [Function.comp_apply]
-  rw [hout y]
-  dsimp only [unifOutMap, zmodMatEquiv, Equiv.coe_fn_mk]
   obtain ⟨hh, hm⟩ := latticeUCoordsEquiv_hint_and_mod q hU
     ((latticeUCoordsEquiv q U hU.left).symm y).1 ((latticeUCoordsEquiv q U hU.left).symm y).2
   rw [Equiv.apply_symm_apply] at hh hm
   refine Prod.ext (funext fun i => Prod.ext rfl ?_) hh
-  rw [hm]
-  dsimp only [Matrix.mulVec, dotProduct]
-  rw [sum_mul_finProdTailSplit, sum_mul_finProdTailSplit]
-  simp only [Matrix.map_apply]
-  ring
+  dsimp only [Function.comp_apply, unifOutMap]
+  rw [hm, ← Pi.add_apply, ← Matrix.mulVec_add]
+  congr 2; ext j
+  by_cases hj : j = 0
+  · subst hj; simp [finProdTailSplit]
+  · simp [finProdTailSplit, hj]
 
 private lemma extLWERedKernel_comp_unif_mid {n m q : ℕ} [NeZero q] [NeZero m]
     {z : Fin m → ℤ} {ξ α s_p : ℝ} (hξ : 0 < ξ) (hα : 0 < α) (hs_p : 0 < s_p)
@@ -349,36 +300,27 @@ private lemma unifOutMap_prod_redTail_eq {n m q : ℕ} [NeZero q] [NeZero m]
     let μ_u0 := (Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toMeasure
     let μ_ioc := Measure.pi fun _ : Fin (m - 1) => volume.restrict (Set.Ioc (0 : ℝ) 1)
     let ν_cont : Measure (EuclideanSpace ℝ (Fin m)) := continuousGaussianMeasure (ξ * α)
-    (μ_a.prod (μ_u0.prod (unifRedTail q z ξ α U hU hs_p))).map (unifOutMap q U hU.left) =
+    (μ_a.prod (μ_u0.prod (unifRedTail q z ξ α U hU hs_p))).map (unifOutMap q U) =
       (μ_a.prod (μ_u0.prod (μ_ioc.prod ν_cont))).bind (unifMidOutKernel q z U hU hs_p) := by
   intro μ_a μ_u0 μ_ioc ν_cont
   have : Fact (0 < ξ * α) := ⟨mul_pos hξ hα⟩
   have hm_full := measurable_unifRedFullKernel q z U hU hs_p
   let κ_u (p : ZMod q × ((Fin (m - 1) → ℝ) × EuclideanSpace ℝ (Fin m))) :=
     (unifRedFullKernel q z U hU hs_p p.2).map fun r => (p.1 + r.1, r.2)
-  have hm_u : Measurable κ_u := by
-    dsimp only [κ_u]
-    simp_rw [unifRedFullKernel,
-      Measure.map_map (measurable_of_countable _) (measurable_of_countable _)]
-    exact measurable_discreteGaussian_map (gridLattice m q) s_p hs_p Prod.fst measurable_fst
-      (fun p : ZMod q × ((Fin (m - 1) → ℝ) × EuclideanSpace ℝ (Fin m)) =>
-        WithLp.toLp 2 (((dropFirstCol U).map (Int.cast : ℤ → ℝ)) *ᵥ p.2.1) + p.2.2) (by fun_prop)
-      fun q' : ZMod q × ↥(gridLattice m q) =>
-        let r := (latticeUCoordsEquiv q U hU.left).symm q'.2
-        (q'.1 + (r.1 : ZMod q),
-          (fun j => (r.2 j : ZMod q), (∑ i, U i ⟨0, NeZero.pos m⟩ * z i) * r.1))
+  have hm_u : Measurable κ_u := measurable_from_prod_countable_right fun u0 =>
+    (Measure.measurable_map (fun r : ZMod q × ((Fin (m - 1) → ZMod q) × ℤ) => (u0 + r.1, r.2))
+      (measurable_of_countable _)).comp hm_full
   have _ : ∀ p, IsProbabilityMeasure (κ_u p) := fun _ =>
     (Measure.isProbabilityMeasure_map_iff
       (measurable_of_countable _).aemeasurable).mpr inferInstance
   have hshift : μ_u0.prod (unifRedTail q z ξ α U hU hs_p) =
       (μ_u0.prod (μ_ioc.prod ν_cont)).bind κ_u :=
-    (prod_uniform_add_map ((μ_ioc.prod ν_cont).bind (unifRedFullKernel q z U hU hs_p))).symm.trans
+    (Cslib.Probability.PMF.prod_uniform_add_map
+      ((μ_ioc.prod ν_cont).bind (unifRedFullKernel q z U hU hs_p))).symm.trans
       (prod_bind_map μ_u0 (μ_ioc.prod ν_cont) (unifRedFullKernel q z U hU hs_p) hm_full
-        (fun p => (p.1 + p.2.1, p.2.2)) (measurable_of_countable _) hm_u)
+        (fun p => (p.1 + p.2.1, p.2.2)) (measurable_of_countable _))
   rw [hshift, prod_bind_map μ_a (μ_u0.prod (μ_ioc.prod ν_cont)) κ_u hm_u
-    (unifOutMap q U hU.left) (measurable_of_countable _) (by
-      simp only [κ_u, Measure.map_map (measurable_of_countable _) (measurable_of_countable _)]
-      exact measurable_unifMidOutKernel q z U hU hs_p)]
+    (unifOutMap q U) (measurable_of_countable _)]
   exact congrArg (Measure.bind _) (funext fun p =>
     Measure.map_map (measurable_of_countable _) (measurable_of_countable _))
 
@@ -387,41 +329,46 @@ private lemma extLWEUnifSample_eq_map {n m q : ℕ} [NeZero q] [NeZero m] {t : �
     extLWEUnifSample n m q ht z =
       (((Cslib.Probability.PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).toMeasure).prod
         ((Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toMeasure.prod
-          (unifIdealTail m q ht z))).map (unifOutMap q U hU) := by
+          (unifIdealTail m q ht z))).map (unifOutMap q U) := by
+  let Uq : Matrix (Fin m) (Fin m) (ZMod q) := U.map Int.cast
+  let eU := (Uq.toLinearEquiv' (Matrix.invertibleOfIsUnitDet Uq
+    (isUnit_det_zmod q U hU))).toEquiv
   let eAU : (Fin m → Fin n → ZMod q) × (ZMod q × (Fin (m - 1) → ZMod q)) ≃
       (Fin m → (Fin n → ZMod q) × ZMod q) :=
     ((Equiv.refl (Fin m → Fin n → ZMod q)).prodCongr
-      ((finProdTailSplit m).trans (zmodMatEquiv q U hU))).trans
+      ((finProdTailSplit m).trans eU)).trans
       (Equiv.arrowProdEquivProdArrow (Fin m) (fun _ => Fin n → ZMod q) (fun _ => ZMod q)).symm
-  let μ_a := (Cslib.Probability.PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).toMeasure
-  let μ_u0 := (Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toMeasure
-  let μ_v' := (Cslib.Probability.PMF.uniformOfFintype (Fin (m - 1) → ZMod q)).toMeasure
-  let ν_g := (ZLattice.discreteGaussian (gridLattice m q) t ht 0).toMeasure
-  have hpmf : (Cslib.Probability.PMF.uniformOfFintype
-        ((Fin m → Fin n → ZMod q) × (ZMod q × (Fin (m - 1) → ZMod q)))).map eAU =
-      Cslib.Probability.PMF.uniformOfFintype (Fin m → (Fin n → ZMod q) × ZMod q) := by
-    rw [← PMF.map_id (Cslib.Probability.PMF.uniformOfFintype _)]
-    relabel_uniform eAU
-  rw [extLWEUnifSample, ← hpmf, ← PMF.toMeasure_map _ _ (measurable_of_countable _),
+  rw [extLWEUnifSample, ← Cslib.Probability.PMF.uniformOfFintype_map_equiv eAU,
+    ← PMF.toMeasure_map _ _ (measurable_of_countable _),
     Measure.map_map_prod_left _ _ (measurable_of_countable _) (measurable_of_countable _),
     ← Cslib.Probability.PMF.uniformOfFintype_prod, Cslib.Probability.PMF.toMeasure_bind_pair,
     ← Cslib.Probability.PMF.uniformOfFintype_prod, Cslib.Probability.PMF.toMeasure_bind_pair]
+  have htail :
+      ((Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toMeasure.prod (unifIdealTail m q ht z)) =
+        (((Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toMeasure).prod
+          ((Cslib.Probability.PMF.uniformOfFintype (Fin (m - 1) → ZMod q)).toMeasure.prod
+            (ZLattice.discreteGaussian (gridLattice m q) t ht 0).toMeasure)).map
+          fun p => (p.1, (p.2.1, extHint q z p.2.2.val)) := by
+    rw [unifIdealTail, ← Measure.map_id
+        (μ := (Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toMeasure),
+      Measure.map_prod_map _ _ measurable_id (measurable_of_countable _), Measure.map_id]
+    rfl
   conv_rhs =>
-    rw [unifIdealTail,
-      ← Measure.map_id (μ := (Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toMeasure),
-      Measure.map_prod_map _ _ measurable_id (measurable_of_countable _),
-      Measure.map_map_prod_right _ _ (measurable_of_countable _) (measurable_of_countable _),
+    rw [htail, Measure.map_map_prod_right _ _
+        (measurable_of_countable _) (measurable_of_countable _),
       ← Measure.prodAssoc_prod
         (μ := (Cslib.Probability.PMF.uniformOfFintype (ZMod q)).toMeasure),
-      ← Measure.map_id
-        (μ := (Cslib.Probability.PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).toMeasure),
-      Measure.map_prod_map _ _ measurable_id MeasurableEquiv.prodAssoc.measurable,
-      Measure.map_map (measurable_of_countable _)
-        (measurable_id.prodMap MeasurableEquiv.prodAssoc.measurable),
-      ← Measure.prodAssoc_prod
-        (μ := (Cslib.Probability.PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).toMeasure),
+      Measure.map_map_prod_right _ _
+        MeasurableEquiv.prodAssoc.measurable (measurable_of_countable _),
+      ← Measure.prodAssoc_prod,
       Measure.map_map (measurable_of_countable _) MeasurableEquiv.prodAssoc.measurable]
-  exact congrArg (fun fn => Measure.map fn _) (funext fun ⟨⟨a, u0, v'⟩, g⟩ => rfl)
+  refine congrArg (fun fn => Measure.map fn _) (funext fun ⟨⟨a, u0, v'⟩, g⟩ => ?_)
+  refine Prod.ext (funext fun i => Prod.ext rfl ?_) rfl
+  change ((Uq.toLinearEquiv' (Matrix.invertibleOfIsUnitDet Uq (isUnit_det_zmod q U hU)) :
+      Module.End (ZMod q) (Fin m → ZMod q)) (finProdTailSplit m (u0, v'))) i =
+    (Uq *ᵥ finProdTailSplit m (u0, v')) i
+  rw [Matrix.toLinearEquiv'_apply]
+  rfl
 
 private lemma unifRedFullKernel_preimage_eq {m q : ℕ} [NeZero q] [NeZero m]
     {z : Fin m → ℤ} {ξ s_p : ℝ} (U : Matrix (Fin m) (Fin m) ℤ) (hU : IsQualityBasis z ξ U)
@@ -480,30 +427,23 @@ private lemma unifRedTail_singleton_eq {m q : ℕ} [NeZero q] [NeZero m]
   have hm_g (y0 : ℤ) (k' : Fin (m - 1) → ℤ) : Measurable fun ux :
       (Fin (m - 1) → ℝ) × EuclideanSpace ℝ (Fin m) =>
       (ZLattice.discreteGaussian (gridLattice m q) s_p hs_p (WithLp.toLp 2 (U' *ᵥ ux.1) + ux.2))
-        (eL (y0, fun j => q * k' j + (ω.1 j).val)) := by
-    simpa only [Function.comp_def, PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _)]
-      using (Measure.measurable_coe
-          (measurableSet_singleton (eL (y0, fun j => q * k' j + (ω.1 j).val)))).comp
-        ((Cslib.ForMathlib.ZLattice.measurable_discreteGaussian_toMeasure (gridLattice m q) s_p
-          hs_p).comp (by fun_prop : Measurable fun ux :
-            (Fin (m - 1) → ℝ) × EuclideanSpace ℝ (Fin m) => WithLp.toLp 2 (U' *ᵥ ux.1) + ux.2))
+        (eL (y0, fun j => q * k' j + (ω.1 j).val)) :=
+    (measurable_discreteGaussian_apply (gridLattice m q) s_p hs_p _).comp (by fun_prop)
   have hm_w : Measurable fun x : EuclideanSpace ℝ (Fin m) => ENNReal.ofReal
       (gaussianWeight (ξ * α) x / (ξ * α) ^ Module.finrank ℝ (EuclideanSpace ℝ (Fin m))) :=
     ENNReal.measurable_ofReal.comp ((continuous_gaussianWeight (ξ * α)).measurable.div_const _)
-  have hm_row (y0 : ℤ) : Measurable fun ux : (Fin (m - 1) → ℝ) × EuclideanSpace ℝ (Fin m) =>
-      if c0 * y0 = ω.2 then ∑' k' : Fin (m - 1) → ℤ, (ZLattice.discreteGaussian (gridLattice m q)
-        s_p hs_p (WithLp.toLp 2 (U' *ᵥ ux.1) + ux.2)) (eL (y0, fun j => q * k' j + (ω.1 j).val))
-      else 0 := by
-    by_cases hy0 : c0 * y0 = ω.2 <;> simp only [hy0, ↓reduceIte]
-    · exact Measurable.tsum (hm_g y0)
-    · exact measurable_const
   rw [unifRedTail, Measure.map_apply measurable_snd (measurableSet_singleton _),
     Measure.bind_apply (measurable_snd (measurableSet_singleton _))
       (measurable_unifRedFullKernel q z U hU hs_p).aemeasurable]
   simp_rw [unifRedFullKernel_preimage_eq U hU hs_p ω]
-  rw [lintegral_tsum fun y0 => (hm_row y0).aemeasurable]
+  rw [lintegral_tsum fun y0 => (by
+    by_cases hy0 : (∑ i : Fin m, U i ⟨0, NeZero.pos m⟩ * z i) * y0 = ω.2 <;>
+      simp only [hy0, ↓reduceIte]
+    · exact Measurable.tsum (hm_g y0)
+    · exact measurable_const : Measurable _).aemeasurable]
   refine tsum_congr fun y0 => ?_
-  by_cases hy0 : c0 * y0 = ω.2 <;> simp only [hy0, ↓reduceIte, lintegral_zero]
+  by_cases hy0 : (∑ i : Fin m, U i ⟨0, NeZero.pos m⟩ * z i) * y0 = ω.2 <;>
+    simp only [hy0, c0, ↓reduceIte, lintegral_zero]
   rw [lintegral_prod _ (Measurable.tsum (hm_g y0)).aemeasurable]
   refine lintegral_congr fun u' => ?_
   dsimp only
@@ -544,20 +484,22 @@ private lemma unif_red_y0_le {m q : ℕ} [NeZero q] [NeZero m]
   have hconst : ENNReal.ofReal (1 - 2 * ε) * (q : ENNReal)⁻¹ ^ (m - 1) *
       (ENNReal.ofReal (ZLattice.gaussianMass L t 0)⁻¹ *
         ENNReal.ofReal ((1 + ε) * (q : ℝ) ^ (m - 1))) ≤ ENNReal.ofReal c_p := by
-    rw [← ENNReal.ofReal_natCast q,
-      ← ENNReal.ofReal_inv_of_pos (Nat.cast_pos.mpr (NeZero.pos q)),
-      ← ENNReal.ofReal_pow (by positivity), ← ENNReal.ofReal_mul (by linarith),
-      ← ENNReal.ofReal_mul (inv_nonneg.mpr hmass_pos.le),
-      ← ENNReal.ofReal_mul (mul_nonneg (by linarith) (by positivity))]
-    refine ENNReal.ofReal_le_ofReal ?_
+    have hq_pos : (0 : ℝ) < (q : ℝ) := Nat.cast_pos.mpr (NeZero.pos q)
     have h12 : 1 - 2 * ε ≤ 1 / (1 + ε) ^ 2 := (le_div_iff₀ (by positivity)).mpr
       (by nlinarith [sq_nonneg ε, mul_nonneg hε.le (sq_nonneg ε)])
     have hmass_inv := (inv_anti₀ (div_pos (pow_pos ht m) hcov_pos) (by
       simpa only [finrank_euclideanSpace_fin] using
         div_covolume_le_gaussianMass_zero L t ht)).trans_eq (inv_div _ _)
-    calc _ ≤ 1 / (1 + ε) ^ 2 * (q : ℝ)⁻¹ ^ (m - 1) *
-              (ZLattice.covolume L volume / t ^ m * ((1 + ε) * (q : ℝ) ^ (m - 1))) := by gcongr
-      _ = c_p := by dsimp [c_p]; rw [inv_pow]; field_simp [Nat.cast_ne_zero.mpr (NeZero.ne q)]
+    have hreal : (1 - 2 * ε) * (q : ℝ)⁻¹ ^ (m - 1) *
+        ((ZLattice.gaussianMass L t 0)⁻¹ * ((1 + ε) * (q : ℝ) ^ (m - 1))) ≤ c_p := by
+      calc _ ≤ 1 / (1 + ε) ^ 2 * (q : ℝ)⁻¹ ^ (m - 1) *
+                (ZLattice.covolume L volume / t ^ m * ((1 + ε) * (q : ℝ) ^ (m - 1))) := by gcongr
+        _ = c_p := by dsimp [c_p]; rw [inv_pow]; field_simp [hq_pos.ne']
+    rw [← ENNReal.ofReal_natCast q, ← ENNReal.ofReal_inv_of_pos hq_pos,
+      ← ENNReal.ofReal_pow (by positivity), ← ENNReal.ofReal_mul (by linarith),
+      ← ENNReal.ofReal_mul (inv_nonneg.mpr hmass_pos.le),
+      ← ENNReal.ofReal_mul (mul_nonneg (by linarith) (by positivity))]
+    exact ENNReal.ofReal_le_ofReal hreal
   let F_t (u' : Fin (m - 1) → ℝ) (k' : Fin (m - 1) → ℤ) : ENNReal :=
     ENNReal.ofReal (gaussianWeight t
       ((eL (y0, fun j => q * k' j + (v' j).val)).val - WithLp.toLp 2 (U' *ᵥ u')))
@@ -581,7 +523,7 @@ private lemma unif_red_y0_le {m q : ℕ} [NeZero q] [NeZero m]
             ENNReal.ofReal ((1 + ε) * (q : ℝ) ^ (m - 1)))) * I := by
         simp_rw [mul_assoc]
         gcongr
-        exact ellipsoid_discrete_le_tiling hξ hα hs_p hε hη_α hU v' y0
+        exact ellipsoid_discrete_le_tiling hξ hα hs_p hε hη_α hU.left.ne_zero hU.right.right v' y0
     _ ≤ ENNReal.ofReal c_p * I := mul_le_mul_of_nonneg_right hconst zero_le
     _ ≤ _ := by
         rw [← lintegral_const_mul _ (Measurable.tsum hm_t)]
@@ -612,24 +554,20 @@ private lemma unif_red_pointwise_le {m q : ℕ} [NeZero q] [NeZero m]
       if c0 * y0 = ω.2 then
         ∑' y' : Fin (m - 1) → ℤ, (ZLattice.discreteGaussian L t ht 0) (eL (y0, y'))
       else 0 := by
-    rw [unifIdealTail, Cslib.ForMathlib.MeasureTheory.map_prod_fintype_apply_eq_single _ _
-        (measurable_of_countable _) (measurableSet_singleton _) ω.1
-        (fun _ hne => Set.ext fun _ => by simp [hne, Prod.ext_iff]),
-      show Prod.mk ω.1 ⁻¹' (fun p : (Fin (m - 1) → ZMod q) × ↥(gridLattice m q) =>
-          (p.1, extHint q z p.2.val)) ⁻¹' {ω} =
-          (fun g : ↥(gridLattice m q) => extHint q z g.val) ⁻¹' {ω.2} from
-        Set.ext fun _ => by simp [Prod.ext_iff],
+    have hpre : (fun p : (Fin (m - 1) → ZMod q) × ↥L => (p.1, extHint q z p.2.val)) ⁻¹' {ω} =
+        {ω.1} ×ˢ ((fun g : ↥L => extHint q z g.val) ⁻¹' {ω.2}) := by
+      ext ⟨_, _⟩; simp [Prod.ext_iff]
+    rw [unifIdealTail, Measure.map_apply (measurable_of_countable _) (measurableSet_singleton _),
+      hpre, Measure.prod_prod, PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton _),
       Cslib.Probability.PMF.uniformOfFintype_apply, Fintype.card_pi, ZMod.card, Finset.prod_const,
       Finset.card_univ, Fintype.card_fin, Nat.cast_pow, ENNReal.inv_pow,
       PMF.toMeasure_apply _ ((measurableSet_singleton ω.2).preimage (measurable_of_countable _)),
-      ← eL.tsum_eq, tsum_prod', mul_comm]
+      ← eL.tsum_eq, tsum_prod']
     refine congrArg (_ * ·) (tsum_congr fun y0 => ?_)
     have hmem (y' : Fin (m - 1) → ℤ) :
         extHint q z (eL (y0, y')).val = ω.2 ↔ c0 * y0 = ω.2 := by
       simp only [eL, (latticeUCoordsEquiv_hint_and_mod q hU y0 y').1, c0]
-    by_cases hy0 : c0 * y0 = ω.2 <;> simp only [hy0, ↓reduceIte]
-    · exact tsum_congr fun y' => Set.indicator_of_mem ((hmem y').mpr hy0) _
-    · exact (tsum_congr fun y' => Set.indicator_of_notMem (mt (hmem y').mp hy0) _).trans tsum_zero
+    by_cases hy0 : c0 * y0 = ω.2 <;> simp [L, hy0, hmem]
   rw [hideal, unifRedTail_singleton_eq hξ hα hU hs_p ω, ← mul_assoc, ← ENNReal.tsum_mul_left]
   dsimp only [c0]
   refine tsum_le_tsum fun y0 => ?_
@@ -656,9 +594,9 @@ lemma tvDist_extLWERedKernel_unif_le {n m q : ℕ} [NeZero q] [NeZero m]
   · rw [extLWERedKernel_comp_unif_mid hξ hα hs_p U hU, ← unifOutMap_prod_redTail_eq hξ hα hs_p U hU,
       extLWEUnifSample_eq_map ht z U hU.left]
     refine (Cslib.ForMathlib.MeasureTheory.tvDist_map_le _ _ (measurable_of_countable _)).trans ?_
-    refine (MeasureTheory.tvDist_prod_le _ _ _ _).trans ?_
+    refine (tvDist_prod_le _ _ _ _).trans ?_
     rw [tvDist_self, zero_add]
-    refine (MeasureTheory.tvDist_prod_le _ _ _ _).trans ?_
+    refine (tvDist_prod_le _ _ _ _).trans ?_
     rw [tvDist_self, zero_add]
     have hc : Cslib.Probability.CloseTo (unifRedTail q z ξ α U hU hs_p).toPMF
         (unifIdealTail m q ht z).toPMF (ENNReal.ofReal (2 * ε)) :=

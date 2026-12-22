@@ -14,14 +14,37 @@ public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Kernel
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Quality
 
 import CslibFrontier.Foundations.MeasureTheory.Measure.ProdMap
-import CslibFrontier.Tactic.UniformRelabel
+import Mathlib.LinearAlgebra.Matrix.ToLinearEquiv
 
 /-!
 # Extended LWE Reduction Helpers (Internal)
 
 Shared ZMod matrix equivalences, tuple-splitting equivalences, `firstErrorless` vector-map forms,
-and lattice-shift normalization (`extLWERedOut_shift`) used across `EllipsoidTiling`,
-`RealReduction`, and `UnifReduction`.
+and lattice-shift normalization (`extLWERedStep_eq_discreteGaussian_map`) used across
+`EllipsoidTiling`, `RealReduction`, and `UnifReduction`.
+
+## Main definitions
+
+* `Cslib.Crypto.LWE.ExtendedLWE.finProdTailSplit`: equivalence splitting `Fin m → α` into head
+  (`0`) and tail (`Fin (m - 1)`).
+
+## Main results
+
+* `Cslib.Crypto.LWE.ExtendedLWE.isUnit_det_zmod`, `map_zmodMat_uniform`: unimodular integer
+  matrices induce units mod `q` and preserve the uniform distribution on `Fin m → Fin n → ZMod q`.
+* `Cslib.Crypto.LWE.ExtendedLWE.sum_mul_finProdTailSplit`: head/tail split of `Fin m` sums.
+* `Cslib.Crypto.LWE.ExtendedLWE.firstErrorlessRealVec_eq_map`, `firstErrorlessUnifVec_prod_eq`:
+  product pushforward representations of real and uniform `FirstErrorless` LWE distributions.
+* `Cslib.Crypto.LWE.ExtendedLWE.dropFirstCol_mulVec_inj`: columns `1..m-1` of a nonsingular
+  matrix `U` are injective.
+* `Cslib.Crypto.LWE.ExtendedLWE.extLWERedStep_eq_discreteGaussian_map`: shared torus-lift
+  mod-1 split and lattice-shift normalization for `extLWERedStep`.
+
+## References
+
+* [Z. Brakerski, A. Langlois, C. Peikert, O. Regev, and D. Stehlé, *Classical Hardness of
+  Learning with Errors*][BrakerskiLangloisPeikertRegevStehle2013], Section 4.2 (Lemma 4.7,
+  pp. 15–16 of arXiv:1306.0281v1).
 -/
 
 open scoped Matrix BigOperators
@@ -36,35 +59,13 @@ public section
 
 /-! ### ZMod matrix equivalences and tuple-splitting helpers -/
 
-private lemma isUnit_det_zmod {m : ℕ} (q : ℕ) (U : Matrix (Fin m) (Fin m) ℤ)
+/-- Unimodular integer matrix `U` reduces modulo `q` to a matrix with unit determinant. -/
+lemma isUnit_det_zmod {m : ℕ} (q : ℕ) (U : Matrix (Fin m) (Fin m) ℤ)
     (hU : IsUnit U.det) : IsUnit (U.map (Int.cast : ℤ → ZMod q)).det := by
   have hdet : (U.map (Int.cast : ℤ → ZMod q)).det = (Int.castRingHom (ZMod q)) U.det :=
     ((Int.castRingHom (ZMod q)).map_det U).symm
   rw [hdet]
   exact hU.map (Int.castRingHom (ZMod q))
-
-/-- Linear bijection on `Fin m → ZMod q` induced by a unimodular integer matrix `U`. -/
-@[expose] noncomputable def zmodMatEquiv {m : ℕ} (q : ℕ) (U : Matrix (Fin m) (Fin m) ℤ)
-    (hU : IsUnit U.det) :
-    (Fin m → ZMod q) ≃ (Fin m → ZMod q) :=
-  let Uq : Matrix (Fin m) (Fin m) (ZMod q) := U.map Int.cast
-  let Vq := Uq⁻¹
-  { toFun := (Uq *ᵥ ·)
-    invFun := (Vq *ᵥ ·)
-    left_inv := fun v => by
-      dsimp only; rw [Matrix.mulVec_mulVec, Matrix.nonsing_inv_mul Uq (isUnit_det_zmod q U hU),
-        Matrix.one_mulVec]
-    right_inv := fun v => by
-      dsimp only; rw [Matrix.mulVec_mulVec, Matrix.mul_nonsing_inv Uq (isUnit_det_zmod q U hU),
-        Matrix.one_mulVec] }
-
-private noncomputable def zmodMatVecEquiv {m n : ℕ} (q : ℕ) (U : Matrix (Fin m) (Fin m) ℤ)
-    (hU : IsUnit U.det) :
-    (Fin m → Fin n → ZMod q) ≃ (Fin m → Fin n → ZMod q) :=
-  { toFun := fun a i k => zmodMatEquiv q U hU (fun j => a j k) i
-    invFun := fun a i k => (zmodMatEquiv q U hU).symm (fun j => a j k) i
-    left_inv := fun a => by ext i k; simp
-    right_inv := fun a => by ext i k; simp }
 
 /-- Multiplication by a unimodular integer matrix `U` preserves the uniform measure on
 `Fin m → Fin n → ZMod q`. -/
@@ -73,11 +74,21 @@ lemma map_zmodMat_uniform {m n : ℕ} (q : ℕ) [NeZero q] (U : Matrix (Fin m) (
     Measure.map (fun a : Fin m → Fin n → ZMod q => fun i => ∑ j, (U i j : ZMod q) • a j)
         (Cslib.Probability.PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).toMeasure =
       (Cslib.Probability.PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).toMeasure := by
-  have hfn : (fun a : Fin m → Fin n → ZMod q => fun i => ∑ j, (U i j : ZMod q) • a j) =
-      zmodMatVecEquiv (n := n) q U hU := by
-    ext a i k; simp [zmodMatVecEquiv, zmodMatEquiv, Matrix.mulVec, dotProduct]
+  let Uq : Matrix (Fin m) (Fin m) (ZMod q) := U.map Int.cast
+  let eU := (Uq.toLinearEquiv' (Matrix.invertibleOfIsUnitDet Uq
+    (isUnit_det_zmod q U hU))).toEquiv
+  let e : (Fin m → Fin n → ZMod q) ≃ (Fin m → Fin n → ZMod q) :=
+    (Equiv.piComm fun _ _ => ZMod q).trans
+      ((Equiv.piCongrRight fun _ => eU).trans (Equiv.piComm fun _ _ => ZMod q))
+  have hfn : (fun a : Fin m → Fin n → ZMod q => fun i => ∑ j, (U i j : ZMod q) • a j) = e := by
+    ext a i k
+    change (∑ j, (U i j : ZMod q) • a j) k =
+      ((Uq.toLinearEquiv' (Matrix.invertibleOfIsUnitDet Uq (isUnit_det_zmod q U hU)) :
+        Module.End (ZMod q) (Fin m → ZMod q)) (fun j => a j k)) i
+    rw [Matrix.toLinearEquiv'_apply]
+    simp [Uq, Matrix.mulVec, dotProduct]
   rw [hfn, PMF.toMeasure_map _ _ (measurable_of_countable _),
-    Cslib.Probability.PMF.uniformOfFintype_map_equiv (zmodMatVecEquiv (n := n) q U hU)]
+    Cslib.Probability.PMF.uniformOfFintype_map_equiv e]
 
 /-- Equivalence splitting `Fin m → α` into head (`j = 0`) and tail (`Fin (m - 1)`). -/
 @[expose] def finProdTailSplit {α : Type*} (m : ℕ) [NeZero m] :
@@ -91,23 +102,20 @@ lemma map_zmodMat_uniform {m n : ℕ} (q : ℕ) [NeZero q] (U : Matrix (Fin m) (
       · exact congrArg a (Fin.ext hj.symm)
       · exact congrArg a (Fin.ext (by dsimp; omega)) }
 
-/-- Sum equivalence splitting `Fin m` into `0` (`Unit`) and `Fin (m - 1)`. -/
-@[expose] def unitFinPredEquiv (m : ℕ) [NeZero m] : Unit ⊕ Fin (m - 1) ≃ Fin m where
-  toFun := Sum.elim (fun _ => ⟨0, NeZero.pos m⟩) (fun k => ⟨k.val + 1, by omega⟩)
-  invFun j := if hj : j.val = 0 then Sum.inl () else Sum.inr ⟨j.val - 1, by omega⟩
-  left_inv x := by rcases x with _ | k <;> simp
-  right_inv j := by
-    by_cases hj : j.val = 0 <;> simp only [hj, ↓reduceDIte, Sum.elim_inl, Sum.elim_inr]
-    · exact Fin.ext hj.symm
-    · exact Fin.ext (by dsimp; omega)
-
 /-- Splits `∑ j : Fin m, f j * finProdTailSplit m (x0, x') j` into head `x0` and tail `x'`. -/
 lemma sum_mul_finProdTailSplit {R : Type*} [Semiring R] (m : ℕ) [NeZero m]
     (f : Fin m → R) (x0 : R) (x' : Fin (m - 1) → R) :
     ∑ j : Fin m, f j * finProdTailSplit m (x0, x') j =
       f ⟨0, NeZero.pos m⟩ * x0 + ∑ k : Fin (m - 1), f ⟨k.val + 1, by omega⟩ * x' k := by
-  rw [← Equiv.sum_comp (unitFinPredEquiv m), Fintype.sum_sum_type, Finset.univ_unique]
-  simp [unitFinPredEquiv, finProdTailSplit]
+  cases m with
+  | zero => exact Fin.elim0 ⟨0, NeZero.pos 0⟩
+  | succ m' =>
+    rw [Fin.sum_univ_succ]
+    simp only [finProdTailSplit]
+    refine congrArg₂ (· + ·) ?_ ?_
+    · rfl
+    · refine Finset.sum_congr rfl fun k _ => ?_
+      simp [Fin.succ]
 
 private lemma map_finProdTailSplit_uniform {α : Type*} [Fintype α] [Nonempty α]
     [MeasurableSpace α] [MeasurableSingletonClass α] (m : ℕ) [NeZero m] :
@@ -117,10 +125,9 @@ private lemma map_finProdTailSplit_uniform {α : Type*} [Fintype α] [Nonempty �
             (Cslib.Probability.PMF.uniformOfFintype α).toMeasure)) =
       (Cslib.Probability.PMF.uniformOfFintype (Fin m → α)).toMeasure := by
   rw [← Cslib.Probability.PMF.toMeasure_pi, Cslib.Probability.PMF.pi_uniformOfFintype,
-    ← Cslib.Probability.PMF.toMeasure_bind_pair, PMF.toMeasure_map _ _ (measurable_of_countable _)]
-  exact congrArg PMF.toMeasure (by
-    rw [← PMF.map_id (Cslib.Probability.PMF.uniformOfFintype (Fin m → α))]
-    relabel_uniform (finProdTailSplit (α := α) m))
+    ← Cslib.Probability.PMF.toMeasure_bind_pair, Cslib.Probability.PMF.uniformOfFintype_prod,
+    PMF.toMeasure_map _ _ (measurable_of_countable _),
+    Cslib.Probability.PMF.uniformOfFintype_map_equiv (finProdTailSplit (α := α) m)]
 
 /-- Pushed-forward product representation of `firstErrorlessRealVec m q s (torusGaussian α)`. -/
 lemma firstErrorlessRealVec_eq_map {n m q : ℕ} [NeZero q] [NeZero m]
@@ -274,9 +281,9 @@ lemma firstErrorlessUnifVec_prod_eq {n m q : ℕ} [NeZero q] [NeZero m] (α : �
       Measure.map_map (by fun_prop) (by fun_prop)]
   exact congrArg (fun fn => Measure.map fn _) (funext fun ⟨a, u0, ⟨h, g⟩, f⟩ => rfl)
 
-/-- Columns `1..m-1` of an invertible matrix `U` are injective. -/
+/-- Columns `1..m-1` of a nonsingular matrix `U` are injective. -/
 lemma dropFirstCol_mulVec_inj {m : ℕ} {U : Matrix (Fin m) (Fin m) ℤ}
-    (hU : IsUnit U.det) (v : Fin (m - 1) → ℝ)
+    (hU : U.det ≠ 0) (v : Fin (m - 1) → ℝ)
     (hv : ((dropFirstCol U).map (Int.cast : ℤ → ℝ)) *ᵥ v = 0) : v = 0 := by
   by_cases hm : m = 0
   · subst hm; exact funext fun k => Fin.elim0 k
@@ -292,7 +299,7 @@ lemma dropFirstCol_mulVec_inj {m : ℕ} {U : Matrix (Fin m) (Fin m) ℤ}
       exact hvi
     have hdet : IsUnit Ur.det := by
       rw [show Ur.det = (U.det : ℝ) from ((Int.castRingHom ℝ).map_det U).symm]
-      exact hU.map (Int.castRingHom ℝ)
+      exact isUnit_iff_ne_zero.mpr (Int.cast_ne_zero.mpr hU)
     have hx0 : x = 0 := by
       have h := congrArg (Ur⁻¹ *ᵥ ·) hx
       rwa [Matrix.mulVec_mulVec, Matrix.nonsing_inv_mul _ hdet, Matrix.one_mulVec,
@@ -316,10 +323,48 @@ private lemma dropFirstCol_mulVec_dotProduct_zero {m : ℕ} {z : Fin m → ℤ} 
           rw [Finset.sum_mul]; exact Finset.sum_congr rfl fun i _ => by ring
     _ = 0 := by rw [hj, zero_mul]
 
+private lemma extLWERedBtilde_mod_split {m n : ℕ} (q : ℕ) [NeZero q] [NeZero m]
+    (U : Matrix (Fin m) (Fin m) ℤ) (x_fe : Fin m → (Fin n → ZMod q) × UnitAddCircle)
+    (b_mod b_shift : Fin m → ZMod q)
+    (hb_shift : (U.map (Int.cast : ℤ → ZMod q)) *ᵥ b_mod = b_shift)
+    (t_real : Fin (m - 1) → ℝ) (f : Fin m → ℝ)
+    (hx_fe : ∀ j : Fin m, (x_fe j).snd = ZMod.toAddCircle (b_mod j) +
+      if hj : j.val = 0 then 0 else (t_real ⟨j.val - 1, by omega⟩ : UnitAddCircle))
+    (i : Fin m) :
+    ((extLWERedBtilde U x_fe f) i : UnitAddCircle) =
+      ((fracVecLin q (fun k => ((b_shift k).val : ℤ)) i +
+        WithLp.toLp 2 ((dropFirstCol U).map (Int.cast : ℤ → ℝ) *ᵥ t_real + f) i : ℝ) :
+        UnitAddCircle) := by
+  have hb_sum : ∑ j : Fin m, (U i j) • ZMod.toAddCircle (b_mod j) =
+      ZMod.toAddCircle (b_shift i) := by
+    simp_rw [← map_zsmul (ZMod.toAddCircle : ZMod q →+ UnitAddCircle),
+      ← map_sum (ZMod.toAddCircle : ZMod q →+ UnitAddCircle)]
+    refine congrArg ZMod.toAddCircle ?_
+    simpa [Matrix.mulVec, dotProduct] using congrFun hb_shift i
+  have ht_sum : ∑ j : Fin m, (U i j) • (if hj : j.val = 0 then (0 : UnitAddCircle)
+      else (t_real ⟨j.val - 1, by omega⟩ : UnitAddCircle)) =
+      ((((dropFirstCol U).map (Int.cast : ℤ → ℝ) *ᵥ t_real) i : ℝ) : UnitAddCircle) := by
+    cases m with
+    | zero => exact Fin.elim0 ⟨0, NeZero.pos 0⟩
+    | succ m' =>
+      rw [Fin.sum_univ_succ]
+      simp only [Fin.val_zero, ↓reduceDIte, zsmul_zero, zero_add, Fin.val_succ,
+        Nat.add_eq_zero_iff, one_ne_zero, and_false, add_tsub_cancel_right, Fin.eta,
+        Matrix.mulVec, dotProduct, Matrix.map_apply, dropFirstCol, QuotientAddGroup.mk_sum,
+        ← QuotientAddGroup.mk_zsmul, zsmul_eq_mul]
+      congr 1
+  rw [show ((extLWERedBtilde U x_fe f) i : UnitAddCircle) =
+      (∑ j, (U i j) • (x_fe j).snd) + (f i : UnitAddCircle) from coe_liftCircle _]
+  simp_rw [hx_fe, zsmul_add, Finset.sum_add_distrib]
+  rw [hb_sum, ht_sum, add_assoc, ← QuotientAddGroup.mk_add, ZMod.toAddCircle_apply,
+    ← QuotientAddGroup.mk_add]
+  congr 1
+  simp [fracVecLin, toVecℤ, div_eq_inv_mul, Pi.add_apply]
+
 /-- Common lattice-shift normalization for `extLWERedOut`: shifting by `v_lat ∈ gridLattice m q`
 cancels the mod-`q` residue `w_int` in `extLWERedBtilde` and projects orthogonally onto
 `extHint q z y.val`. -/
-lemma extLWERedOut_shift {m n : ℕ} (q : ℕ) [NeZero q]
+private lemma extLWERedOut_shift {m n : ℕ} (q : ℕ) [NeZero q]
     {z : Fin m → ℤ} {ξ : ℝ} {U : Matrix (Fin m) (Fin m) ℤ} (hU : IsQualityBasis z ξ U)
     (x_fe : Fin m → (Fin n → ZMod q) × UnitAddCircle)
     (w_int : Fin m → ℤ) (b_shift : Fin m → ZMod q)
@@ -383,6 +428,30 @@ lemma extLWERedOut_shift {m n : ℕ} (q : ℕ) [NeZero q]
       push_cast [extHint]
       exact Finset.sum_congr rfl fun i _ => by rw [← mul_assoc, hy_eq i]
     rw [hsum_eq, round_intCast]
+
+/-- Shared torus-lift mod-1 split and lattice-shift normalization rewriting `extLWERedStep` as a
+pushforward of a centered `gridLattice` discrete Gaussian. -/
+lemma extLWERedStep_eq_discreteGaussian_map {m n : ℕ} (q : ℕ) [NeZero q] [NeZero m]
+    {z : Fin m → ℤ} {ξ s_p : ℝ} (hs_p : 0 < s_p) {U : Matrix (Fin m) (Fin m) ℤ}
+    (hU : IsQualityBasis z ξ U) (x_fe : Fin m → (Fin n → ZMod q) × UnitAddCircle)
+    (b_mod b_shift : Fin m → ZMod q)
+    (hb_shift : (U.map (Int.cast : ℤ → ZMod q)) *ᵥ b_mod = b_shift)
+    (u'_vec g' : Fin (m - 1) → ℝ) (f : Fin m → ℝ)
+    (hx_fe : ∀ j : Fin m, (x_fe j).snd = ZMod.toAddCircle (b_mod j) +
+      if hj : j.val = 0 then 0 else ((u'_vec + g') ⟨j.val - 1, by omega⟩ : UnitAddCircle)) :
+    extLWERedStep q z U hs_p (x_fe, f) =
+      ((ZLattice.discreteGaussian (gridLattice m q) s_p hs_p
+        (WithLp.toLp 2 ((dropFirstCol U).map (Int.cast : ℤ → ℝ) *ᵥ (u'_vec + g') +
+          f))).toMeasure).map
+        fun y => (fun i => (∑ j : Fin m, (U i j : ZMod q) • (x_fe j).fst,
+          b_shift i + gridMod q y.val i), extHint q z y.val) := by
+  obtain ⟨v_lat, hbt, hout⟩ := extLWERedOut_shift q hU x_fe
+    (fun k => ((b_shift k).val : ℤ)) b_shift (fun _ => by simp) u'_vec g' f
+    (extLWERedBtilde_mod_split q U x_fe b_mod b_shift hb_shift (u'_vec + g') f hx_fe)
+  rw [extLWERedStep, hbt, ← ZLattice.map_add_discreteGaussian (gridLattice m q) s_p hs_p _ v_lat,
+    ← PMF.toMeasure_map _ _ (measurable_of_countable _),
+    Measure.map_map (measurable_of_countable _) (measurable_of_countable _)]
+  exact congrArg (fun fn => Measure.map fn _) (funext hout)
 
 end
 

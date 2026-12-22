@@ -8,13 +8,13 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Defs
 public import CslibFrontier.Crypto.Computational.LWE.ExtendedLWE.Quality
+public import CslibFrontier.Crypto.Computational.LWE.ModulusSwitch.Core
 public import CslibFrontier.Foundations.MeasureTheory.Group.UnitAddCircle
 public import CslibFrontier.Foundations.Probability.Gaussian.Wishart
 
 import CslibFrontier.Foundations.MeasureTheory.Function.Round
-import CslibFrontier.Foundations.Probability.Gaussian.PeikertCoupling
+import CslibFrontier.Foundations.Probability.Gaussian.PeikertSample
 import Mathlib.MeasureTheory.Measure.ProbabilityMeasure
 
 /-!
@@ -24,6 +24,30 @@ Defines the idealized (`noncomputable`) reduction Markov kernel `extLWERedKernel
 (after [BrakerskiLangloisPeikertRegevStehle2013], Section 4.2, Lemma 4.7, pp. 15–16) together
 with its measurability and probability-measure interface (`sigmaF`, `extLWERedBtilde`,
 `extLWERedOut`, `extLWERedStep`, `extLWERedKernel`), separated from internal proof helpers.
+
+## Main definitions
+
+* `Cslib.Crypto.LWE.ExtendedLWE.sigmaF`: covariance matrix for the continuous Gaussian
+  perturbation `f`.
+* `Cslib.Crypto.LWE.ExtendedLWE.extLWERedBtilde`: lifted lattice target `U * b' + f`.
+* `Cslib.Crypto.LWE.ExtendedLWE.extLWERedOut`: reduction output map `(a, b mod q, hint)`.
+* `Cslib.Crypto.LWE.ExtendedLWE.extLWERedStep`,
+  `Cslib.Crypto.LWE.ExtendedLWE.extLWERedKernel`: conditional discrete-Gaussian step and full
+  reduction Markov kernel.
+
+## Main results
+
+* `Cslib.Crypto.LWE.ExtendedLWE.measurable_extLWERedStep`,
+  `Cslib.Crypto.LWE.ExtendedLWE.measurable_extLWERedKernel`: measurability of the reduction step
+  and kernel.
+* `Cslib.Crypto.LWE.ExtendedLWE.extLWERedKernel_bind_eq`: product-bind decomposition of
+  `extLWERedKernel ∘ₘ μ`.
+
+## References
+
+* [Z. Brakerski, A. Langlois, C. Peikert, O. Regev, and D. Stehlé, *Classical Hardness of
+  Learning with Errors*][BrakerskiLangloisPeikertRegevStehle2013], Section 4.2 (Lemma 4.7,
+  pp. 15–16 of arXiv:1306.0281v1).
 -/
 
 open scoped Matrix Matrix.Norms.L2Operator BigOperators
@@ -31,6 +55,7 @@ open ProbabilityTheory MeasureTheory
 open Cslib.Crypto.LWE.ModulusSwitch
 open Cslib.Crypto.SIS.MR07
 open Cslib.ForMathlib.MeasureTheory
+open Cslib.ForMathlib.ProbabilityTheory (gaussianVec)
 
 namespace Cslib.Crypto.LWE.ExtendedLWE
 
@@ -79,7 +104,7 @@ private lemma measurable_extLWERedOut_joint {m n : ℕ} (q : ℕ) [NeZero q]
         fun i => (∑ j, (U i j : ZMod q) • a j, gridMod q y.val i))).comp
       (measurable_pi_iff.mpr fun j =>
         measurable_fst.comp ((measurable_pi_apply j).comp measurable_fst))
-  · refine MeasureTheory.measurable_round.comp (measurable_const.mul
+  · refine measurable_round.comp (measurable_const.mul
       (Finset.measurable_sum Finset.univ fun i _ => Measurable.mul
         (Measurable.add (Measurable.sub measurable_const
           ((PiLp.continuous_apply 2 (fun _ : Fin m => ℝ) i).measurable.comp
@@ -113,13 +138,8 @@ lemma measurable_extLWERedStep {m n : ℕ} (q : ℕ) [NeZero q] (z : Fin m → �
   rw [heq]
   refine Measurable.tsum fun y => Measurable.ite ((measurable_extLWERedOut_joint q U z y) hS) ?_
     measurable_const
-  have hd : Measurable fun p : (Fin m → (Fin n → ZMod q) × UnitAddCircle) × (Fin m → ℝ) =>
-      (ZLattice.discreteGaussian (gridLattice m q) s_p hs_p
-        (extLWERedBtilde U p.fst p.snd)).toMeasure {y} :=
-    (Measure.measurable_coe (measurableSet_singleton y)).comp
-      ((Cslib.ForMathlib.ZLattice.measurable_discreteGaussian_toMeasure (gridLattice m q) s_p
-        hs_p).comp (measurable_extLWERedBtilde U))
-  simpa only [PMF.toMeasure_apply_singleton _ y (measurableSet_singleton y)] using hd
+  exact (Cslib.ForMathlib.ZLattice.measurable_discreteGaussian_apply (gridLattice m q) s_p
+    hs_p y).comp (measurable_extLWERedBtilde U)
 
 private instance isProbabilityMeasure_extLWERedStep {m n : ℕ} (q : ℕ) (z : Fin m → ℤ)
     {s_p : ℝ} (U : Matrix (Fin m) (Fin m) ℤ) (hs_p : 0 < s_p)

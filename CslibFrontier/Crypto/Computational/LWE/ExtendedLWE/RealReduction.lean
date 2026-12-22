@@ -26,6 +26,18 @@ import CslibFrontier.Foundations.Probability.Gaussian.PeikertSample
 
 Total-variation bound between the pushed-forward real `FirstErrorless` distribution under
 `extLWERedKernel` and `extLWERealSample`.
+
+## Main results
+
+* `Cslib.Crypto.LWE.ExtendedLWE.tvDist_extLWERedKernel_real_le`: bounds the total-variation
+  distance between `(extLWERedKernel q z ξ α U hs_p) ∘ₘ (firstErrorlessRealVec ...)` and
+  `extLWERealSample` by `4 * ε`.
+
+## References
+
+* [Z. Brakerski, A. Langlois, C. Peikert, O. Regev, and D. Stehlé, *Classical Hardness of
+  Learning with Errors*][BrakerskiLangloisPeikertRegevStehle2013], Section 4.2 (Lemma 4.7 proof,
+  pp. 15–16 of arXiv:1306.0281v1).
 -/
 
 open scoped Matrix Matrix.Norms.L2Operator BigOperators
@@ -41,43 +53,6 @@ namespace Cslib.Crypto.LWE.ExtendedLWE
 public section
 /-! ## Section 3: Real `FirstErrorless` Pushforward and TV Bound -/
 
-/-- Real-reduction torus lift decomposition: `extLWERedBtilde U x_fe f` splits modulo `1` into
-`(a_out · s) / q + (U' *ᵥ g' + f)`. -/
-private lemma extLWERedBtilde_real_eq {m n : ℕ} (q : ℕ) [NeZero q] [NeZero m]
-    (U : Matrix (Fin m) (Fin m) ℤ) (s : Fin n → ZMod q) (a' : Fin m → Fin n → ZMod q)
-    (g' : Fin (m - 1) → ℝ) (f : Fin m → ℝ) (i : Fin m) :
-    let x_fe : Fin m → (Fin n → ZMod q) × UnitAddCircle := fun j =>
-      (a' j, ZMod.toAddCircle (a' j ⬝ᵥ s) +
-        if hj : j.val = 0 then 0 else ((g' ⟨j.val - 1, by omega⟩ : ℝ) : UnitAddCircle))
-    let a_out : Fin m → Fin n → ZMod q := fun k => ∑ j : Fin m, (U k j : ZMod q) • a' j
-    let w : EuclideanSpace ℝ (Fin m) := fracVecLin q fun k => ((a_out k ⬝ᵥ s).val : ℤ)
-    let x : EuclideanSpace ℝ (Fin m) :=
-      WithLp.toLp 2 ((dropFirstCol U).map (Int.cast : ℤ → ℝ) *ᵥ g' + f)
-    ((extLWERedBtilde U x_fe f) i : UnitAddCircle) = ((w i + x i : ℝ) : UnitAddCircle) := by
-  intro x_fe a_out w x
-  have hdot : ∑ j : Fin m, (U i j) • ZMod.toAddCircle (a' j ⬝ᵥ s) =
-      ZMod.toAddCircle (a_out i ⬝ᵥ s) := by
-    simp_rw [← map_zsmul (ZMod.toAddCircle : ZMod q →+ UnitAddCircle),
-      ← map_sum (ZMod.toAddCircle : ZMod q →+ UnitAddCircle)]
-    refine congrArg ZMod.toAddCircle ?_
-    simp only [a_out, dotProduct, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, zsmul_eq_mul,
-      Finset.sum_mul, Finset.mul_sum]
-    rw [Finset.sum_comm]
-    refine Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun j _ => by ring
-  have hUg : ∑ j : Fin m, (U i j) •
-      (if hj : j.val = 0 then (0 : UnitAddCircle)
-        else ((g' ⟨j.val - 1, by omega⟩ : ℝ) : UnitAddCircle)) =
-      ((((dropFirstCol U).map (Int.cast : ℤ → ℝ) *ᵥ g') i : ℝ) : UnitAddCircle) := by
-    rw [← Equiv.sum_comp (unitFinPredEquiv m), Fintype.sum_sum_type, Finset.univ_unique]
-    simp [unitFinPredEquiv, Matrix.mulVec, dotProduct, dropFirstCol, QuotientAddGroup.mk_sum]
-  rw [show ((extLWERedBtilde U x_fe f) i : UnitAddCircle) =
-      (∑ j, (U i j) • (x_fe j).snd) + (f i : UnitAddCircle) from coe_liftCircle _]
-  simp_rw [x_fe, zsmul_add, Finset.sum_add_distrib]
-  rw [hdot, hUg, add_assoc, ← QuotientAddGroup.mk_add, ZMod.toAddCircle_apply,
-    ← QuotientAddGroup.mk_add]
-  congr 1
-  simp [w, x, fracVecLin, toVecℤ, div_eq_inv_mul, Pi.add_apply]
-
 /-- Pushforward of `firstErrorlessRealVec` along `extLWERedKernel` matches
 `gaussianAddDiscreteMeasure` with radial parameter `ξ * α` and inner parameter `s_p`. -/
 private lemma extLWERedKernel_comp_firstErrorlessRealVec {n m q : ℕ} [NeZero q] [NeZero m]
@@ -91,8 +66,7 @@ private lemma extLWERedKernel_comp_firstErrorlessRealVec {n m q : ℕ} [NeZero q
   let μ_a := (Cslib.Probability.PMF.uniformOfFintype (Fin m → Fin n → ZMod q)).toMeasure
   let μ_g := Measure.pi fun _ : Fin (m - 1) => gaussianReal 0 (α ^ 2 / (2 * Real.pi)).toNNReal
   let ν_f := gaussianVec (sigmaF ξ α U)
-  have _ : IsProbabilityMeasure ν_f :=
-    ProbabilityTheory.isProbabilityMeasure_gaussianVec (sigmaF ξ α U)
+  have _ : IsProbabilityMeasure ν_f := isProbabilityMeasure_gaussianVec (sigmaF ξ α U)
   let Φ_fe : (Fin m → Fin n → ZMod q) × (Fin (m - 1) → ℝ) →
       Fin m → (Fin n → ZMod q) × UnitAddCircle :=
     fun p j => (p.fst j, ZMod.toAddCircle (p.fst j ⬝ᵥ s) +
@@ -118,16 +92,17 @@ private lemma extLWERedKernel_comp_firstErrorlessRealVec {n m q : ℕ} [NeZero q
           (WithLp.toLp 2 ((dropFirstCol U).map (Int.cast : ℤ → ℝ) *ᵥ gf.fst +
             gf.snd))).toMeasure).map
           fun y => F (fun i => ∑ j, (U i j : ZMod q) • a' j, y) := by
-    let a_out : Fin m → Fin n → ZMod q := fun k => ∑ j, (U k j : ZMod q) • a' j
-    obtain ⟨v_lat, hbt, hout⟩ := extLWERedOut_shift q hU (Φ_fe (a', gf.fst))
-      (fun k => ((a_out k ⬝ᵥ s).val : ℤ)) (fun k => a_out k ⬝ᵥ s)
-      (fun _ => by simp) 0 gf.fst gf.snd fun i => by
-        simpa only [zero_add] using extLWERedBtilde_real_eq q U s a' gf.fst gf.snd i
-    simp only [zero_add] at hbt
-    rw [extLWERedStep, hbt, ← ZLattice.map_add_discreteGaussian (gridLattice m q) s_p hs_p _ v_lat,
-      ← PMF.toMeasure_map _ _ (measurable_of_countable _),
-      Measure.map_map (measurable_of_countable _) (measurable_of_countable _)]
-    exact congrArg (fun f => Measure.map f _) (funext fun y => by simpa [F, zero_add] using hout y)
+    have hb : (U.map (Int.cast : ℤ → ZMod q)) *ᵥ (fun j => a' j ⬝ᵥ s) =
+        fun k => (∑ j, (U k j : ZMod q) • a' j) ⬝ᵥ s := by
+      ext k
+      simp only [Matrix.mulVec, dotProduct, Matrix.map_apply, Finset.sum_apply, Pi.smul_apply,
+        smul_eq_mul, Finset.mul_sum, Finset.sum_mul]
+      rw [Finset.sum_comm]
+      exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
+    simpa only [F, Φ_fe, zero_add] using
+      extLWERedStep_eq_discreteGaussian_map q hs_p hU (Φ_fe (a', gf.fst))
+        (fun j => a' j ⬝ᵥ s) (fun k => (∑ j, (U k j : ZMod q) • a' j) ⬝ᵥ s) hb 0 gf.fst gf.snd
+        fun j => by simp [Φ_fe]
   simp_rw [hinner]
   let Ψ_a : (Fin m → Fin n → ZMod q) → Fin m → Fin n → ZMod q :=
     fun a' i => ∑ j, (U i j : ZMod q) • a' j
@@ -165,7 +140,7 @@ lemma tvDist_extLWERedKernel_real_le {n m q : ℕ} [NeZero q] [NeZero m]
   rw [extLWERedKernel_comp_firstErrorlessRealVec s hξ hα hs_p U hU]
   unfold extLWERealSample
   refine (Cslib.ForMathlib.MeasureTheory.tvDist_map_le _ _ (measurable_of_countable _)).trans ?_
-  refine (MeasureTheory.tvDist_prod_le _ _ _ _).trans ?_
+  refine (tvDist_prod_le _ _ _ _).trans ?_
   rw [tvDist_self, zero_add]
   exact tvDist_gaussianAddDiscreteMeasure_le (gridLattice m q) (ξ * α) s_p ε hr hs_p hε hη
 

@@ -21,7 +21,26 @@ public import Mathlib.MeasureTheory.Measure.Prod
 
 This module defines the single-secret and multi-secret `extLWE` distributions and distinguishing
 advantages from Section 4.2 (Definition 4.4, p. 15) of Brakerski, Langlois, Peikert, Regev, and
-Stehlé (STOC 2013 / arXiv:1306.0281v1, [BrakerskiLangloisPeikertRegevStehle2013]).
+Stehlé (STOC 2013 / arXiv:1306.0281v1, [BrakerskiLangloisPeikertRegevStehle2013]), specializing the
+error distribution `χ` to `ZLattice.discreteGaussian (gridLattice m q) t 0`.
+
+## Main definitions
+
+* `Cslib.Crypto.LWE.ExtendedLWE.extHint`: integer inner-product hint `⟨q * e, z⟩`.
+* `Cslib.Crypto.LWE.ExtendedLWE.extLWERealSample`, `extLWERealAvg`, `extLWEUnifSample`:
+  fixed-secret, secret-averaged, and uniform single-secret `extLWE` distributions with
+  `χ = D_{gridLattice m q, t, 0}`.
+* `Cslib.Crypto.LWE.ExtendedLWE.extLWEAdvantage`, `extLWEAdaptiveAdvantage`: fixed-hint and
+  two-stage adaptive single-secret distinguishing advantages.
+* `Cslib.Crypto.LWE.ExtendedLWE.multiExtLWERealSample`, `multiExtLWEUnifSample`,
+  `multiExtLWEAdvantage`, `multiExtLWEAdaptiveAdvantage`: multi-secret `extLWE` distributions with
+  `χ = D_{gridLattice m q, r, 0}` and their distinguishing advantages.
+
+## References
+
+* [Z. Brakerski, A. Langlois, C. Peikert, O. Regev, and D. Stehlé, *Classical Hardness of
+  Learning with Errors*][BrakerskiLangloisPeikertRegevStehle2013], Section 4.2 (Definition 4.4,
+  p. 15 of arXiv:1306.0281v1).
 -/
 
 open scoped Matrix BigOperators
@@ -40,7 +59,8 @@ noncomputable def extHint {m : ℕ} (q : ℕ) (z : Fin m → ℤ)
     (e : EuclideanSpace ℝ (Fin m)) : ℤ :=
   ∑ i : Fin m, gridCoord q e i * z i
 
-/-- Fixed-secret real `extLWE` distribution (BLPRS13, Definition 4.4, p. 15): outputs
+/-- Fixed-secret real `extLWE` distribution (BLPRS13, Definition 4.4, p. 15, with error
+distribution `χ` specialized to `D_{gridLattice m q, t, 0}`): outputs
 `((a_i, a_i ⬝ᵥ s + gridMod q e i), ⟨q * e, z⟩)` for uniform `a : Fin m → Fin n → ZMod q` and
 `e ← D_{gridLattice m q, t, 0}`. -/
 noncomputable def extLWERealSample {n : ℕ} (m q : ℕ) [NeZero q] (s : Fin n → ZMod q)
@@ -58,9 +78,9 @@ noncomputable def extLWERealAvg {n : ℕ} (m q : ℕ) [NeZero q]
     Measure ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) :=
   (fun s => extLWERealSample m q s ht z) ∘ₘ s_dist.toMeasure
 
-/-- Uniform `extLWE` distribution (BLPRS13, Definition 4.4, p. 15):
-outputs `((a_i, u_i), ⟨q * e, z⟩)` for independent uniform `(a, u)` and
-`e ← D_{gridLattice m q, t, 0}`. -/
+/-- Uniform `extLWE` distribution (BLPRS13, Definition 4.4, p. 15, with error distribution `χ`
+specialized to `D_{gridLattice m q, t, 0}`): outputs `((a_i, u_i), ⟨q * e, z⟩)` for independent
+uniform `(a, u)` and `e ← D_{gridLattice m q, t, 0}`. -/
 noncomputable def extLWEUnifSample (n m q : ℕ) [NeZero q] {t : ℝ} (ht : 0 < t)
     (z : Fin m → ℤ) :
     Measure ((Fin m → (Fin n → ZMod q) × ZMod q) × ℤ) :=
@@ -78,7 +98,8 @@ noncomputable def extLWEAdvantage {n : ℕ} (m q : ℕ) [NeZero q]
 
 -- game-spelling: exempt[bespoke-advantage-def] (noncomputable Measure distributional step; #16720)
 /-- Two-stage adaptive distinguishing advantage on `extLWE`: `stage1` outputs `(z, st)`, and
-`stage2 st` runs on the `extLWE` challenge for `z`. -/
+`stage2 st` runs on the `extLWE` challenge for `z` (when `stage1` is non-integrable or infinite,
+the outer Bochner integrals default to `0`). -/
 noncomputable def extLWEAdaptiveAdvantage {n m q : ℕ} [NeZero q] {Γ : Type*}
     [MeasurableSpace Γ] (s_dist : PMF (Fin n → ZMod q)) {t : ℝ} (ht : 0 < t)
     (stage1 : Measure ((Fin m → ℤ) × Γ))
@@ -87,7 +108,8 @@ noncomputable def extLWEAdaptiveAdvantage {n m q : ℕ} [NeZero q] {Γ : Type*}
     ∫ p, (∫ y, stage2 p.snd y ∂extLWEUnifSample n m q ht p.fst) ∂stage1|
 
 /-- Multi-secret real `extLWE` distribution with `t` independent secrets drawn from `s_dist`
-sharing one uniform `A : Fin m → Fin n → ZMod q`. -/
+sharing one uniform `A : Fin m → Fin n → ZMod q` and error distribution `χ` specialized to
+`D_{gridLattice m q, r, 0}`. -/
 noncomputable def multiExtLWERealSample (t n m q : ℕ) [NeZero q]
     (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r) (z : Fin m → ℤ) :
     Measure ((Fin m → Fin n → ZMod q) × (Fin t → (Fin m → ZMod q) × ℤ)) :=
@@ -98,7 +120,8 @@ noncomputable def multiExtLWERealSample (t n m q : ℕ) [NeZero q]
       (fun i => p.fst i ⬝ᵥ (p.snd j).fst + gridMod q (p.snd j).snd.val i,
         extHint q z (p.snd j).snd.val))
 
-/-- Multi-secret uniform `extLWE` distribution with `t` independent uniform vectors and hints. -/
+/-- Multi-secret uniform `extLWE` distribution with `t` independent uniform vectors and hints
+(error distribution `χ` specialized to `D_{gridLattice m q, r, 0}`). -/
 noncomputable def multiExtLWEUnifSample (t n m q : ℕ) [NeZero q] {r : ℝ} (hr : 0 < r)
     (z : Fin m → ℤ) :
     Measure ((Fin m → Fin n → ZMod q) × (Fin t → (Fin m → ZMod q) × ℤ)) :=
@@ -117,7 +140,8 @@ noncomputable def multiExtLWEAdvantage (t n m q : ℕ) [NeZero q]
     ∫ y, D y ∂multiExtLWEUnifSample t n m q hr z|
 
 -- game-spelling: exempt[bespoke-advantage-def] (noncomputable Measure distributional step; #16720)
-/-- Two-stage adaptive multi-secret distinguishing advantage on `extLWE`. -/
+/-- Two-stage adaptive multi-secret distinguishing advantage on `extLWE` (when `stage1` is
+non-integrable or infinite, the outer Bochner integrals default to `0`). -/
 noncomputable def multiExtLWEAdaptiveAdvantage (t n m q : ℕ) [NeZero q] {Γ : Type*}
     [MeasurableSpace Γ] (s_dist : PMF (Fin n → ZMod q)) {r : ℝ} (hr : 0 < r)
     (stage1 : Measure ((Fin m → ℤ) × Γ))
