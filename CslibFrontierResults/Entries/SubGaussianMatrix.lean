@@ -42,17 +42,21 @@ subgaussian-psi2-bounds)" }
     Cslib.ForMathlib.Matrix.singularValues_mem_Icc_of_l2_opNorm_transpose_mul_sub_one_le,
     Cslib.ForMathlib.Matrix.l2_opNorm_transpose_mul_sub_one_le_of_singularValues_mem_Icc
   ]
-  review := .agentReviewed
-  reviewNote := "Agent primary-source checks (agent review, not human review; 0 human reviews): \
-up-src-19211 non-author delta+whole 6-point SOURCE PASS at commit 08530f1eae20 on 2026-12-22 \
-against Vershynin arXiv:1011.3027v7 (pp. 8–11, 15–17, 22–25, 31–32; PDF SHA-256 \
-4e8c5b3684f9d0ae41f749ec773166624ed1c847e8c1a74d6959f423e584d8ca), verifying all 6 matrix \
-theorems (including the generalized signatures from 6aa1ef52a090 following \
-codex-edemaine-19211-matrix-whole: dropping [IsProbabilityMeasure mu] via \
-iIndepFun.isProbabilityMeasure across all 6 theorems, and dropping hK : 0 < K from \
-subgaussianMatrix_singularValues_tail, carried by HasSubgaussianVecPsi2 on nonempty m and valid \
-for all K : R on empty m) and all 6 Layer 1 net/isometry corollaries (unchanged from \
-6aa1ef52a090). Prior outside-authoring-fleet checks: codex-source-19211-r3 SOURCE PASS at \
+  review := .externalAgentReviewed
+  reviewNote := "Outside-fleet agent primary-source checks (0 human reviews; outside-fleet agent \
+review, not human review): codex-source-19211-r5 SOURCE PASS at commit \
+08530f1eae20691e10cc80a8838ed610b3f2088c on 2026-12-22 \
+(https://github.com/cslib-community/cslib-frontier/pull/19211#pullrequestreview-6452505510), \
+carrying forward codex-source-19211-r4 and verifying all 6 matrix theorems after dropping \
+[IsProbabilityMeasure mu] via iIndepFun.isProbabilityMeasure across all 6 theorems and \
+dropping hK : 0 < K from subgaussianMatrix_singularValues_tail (carried by HasSubgaussianVecPsi2 \
+on nonempty m and valid for all K : R on empty m), alongside non-author 6-point check \
+up-src-19211 at 08530f1eae20 on 2026-12-22 against Vershynin arXiv:1011.3027v7 (pp. 8–11, \
+15–17, 22–25, 31–32; PDF SHA-256 \
+4e8c5b3684f9d0ae41f749ec773166624ed1c847e8c1a74d6959f423e584d8ca). All 6 matrix theorems and \
+all 6 Layer 1 net/isometry corollaries match the verified 08530f1eae20 signatures and opened \
+definitions verbatim (subsequent changes only simplify internal helper proofs in \
+SubGaussianMatrix.lean). Prior outside-fleet checks: codex-source-19211-r3 SOURCE PASS at \
 commit 3bc8ce84b6a6fc56b9035e0c40c74a5719921498 on 2026-12-20 \
 (https://github.com/cslib-community/cslib-frontier/pull/19211#pullrequestreview-6430049164, \
 carrying forward codex-source-19211-r2 at commit 12408d0fcf674b9b22392c61e02c73a5b9bb428a, \

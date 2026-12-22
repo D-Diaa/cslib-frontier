@@ -121,12 +121,9 @@ private lemma exp_bound_nine_pow (n : ℕ) : (9 : ℝ) ^ n ≤ Real.exp ((45 / 1
 private lemma prob_compl_lower_bound {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     [IsProbabilityMeasure μ] (P : Ω → Prop) {r : ℝ} (hr : μ.real {ω | ¬ P ω} ≤ r) :
     1 - r ≤ μ.real {ω | P ω} := by
-  have huniv : (Set.univ : Set Ω) ⊆ {ω | P ω} ∪ {ω | ¬ P ω} := fun ω _ => em (P ω)
   have h1 : (1 : ℝ) ≤ μ.real {ω | P ω} + μ.real {ω | ¬ P ω} := by
-    calc
-      (1 : ℝ) = μ.real Set.univ := probReal_univ.symm
-      _ ≤ μ.real ({ω | P ω} ∪ {ω | ¬ P ω}) := measureReal_mono huniv
-      _ ≤ μ.real {ω | P ω} + μ.real {ω | ¬ P ω} := measureReal_union_le _ _
+    rw [← probReal_univ (μ := μ), ← Set.union_compl_self {ω | P ω}]
+    exact measureReal_union_le _ _
   linarith
 
 private lemma dotProduct_sampleCov_sub_eq {m n : Type*} [Fintype m] [Fintype n]
@@ -134,7 +131,7 @@ private lemma dotProduct_sampleCov_sub_eq {m n : Type*} [Fintype m] [Fintype n]
     y ⬝ᵥ (((Fintype.card m : ℝ)⁻¹ • (Aᵀ * A) - cov) *ᵥ y) =
       (Fintype.card m : ℝ)⁻¹ * ∑ i : m, ((y ⬝ᵥ A i) ^ 2 - y ⬝ᵥ (cov *ᵥ y)) := by
   rw [Matrix.sub_mulVec, dotProduct_sub, Matrix.smul_mulVec, dotProduct_smul,
-    smul_eq_mul, ← Matrix.mulVec_mulVec, Matrix.dotProduct_mulVec, Matrix.vecMul_transpose]
+    smul_eq_mul, ← Matrix.mulVec_mulVec, Matrix.dotProduct_transpose_mulVec]
   have hsum : (A *ᵥ y) ⬝ᵥ (A *ᵥ y) = ∑ i : m, (y ⬝ᵥ A i) ^ 2 := by
     simp only [dotProduct, Matrix.mulVec, sq]
     simp_rw [fun i j => mul_comm (A i j) (y j)]
