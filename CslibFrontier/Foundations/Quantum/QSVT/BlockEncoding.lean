@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.Quantum.Pauli
 public import Mathlib.Analysis.CStarAlgebra.Matrix
 public import Mathlib.LinearAlgebra.Matrix.Hermitian
 public import Mathlib.LinearAlgebra.UnitaryGroup
@@ -15,7 +16,8 @@ public import Mathlib.RingTheory.Polynomial.Chebyshev
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.BlockCFC
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Spectral
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.UnitaryGroup
-import CslibFrontier.Foundations.Quantum.Pauli
+import Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Commute
+import Mathlib.Analysis.CStarAlgebra.ContinuousFunctionalCalculus.Order
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
@@ -47,12 +49,12 @@ qubitized Chebyshev-walk reflection block-encoding of bounded Hermitian matrices
    shared ancilla on block-encoded unitaries yields error `δ + ε + 2 √(δ ε)`
    ([GilyenSuLowWiebe2019], Lemma 54).
 4. **Halmos unitary dilation and Chebyshev-walk reflection block-encoding (`halmosUnitary`,
-   `hermitianReflection`, `chebyshevWalk`):** any matrix `A` with `‖A‖ ≤ α` (`0 ≤ α`) admits an
-   exact 1-ancilla unitary block-encoding via `Cslib.ForMathlib.Matrix.fromBlocks_dilation_unitary`;
-   when `A` is Hermitian, the dilation is a Hermitian involution (`hermitianReflection`), and powers
-   of `chebyshevWalk A α = (pauliZ ⊗ₖ 1) * hermitianReflection A α` exactly block-encode the
-   Chebyshev polynomials `T_d(A / α)` (`chebyshevWalk_pow_blockExtract`), yielding
-   `‖T_d(A / α)‖ ≤ 1`.
+   `chebyshevWalk`):** any matrix `A` with `‖A‖ ≤ α` admits an exact `(α, Bool, false, 0)` unitary
+   block-encoding via `Cslib.ForMathlib.Matrix.fromBlocks_dilation_unitary`; when `A` is Hermitian,
+   `halmosUnitary A α` is a Hermitian involution, and powers of
+   `chebyshevWalk A α = (pauliZ ⊗ₖ 1) * halmosUnitary A α` give exact `(1, Bool, false, 0)`-
+   block-encodings of `T_d(α⁻¹ • A)` (`chebyshevWalk_pow_blockExtract`), yielding `‖T_d(A)‖ ≤ 1`
+   for Hermitian contractions (`‖A‖ ≤ 1`).
 
 ## Main definitions
 
@@ -64,9 +66,8 @@ qubitized Chebyshev-walk reflection block-encoding of bounded Hermitian matrices
 * `Cslib.Quantum.QSVT.IsStatePrepPair`, `Cslib.Quantum.QSVT.lcuSelect`,
   `Cslib.Quantum.QSVT.lcuUnitary`: state-preparation pairs and LCU Prepare–Select unitaries.
 * `Cslib.Quantum.QSVT.prodBlockUnitary`: independent-ancilla product of two block-encodings.
-* `Cslib.Quantum.QSVT.halmosUnitary`, `Cslib.Quantum.QSVT.hermitianReflection`,
-  `Cslib.Quantum.QSVT.chebyshevWalk`: Halmos dilation, Hermitian reflection block-encoding, and
-  qubitized Chebyshev walk operator.
+* `Cslib.Quantum.QSVT.halmosUnitary`, `Cslib.Quantum.QSVT.chebyshevWalk`: Halmos dilation
+  block-encoding and qubitized Chebyshev walk operator.
 
 ## Main results
 
@@ -83,7 +84,7 @@ qubitized Chebyshev-walk reflection block-encoding of bounded Hermitian matrices
 * `Cslib.Quantum.QSVT.halmosUnitary_isBlockEncoding`,
   `Cslib.Quantum.QSVT.chebyshevWalk_pow_blockExtract`,
   `Cslib.Quantum.QSVT.l2_opNorm_aeval_chebyshevT_le_one`: exact Halmos and Chebyshev-walk
-  block-encodings and the Chebyshev contraction bound `‖T_d(A / α)‖ ≤ 1`.
+  block-encodings and `‖T_d(A)‖ ≤ 1` for Hermitian contractions.
 
 ## References
 
@@ -98,6 +99,7 @@ namespace Cslib.Quantum.QSVT
 open Matrix Finset
 open scoped BigOperators Kronecker ComplexOrder MatrixOrder Matrix.Norms.L2Operator
 open scoped InnerProductSpace
+open Cslib.ForMathlib.Matrix (l2_opNorm_le_one_of_mem_unitaryGroup)
 
 /-! ### Ancilla Embeddings, Top-Left Block Extraction, and Block-Encoding Predicate -/
 
@@ -137,7 +139,6 @@ theorem ancillaProj_apply [DecidableEq κ] [DecidableEq ι] (k₀ : κ) (p q : �
     ancillaProj k₀ p q = if p.1 = k₀ ∧ p = q then 1 else 0 := by
   rcases p with ⟨k₁, i₁⟩
   rcases q with ⟨k₂, i₂⟩
-  dsimp only
   simp only [ancillaProj, kroneckerMap_apply, diagonal_apply, Matrix.one_apply, Prod.mk.injEq]
   by_cases h₁ : k₁ = k₀ <;> by_cases h₂ : k₁ = k₂ <;> by_cases h₃ : i₁ = i₂ <;>
     simp [h₁, h₂, h₃]
@@ -200,41 +201,21 @@ theorem ancillaProj_mul_self (k₀ : κ) :
     ← Matrix.mul_assoc (ancillaKet k₀ (ι := ι))ᴴ, conjTranspose_ancillaKet_mul_ancillaKet,
     Matrix.one_mul]
 
+private lemma norm_ancillaKet_mulVec (k₀ : κ) (v : EuclideanSpace ℂ ι) :
+    ‖((toEuclideanLin (𝕜 := ℂ)).trans LinearMap.toContinuousLinearMap
+        (ancillaKet k₀ (ι := ι))) v‖ = ‖v‖ := by
+  refine (sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _)).mp ?_
+  rw [EuclideanSpace.norm_sq_eq, EuclideanSpace.norm_sq_eq]
+  change ∑ p : κ × ι, ‖(ancillaKet k₀ (ι := ι) *ᵥ v.ofLp) p‖ ^ 2 = ∑ i : ι, ‖v.ofLp i‖ ^ 2
+  simpa only [re_star_dotProduct_self] using
+    sum_norm_sq_isometry_mulVec (conjTranspose_ancillaKet_mul_ancillaKet (κ := κ) (ι := ι) k₀)
+      v.ofLp
+
 /-- The isometric embedding `ancillaKet k₀` has `L2Operator` norm at most `1`. -/
 theorem l2_opNorm_ancillaKet_le_one (k₀ : κ) : ‖ancillaKet k₀ (ι := ι)‖ ≤ 1 := by
   rw [l2_opNorm_def]
   refine ContinuousLinearMap.opNorm_le_bound _ zero_le_one fun v => ?_
-  have hsq : ‖((toEuclideanLin (𝕜 := ℂ)).trans LinearMap.toContinuousLinearMap
-      (ancillaKet k₀)) v‖ ^ 2 = ‖v‖ ^ 2 := by
-    rw [EuclideanSpace.norm_sq_eq, EuclideanSpace.norm_sq_eq, Fintype.sum_prod_type]
-    rw [Finset.sum_eq_single k₀]
-    · refine sum_congr rfl fun i _ => ?_
-      have hmv : (ancillaKet k₀ *ᵥ v.ofLp) (k₀, i) = v.ofLp i := by
-        simp only [mulVec, dotProduct, ancillaKet_apply]
-        rw [Finset.sum_eq_single i (fun j _ hj => by simp [Ne.symm hj])
-          (fun hj => absurd (mem_univ i) hj)]
-        simp
-      change ‖(ancillaKet k₀ *ᵥ v.ofLp) (k₀, i)‖ ^ 2 = ‖v.ofLp i‖ ^ 2
-      rw [hmv]
-    · intro k _ hk
-      refine sum_eq_zero fun i _ => ?_
-      have h0 : (ancillaKet k₀ *ᵥ v.ofLp) (k, i) = 0 := by
-        simp [mulVec, dotProduct, ancillaKet_apply, hk]
-      change ‖(ancillaKet k₀ *ᵥ v.ofLp) (k, i)‖ ^ 2 = 0
-      rw [h0, norm_zero, zero_pow two_ne_zero]
-    · intro hk
-      exact absurd (mem_univ k₀) hk
-  rw [one_mul, ← sq_le_sq₀ (norm_nonneg _) (norm_nonneg v)]
-  exact hsq.le
-
-/-- Any unitary matrix has `L2Operator` norm at most `1`. -/
-theorem l2_opNorm_le_one_of_mem_unitaryGroup {n : Type*} [Fintype n] [DecidableEq n]
-    {U : Matrix n n ℂ} (hU : U ∈ unitaryGroup n ℂ) : ‖U‖ ≤ 1 := by
-  rw [l2_opNorm_def]
-  refine ContinuousLinearMap.opNorm_le_bound _ zero_le_one fun v => ?_
-  rw [one_mul]
-  change ‖toEuclideanCLM (n := n) (𝕜 := ℂ) U v‖ ≤ ‖v‖
-  rw [(mem_unitaryGroup_iff_forall_norm_toEuclideanCLM U).mp hU v]
+  rw [one_mul, norm_ancillaKet_mulVec]
 
 /-- Compressing `M` to its `k₀` block does not increase its `L2Operator` norm. -/
 theorem l2_opNorm_blockExtract_le (k₀ : κ) (M : Matrix (κ × ι) (κ × ι) ℂ) :
@@ -256,18 +237,21 @@ theorem norm_blockExtract_le_one {U : Matrix (κ × ι) (κ × ι) ℂ}
   (l2_opNorm_blockExtract_le k₀ U).trans (l2_opNorm_le_one_of_mem_unitaryGroup hU)
 
 /-- Unitary `(α, κ, k₀, ε)`-block-encoding of `A : Matrix ι ι ℂ` ([GilyenSuLowWiebe2019],
-Definition 43, p. 41): `U` is unitary on `κ × ι`, `0 ≤ α`, `0 ≤ ε`, and
-`‖A - (α : ℂ) • blockExtract k₀ U‖ ≤ ε` in `L2Operator` norm. -/
+Definition 43, p. 41): `U` is unitary on `κ × ι`, `0 ≤ α`, and
+`‖A - (α : ℂ) • blockExtract k₀ U‖ ≤ ε` in `L2Operator` norm (which implies `0 ≤ ε`). -/
 structure IsBlockEncoding (U : Matrix (κ × ι) (κ × ι) ℂ) (k₀ : κ) (A : Matrix ι ι ℂ)
     (α ε : ℝ) : Prop where
   /-- The dilated matrix `U` is unitary. -/
   unitary : U ∈ unitaryGroup (κ × ι) ℂ
   /-- The subnormalization factor `α` is nonnegative. -/
   scale_nonneg : 0 ≤ α
-  /-- The approximation error tolerance `ε` is nonnegative. -/
-  err_nonneg : 0 ≤ ε
   /-- The scaled top-left block approximates `A` within `ε` in `L2Operator` norm. -/
   approx : ‖A - (α : ℂ) • blockExtract k₀ U‖ ≤ ε
+
+/-- The approximation error tolerance `ε` of a block-encoding is nonnegative. -/
+theorem IsBlockEncoding.err_nonneg {U : Matrix (κ × ι) (κ × ι) ℂ} {k₀ : κ} {A : Matrix ι ι ℂ}
+    {α ε : ℝ} (h : IsBlockEncoding U k₀ A α ε) : 0 ≤ ε :=
+  (norm_nonneg _).trans h.approx
 
 /-- Standard `a`-qubit `(α, a, ε)`-block-encoding predicate ([GilyenSuLowWiebe2019], Definition 43)
 with `a`-qubit ancilla register `Fin a → Bool` at `|0⟩^⊗a = fun _ => false`. -/
@@ -288,11 +272,6 @@ theorem IsBlockEncoding.norm_le {U : Matrix (κ × ι) (κ × ι) ℂ} {k₀ : �
     exact mul_le_of_le_one_right h.scale_nonneg (norm_blockExtract_le_one h.unitary k₀)
   linarith [h.approx]
 
-/-- Exact block-encodings (`ε = 0`) satisfy `‖A‖ ≤ α`. -/
-theorem IsBlockEncoding.norm_le_of_exact {U : Matrix (κ × ι) (κ × ι) ℂ} {k₀ : κ}
-    {A : Matrix ι ι ℂ} {α : ℝ} (h : IsBlockEncoding U k₀ A α 0) : ‖A‖ ≤ α := by
-  simpa only [add_zero] using h.norm_le
-
 /-- Exact block-encodings satisfy `A = (α : ℂ) • blockExtract k₀ U`. -/
 theorem IsBlockEncoding.eq_of_exact {U : Matrix (κ × ι) (κ × ι) ℂ} {k₀ : κ}
     {A : Matrix ι ι ℂ} {α : ℝ} (h : IsBlockEncoding U k₀ A α 0) :
@@ -305,7 +284,6 @@ theorem IsBlockEncoding.trivial {U : Matrix ι ι ℂ} (hU : U ∈ unitaryGroup 
     IsQubitBlockEncoding 0 ((1 : Matrix (Fin 0 → Bool) (Fin 0 → Bool) ℂ) ⊗ₖ U) U 1 0 where
   unitary := kronecker_mem_unitary (by simp : (1 : Matrix (Fin 0 → Bool) _ ℂ) ∈ unitaryGroup _ ℂ) hU
   scale_nonneg := zero_le_one
-  err_nonneg := le_rfl
   approx := by
     have hblk : blockExtract (fun _ : Fin 0 => false)
         ((1 : Matrix (Fin 0 → Bool) (Fin 0 → Bool) ℂ) ⊗ₖ U) = U := by
@@ -332,10 +310,6 @@ structure IsStatePrepPair (PL PR : Matrix γ γ ℂ) (g₀ : γ) (S : Finset γ)
   unitaryL : PL ∈ unitaryGroup γ ℂ
   /-- Right state-preparation unitary `P_R`. -/
   unitaryR : PR ∈ unitaryGroup γ ℂ
-  /-- Coefficient norm bound `β ≥ 0`. -/
-  scale_nonneg : 0 ≤ β
-  /-- Preparation error bound `ε ≥ 0`. -/
-  err_nonneg : 0 ≤ ε
   /-- `ℓ¹` bound `∑ g ∈ S, ‖y g‖ ≤ β`. -/
   l1_le : ∑ g ∈ S, ‖y g‖ ≤ β
   /-- Prepared amplitudes cancel outside the active coefficient support `S`. -/
@@ -343,22 +317,32 @@ structure IsStatePrepPair (PL PR : Matrix γ γ ℂ) (g₀ : γ) (S : Finset γ)
   /-- `ℓ¹` approximation bound on `S`. -/
   approx : ∑ g ∈ S, ‖(β : ℂ) * (star (PL g g₀) * PR g g₀) - y g‖ ≤ ε
 
-/-- Select operator `∑ g, |g⟩⟨g| ⊗ U g` acting on `γ × (κ × ι)`. -/
-@[expose] def lcuSelect (U : γ → Matrix (κ × ι) (κ × ι) ℂ) :
-    Matrix (γ × (κ × ι)) (γ × (κ × ι)) ℂ :=
+/-- The coefficient norm bound `β` of a state-preparation pair is nonnegative. -/
+theorem IsStatePrepPair.scale_nonneg {PL PR : Matrix γ γ ℂ} {g₀ : γ} {S : Finset γ} {y : γ → ℂ}
+    {β ε : ℝ} (h : IsStatePrepPair PL PR g₀ S y β ε) : 0 ≤ β :=
+  (Finset.sum_nonneg fun _ _ => norm_nonneg _).trans h.l1_le
+
+/-- The preparation error bound `ε` of a state-preparation pair is nonnegative. -/
+theorem IsStatePrepPair.err_nonneg {PL PR : Matrix γ γ ℂ} {g₀ : γ} {S : Finset γ} {y : γ → ℂ}
+    {β ε : ℝ} (h : IsStatePrepPair PL PR g₀ S y β ε) : 0 ≤ ε :=
+  (Finset.sum_nonneg fun _ _ => norm_nonneg _).trans h.approx
+
+/-- Select operator `∑ g, |g⟩⟨g| ⊗ U g` acting on `γ × α`. -/
+@[expose] def lcuSelect {α : Type*} (U : γ → Matrix α α ℂ) : Matrix (γ × α) (γ × α) ℂ :=
   fun (g₁, x₁) (g₂, x₂) => if g₁ = g₂ then U g₁ x₁ x₂ else 0
 
 omit [Fintype γ] [Fintype κ] [Fintype ι] [DecidableEq κ] [DecidableEq ι] in
 /-- Coordinate evaluation of `lcuSelect`. -/
 @[simp]
-theorem lcuSelect_apply (U : γ → Matrix (κ × ι) (κ × ι) ℂ) (g₁ g₂ : γ) (x₁ x₂ : κ × ι) :
+theorem lcuSelect_apply {α : Type*} (U : γ → Matrix α α ℂ) (g₁ g₂ : γ) (x₁ x₂ : α) :
     lcuSelect U (g₁, x₁) (g₂, x₂) = if g₁ = g₂ then U g₁ x₁ x₂ else 0 :=
   rfl
 
+omit [Fintype κ] [Fintype ι] [DecidableEq κ] [DecidableEq ι] in
 /-- `lcuSelect U` is unitary whenever each `U g` is unitary. -/
-theorem lcuSelect_mem_unitaryGroup {U : γ → Matrix (κ × ι) (κ × ι) ℂ}
-    (hU : ∀ g : γ, U g ∈ unitaryGroup (κ × ι) ℂ) :
-    lcuSelect U ∈ unitaryGroup (γ × (κ × ι)) ℂ := by
+theorem lcuSelect_mem_unitaryGroup {α : Type*} [Fintype α] [DecidableEq α]
+    {U : γ → Matrix α α ℂ} (hU : ∀ g : γ, U g ∈ unitaryGroup α ℂ) :
+    lcuSelect U ∈ unitaryGroup (γ × α) ℂ := by
   rw [mem_unitaryGroup_iff]
   ext ⟨g₁, x₁⟩ ⟨g₂, x₂⟩
   simp only [Matrix.mul_apply, lcuSelect_apply, Matrix.one_apply, Fintype.sum_prod_type,
@@ -367,7 +351,7 @@ theorem lcuSelect_mem_unitaryGroup {U : γ → Matrix (κ × ι) (κ × ι) ℂ}
   · subst hg
     rw [Finset.sum_eq_single g₁ (fun g _ h => by simp [Ne.symm h])
       (fun h => absurd (mem_univ g₁) h)]
-    have hmul : (U g₁ * star (U g₁)) x₁ x₂ = (1 : Matrix (κ × ι) (κ × ι) ℂ) x₁ x₂ := by
+    have hmul : (U g₁ * star (U g₁)) x₁ x₂ = (1 : Matrix α α ℂ) x₁ x₂ := by
       rw [(mem_unitaryGroup_iff).mp (hU g₁)]
     simpa [Matrix.mul_apply, conjTranspose_apply, Matrix.one_apply, Fintype.sum_prod_type] using
       hmul
@@ -406,40 +390,17 @@ theorem blockExtract_lcuUnitary (PL PR : Matrix γ γ ℂ) (U : γ → Matrix (�
       ∑ g : γ, (star (PL g g₀) * PR g g₀) • blockExtract k₀ (U g) := by
   ext i j
   simp only [blockExtract_apply, lcuUnitary, reindex_apply, submatrix_apply,
-    Equiv.symm_symm, Equiv.prodAssoc_apply, Matrix.sum_apply, Matrix.smul_apply, smul_eq_mul]
-  simp only [Matrix.mul_apply, Fintype.sum_prod_type, kroneckerMap_apply, conjTranspose_apply,
+    Equiv.symm_symm, Equiv.prodAssoc_apply, Matrix.sum_apply, Matrix.smul_apply, smul_eq_mul,
+    Matrix.mul_apply, Fintype.sum_prod_type, kroneckerMap_apply, conjTranspose_apply,
     Matrix.one_apply, lcuSelect_apply]
   refine sum_congr rfl fun g _ => ?_
-  rw [Finset.sum_eq_single k₀]
-  · rw [Finset.sum_eq_single j]
-    · simp only [Prod.mk.injEq, ↓reduceIte, mul_one]
-      rw [Finset.sum_eq_single g]
-      · simp only [↓reduceIte]
-        rw [Finset.sum_eq_single k₀]
-        · simp only [true_and]
-          rw [Finset.sum_eq_single i]
-          · simp only [↓reduceIte, mul_one]
-            ring
-          · intro r _ hr
-            simp [Ne.symm hr]
-          · intro hr
-            exact absurd (mem_univ i) hr
-        · intro k _ hk
-          simp [Ne.symm hk]
-        · intro hk
-          exact absurd (mem_univ k₀) hk
-      · intro g' _ hg'
-        simp [hg']
-      · intro hg'
-        exact absurd (mem_univ g) hg'
-    · intro r _ hr
-      simp [hr]
-    · intro hr
-      exact absurd (mem_univ j) hr
-  · intro k _ hk
-    simp [hk]
-  · intro hk
-    exact absurd (mem_univ k₀) hk
+  rw [Finset.sum_eq_single k₀ (fun k _ hk => by simp [hk]) (fun h => absurd (mem_univ k₀) h),
+    Finset.sum_eq_single j (fun r _ hr => by simp [hr]) (fun h => absurd (mem_univ j) h),
+    Finset.sum_eq_single g (fun g' _ hg => by simp [hg]) (fun h => absurd (mem_univ g) h),
+    Finset.sum_eq_single k₀ (fun k _ hk => by simp [hk.symm]) (fun h => absurd (mem_univ k₀) h),
+    Finset.sum_eq_single i (fun r _ hr => by simp [hr.symm]) (fun h => absurd (mem_univ i) h)]
+  simp
+  ring
 
 /-- **Linear combination of block-encoded matrices (LCU)** ([GilyenSuLowWiebe2019], Lemma 52,
 p. 46): given a `(β, S, ε₁)`-state-preparation pair `(P_L, P_R)` for `y` and
@@ -458,10 +419,8 @@ theorem IsBlockEncoding.lcu {PL PR : Matrix γ γ ℂ} {g₀ : γ} {S : Finset �
   unitary := lcuUnitary_mem_unitaryGroup hPrep.unitaryL hPrep.unitaryR fun g => by
     by_cases hg : g ∈ S
     · exact (hU g hg).unitary
-    · rw [hU_off g hg]
-      simp
+    · rw [hU_off g hg]; simp
   scale_nonneg := mul_nonneg hα hPrep.scale_nonneg
-  err_nonneg := add_nonneg (mul_nonneg hα hPrep.err_nonneg) (mul_nonneg hPrep.scale_nonneg hε₂)
   approx := by
     rw [blockExtract_lcuUnitary]
     have hsplit : ((α * β : ℝ) : ℂ) •
@@ -471,10 +430,8 @@ theorem IsBlockEncoding.lcu {PL PR : Matrix γ γ ℂ} {g₀ : γ} {S : Finset �
       rw [smul_sum, ← Finset.sum_subset (Finset.subset_univ S)]
       · refine sum_congr rfl fun g _ => ?_
         rw [Complex.ofReal_mul, smul_smul, smul_smul]
-        congr 1
-        ring
-      · intro g _ hgS
-        rw [hPrep.off_support g hgS, zero_smul, smul_zero]
+        congr 1; ring
+      · intro g _ hgS; rw [hPrep.off_support g hgS, zero_smul, smul_zero]
     rw [hsplit, ← Finset.sum_sub_distrib]
     have hdecomp : ∑ g ∈ S, (y g • A g -
         ((β : ℂ) * (star (PL g g₀) * PR g g₀)) • ((α : ℂ) • blockExtract k₀ (U g))) =
@@ -482,8 +439,7 @@ theorem IsBlockEncoding.lcu {PL PR : Matrix γ γ ℂ} {g₀ : γ} {S : Finset �
         ∑ g ∈ S, y g • (A g - (α : ℂ) • blockExtract k₀ (U g)) := by
       rw [← Finset.sum_add_distrib]
       refine sum_congr rfl fun g _ => ?_
-      rw [sub_smul, smul_sub]
-      abel
+      rw [sub_smul, smul_sub]; abel
     rw [hdecomp]
     have h1 : ‖∑ g ∈ S, (y g - (β : ℂ) * (star (PL g g₀) * PR g g₀)) •
         ((α : ℂ) • blockExtract k₀ (U g))‖ ≤ α * ε₁ := by
@@ -496,8 +452,7 @@ theorem IsBlockEncoding.lcu {PL PR : Matrix γ γ ℂ} {g₀ : γ} {S : Finset �
             refine mul_le_mul_of_nonneg_left ?_ (norm_nonneg _)
             exact mul_le_of_le_one_right hα (norm_blockExtract_le_one (hU g hg).unitary k₀)
         _ = α * ∑ g ∈ S, ‖(β : ℂ) * (star (PL g g₀) * PR g g₀) - y g‖ := by
-            rw [Finset.mul_sum]
-            refine sum_congr rfl fun g _ => mul_comm _ _
+            rw [Finset.mul_sum]; exact sum_congr rfl fun g _ => mul_comm _ _
         _ ≤ α * ε₁ := mul_le_mul_of_nonneg_left hPrep.approx hα
     have h2 : ‖∑ g ∈ S, y g • (A g - (α : ℂ) • blockExtract k₀ (U g))‖ ≤ β * ε₂ := by
       refine (norm_sum_le _ _).trans ?_
@@ -524,10 +479,10 @@ multiplication of block-encoded matrices ([GilyenSuLowWiebe2019], Lemma 53, p. 4
 @[expose] def prodBlockUnitary (U : Matrix (κ₁ × ι) (κ₁ × ι) ℂ)
     (V : Matrix (κ₂ × ι) (κ₂ × ι) ℂ) : Matrix ((κ₁ × κ₂) × ι) ((κ₁ × κ₂) × ι) ℂ :=
   let e : (κ₂ × (κ₁ × ι)) ≃ (κ₁ × (κ₂ × ι)) :=
-    { toFun := fun ⟨k₂, ⟨k₁, i⟩⟩ => (k₁, (k₂, i))
-      invFun := fun ⟨k₁, ⟨k₂, i⟩⟩ => (k₂, (k₁, i))
-      left_inv := fun _ => rfl
-      right_inv := fun _ => rfl }
+    { toFun := fun ⟨k₂, k₁, i⟩ => (k₁, (k₂, i))
+      invFun := fun ⟨k₁, k₂, i⟩ => (k₂, (k₁, i))
+      left_inv := fun ⟨_, _, _⟩ => rfl
+      right_inv := fun ⟨_, _, _⟩ => rfl }
   (((1 : Matrix κ₂ κ₂ ℂ) ⊗ₖ U).reindex e e * ((1 : Matrix κ₁ κ₁ ℂ) ⊗ₖ V)).reindex
     (Equiv.prodAssoc κ₁ κ₂ ι).symm (Equiv.prodAssoc κ₁ κ₂ ι).symm
 
@@ -536,15 +491,17 @@ theorem prodBlockUnitary_mem_unitaryGroup {U : Matrix (κ₁ × ι) (κ₁ × ι
     {V : Matrix (κ₂ × ι) (κ₂ × ι) ℂ} (hU : U ∈ unitaryGroup (κ₁ × ι) ℂ)
     (hV : V ∈ unitaryGroup (κ₂ × ι) ℂ) :
     prodBlockUnitary U V ∈ unitaryGroup ((κ₁ × κ₂) × ι) ℂ := by
-  let e : (κ₂ × (κ₁ × ι)) ≃ (κ₁ × (κ₂ × ι)) :=
-    { toFun := fun ⟨k₂, ⟨k₁, i⟩⟩ => (k₁, (k₂, i))
-      invFun := fun ⟨k₁, ⟨k₂, i⟩⟩ => (k₂, (k₁, i))
-      left_inv := fun _ => rfl
-      right_inv := fun _ => rfl }
-  have h1U : (1 : Matrix κ₂ κ₂ ℂ) ⊗ₖ U ∈ unitaryGroup (κ₂ × (κ₁ × ι)) ℂ :=
-    kronecker_mem_unitary (by simp) hU
-  have h1Ur : ((1 : Matrix κ₂ κ₂ ℂ) ⊗ₖ U).reindex e e ∈ unitaryGroup (κ₁ × (κ₂ × ι)) ℂ :=
-    submatrix_equiv_mem_unitary.mpr h1U
+  have h1Ur : ((1 : Matrix κ₂ κ₂ ℂ) ⊗ₖ U).reindex
+      ({ toFun := fun ⟨k₂, k₁, i⟩ => (k₁, (k₂, i))
+         invFun := fun ⟨k₁, k₂, i⟩ => (k₂, (k₁, i))
+         left_inv := fun ⟨_, _, _⟩ => rfl, right_inv := fun ⟨_, _, _⟩ => rfl } :
+        (κ₂ × (κ₁ × ι)) ≃ (κ₁ × (κ₂ × ι)))
+      ({ toFun := fun ⟨k₂, k₁, i⟩ => (k₁, (k₂, i))
+         invFun := fun ⟨k₁, k₂, i⟩ => (k₂, (k₁, i))
+         left_inv := fun ⟨_, _, _⟩ => rfl, right_inv := fun ⟨_, _, _⟩ => rfl } :
+        (κ₂ × (κ₁ × ι)) ≃ (κ₁ × (κ₂ × ι))) ∈
+      unitaryGroup (κ₁ × (κ₂ × ι)) ℂ :=
+    submatrix_equiv_mem_unitary.mpr (kronecker_mem_unitary (by simp) hU)
   have h1V : (1 : Matrix κ₁ κ₁ ℂ) ⊗ₖ V ∈ unitaryGroup (κ₁ × (κ₂ × ι)) ℂ :=
     kronecker_mem_unitary (by simp) hV
   exact submatrix_equiv_mem_unitary.mpr (Submonoid.mul_mem _ h1Ur h1V)
@@ -558,47 +515,42 @@ theorem blockExtract_prodBlockUnitary (U : Matrix (κ₁ × ι) (κ₁ × ι) �
       blockExtract k₁ U * blockExtract k₂ V := by
   ext i j
   simp only [blockExtract_apply, prodBlockUnitary, reindex_apply, submatrix_apply,
-    Equiv.symm_symm, Equiv.prodAssoc_apply, Matrix.mul_apply, Fintype.sum_prod_type,
-    Equiv.coe_fn_symm_mk, kroneckerMap_apply, Matrix.one_apply]
-  rw [Finset.sum_eq_single k₁]
-  · rw [Finset.sum_eq_single k₂]
-    · refine sum_congr rfl fun r _ => ?_
-      simp
-    · intro b _ hb
-      simp [Ne.symm hb]
-    · intro hb
-      exact absurd (mem_univ k₂) hb
-  · intro a _ ha
-    simp [ha]
-  · intro ha
-    exact absurd (mem_univ k₁) ha
+    Equiv.symm_symm, Equiv.prodAssoc_apply, Equiv.coe_fn_symm_mk,
+    Matrix.mul_apply, Fintype.sum_prod_type, kroneckerMap_apply, Matrix.one_apply]
+  rw [Finset.sum_eq_single k₁ _ (fun ha => absurd (mem_univ k₁) ha)]
+  · rw [Finset.sum_eq_single k₂ _ (fun hb => absurd (mem_univ k₂) hb)]
+    · exact sum_congr rfl fun r _ => by simp
+    · intro b _ hb; simp [hb.symm]
+  · intro a _ ha; simp [ha]
 
-private lemma prod_approx_le {U : Matrix (κ₁ × ι) (κ₁ × ι) ℂ}
-    {V : Matrix (κ₂ × ι) (κ₂ × ι) ℂ} {k₁ : κ₁} {k₂ : κ₂} {A B : Matrix ι ι ℂ}
-    {α β δ ε normB : ℝ} (hU : IsBlockEncoding U k₁ A α δ) (hV : IsBlockEncoding V k₂ B β ε)
-    (hB : ‖B‖ ≤ normB) :
-    ‖A * B - ((α * β : ℝ) : ℂ) • blockExtract (k₁, k₂) (prodBlockUnitary U V)‖ ≤
-      α * ε + normB * δ := by
-  rw [blockExtract_prodBlockUnitary]
-  let A' : Matrix ι ι ℂ := (α : ℂ) • blockExtract k₁ U
-  let B' : Matrix ι ι ℂ := (β : ℂ) • blockExtract k₂ V
-  have hsplit : A * B - ((α * β : ℝ) : ℂ) • (blockExtract k₁ U * blockExtract k₂ V) =
-      (A - A') * B + A' * (B - B') := by
-    have hAB' : ((α * β : ℝ) : ℂ) • (blockExtract k₁ U * blockExtract k₂ V) = A' * B' := by
-      simp only [A', B', smul_mul_smul_comm, Complex.ofReal_mul]
-    rw [hAB']
-    noncomm_ring
-  have hA' : ‖A'‖ ≤ α := by
-    rw [norm_smul, Complex.norm_real, Real.norm_of_nonneg hU.scale_nonneg]
-    exact mul_le_of_le_one_right hU.scale_nonneg (norm_blockExtract_le_one hU.unitary k₁)
+private lemma prod_approx_le {A A' B B' : Matrix ι ι ℂ} {α δ ε normB : ℝ}
+    (hα : 0 ≤ α) (hδ : 0 ≤ δ) (hA' : ‖A'‖ ≤ α) (hB : ‖B‖ ≤ normB)
+    (hAA' : ‖A - A'‖ ≤ δ) (hBB' : ‖B - B'‖ ≤ ε) :
+    ‖A * B - A' * B'‖ ≤ α * ε + normB * δ := by
+  have hsplit : A * B - A' * B' = (A - A') * B + A' * (B - B') := by noncomm_ring
   rw [hsplit]
   calc ‖(A - A') * B + A' * (B - B')‖
       ≤ ‖(A - A') * B‖ + ‖A' * (B - B')‖ := norm_add_le _ _
     _ ≤ ‖A - A'‖ * ‖B‖ + ‖A'‖ * ‖B - B'‖ := add_le_add (l2_opNorm_mul _ _) (l2_opNorm_mul _ _)
     _ ≤ δ * normB + α * ε := add_le_add
-        (mul_le_mul hU.approx hB (norm_nonneg _) hU.err_nonneg)
-        (mul_le_mul hA' hV.approx (norm_nonneg _) hU.scale_nonneg)
+        (mul_le_mul hAA' hB (norm_nonneg _) hδ)
+        (mul_le_mul hA' hBB' (norm_nonneg _) hα)
     _ = α * ε + normB * δ := by ring
+
+private lemma prod_blockEncoding_approx_le {U : Matrix (κ₁ × ι) (κ₁ × ι) ℂ}
+    {V : Matrix (κ₂ × ι) (κ₂ × ι) ℂ} {k₁ : κ₁} {k₂ : κ₂} {A B : Matrix ι ι ℂ}
+    {α β δ ε normB : ℝ} (hU : IsBlockEncoding U k₁ A α δ) (hV : IsBlockEncoding V k₂ B β ε)
+    (hB : ‖B‖ ≤ normB) :
+    ‖A * B - ((α * β : ℝ) : ℂ) • blockExtract (k₁, k₂) (prodBlockUnitary U V)‖ ≤
+      α * ε + normB * δ := by
+  rw [blockExtract_prodBlockUnitary,
+    show ((α * β : ℝ) : ℂ) • (blockExtract k₁ U * blockExtract k₂ V) =
+      ((α : ℂ) • blockExtract k₁ U) * ((β : ℂ) • blockExtract k₂ V) by
+      simp only [smul_mul_smul_comm, Complex.ofReal_mul]]
+  have hA' : ‖(α : ℂ) • blockExtract k₁ U‖ ≤ α := by
+    rw [norm_smul, Complex.norm_real, Real.norm_of_nonneg hU.scale_nonneg]
+    exact mul_le_of_le_one_right hU.scale_nonneg (norm_blockExtract_le_one hU.unitary k₁)
+  exact prod_approx_le hU.scale_nonneg hU.err_nonneg hA' hB hU.approx hV.approx
 
 /-- **Product of block-encoded matrices** ([GilyenSuLowWiebe2019], Lemma 53, p. 47): if `U` is an
 `(α, κ₁, k₁, δ)`-block-encoding of `A` and `V` is a `(β, κ₂, k₂, ε)`-block-encoding of `B`,
@@ -612,9 +564,7 @@ theorem IsBlockEncoding.prod {U : Matrix (κ₁ × ι) (κ₁ × ι) ℂ} {V : M
       (α * β) (α * ε + β * δ + δ * ε) where
   unitary := prodBlockUnitary_mem_unitaryGroup hU.unitary hV.unitary
   scale_nonneg := mul_nonneg hU.scale_nonneg hV.scale_nonneg
-  err_nonneg := by
-    nlinarith [hU.scale_nonneg, hV.scale_nonneg, hU.err_nonneg, hV.err_nonneg]
-  approx := (prod_approx_le hU hV hV.norm_le).trans_eq (by ring)
+  approx := (prod_blockEncoding_approx_le hU hV hV.norm_le).trans_eq (by ring)
 
 /-- Sharp Lemma 53 product bound ([GilyenSuLowWiebe2019], Lemma 53, p. 47) when `‖B‖ ≤ β`
 (for example when `V` is an exact block-encoding or `B` is already subnormalized by `β`):
@@ -625,109 +575,70 @@ theorem IsBlockEncoding.prod_of_norm_le_right {U : Matrix (κ₁ × ι) (κ₁ �
     IsBlockEncoding (prodBlockUnitary U V) (k₁, k₂) (A * B) (α * β) (α * ε + β * δ) where
   unitary := prodBlockUnitary_mem_unitaryGroup hU.unitary hV.unitary
   scale_nonneg := mul_nonneg hU.scale_nonneg hV.scale_nonneg
-  err_nonneg := add_nonneg (mul_nonneg hU.scale_nonneg hV.err_nonneg)
-    (mul_nonneg hV.scale_nonneg hU.err_nonneg)
-  approx := prod_approx_le hU hV hB
+  approx := prod_blockEncoding_approx_le hU hV hB
 
 private lemma l2_opNorm_one_sub_ancillaProj_mul_ket_le {U : Matrix (κ × ι) (κ × ι) ℂ}
     (hU : U ∈ unitaryGroup (κ × ι) ℂ) (k₀ : κ) {A : Matrix ι ι ℂ}
-    (hA : A ∈ unitaryGroup ι ℂ) {ε : ℝ} (hε : 0 ≤ ε)
-    (happrox : ‖A - blockExtract k₀ U‖ ≤ ε) :
+    (hA : A ∈ unitaryGroup ι ℂ) {ε : ℝ} (happrox : ‖A - blockExtract k₀ U‖ ≤ ε) :
     ‖(1 - ancillaProj k₀) * U * ancillaKet k₀‖ ≤ Real.sqrt (2 * ε) := by
+  have hε : 0 ≤ ε := (norm_nonneg _).trans happrox
   rw [l2_opNorm_def]
   refine ContinuousLinearMap.opNorm_le_bound _ (Real.sqrt_nonneg _) fun ψ => ?_
-  let u : EuclideanSpace ℂ (κ × ι) := toEuclideanCLM (𝕜 := ℂ) U
-    ((toEuclideanLin (𝕜 := ℂ)).trans LinearMap.toContinuousLinearMap (ancillaKet k₀) ψ)
-  let P := toEuclideanCLM (𝕜 := ℂ) (ancillaProj k₀ (ι := ι))
-  have hPu : P u = (toEuclideanLin (𝕜 := ℂ)).trans LinearMap.toContinuousLinearMap
-      (ancillaKet k₀) (toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ) := by
+  let Kclm :=
+    (toEuclideanLin (𝕜 := ℂ)).trans LinearMap.toContinuousLinearMap (ancillaKet k₀ (ι := ι))
+  let u : EuclideanSpace ℂ (κ × ι) := toEuclideanCLM (𝕜 := ℂ) U (Kclm ψ)
+  let P : EuclideanSpace ℂ (κ × ι) →L[ℂ] EuclideanSpace ℂ (κ × ι) :=
+    toEuclideanCLM (𝕜 := ℂ) (ancillaProj k₀ (ι := ι))
+  have hPu : P u = Kclm (toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ) := by
     apply WithLp.ofLp_injective 2
-    change (ancillaProj k₀ *ᵥ (U *ᵥ (ancillaKet k₀ *ᵥ ψ.ofLp))) =
+    change ancillaProj k₀ *ᵥ (U *ᵥ (ancillaKet k₀ *ᵥ ψ.ofLp)) =
       ancillaKet k₀ *ᵥ (blockExtract k₀ U *ᵥ ψ.ofLp)
     rw [← ancillaKet_mul_conjTranspose, mulVec_mulVec, mulVec_mulVec,
       Matrix.mul_assoc (ancillaKet k₀ (ι := ι)),
       Matrix.mul_assoc (ancillaKet k₀ (ι := ι)) ((ancillaKet k₀ (ι := ι))ᴴ * U),
       ← blockExtract_eq_conjTranspose_mul, ← mulVec_mulVec]
-  have hu_norm : ‖u‖ = ‖ψ‖ := by
-    change ‖toEuclideanCLM (𝕜 := ℂ) U _‖ = ‖ψ‖
-    rw [(mem_unitaryGroup_iff_forall_norm_toEuclideanCLM U).mp hU]
-    have hk_iso : ∀ x : EuclideanSpace ℂ ι,
-        ‖((toEuclideanLin (𝕜 := ℂ)).trans LinearMap.toContinuousLinearMap
-          (ancillaKet k₀)) x‖ = ‖x‖ := fun x => by
-      refine (sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _)).mp ?_
-      rw [EuclideanSpace.norm_sq_eq, EuclideanSpace.norm_sq_eq]
-      have hof : (((toEuclideanLin (𝕜 := ℂ)).trans LinearMap.toContinuousLinearMap
-          (ancillaKet k₀ (ι := ι))) x).ofLp = ancillaKet k₀ (ι := ι) *ᵥ x.ofLp := rfl
-      rw [hof]
-      have hsum := sum_norm_sq_isometry_mulVec
-        (conjTranspose_ancillaKet_mul_ancillaKet (κ := κ) (ι := ι) k₀) x.ofLp
-      simpa only [re_star_dotProduct_self] using hsum
-    exact hk_iso ψ
-  have hPu_norm : ‖P u‖ = ‖toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ‖ := by
-    rw [hPu]
-    refine (sq_eq_sq₀ (norm_nonneg _) (norm_nonneg _)).mp ?_
-    rw [EuclideanSpace.norm_sq_eq, EuclideanSpace.norm_sq_eq]
-    have hof : (((toEuclideanLin (𝕜 := ℂ)).trans LinearMap.toContinuousLinearMap
-        (ancillaKet k₀ (ι := ι))) (toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ)).ofLp =
-        ancillaKet k₀ (ι := ι) *ᵥ (blockExtract k₀ U *ᵥ ψ.ofLp) := rfl
-    have hof2 : (toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ).ofLp =
-        blockExtract k₀ U *ᵥ ψ.ofLp := rfl
-    rw [hof, hof2]
-    have hsum := sum_norm_sq_isometry_mulVec
-      (conjTranspose_ancillaKet_mul_ancillaKet (κ := κ) (ι := ι) k₀)
-      (blockExtract k₀ U *ᵥ ψ.ofLp)
-    simpa only [re_star_dotProduct_self] using hsum
-  have hP_herm : IsSelfAdjoint P := by
-    rw [ContinuousLinearMap.isSelfAdjoint_iff_isSymmetric]
-    exact Matrix.isSymmetric_toEuclideanLin_iff.mpr (ancillaProj_isHermitian k₀)
-  have hP_idem : P * P = P := by
-    rw [← map_mul, ancillaProj_mul_self]
   have horth : inner ℂ (P u) (u - P u) = 0 := by
-    have h1 : inner ℂ (P u) (u - P u) = inner ℂ u (P (u - P u)) := by
-      rw [← ContinuousLinearMap.adjoint_inner_right,
-        ContinuousLinearMap.isSelfAdjoint_iff'.mp hP_herm]
-    have hPsub : P (u - P u) = 0 := by
-      rw [map_sub]
-      have hPP : P (P u) = P u := ContinuousLinearMap.ext_iff.mp hP_idem u
-      rw [hPP, sub_self]
-    rw [h1, hPsub, inner_zero_right]
+    have hP_herm : ContinuousLinearMap.adjoint P = P :=
+      ContinuousLinearMap.isSelfAdjoint_iff'.mp <|
+        ContinuousLinearMap.isSelfAdjoint_iff_isSymmetric.mpr <|
+          Matrix.isSymmetric_toEuclideanLin_iff.mpr (ancillaProj_isHermitian k₀)
+    have hPP : P (P u) = P u := by
+      change (toEuclideanCLM (𝕜 := ℂ) (ancillaProj k₀ (ι := ι)) *
+        toEuclideanCLM (𝕜 := ℂ) (ancillaProj k₀ (ι := ι))) u = P u
+      rw [← map_mul, ancillaProj_mul_self]
+    rw [← ContinuousLinearMap.adjoint_inner_right, hP_herm, map_sub, hPP, sub_self,
+      inner_zero_right]
   have hpyth : ‖u - P u‖ ^ 2 = ‖ψ‖ ^ 2 - ‖toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ‖ ^ 2 := by
     have hadd := norm_add_sq_eq_norm_sq_add_norm_sq_of_inner_eq_zero (P u) (u - P u) horth
-    rw [add_sub_cancel, hu_norm, hPu_norm] at hadd
+    rw [add_sub_cancel, show ‖u‖ = ‖ψ‖ from
+        (mem_unitaryGroup_iff_forall_norm_toEuclideanCLM U).mp hU _ |>.trans
+          (norm_ancillaKet_mulVec k₀ ψ),
+      show ‖P u‖ = ‖toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ‖ from by
+        rw [hPu, norm_ancillaKet_mulVec]] at hadd
     linarith
   have hLHS : ‖((toEuclideanLin (𝕜 := ℂ)).trans LinearMap.toContinuousLinearMap
       ((1 - ancillaProj k₀) * U * ancillaKet k₀)) ψ‖ = ‖u - P u‖ := by
-    congr 1
-    apply WithLp.ofLp_injective 2
-    simp only [u, P, LinearEquiv.trans_apply, LinearMap.coe_toContinuousLinearMap', toLpLin_apply,
-      toEuclideanCLM_toLp, WithLp.ofLp_sub]
+    refine congrArg norm (WithLp.ofLp_injective 2 ?_)
+    simp only [u, P, Kclm, LinearEquiv.trans_apply, LinearMap.coe_toContinuousLinearMap',
+      toLpLin_apply, toEuclideanCLM_toLp, WithLp.ofLp_sub]
     rw [Matrix.mul_assoc (1 - ancillaProj k₀), Matrix.sub_mul, Matrix.one_mul,
       sub_mulVec, mulVec_mulVec, mulVec_mulVec]
   rw [hLHS, ← sq_le_sq₀ (norm_nonneg _) (mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _)),
     mul_pow, Real.sq_sqrt (by positivity), hpyth]
   by_cases hε1 : ε ≤ 1
-  · have hAψ : ‖toEuclideanCLM (𝕜 := ℂ) A ψ‖ = ‖ψ‖ :=
-      (mem_unitaryGroup_iff_forall_norm_toEuclideanCLM A).mp hA ψ
-    have hdiff : ‖toEuclideanCLM (𝕜 := ℂ) A ψ -
-        toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ‖ ≤ ε * ‖ψ‖ := by
-      have hsub : toEuclideanCLM (𝕜 := ℂ) (A - blockExtract k₀ U) ψ =
-          toEuclideanCLM (𝕜 := ℂ) A ψ - toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ := by
-        simp [map_sub]
-      rw [← hsub]
-      exact (toEuclideanCLM (𝕜 := ℂ) (A - blockExtract k₀ U)).le_opNorm ψ |>.trans
-        (mul_le_mul_of_nonneg_right happrox (norm_nonneg ψ))
+  · have hdiff := ((toEuclideanCLM (𝕜 := ℂ) (A - blockExtract k₀ U)).le_opNorm ψ).trans
+      (mul_le_mul_of_nonneg_right happrox (norm_nonneg ψ))
+    rw [map_sub] at hdiff
+    change ‖toEuclideanCLM (𝕜 := ℂ) A ψ - toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ‖ ≤
+      ε * ‖ψ‖ at hdiff
     have hlow : (1 - ε) * ‖ψ‖ ≤ ‖toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ‖ := by
       have htri := norm_sub_norm_le (toEuclideanCLM (𝕜 := ℂ) A ψ)
         (toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ)
-      rw [hAψ] at htri
+      rw [(mem_unitaryGroup_iff_forall_norm_toEuclideanCLM A).mp hA ψ] at htri
       linarith
-    have hsq_low : ((1 - ε) * ‖ψ‖) ^ 2 ≤
-        ‖toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ‖ ^ 2 :=
-      pow_le_pow_left₀ (mul_nonneg (sub_nonneg.mpr hε1) (norm_nonneg ψ)) hlow 2
+    have hsq_low := pow_le_pow_left₀ (mul_nonneg (sub_nonneg.mpr hε1) (norm_nonneg ψ)) hlow 2
     nlinarith [sq_nonneg ε, sq_nonneg ‖ψ‖]
-  · have h2ε : 1 ≤ 2 * ε := by linarith
-    have h0 : 0 ≤ ‖toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ‖ ^ 2 := sq_nonneg _
-    nlinarith [sq_nonneg ‖ψ‖]
+  · nlinarith [sq_nonneg ‖ψ‖, sq_nonneg ‖toEuclideanCLM (𝕜 := ℂ) (blockExtract k₀ U) ψ‖]
 
 /-- **Product of two block-encoded unitaries reusing ancilla qubits** ([GilyenSuLowWiebe2019],
 Lemma 54, p. 47): if `U` is a `(1, κ, k₀, δ)`-block-encoding of a unitary `A` and `V` is a
@@ -739,8 +650,6 @@ theorem IsBlockEncoding.prod_unitary_reuse {U V : Matrix (κ × ι) (κ × ι) �
     IsBlockEncoding (U * V) k₀ (A * B) 1 (δ + ε + 2 * Real.sqrt (δ * ε)) where
   unitary := Submonoid.mul_mem _ hU.unitary hV.unitary
   scale_nonneg := zero_le_one
-  err_nonneg := add_nonneg (add_nonneg hU.err_nonneg hV.err_nonneg)
-    (mul_nonneg (by positivity) (Real.sqrt_nonneg _))
   approx := by
     have hU' : ‖A - blockExtract k₀ U‖ ≤ δ := by simpa using hU.approx
     have hV' : ‖B - blockExtract k₀ V‖ ≤ ε := by simpa using hV.approx
@@ -749,8 +658,6 @@ theorem IsBlockEncoding.prod_unitary_reuse {U V : Matrix (κ × ι) (κ × ι) �
     have hblk : blockExtract k₀ (U * V) = blockExtract k₀ U * blockExtract k₀ V + Xᴴ * Y := by
       let K : Matrix (κ × ι) ι ℂ := ancillaKet k₀ (ι := ι)
       let P : Matrix (κ × ι) (κ × ι) ℂ := ancillaProj k₀
-      have hPK : K * Kᴴ = P := ancillaKet_mul_conjTranspose k₀
-      have hP1 : (1 - P).IsHermitian := (isHermitian_one).sub (ancillaProj_isHermitian k₀)
       have hP2 : (1 - P) * (1 - P) = 1 - P := by
         simp only [Matrix.mul_sub, Matrix.sub_mul, Matrix.mul_one, Matrix.one_mul,
           ancillaProj_mul_self, sub_self, sub_zero, P]
@@ -762,49 +669,29 @@ theorem IsBlockEncoding.prod_unitary_reuse {U V : Matrix (κ × ι) (κ × ι) �
       change Kᴴ * (U * V) * K = (Kᴴ * U * K) * (Kᴴ * V * K) + Xᴴ * Y
       rw [hUV, Matrix.mul_add, Matrix.add_mul]
       congr 1
-      · rw [← hPK]
-        simp only [Matrix.mul_assoc]
+      · dsimp only [P, K]; rw [← ancillaKet_mul_conjTranspose k₀]; simp only [Matrix.mul_assoc]
       · calc Kᴴ * (U * (1 - P) * V) * K
             = (Kᴴ * U * (1 - P)) * ((1 - P) * V * K) := by
-              simp only [Matrix.mul_assoc]
-              rw [← Matrix.mul_assoc (1 - P) (1 - P), hP2]
+              simp only [Matrix.mul_assoc]; rw [← Matrix.mul_assoc (1 - P) (1 - P), hP2]
           _ = Xᴴ * Y := by
               dsimp only [X, Y, K, P]
               rw [conjTranspose_mul, conjTranspose_mul, conjTranspose_conjTranspose,
                 ((isHermitian_one).sub (ancillaProj_isHermitian k₀)).eq]
               simp only [Matrix.mul_assoc]
     have hmain : ‖A * B - blockExtract k₀ U * blockExtract k₀ V‖ ≤ δ + ε := by
-      have hsplit : A * B - blockExtract k₀ U * blockExtract k₀ V =
-          (A - blockExtract k₀ U) * B + blockExtract k₀ U * (B - blockExtract k₀ V) := by
-        noncomm_ring
-      rw [hsplit]
-      calc ‖(A - blockExtract k₀ U) * B + blockExtract k₀ U * (B - blockExtract k₀ V)‖
-          ≤ ‖(A - blockExtract k₀ U) * B‖ + ‖blockExtract k₀ U * (B - blockExtract k₀ V)‖ :=
-            norm_add_le _ _
-        _ ≤ ‖A - blockExtract k₀ U‖ * ‖B‖ + ‖blockExtract k₀ U‖ * ‖B - blockExtract k₀ V‖ :=
-            add_le_add (l2_opNorm_mul _ _) (l2_opNorm_mul _ _)
-        _ ≤ δ * 1 + 1 * ε := add_le_add
-            (mul_le_mul hU' (l2_opNorm_le_one_of_mem_unitaryGroup hB) (norm_nonneg _)
-              hU.err_nonneg)
-            (mul_le_mul (norm_blockExtract_le_one hU.unitary k₀) hV' (norm_nonneg _) zero_le_one)
-        _ = δ + ε := by ring
+      simpa [add_comm] using prod_approx_le zero_le_one hU.err_nonneg
+        (norm_blockExtract_le_one hU.unitary k₀)
+        (l2_opNorm_le_one_of_mem_unitaryGroup hB) hU' hV'
     have hUH : Uᴴ ∈ unitaryGroup (κ × ι) ℂ := by
-      rw [← star_eq_conjTranspose]
-      exact Unitary.star_mem hU.unitary
+      rw [← star_eq_conjTranspose]; exact Unitary.star_mem hU.unitary
     have hAH : Aᴴ ∈ unitaryGroup ι ℂ := by
-      rw [← star_eq_conjTranspose]
-      exact Unitary.star_mem hA
+      rw [← star_eq_conjTranspose]; exact Unitary.star_mem hA
     have hU'H : ‖Aᴴ - blockExtract k₀ Uᴴ‖ ≤ δ := by
-      rw [blockExtract_conjTranspose, ← conjTranspose_sub, l2_opNorm_conjTranspose]
-      exact hU'
-    have hX : ‖X‖ ≤ Real.sqrt (2 * δ) :=
-      l2_opNorm_one_sub_ancillaProj_mul_ket_le hUH k₀ hAH hU.err_nonneg hU'H
-    have hY : ‖Y‖ ≤ Real.sqrt (2 * ε) :=
-      l2_opNorm_one_sub_ancillaProj_mul_ket_le hV.unitary k₀ hB hV.err_nonneg hV'
+      rwa [blockExtract_conjTranspose, ← conjTranspose_sub, l2_opNorm_conjTranspose]
+    have hX := l2_opNorm_one_sub_ancillaProj_mul_ket_le hUH k₀ hAH hU'H
+    have hY := l2_opNorm_one_sub_ancillaProj_mul_ket_le hV.unitary k₀ hB hV'
     have hXY : ‖Xᴴ * Y‖ ≤ 2 * Real.sqrt (δ * ε) := by
-      calc ‖Xᴴ * Y‖
-          ≤ ‖Xᴴ‖ * ‖Y‖ := l2_opNorm_mul _ _
-        _ = ‖X‖ * ‖Y‖ := by rw [l2_opNorm_conjTranspose]
+      calc ‖Xᴴ * Y‖ ≤ ‖X‖ * ‖Y‖ := (l2_opNorm_mul _ _).trans_eq (by rw [l2_opNorm_conjTranspose])
         _ ≤ Real.sqrt (2 * δ) * Real.sqrt (2 * ε) :=
             mul_le_mul hX hY (norm_nonneg _) (Real.sqrt_nonneg _)
         _ = 2 * Real.sqrt (δ * ε) := by
@@ -823,290 +710,176 @@ section ChebyshevWalk
 
 variable {ι : Type*} [Fintype ι] [DecidableEq ι]
 
-private def boolProdEquivSum (ι : Type*) : Bool × ι ≃ ι ⊕ ι where
-  toFun p := if p.1 then Sum.inr p.2 else Sum.inl p.2
-  invFun s := s.elim (fun i => (false, i)) (fun i => (true, i))
-  left_inv p := by rcases p with ⟨b, i⟩; cases b <;> rfl
-  right_inv s := by cases s <;> rfl
-
-/-- Scale `A` by `α⁻¹` (returning `0` when `α = 0`). -/
-private noncomputable def scaledMat (A : Matrix ι ι ℂ) (α : ℝ) : Matrix ι ι ℂ :=
-  if α = 0 then 0 else ((α⁻¹ : ℝ) : ℂ) • A
-
-private lemma scaledMat_norm_le_one {A : Matrix ι ι ℂ} {α : ℝ} (hα : 0 ≤ α) (hA : ‖A‖ ≤ α) :
-    ‖scaledMat A α‖ ≤ 1 := by
+private lemma scaledMat_norm_le_one {A : Matrix ι ι ℂ} {α : ℝ} (hA : ‖A‖ ≤ α) :
+    ‖((α⁻¹ : ℝ) : ℂ) • A‖ ≤ 1 := by
+  have hα : 0 ≤ α := (norm_nonneg A).trans hA
   by_cases h0 : α = 0
-  · simp [scaledMat, h0]
-  · have hpos : 0 < α := lt_of_le_of_ne hα (Ne.symm h0)
-    simp only [scaledMat, h0, ↓reduceIte, norm_smul, Complex.norm_real,
-      Real.norm_of_nonneg (inv_nonneg.mpr hα)]
-    rw [inv_mul_le_one₀ hpos]
+  · simp [h0]
+  · rw [norm_smul, Complex.norm_real, Real.norm_of_nonneg (inv_nonneg.mpr hα),
+      inv_mul_le_one₀ (lt_of_le_of_ne hα (Ne.symm h0))]
     exact hA
 
 private lemma conjTranspose_mul_self_le_one_of_l2_opNorm_le_one {A : Matrix ι ι ℂ}
     (hA : ‖A‖ ≤ 1) : Aᴴ * A ≤ 1 := by
-  rw [Matrix.le_iff]
-  refine PosSemidef.of_re_dotProduct_mulVec_nonneg
-    ((isHermitian_one).sub (isHermitian_conjTranspose_mul_self A)) fun v => ?_
-  rw [sub_mulVec, one_mulVec, dotProduct_sub, map_sub, re_star_dotProduct_self,
-    ← sum_norm_sq_mulVec_eq_re_dotProduct A v]
-  have hop := Matrix.l2_opNorm_mulVec A (WithLp.toLp 2 v)
-  have hsq : ‖WithLp.toLp 2 (A *ᵥ v)‖ ^ 2 ≤ (1 * ‖WithLp.toLp 2 v‖) ^ 2 :=
-    pow_le_pow_left₀ (norm_nonneg _)
-      (hop.trans (mul_le_mul_of_nonneg_right hA (norm_nonneg _))) 2
-  rw [one_mul, EuclideanSpace.norm_sq_eq, EuclideanSpace.norm_sq_eq] at hsq
-  exact sub_nonneg.mpr hsq
+  have hnn : (0 : Matrix ι ι ℂ) ≤ Aᴴ * A :=
+    Matrix.nonneg_iff_posSemidef.mpr (Matrix.posSemidef_conjTranspose_mul_self A)
+  refine (CStarAlgebra.norm_le_one_iff_of_nonneg (Aᴴ * A) hnn).mp ?_
+  rw [Matrix.l2_opNorm_conjTranspose_mul_self]
+  nlinarith [norm_nonneg A]
 
 /-- **Halmos unitary dilation** of `A / α` on `Bool × ι`, built from
-`Cslib.ForMathlib.Matrix.fromBlocks_dilation_unitary` and reindexed via `Bool × ι ≃ ι ⊕ ι`. -/
+`Cslib.ForMathlib.Matrix.fromBlocks_dilation_unitary` and reindexed via `Equiv.boolProdEquivSum`. -/
 noncomputable def halmosUnitary (A : Matrix ι ι ℂ) (α : ℝ) : Matrix (Bool × ι) (Bool × ι) ℂ :=
-  let A' := scaledMat A α
+  let A' : Matrix ι ι ℂ := ((α⁻¹ : ℝ) : ℂ) • A
   (fromBlocks A' (CFC.sqrt (1 - A' * A'ᴴ)) (CFC.sqrt (1 - A'ᴴ * A')) (-A'ᴴ)).reindex
-    (boolProdEquivSum ι).symm (boolProdEquivSum ι).symm
+    (Equiv.boolProdEquivSum ι).symm (Equiv.boolProdEquivSum ι).symm
 
-/-- `halmosUnitary A α` is unitary whenever `0 ≤ α` and `‖A‖ ≤ α`. -/
-theorem halmosUnitary_mem_unitaryGroup {A : Matrix ι ι ℂ} {α : ℝ} (hα : 0 ≤ α)
-    (hA : ‖A‖ ≤ α) : halmosUnitary A α ∈ unitaryGroup (Bool × ι) ℂ := by
-  have hle : (scaledMat A α)ᴴ * scaledMat A α ≤ 1 :=
-    conjTranspose_mul_self_le_one_of_l2_opNorm_le_one (scaledMat_norm_le_one hα hA)
-  have hU := Cslib.ForMathlib.Matrix.fromBlocks_dilation_unitary hle
-  have hmem : fromBlocks (scaledMat A α) (CFC.sqrt (1 - scaledMat A α * (scaledMat A α)ᴴ))
-      (CFC.sqrt (1 - (scaledMat A α)ᴴ * scaledMat A α)) (-(scaledMat A α)ᴴ) ∈
-      unitaryGroup (ι ⊕ ι) ℂ :=
-    mem_unitaryGroup_iff.mpr hU.2
-  exact submatrix_equiv_mem_unitary.mpr hmem
+/-- `halmosUnitary A α` is unitary whenever `‖A‖ ≤ α`. -/
+theorem halmosUnitary_mem_unitaryGroup {A : Matrix ι ι ℂ} {α : ℝ} (hA : ‖A‖ ≤ α) :
+    halmosUnitary A α ∈ unitaryGroup (Bool × ι) ℂ := by
+  let A' : Matrix ι ι ℂ := ((α⁻¹ : ℝ) : ℂ) • A
+  have hU := Cslib.ForMathlib.Matrix.fromBlocks_dilation_unitary
+    (conjTranspose_mul_self_le_one_of_l2_opNorm_le_one (scaledMat_norm_le_one hA))
+  exact submatrix_equiv_mem_unitary.mpr (mem_unitaryGroup_iff.mpr hU.2)
 
 private lemma blockExtract_halmosUnitary_scaledMat (A : Matrix ι ι ℂ) (α : ℝ) :
-    blockExtract false (halmosUnitary A α) = scaledMat A α := by
+    blockExtract false (halmosUnitary A α) = ((α⁻¹ : ℝ) : ℂ) • A := by
   ext i j
-  simp [blockExtract_apply, halmosUnitary, boolProdEquivSum]
+  simp [blockExtract_apply, halmosUnitary, Equiv.boolProdEquivSum]
 
-/-- Exact top-left block of `halmosUnitary A α` equals `(Complex.ofReal α⁻¹) • A` when `α ≠ 0`. -/
+/-- Exact top-left block of `halmosUnitary A α` equals `(Complex.ofReal α⁻¹) • A`. -/
 @[simp]
-theorem blockExtract_halmosUnitary_of_ne_zero (A : Matrix ι ι ℂ) {α : ℝ} (hα : α ≠ 0) :
-    blockExtract false (halmosUnitary A α) = (Complex.ofReal α⁻¹) • A := by
-  rw [blockExtract_halmosUnitary_scaledMat]
-  simp [scaledMat, hα]
+theorem blockExtract_halmosUnitary_of_ne_zero (A : Matrix ι ι ℂ) {α : ℝ} (_hα : α ≠ 0) :
+    blockExtract false (halmosUnitary A α) = (Complex.ofReal α⁻¹) • A :=
+  blockExtract_halmosUnitary_scaledMat A α
 
 /-- `halmosUnitary A α` is an exact `(α, Bool, false, 0)`-block-encoding of `A` whenever
-`0 ≤ α` and `‖A‖ ≤ α`. -/
-theorem halmosUnitary_isBlockEncoding {A : Matrix ι ι ℂ} {α : ℝ} (hα : 0 ≤ α)
-    (hA : ‖A‖ ≤ α) : IsBlockEncoding (halmosUnitary A α) false A α 0 where
-  unitary := halmosUnitary_mem_unitaryGroup hα hA
-  scale_nonneg := hα
-  err_nonneg := le_rfl
+`‖A‖ ≤ α`. -/
+theorem halmosUnitary_isBlockEncoding {A : Matrix ι ι ℂ} {α : ℝ} (hA : ‖A‖ ≤ α) :
+    IsBlockEncoding (halmosUnitary A α) false A α 0 where
+  unitary := halmosUnitary_mem_unitaryGroup hA
+  scale_nonneg := (norm_nonneg A).trans hA
   approx := by
     rw [blockExtract_halmosUnitary_scaledMat]
     by_cases h0 : α = 0
     · subst h0
       have hAz : A = 0 := norm_le_zero_iff.mp hA
-      simp [scaledMat, hAz]
-    · simp only [scaledMat, h0, ↓reduceIte]
-      rw [smul_smul, ← Complex.ofReal_mul, mul_inv_cancel₀ h0, Complex.ofReal_one, one_smul,
+      simp [hAz]
+    · rw [smul_smul, ← Complex.ofReal_mul, mul_inv_cancel₀ h0, Complex.ofReal_one, one_smul,
         sub_self, norm_zero]
 
-/-- Explicit **Hermitian reflection block-encoding** of a Hermitian matrix `A` with `‖A‖ ≤ α`:
-coincides with `halmosUnitary A α`, is Hermitian and involutive (`R * R = 1`), and block-encodes
-`A / α` in the `(false, false)` block. -/
-noncomputable def hermitianReflection (A : Matrix ι ι ℂ) (α : ℝ) :
-    Matrix (Bool × ι) (Bool × ι) ℂ :=
-  halmosUnitary A α
-
-/-- `hermitianReflection A α` is Hermitian when `A` is Hermitian. -/
-theorem hermitianReflection_isHermitian {A : Matrix ι ι ℂ} (hHerm : A.IsHermitian) (α : ℝ) :
-    (hermitianReflection A α).IsHermitian := by
-  have hscaled : (scaledMat A α).IsHermitian := by
-    by_cases h0 : α = 0
-    · simp [scaledMat, h0, isHermitian_zero]
-    · simp only [scaledMat, h0, ↓reduceIte]
-      change (((α⁻¹ : ℝ) : ℂ) • A)ᴴ = ((α⁻¹ : ℝ) : ℂ) • A
-      rw [conjTranspose_smul, Complex.star_def, Complex.conj_ofReal, hHerm.eq]
-  have hXh : (CFC.sqrt (1 - scaledMat A α * scaledMat A α)).IsHermitian :=
+/-- `halmosUnitary A α` is Hermitian when `A` is Hermitian. -/
+theorem halmosUnitary_isHermitian {A : Matrix ι ι ℂ} (hHerm : A.IsHermitian) (α : ℝ) :
+    (halmosUnitary A α).IsHermitian := by
+  let A' : Matrix ι ι ℂ := ((α⁻¹ : ℝ) : ℂ) • A
+  have hA' : A'.IsHermitian := by
+    change (((α⁻¹ : ℝ) : ℂ) • A)ᴴ = ((α⁻¹ : ℝ) : ℂ) • A
+    rw [conjTranspose_smul, Complex.star_def, Complex.conj_ofReal, hHerm.eq]
+  have hXh : (CFC.sqrt (1 - A' * A')).IsHermitian :=
     (Matrix.nonneg_iff_posSemidef.mp (CFC.sqrt_nonneg _)).isHermitian
-  have hblk : (fromBlocks (scaledMat A α) (CFC.sqrt (1 - scaledMat A α * (scaledMat A α)ᴴ))
-      (CFC.sqrt (1 - (scaledMat A α)ᴴ * scaledMat A α)) (-(scaledMat A α)ᴴ)).IsHermitian := by
+  have hblk :
+      (fromBlocks A' (CFC.sqrt (1 - A' * A'ᴴ)) (CFC.sqrt (1 - A'ᴴ * A')) (-A'ᴴ)).IsHermitian := by
     change (fromBlocks _ _ _ _)ᴴ = _
-    rw [fromBlocks_conjTranspose, conjTranspose_neg, conjTranspose_conjTranspose, hscaled.eq,
-      hXh.eq]
-  exact hblk.submatrix ⇑(boolProdEquivSum ι)
+    rw [fromBlocks_conjTranspose, conjTranspose_neg, conjTranspose_conjTranspose, hA'.eq, hXh.eq]
+  exact hblk.submatrix ⇑(Equiv.boolProdEquivSum ι)
 
-/-- `hermitianReflection A α` squares to `1` when `A` is Hermitian, `0 ≤ α`, and `‖A‖ ≤ α`. -/
-theorem hermitianReflection_mul_self {A : Matrix ι ι ℂ} (hHerm : A.IsHermitian) {α : ℝ}
-    (hα : 0 ≤ α) (hA : ‖A‖ ≤ α) :
-    hermitianReflection A α * hermitianReflection A α = 1 := by
-  have hU := halmosUnitary_mem_unitaryGroup hα hA
-  have hH := hermitianReflection_isHermitian hHerm α
-  conv_lhs =>
-    lhs
-    rw [← hH.eq]
+/-- `halmosUnitary A α` squares to `1` when `A` is Hermitian and `‖A‖ ≤ α`. -/
+theorem halmosUnitary_mul_self {A : Matrix ι ι ℂ} (hHerm : A.IsHermitian) {α : ℝ} (hA : ‖A‖ ≤ α) :
+    halmosUnitary A α * halmosUnitary A α = 1 := by
+  have hU := halmosUnitary_mem_unitaryGroup hA
+  have hH := halmosUnitary_isHermitian hHerm α
+  conv_lhs => lhs; rw [← hH.eq]
   exact (mem_unitaryGroup_iff').mp hU
 
 /-- **Chebyshev walk operator** associated with a bounded Hermitian matrix `A`:
-`W = (pauliZ ⊗ₖ 1) * hermitianReflection A α`. -/
-noncomputable def chebyshevWalk (A : Matrix ι ι ℂ) (α : ℝ) :
+`W = (pauliZ ⊗ₖ 1) * halmosUnitary A α`. -/
+@[expose] noncomputable def chebyshevWalk (A : Matrix ι ι ℂ) (α : ℝ) :
     Matrix (Bool × ι) (Bool × ι) ℂ :=
-  (Cslib.Quantum.pauliZ ⊗ₖ (1 : Matrix ι ι ℂ)) * hermitianReflection A α
+  (Cslib.Quantum.pauliZ ⊗ₖ (1 : Matrix ι ι ℂ)) * halmosUnitary A α
 
-/-- `chebyshevWalk A α` is unitary whenever `0 ≤ α` and `‖A‖ ≤ α`. -/
-theorem chebyshevWalk_mem_unitaryGroup {A : Matrix ι ι ℂ} {α : ℝ} (hα : 0 ≤ α)
-    (hA : ‖A‖ ≤ α) : chebyshevWalk A α ∈ unitaryGroup (Bool × ι) ℂ := by
-  have hZ : Cslib.Quantum.pauliZ ⊗ₖ (1 : Matrix ι ι ℂ) ∈ unitaryGroup (Bool × ι) ℂ :=
-    kronecker_mem_unitary Cslib.Quantum.pauliZ_mem_unitaryGroup (by simp)
-  exact Submonoid.mul_mem _ hZ (halmosUnitary_mem_unitaryGroup hα hA)
-
-private lemma hermitian_mul_cfc_sqrt_one_sub_sq {A : Matrix ι ι ℂ} (hHerm : A.IsHermitian)
-    (hA : ‖A‖ ≤ 1) :
-    A * CFC.sqrt (1 - A * A) = CFC.sqrt (1 - A * A) * A := by
-  have hle : Aᴴ * A ≤ 1 := conjTranspose_mul_self_le_one_of_l2_opNorm_le_one hA
-  have hU := (Cslib.ForMathlib.Matrix.fromBlocks_dilation_unitary hle).2
-  have hsq : (CFC.sqrt (1 - A * A)).IsHermitian :=
-    (Matrix.nonneg_iff_posSemidef.mp (CFC.sqrt_nonneg _)).isHermitian
-  have hblk : A * CFC.sqrt (1 - Aᴴ * A) + CFC.sqrt (1 - A * Aᴴ) * (-Aᴴ) = 0 := by
-    ext i j
-    have hij := congrFun (congrFun hU (Sum.inl i)) (Sum.inr j)
-    simpa [fromBlocks_multiply, fromBlocks_conjTranspose, hHerm.eq, hsq.eq] using hij
-  simpa [hHerm.eq, Matrix.mul_neg, add_neg_eq_zero] using hblk
-
-private lemma chebyshevWalk_reindex_eq {A : Matrix ι ι ℂ} (hHerm : A.IsHermitian) {α : ℝ}
-    (hα : 0 < α) :
-    let A' : Matrix ι ι ℂ := (Complex.ofReal α⁻¹) • A
-    let B : Matrix ι ι ℂ := CFC.sqrt (1 - A' * A')
-    (chebyshevWalk A α).reindex (boolProdEquivSum ι) (boolProdEquivSum ι) =
-      fromBlocks A' B (-B) A' := by
-  intro A' B
-  have hne : α ≠ 0 := hα.ne'
-  have hA'_eq : scaledMat A α = A' := by
-    simp only [scaledMat, hne, ↓reduceIte, A']
-  have hA'_herm : A'.IsHermitian := by
-    change ((Complex.ofReal α⁻¹) • A)ᴴ = (Complex.ofReal α⁻¹) • A
-    rw [conjTranspose_smul, Complex.star_def, Complex.conj_ofReal, hHerm.eq]
-  have hZ : (Cslib.Quantum.pauliZ ⊗ₖ (1 : Matrix ι ι ℂ)).reindex
-      (boolProdEquivSum ι) (boolProdEquivSum ι) =
-      fromBlocks (1 : Matrix ι ι ℂ) 0 0 (-1) := by
-    ext s t
-    rcases s with i | i <;> rcases t with j | j <;>
-      simp [boolProdEquivSum, Cslib.Quantum.pauliZ_apply, kroneckerMap_apply]
-  have hR : (hermitianReflection A α).reindex (boolProdEquivSum ι) (boolProdEquivSum ι) =
-      fromBlocks A' B B (-A') := by
-    simp only [hermitianReflection, halmosUnitary, hA'_eq, hA'_herm.eq, reindex_apply,
-      submatrix_submatrix, Equiv.symm_comp_self, submatrix_id_id]
-    rfl
-  calc (chebyshevWalk A α).reindex (boolProdEquivSum ι) (boolProdEquivSum ι)
-      = (Cslib.Quantum.pauliZ ⊗ₖ (1 : Matrix ι ι ℂ)).reindex
-          (boolProdEquivSum ι) (boolProdEquivSum ι) *
-          (hermitianReflection A α).reindex (boolProdEquivSum ι) (boolProdEquivSum ι) := by
-        simp only [chebyshevWalk, reindex_apply]
-        exact (submatrix_mul_equiv _ _ _ (Equiv.symm (boolProdEquivSum ι)) _).symm
-    _ = fromBlocks (1 : Matrix ι ι ℂ) 0 0 (-1) * fromBlocks A' B B (-A') := by rw [hZ, hR]
-    _ = fromBlocks A' B (-B) A' := by simp [fromBlocks_multiply]
+/-- `chebyshevWalk A α` is unitary whenever `‖A‖ ≤ α`. -/
+theorem chebyshevWalk_mem_unitaryGroup {A : Matrix ι ι ℂ} {α : ℝ} (hA : ‖A‖ ≤ α) :
+    chebyshevWalk A α ∈ unitaryGroup (Bool × ι) ℂ :=
+  Submonoid.mul_mem _
+    (kronecker_mem_unitary Cslib.Quantum.pauliZ_mem_unitaryGroup (by simp))
+    (halmosUnitary_mem_unitaryGroup hA)
 
 private lemma chebyshevWalk_pow_reindex {A : Matrix ι ι ℂ} (hHerm : A.IsHermitian) {α : ℝ}
-    (hα : 0 < α) (hA : ‖A‖ ≤ α) (d : ℕ) :
+    (hA : ‖A‖ ≤ α) (d : ℕ) :
     let A' : Matrix ι ι ℂ := (Complex.ofReal α⁻¹) • A
     let B : Matrix ι ι ℂ := CFC.sqrt (1 - A' * A')
-    ((chebyshevWalk A α) ^ d).reindex (boolProdEquivSum ι) (boolProdEquivSum ι) =
+    ((chebyshevWalk A α) ^ d).reindex (Equiv.boolProdEquivSum ι) (Equiv.boolProdEquivSum ι) =
       fromBlocks (Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ d))
         (Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (d - 1)) * B)
         (-(Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (d - 1)) * B))
         (Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ d)) := by
   intro A' B
   have hA'_herm : A'.IsHermitian := by
-    change ((Complex.ofReal α⁻¹) • A)ᴴ = (Complex.ofReal α⁻¹) • A
+    change ((Complex.ofReal α⁻¹) • A)ᴴ = _
     rw [conjTranspose_smul, Complex.star_def, Complex.conj_ofReal, hHerm.eq]
-  have hA'_norm : ‖A'‖ ≤ 1 := by
-    have hscaled : scaledMat A α = A' := by
-      simp only [scaledMat, hα.ne', ↓reduceIte, A']
-    rw [← hscaled]
-    exact scaledMat_norm_le_one hα.le hA
-  have hcomm : A' * B = B * A' := hermitian_mul_cfc_sqrt_one_sub_sq hA'_herm hA'_norm
-  have hB2 : B * B = 1 - A' * A' := by
-    have hle : A' * A' ≤ 1 := by
-      simpa only [hA'_herm.eq] using conjTranspose_mul_self_le_one_of_l2_opNorm_le_one hA'_norm
-    exact CFC.sqrt_mul_sqrt_self (1 - A' * A') (sub_nonneg.mpr hle)
-  have hstep := chebyshevWalk_reindex_eq hHerm hα
-  change (chebyshevWalk A α).reindex (boolProdEquivSum ι) (boolProdEquivSum ι) =
-    fromBlocks A' B (-B) A' at hstep
+  have hle : A' * A' ≤ 1 := by
+    have hle' := conjTranspose_mul_self_le_one_of_l2_opNorm_le_one (scaledMat_norm_le_one hA)
+    change A'ᴴ * A' ≤ 1 at hle'
+    rwa [hA'_herm.eq] at hle'
+  have hcomm : A' * B = B * A' := by
+    rw [show B = CFC.sqrt (1 - A' * A') from rfl, CFC.sqrt_eq_cfc]
+    exact (Commute.cfc_nnreal
+      ((Commute.one_left A').sub_left ((Commute.refl A').mul_left (Commute.refl A')))
+      NNReal.sqrt).symm.eq
+  have hB2 : B * B = 1 - A' * A' := CFC.sqrt_mul_sqrt_self (1 - A' * A') (sub_nonneg.mpr hle)
+  have hstep : reindexAlgEquiv ℂ ℂ (Equiv.boolProdEquivSum ι) (chebyshevWalk A α) =
+      fromBlocks A' B (-B) A' := by
+    have hZ : reindexAlgEquiv ℂ ℂ (Equiv.boolProdEquivSum ι)
+        (Cslib.Quantum.pauliZ ⊗ₖ (1 : Matrix ι ι ℂ)) =
+        fromBlocks (1 : Matrix ι ι ℂ) 0 0 (-1) := by
+      ext (i | i) (j | j) <;> simp [Cslib.Quantum.pauliZ_apply]
+    have hR : reindexAlgEquiv ℂ ℂ (Equiv.boolProdEquivSum ι) (halmosUnitary A α) =
+        fromBlocks A' B B (-A') := by
+      change (halmosUnitary A α).reindex (Equiv.boolProdEquivSum ι) (Equiv.boolProdEquivSum ι) = _
+      simp only [halmosUnitary, reindex_apply, submatrix_submatrix, Equiv.symm_comp_self,
+        submatrix_id_id]
+      change fromBlocks A' (CFC.sqrt (1 - A' * A'ᴴ)) (CFC.sqrt (1 - A'ᴴ * A')) (-A'ᴴ) = _
+      rw [hA'_herm.eq]
+    rw [chebyshevWalk, map_mul, hZ, hR]
+    simp [fromBlocks_multiply]
+  change reindexAlgEquiv ℂ ℂ (Equiv.boolProdEquivSum ι) ((chebyshevWalk A α) ^ d) = _
+  rw [map_pow, hstep]
   induction d with
-  | zero =>
-    simp [Polynomial.Chebyshev.T_zero, Polynomial.Chebyshev.U_neg_one]
+  | zero => simp [Polynomial.Chebyshev.T_zero, Polynomial.Chebyshev.U_neg_one]
   | succ d ih =>
-    have hpow : ((chebyshevWalk A α) ^ (d + 1)).reindex (boolProdEquivSum ι) (boolProdEquivSum ι) =
-        ((chebyshevWalk A α) ^ d).reindex (boolProdEquivSum ι) (boolProdEquivSum ι) *
-          (chebyshevWalk A α).reindex (boolProdEquivSum ι) (boolProdEquivSum ι) := by
-      rw [pow_succ]
-      simp only [reindex_apply]
-      exact (submatrix_mul_equiv _ _ _ (Equiv.symm (boolProdEquivSum ι)) _).symm
-    rw [hpow, ih, hstep, fromBlocks_multiply]
-    have hcomm_aeval (P : Polynomial ℂ) :
-        A' * Polynomial.aeval A' P = Polynomial.aeval A' P * A' := by
-      simpa only [map_mul, Polynomial.aeval_X] using
-        congrArg (Polynomial.aeval A') (mul_comm Polynomial.X P)
-    have hT : Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ ((d + 1 : ℕ) : ℤ)) =
-        Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ d) * A' +
-          Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (d - 1)) * B * (-B) := by
-      have hrec := congrArg (Polynomial.aeval A')
-        (Polynomial.Chebyshev.T_eq_X_mul_T_sub_pol_U ℂ ((d : ℤ) - 1))
-      have hcast1 : ((d : ℤ) - 1 + 2 : ℤ) = ((d + 1 : ℕ) : ℤ) := by omega
-      have hcast2 : ((d : ℤ) - 1 + 1 : ℤ) = (d : ℤ) := by omega
-      rw [hcast1, hcast2] at hrec
-      simp only [map_sub, map_mul, Polynomial.aeval_X, map_one, map_pow] at hrec
-      have hcommT := hcomm_aeval (Polynomial.Chebyshev.T ℂ d)
-      have hcommU1 := hcomm_aeval (Polynomial.Chebyshev.U ℂ ((d : ℤ) - 1))
-      have hcommU2 : A' * (A' * Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ ((d : ℤ) - 1))) =
-          Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ ((d : ℤ) - 1)) * (A' * A') := by
-        rw [hcommU1, ← Matrix.mul_assoc, hcommU1, Matrix.mul_assoc]
-      rw [hrec, hcommT, Matrix.mul_neg, Matrix.mul_assoc _ B B, hB2, sq, sub_mul, one_mul,
-        Matrix.mul_sub, Matrix.mul_one, Matrix.mul_assoc A', hcommU2]
-      noncomm_ring
-    have hU : Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (((d + 1 : ℕ) : ℤ) - 1)) * B =
-        Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ d) * B +
-          Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (d - 1)) * B * A' := by
-      have hrec := congrArg (Polynomial.aeval A')
-        (Polynomial.Chebyshev.U_eq_X_mul_U_add_T ℂ ((d : ℤ) - 1))
-      have hcast1 : ((d : ℤ) - 1 + 1 : ℤ) = (d : ℤ) := by omega
-      have hcast2 : (((d + 1 : ℕ) : ℤ) - 1 : ℤ) = (d : ℤ) := by omega
-      rw [hcast1] at hrec
-      simp only [map_add, map_mul, Polynomial.aeval_X] at hrec
-      have hcommU := hcomm_aeval (Polynomial.Chebyshev.U ℂ (d - 1))
-      rw [hcast2, hrec, add_mul, hcommU, Matrix.mul_assoc _ A' B, hcomm, ← Matrix.mul_assoc _ B A',
-        add_comm]
-    have hneg_add : -(Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (d - 1)) * B) * A' +
-        Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ d) * (-B) =
-        -(Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (((d + 1 : ℕ) : ℤ) - 1)) * B) := by
-      rw [hU]
-      noncomm_ring
-    have hbot : -(Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (d - 1)) * B) * B +
-        Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ d) * A' =
-        Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ ((d + 1 : ℕ) : ℤ)) := by
-      rw [hT]
-      noncomm_ring
-    change fromBlocks (Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ d) * A' +
-          Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (d - 1)) * B * (-B))
-        (Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ d) * B +
-          Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (d - 1)) * B * A')
-        (-(Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (d - 1)) * B) * A' +
-          Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ d) * (-B))
-        (-(Polynomial.aeval A' (Polynomial.Chebyshev.U ℂ (d - 1)) * B) * B +
-          Polynomial.aeval A' (Polynomial.Chebyshev.T ℂ d) * A') = _
-    rw [← hT, ← hU, hneg_add, hbot]
+      rw [pow_succ, ih, fromBlocks_multiply]
+      have hT := congrArg (Polynomial.aeval A') (show Polynomial.Chebyshev.T ℂ ((d + 1 : ℕ) : ℤ) =
+          Polynomial.Chebyshev.T ℂ d * Polynomial.X -
+            Polynomial.Chebyshev.U ℂ ((d : ℤ) - 1) * (1 - Polynomial.X ^ 2) by
+        have hrec := Polynomial.Chebyshev.T_eq_X_mul_T_sub_pol_U ℂ ((d : ℤ) - 1)
+        rw [show ((d : ℤ) - 1 + 2 : ℤ) = ((d + 1 : ℕ) : ℤ) by omega,
+          show ((d : ℤ) - 1 + 1 : ℤ) = (d : ℤ) by omega] at hrec; rw [hrec]; ring)
+      simp only [map_sub, map_mul, map_one, Polynomial.aeval_X, sq, ← hB2] at hT
+      have hU := congrArg (fun p => Polynomial.aeval A' p * B)
+        (show Polynomial.Chebyshev.U ℂ (((d + 1 : ℕ) : ℤ) - 1) =
+          Polynomial.Chebyshev.T ℂ d + Polynomial.Chebyshev.U ℂ ((d : ℤ) - 1) * Polynomial.X by
+        have hrec := Polynomial.Chebyshev.U_eq_X_mul_U_add_T ℂ ((d : ℤ) - 1)
+        rw [show ((d : ℤ) - 1 + 1 : ℤ) = (d : ℤ) by omega] at hrec
+        rw [show (((d + 1 : ℕ) : ℤ) - 1 : ℤ) = (d : ℤ) by omega, hrec]; ring)
+      simp only [map_add, map_mul, Polynomial.aeval_X, add_mul, Matrix.mul_assoc, hcomm] at hU
+      congr 1 <;> [rw [hT]; rw [hU]; rw [hU]; rw [hT]] <;> noncomm_ring
 
 /-- **Chebyshev-walk power block-encoding**: for a Hermitian matrix `A` with `‖A‖ ≤ α` (`0 < α`)
 and every `d : ℕ`, the `d`-th power `(chebyshevWalk A α) ^ d` is an exact `(1, Bool, false, 0)`-
 block-encoding of `Polynomial.aeval (Complex.ofReal α⁻¹ • A) (Polynomial.Chebyshev.T ℂ d)`. -/
 theorem chebyshevWalk_pow_blockExtract {A : Matrix ι ι ℂ} (hHerm : A.IsHermitian) {α : ℝ}
-    (hα : 0 < α) (hA : ‖A‖ ≤ α) (d : ℕ) :
+    (_hα : 0 < α) (hA : ‖A‖ ≤ α) (d : ℕ) :
     IsBlockEncoding (chebyshevWalk A α ^ d) false
       (Polynomial.aeval (Complex.ofReal α⁻¹ • A) (Polynomial.Chebyshev.T ℂ d)) 1 0 where
-  unitary := Submonoid.pow_mem _ (chebyshevWalk_mem_unitaryGroup hα.le hA) d
+  unitary := Submonoid.pow_mem _ (chebyshevWalk_mem_unitaryGroup hA) d
   scale_nonneg := zero_le_one
-  err_nonneg := le_rfl
   approx := by
     have hblk : blockExtract false (chebyshevWalk A α ^ d) =
         Polynomial.aeval (Complex.ofReal α⁻¹ • A) (Polynomial.Chebyshev.T ℂ d) := by
       ext i j
-      have hij := congrFun (congrFun (chebyshevWalk_pow_reindex hHerm hα hA d)
+      have hij := congrFun (congrFun (chebyshevWalk_pow_reindex hHerm hA d)
         (Sum.inl i)) (Sum.inl j)
-      simpa [blockExtract_apply, reindex_apply, submatrix_apply, boolProdEquivSum] using hij
+      simpa [blockExtract_apply, reindex_apply, submatrix_apply, Equiv.boolProdEquivSum] using hij
     simp [hblk]
 
 /-- Operator-norm bound for Chebyshev matrix polynomials via the Chebyshev-walk block-encoding:
@@ -1116,8 +889,7 @@ theorem l2_opNorm_aeval_chebyshevT_le_one {A : Matrix ι ι ℂ} (hHerm : A.IsHe
     (hA : ‖A‖ ≤ 1) (d : ℕ) :
     ‖Polynomial.aeval A (Polynomial.Chebyshev.T ℂ d)‖ ≤ 1 := by
   have hbe := chebyshevWalk_pow_blockExtract hHerm zero_lt_one hA d
-  have hnorm := hbe.norm_le_of_exact
-  simpa only [inv_one, Complex.ofReal_one, one_smul] using hnorm
+  simpa only [inv_one, Complex.ofReal_one, one_smul, add_zero] using hbe.norm_le
 
 end ChebyshevWalk
 
