@@ -39,6 +39,7 @@ verification that the six single-qubit Pauli stabilizer eigenstates form a proje
 ## Main results
 
 * `Cslib.Quantum.sum_perm_fin3`, `Cslib.Quantum.Projective3Design.secondMoment`,
+  `Cslib.Quantum.Projective3Design.channel_eq`,
   `Cslib.Quantum.Projective3Design.variance_estimator_le`: permutation enumeration, 3-design to
   2-design partial-trace reduction, and universal variance bound `Var(tr(O ρ̂)) ≤ 3 tr(O₀²)`.
 * `Cslib.Quantum.pauliSixState_variance_le`, `Cslib.Quantum.pauliSixState_pauli_variance_eq`:
@@ -136,7 +137,7 @@ private theorem sum_perm3_apply {ι : Type*} [DecidableEq ι] (u v : Fin 3 → �
   (((Fintype.card ι : ℂ) + 1)⁻¹) • (A + A.trace • (1 : Matrix ι ι ℂ))
 
 /-- Explicit linear inverse `B ↦ (d + 1) B - Tr(B) I` of `depolShadowChannel`
-([HuangKuengPreskill2020], Eq. (S38), p. 24). -/
+([HuangKuengPreskill2020], Eq. (S37), p. 24). -/
 @[expose] noncomputable def depolShadowChannelInv {ι : Type*} [Fintype ι] [DecidableEq ι]
     (B : Matrix ι ι ℂ) : Matrix ι ι ℂ :=
   ((Fintype.card ι : ℂ) + 1) • B - B.trace • (1 : Matrix ι ι ℂ)
@@ -337,7 +338,9 @@ private theorem densityProb_toPOVM [Nonempty ι] (D : Projective3Design ι α) (
   rw [POVM.densityProb, toPOVM_effect, Matrix.smul_mul, Matrix.trace_smul, smul_eq_mul,
     Complex.re_ofReal_mul]
 
-private theorem channel_eq (D : Projective3Design ι α) (A : Matrix ι ι ℂ) :
+/-- The projective 3-design measurement channel equals `depolShadowChannel`
+([HuangKuengPreskill2020], Eq. (S41), p. 24). -/
+theorem channel_eq (D : Projective3Design ι α) (A : Matrix ι ι ℂ) :
     (∑ x, ((Fintype.card ι : ℂ) * (D.weight x : ℂ) * (pureState (D.state x) * A).trace) •
         pureState (D.state x)) = depolShadowChannel A := by
   by_cases hne : Nonempty ι
@@ -534,7 +537,7 @@ private theorem sum_weight_mul_trace_three (D : Projective3Design ι α) (A B C 
     _ = _ := by rw [sum_permOperator_contract_three A B C]
 
 /-- Exact second moment of the traceless projective 3-design estimator
-([HuangKuengPreskill2020], Eq. (S41), p. 24). -/
+([HuangKuengPreskill2020], Eq. (S43), p. 24). -/
 theorem secondMoment_traceless_estimator_eq [Nonempty ι] (D : Projective3Design ι α)
     {ρ O : Matrix ι ι ℂ} (hρ : IsDensityMatrix ρ) (hO : O.IsHermitian) :
     (∑ x, D.toPOVM.densityProb ρ x * ((tracelessPart O * D.snapshot x).trace.re) ^ 2) =

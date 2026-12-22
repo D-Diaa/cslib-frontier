@@ -628,7 +628,7 @@ private theorem test_aaronson_promise_and_postselect_witness :
       have : (e1 * e0).trace.re = 0 := by
         simp [e0, e1, pureState_pauliEigenvec, pauliBasisMatrix_Z, Matrix.trace, Matrix.mul_apply]
       linarith
-  have hp := aaronson_gentleShadowTomography_promise e0 he0 (M := 2) Nat.zero_lt_two
+  have hp := aaronson_gentleShadowTomography_promise e0 he0 (M := 2)
     ![e0, e1] hE (fun _ => 1) (ε := 1 / 2) (δ := 1 / 2) (by norm_num) (by norm_num)
     (by norm_num) (by norm_num) hprom
   have hm : IsAaronsonMistakeSeq 128 (1 : ℝ) e0 [(e0, true)]
@@ -637,55 +637,8 @@ private theorem test_aaronson_promise_and_postselect_witness :
     refine ⟨?_, trivial⟩
     have havg : avgMarginalAccept 128 e0 ((Fintype.card (Fin 128 → Bool) : ℂ)⁻¹ •
         (1 : Matrix (Fin 128 → Bool) (Fin 128 → Bool) ℂ)) = 1 / 2 := by
-      have hterm (j : Fin 128) :
-          (productDensity (Function.update (fun _ : Fin 128 => (1 : Matrix Bool Bool ℂ)) j e0) *
-              ((Fintype.card (Fin 128 → Bool) : ℂ)⁻¹ •
-                (1 : Matrix (Fin 128 → Bool) (Fin 128 → Bool) ℂ))).trace.re = 1 / 2 := by
-        have hdiag (x : Fin 128 → Bool) :
-            (productDensity (Function.update (fun _ : Fin 128 => (1 : Matrix Bool Bool ℂ)) j e0))
-              x x = e0 (x j) (x j) := by
-          rw [productDensity_apply, ← Finset.mul_prod_erase Finset.univ _ (Finset.mem_univ j),
-            Function.update_self]
-          have hrest : ∏ i ∈ Finset.univ.erase j,
-              Function.update (fun _ : Fin 128 => (1 : Matrix Bool Bool ℂ)) j e0 i (x i) (x i) =
-              1 := Finset.prod_eq_one fun i hi => by
-            simp [Function.update_of_ne (Finset.mem_erase.mp hi).1]
-          rw [hrest, mul_one]
-        have hsum_e0 : (∑ x : Fin 128 → Bool, e0 (x j) (x j)) = (2 : ℂ) ^ 127 := by
-          let e : (Fin 128 → Bool) ≃ Bool × ({i : Fin 128 // i ≠ j} → Bool) :=
-            { toFun := fun x => (x j, fun i => x i.val)
-              invFun := fun p i => if h : i = j then p.1 else p.2 ⟨i, h⟩
-              left_inv := fun x => funext fun i => by
-                dsimp only
-                split_ifs with h
-                · exact congrArg x h.symm
-                · rfl
-              right_inv := fun ⟨b, f⟩ =>
-                Prod.ext (by dsimp only; simp)
-                  (funext fun ⟨i, hi⟩ => by dsimp only; simp [hi]) }
-          have hcard_ne : Fintype.card {i : Fin 128 // i ≠ j} = 127 := by
-            rw [Fintype.card_subtype_compl, Fintype.card_fin]
-            have : Fintype.card {i : Fin 128 // i = j} = 1 := Fintype.card_eq_one_iff.mpr
-              ⟨⟨j, rfl⟩, fun ⟨i, hi⟩ => Subtype.ext hi⟩
-            omega
-          calc (∑ x : Fin 128 → Bool, e0 (x j) (x j))
-              = ∑ p : Bool × ({i : Fin 128 // i ≠ j} → Bool), e0 p.1 p.1 :=
-                Fintype.sum_equiv e (fun x => e0 (x j) (x j)) (fun p => e0 p.1 p.1)
-                  (fun _ => rfl)
-            _ = ∑ b : Bool, ∑ _ : ({i : Fin 128 // i ≠ j} → Bool), e0 b b :=
-                Fintype.sum_prod_type _
-            _ = (2 : ℂ) ^ 127 := by
-                simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fun,
-                  Fintype.card_bool, hcard_ne, nsmul_eq_mul, Nat.cast_pow, Nat.cast_ofNat,
-                  ← Finset.mul_sum]
-                have htre : (∑ b : Bool, e0 b b) = 1 := by
-                  simpa [Matrix.trace] using he0.trace_eq_one
-                rw [htre, mul_one]
-        rw [Matrix.mul_smul, Matrix.mul_one, Matrix.trace_smul, smul_eq_mul,
-          Fintype.card_fun, Fintype.card_bool, Fintype.card_fin]
-        simp only [Matrix.trace, Matrix.diag_apply, hdiag, hsum_e0]
-        norm_num
-      simp only [avgMarginalAccept, hterm, Finset.sum_const, Finset.card_univ, Fintype.card_fin]
+      rw [avgMarginalAccept_invCard_smul_one (by norm_num) e0, he0.trace_eq_one,
+        Fintype.card_bool]
       norm_num
     simp only [↓reduceIte, havg]
     have htr : (e0 * e0).trace.re = 1 := by

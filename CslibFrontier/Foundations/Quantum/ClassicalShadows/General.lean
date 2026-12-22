@@ -51,9 +51,14 @@ pp. 11–12; `arXiv:2002.08953v2`), together with the projective 3-design shadow
   observable `O`, `Var(Tr(O ρ̂)) ≤ ‖tracelessPart O‖_shadow^2`.
 * `Cslib.Quantum.Projective3Design.trace_sq_tracelessPart_le_shadowNormSq`,
   `Projective3Design.shadowNormSq_tracelessPart_le`
-  ([HuangKuengPreskill2020], Proposition 1, Eq. (S43), p. 24):
+  ([HuangKuengPreskill2020], Proposition 1, Eq. (S39), p. 24):
   `Tr(O₀²) ≤ ‖tracelessPart O‖_shadow^2 ≤ 3 Tr(O₀²)` for any projective 3-design (and hence
   for any unitary 3-design `ShadowEnsemble`).
+* `Cslib.Quantum.ShadowEnsemble.depolShadowChannelInvLinear_comp_channel`,
+  `Cslib.Quantum.ShadowEnsemble.shadowNormSq_depol_bounds`
+  ([HuangKuengPreskill2020], §5.A–5.B, Eqs. (S37), (S39), (S41), p. 24):
+  depolarizing channel inversion and Proposition 1 shadow-norm bounds for unitary 3-design
+  `ShadowEnsemble`s.
 -/
 
 public section
@@ -267,61 +272,55 @@ private theorem isHermitian_diag_im_zero {M : Matrix ι ι ℂ} (hM : M.IsHermit
   have hstar : star (M b b) = M b b := congrFun (congrFun hM.eq b) b
   exact Complex.conj_eq_iff_im.mp (by simpa only [Complex.star_def] using hstar)
 
-private theorem hermitian_eq_zero_of_weight_mul_diag_eq_zero [Nonempty ι]
+private theorem hermitian_eq_zero_of_channel_eq_zero [Nonempty ι]
     (E : ShadowEnsemble ι ω) (hcomp : E.IsTomographicallyComplete)
-    {H : Matrix ι ι ℂ} (hH : H.IsHermitian)
-    (hdiag : ∀ u b, E.weight u * ((E.unitary u * H * (E.unitary u)ᴴ) b b).re = 0) : H = 0 := by
-  have htr_re : H.trace.re = 0 := by
-    have hsum_u (u : ω) : E.weight u * H.trace.re = 0 := by
-      have htr : H.trace = (E.unitary u * H * (E.unitary u)ᴴ).trace := by
-        rw [Matrix.trace_mul_comm, ← Matrix.mul_assoc, E.unitary_conjTranspose_mul u,
-          Matrix.one_mul]
-      rw [htr, Matrix.trace]
-      simp_rw [Matrix.diag_apply, Complex.re_sum, Finset.mul_sum]
-      exact Finset.sum_eq_zero fun b _ => hdiag u b
-    have htot := Finset.sum_eq_zero fun u (_ : u ∈ Finset.univ) => hsum_u u
-    rwa [← Finset.sum_mul, E.sum_weight, one_mul] at htot
+    {H : Matrix ι ι ℂ} (hH : H.IsHermitian) (hEH : E.channel H = 0) : H = 0 := by
   have htr : H.trace = 0 := by
-    have him := hH.trace_eq_sum_eigenvalues
-    have him0 : H.trace.im = 0 := by
-      rw [him, Complex.im_sum]
-      exact Finset.sum_eq_zero fun i _ => by simp
-    exact Complex.ext htr_re him0
-  let s : ℝ := Real.sqrt (H * H).trace.re + 1
-  have hs_pos : 0 < s := by linarith [Real.sqrt_nonneg (H * H).trace.re]
+    rw [← E.trace_channel H, hEH, Matrix.trace_zero]
+  have hquad :
+      ∑ u : ω, E.weight u * ∑ b : ι, ‖(E.unitary u * H * (E.unitary u)ᴴ) b b‖ ^ 2 = 0 := by
+    rw [← E.re_trace_conjTranspose_mul_channel H, hEH, Matrix.mul_zero, Matrix.trace_zero,
+      Complex.zero_re]
+  have hdiag (u : ω) (b : ι) :
+      E.weight u * ((E.unitary u * H * (E.unitary u)ᴴ) b b).re = 0 := by
+    have hu := (Finset.sum_eq_zero_iff_of_nonneg fun v _ =>
+      mul_nonneg (E.weight_nonneg v) (Finset.sum_nonneg fun _ _ => sq_nonneg _)).mp hquad u
+      (Finset.mem_univ u)
+    rcases mul_eq_zero.mp hu with hw0 | hsum0
+    · simp [hw0]
+    · have hb := norm_eq_zero.mp (sq_eq_zero_iff.mp
+        ((Finset.sum_eq_zero_iff_of_nonneg fun _ _ => sq_nonneg _).mp
+          hsum0 b (Finset.mem_univ b)))
+      simp [hb]
+  let s : ℝ := 1 + ∑ j : ι, |hH.eigenvalues j|
+  have hs_pos : 0 < s := by positivity
   let c : ℝ := ((Fintype.card ι : ℝ) * s)⁻¹
   have hc_pos : 0 < c := inv_pos.mpr (mul_pos (Nat.cast_pos.mpr Fintype.card_pos) hs_pos)
   let σ : Matrix ι ι ℂ := (Fintype.card ι : ℂ)⁻¹ • 1
   let ρ : Matrix ι ι ℂ := σ + (c : ℂ) • H
   have hσ : IsDensityMatrix σ := isDensityMatrix_invCard_smul_one
-  have hM : ((-c : ℝ) • H).IsHermitian := by
-    rw [Matrix.IsHermitian, Matrix.conjTranspose_smul, star_trivial, hH.eq]
-  have hM_eig (i : ι) : hM.eigenvalues i ≤ (Fintype.card ι : ℝ)⁻¹ := by
-    have hpsd : (H * H).PosSemidef := by
-      simpa [hH.eq] using Matrix.posSemidef_conjTranspose_mul_self H
-    have hsum_sq : c ^ 2 * (H * H).trace.re = ∑ j : ι, hM.eigenvalues j ^ 2 := by
-      have h1 : ((-c : ℝ) • H * ((-c : ℝ) • H)).trace.re = ∑ j : ι, hM.eigenvalues j ^ 2 := by
-        simpa only [RCLike.re_to_complex] using hM.re_trace_mul_self_eq_sum_eigenvalues_sq
-      rw [← h1, smul_mul_smul_comm, neg_mul_neg, ← sq, Matrix.trace_smul, Complex.real_smul,
-        Complex.re_ofReal_mul]
-      ring
-    have hle_sum : hM.eigenvalues i ^ 2 ≤ c ^ 2 * (H * H).trace.re :=
-      hsum_sq ▸ Finset.single_le_sum (fun j _ => sq_nonneg _) (Finset.mem_univ i)
-    have hs_sq : (H * H).trace.re ≤ s ^ 2 := by
-      calc (H * H).trace.re = Real.sqrt (H * H).trace.re ^ 2 :=
-            (Real.sq_sqrt (Complex.nonneg_iff.mp hpsd.trace_nonneg).1).symm
-        _ ≤ s ^ 2 := pow_le_pow_left₀ (Real.sqrt_nonneg _) (by linarith) 2
-    have hcs : c * s = (Fintype.card ι : ℝ)⁻¹ := by dsimp only [c]; field_simp [hs_pos.ne']
-    nlinarith [sq_nonneg (hM.eigenvalues i),
-      inv_nonneg.mpr (Nat.cast_nonneg (α := ℝ) (Fintype.card ι)),
-      mul_le_mul_of_nonneg_left hs_sq (sq_nonneg c), show c ^ 2 * s ^ 2 = (c * s) ^ 2 by ring]
+  have hρ_eq : ρ = cfc (fun x : ℝ => (Fintype.card ι : ℝ)⁻¹ + c * x) H := by
+    rw [hH.cfc_affine]
+    ext i j
+    simp [ρ, σ]
+  have hρ_psd : ρ.PosSemidef := by
+    rw [hρ_eq]
+    refine (hH.posDef_cfc_iff.mpr fun i => ?_).posSemidef
+    have hi : |hH.eigenvalues i| < s := by
+      have hle := Finset.single_le_sum (fun j _ => abs_nonneg (hH.eigenvalues j))
+        (Finset.mem_univ i)
+      linarith
+    have hcs : c * s = (Fintype.card ι : ℝ)⁻¹ := by
+      dsimp only [c]
+      field_simp [hs_pos.ne']
+    have hdiff_pos : 0 < c * (s - |hH.eigenvalues i|) := mul_pos hc_pos (sub_pos.mpr hi)
+    have hmul_le : c * (-|hH.eigenvalues i|) ≤ c * hH.eigenvalues i :=
+      mul_le_mul_of_nonneg_left (neg_abs_le _) hc_pos.le
+    linarith
   have hρ : IsDensityMatrix ρ := by
-    refine ⟨?_, ?_⟩
-    · have hpsd := Matrix.le_iff.mp (hM.le_smul_one_iff_eigenvalues_le.mpr hM_eig)
-      rwa [show ρ = (Fintype.card ι : ℝ)⁻¹ • (1 : Matrix ι ι ℂ) - (-c : ℝ) • H by
-        ext a b; simp [ρ, σ, Complex.real_smul]]
-    · simp only [ρ, Matrix.trace_add, Matrix.trace_smul, smul_eq_mul, hσ.trace_eq_one, htr,
-        mul_zero, add_zero]
+    refine ⟨hρ_psd, ?_⟩
+    simp only [ρ, Matrix.trace_add, Matrix.trace_smul, smul_eq_mul, hσ.trace_eq_one, htr,
+      mul_zero, add_zero]
   have hprob (u : ω) (b : ι) : E.toPOVM.densityProb ρ (u, b) = E.toPOVM.densityProb σ (u, b) := by
     rw [densityProb_toPOVM, densityProb_toPOVM]
     simp only [ρ, Matrix.mul_add, Matrix.add_mul, Matrix.mul_smul, Matrix.smul_mul,
@@ -330,7 +329,7 @@ private theorem hermitian_eq_zero_of_weight_mul_diag_eq_zero [Nonempty ι]
   have hsmul0 : (c : ℂ) • H = 0 := by
     have hEq : σ + (c : ℂ) • H = σ := hcomp hρ hσ hprob
     simpa only [add_eq_left] using hEq
-  exact smul_eq_zero.mp hsmul0 |>.resolve_left (Complex.ofReal_ne_zero.mpr hc_pos.ne')
+  exact (smul_eq_zero.mp hsmul0).resolve_left (Complex.ofReal_ne_zero.mpr hc_pos.ne')
 
 /-- Tomographic completeness implies injectivity of `ShadowEnsemble.channel` on `Matrix ι ι ℂ`
 ([HuangKuengPreskill2020], Eq. (S3), p. 11). -/
@@ -343,8 +342,13 @@ theorem channel_injective_of_isTomographicallyComplete (E : ShadowEnsemble ι ω
     exact isEmptyElim i
   · let H₁ : Matrix ι ι ℂ := (2 : ℂ)⁻¹ • (A + Aᴴ)
     let H₂ : Matrix ι ι ℂ := (-Complex.I * (2 : ℂ)⁻¹) • (A - Aᴴ)
-    have hH₁ : H₁.IsHermitian := by ext i j; simp [H₁, add_comm]
-    have hH₂ : H₂.IsHermitian := by ext i j; simp [H₂]; ring
+    have hH₁ : H₁.IsHermitian := by
+      ext i j
+      simp [H₁, add_comm]
+    have hH₂ : H₂.IsHermitian := by
+      ext i j
+      simp [H₂]
+      ring
     have hdecomp : A = H₁ + Complex.I • H₂ := by
       ext i j
       simp only [H₁, H₂, Matrix.add_apply, Matrix.smul_apply, Matrix.sub_apply,
@@ -352,47 +356,14 @@ theorem channel_injective_of_isTomographicallyComplete (E : ShadowEnsemble ι ω
       rw [← mul_assoc Complex.I (-Complex.I * (2 : ℂ)⁻¹), ← mul_assoc Complex.I (-Complex.I),
         mul_neg, Complex.I_mul_I, neg_neg, one_mul]
       ring
-    have hquad :
-        ∑ u : ω, E.weight u * ∑ b : ι, ‖(E.unitary u * A * (E.unitary u)ᴴ) b b‖ ^ 2 = 0 := by
-      rw [← E.re_trace_conjTranspose_mul_channel A, hEA, Matrix.mul_zero, Matrix.trace_zero,
-        Complex.zero_re]
-    have hzero_ub (u : ω) (b : ι) :
-        E.weight u = 0 ∨ (E.unitary u * A * (E.unitary u)ᴴ) b b = 0 := by
-      have hu := (Finset.sum_eq_zero_iff_of_nonneg fun v _ =>
-        mul_nonneg (E.weight_nonneg v) (Finset.sum_nonneg fun _ _ => sq_nonneg _)).mp hquad u
-        (Finset.mem_univ u)
-      rcases mul_eq_zero.mp hu with hw0 | hsum0
-      · exact Or.inl hw0
-      · exact Or.inr (norm_eq_zero.mp (sq_eq_zero_iff.mp
-          ((Finset.sum_eq_zero_iff_of_nonneg fun _ _ => sq_nonneg _).mp
-            hsum0 b (Finset.mem_univ b))))
-    have hdiag (H : Matrix ι ι ℂ) (hH : H.IsHermitian)
-        (hzero : ∀ u b, E.weight u = 0 ∨ ((E.unitary u * H * (E.unitary u)ᴴ) b b).re = 0) :
-        H = 0 :=
-      hermitian_eq_zero_of_weight_mul_diag_eq_zero E hcomp hH fun u b => by
-        rcases hzero u b with h | h <;> simp [h]
-    have hUH (H : Matrix ι ι ℂ) (hH : H.IsHermitian) (u : ω) :
-        (E.unitary u * H * (E.unitary u)ᴴ).IsHermitian := by
-      rw [Matrix.IsHermitian, Matrix.conjTranspose_mul, Matrix.conjTranspose_mul,
-        Matrix.conjTranspose_conjTranspose, hH.eq, Matrix.mul_assoc]
-    have hsplit (u : ω) (b : ι) :
-        (E.unitary u * A * (E.unitary u)ᴴ) b b =
-          ((E.unitary u * H₁ * (E.unitary u)ᴴ) b b).re +
-            Complex.I * ((E.unitary u * H₂ * (E.unitary u)ᴴ) b b).re := by
-      have hm : E.unitary u * A * (E.unitary u)ᴴ =
-          E.unitary u * H₁ * (E.unitary u)ᴴ +
-            Complex.I • (E.unitary u * H₂ * (E.unitary u)ᴴ) := by
-        conv_lhs => rw [hdecomp]
-        simp only [Matrix.mul_add, Matrix.add_mul, Matrix.mul_smul, Matrix.smul_mul]
-      have := congrFun (congrFun hm b) b
-      apply Complex.ext <;>
-        simp [this, isHermitian_diag_im_zero (hUH H₁ hH₁ u) b,
-          isHermitian_diag_im_zero (hUH H₂ hH₂ u) b]
-    have h1 : H₁ = 0 := hdiag H₁ hH₁ fun u b => (hzero_ub u b).imp_right fun h => by
-      simpa [hsplit u b] using congrArg Complex.re h
-    have h2 : H₂ = 0 := hdiag H₂ hH₂ fun u b => (hzero_ub u b).imp_right fun h => by
-      simpa [hsplit u b] using congrArg Complex.im h
-    rw [hdecomp, h1, h2, smul_zero, add_zero]
+    have hE_adj : E.channel Aᴴ = 0 := by
+      rw [E.channel_conjTranspose, hEA, Matrix.conjTranspose_zero]
+    have hEH₁ : E.channel H₁ = 0 := by
+      simp only [H₁, map_smul, map_add, hEA, hE_adj, add_zero, smul_zero]
+    have hEH₂ : E.channel H₂ = 0 := by
+      simp only [H₂, map_smul, map_sub, hEA, hE_adj, sub_zero, smul_zero]
+    rw [hdecomp, hermitian_eq_zero_of_channel_eq_zero E hcomp hH₁ hEH₁,
+      hermitian_eq_zero_of_channel_eq_zero E hcomp hH₂ hEH₂, smul_zero, add_zero]
 
 /-- Tomographic completeness implies bijectivity of `ShadowEnsemble.channel` on `Matrix ι ι ℂ`. -/
 theorem channel_bijective_of_isTomographicallyComplete (E : ShadowEnsemble ι ω)
@@ -711,16 +682,6 @@ theorem variance_estimator_le_shadowNormSq (E : ShadowEnsemble ι ω)
   rw [hvar]
   linarith [sq_nonneg ((O0 * ρ).trace.re), E.secondMoment_le_shadowNormSq M_inv O0 hρ]
 
-/-- Canonical tomographically-complete instantiation of Lemma 1 ([HuangKuengPreskill2020], Eq. (S6),
-p. 11). -/
-theorem variance_estimator_le_shadowNormSq_of_tomographic (E : ShadowEnsemble ι ω)
-    (hcomp : E.IsTomographicallyComplete) {ρ : Matrix ι ι ℂ} (O : Matrix ι ι ℂ)
-    (hρ : IsDensityMatrix ρ) :
-    (∑ ub : ω × ι, E.toPOVM.densityProb ρ ub *
-        ((O * E.snapshot (E.channelInv hcomp) ub).trace.re - (O * ρ).trace.re) ^ 2) ≤
-      E.shadowNormSq (E.channelInv hcomp) (tracelessPart O) :=
-  E.variance_estimator_le_shadowNormSq (E.channelInv hcomp) (E.channelInv_comp hcomp) O hρ
-
 /-! ### Unitary 3-design ensembles and `depolShadowChannelInv` -/
 
 /-- The `ℂ`-linear inverse `depolShadowChannelInv` (`B ↦ (d + 1) B - Tr(B) I`). -/
@@ -791,7 +752,7 @@ noncomputable def toProjective3Design [Nonempty ι] (E : ShadowEnsemble ι ω)
 
 end ShadowEnsemble
 
-/-! ### Projective 3-design shadow-norm equivalence (HKP Proposition 1, Eq. (S43)) -/
+/-! ### Projective 3-design shadow-norm equivalence (HKP Proposition 1, Eq. (S39)) -/
 
 namespace Projective3Design
 
@@ -833,9 +794,9 @@ theorem sq_shadowNorm (D : Projective3Design ι α) (O : Matrix ι ι ℂ) :
     (D.shadowNorm O) ^ 2 = D.shadowNormSq O :=
   Real.sq_sqrt (D.shadowNormSq_nonneg O)
 
-/-- **Lower bound of Proposition 1** ([HuangKuengPreskill2020], Eq. (S43), p. 24):
-`Tr(O₀²) ≤ ‖tracelessPart O‖_shadow^2` (tested on the maximally mixed state `d⁻¹ I`, which attains
-`((d + 1) / d) Tr(O₀²)`). -/
+/-- **Lower bound of Proposition 1** ([HuangKuengPreskill2020], Eq. (S39), p. 24; proved via
+Eq. (S43)): `Tr(O₀²) ≤ ‖tracelessPart O‖_shadow^2` (tested on the maximally mixed state `d⁻¹ I`,
+which attains `((d + 1) / d) Tr(O₀²)`). -/
 theorem trace_sq_tracelessPart_le_shadowNormSq (D : Projective3Design ι α)
     {O : Matrix ι ι ℂ} (hO : O.IsHermitian) :
     (tracelessPart O * tracelessPart O).trace.re ≤ D.shadowNormSq (tracelessPart O) := by
@@ -868,8 +829,8 @@ theorem trace_sq_tracelessPart_le_shadowNormSq (D : Projective3Design ι α)
       _ = _ := by rw [← hsecond]
   exact hlow.trans (le_csSup (D.bddAbove_shadowNormSqSet O0) ⟨σ, hσ, rfl⟩)
 
-/-- **Upper bound of Proposition 1** ([HuangKuengPreskill2020], Eq. (S43), p. 24):
-`‖tracelessPart O‖_shadow^2 ≤ 3 Tr(O₀²)` for every projective 3-design. -/
+/-- **Upper bound of Proposition 1** ([HuangKuengPreskill2020], Eq. (S39), p. 24; proved via
+Eq. (S43)): `‖tracelessPart O‖_shadow^2 ≤ 3 Tr(O₀²)` for every projective 3-design. -/
 theorem shadowNormSq_tracelessPart_le (D : Projective3Design ι α)
     {O : Matrix ι ι ℂ} (hO : O.IsHermitian) :
     D.shadowNormSq (tracelessPart O) ≤ 3 * (tracelessPart O * tracelessPart O).trace.re := by
@@ -904,10 +865,50 @@ namespace ShadowEnsemble
 
 variable {ι ω : Type*} [Fintype ι] [DecidableEq ι] [Fintype ω] [Nonempty ι]
 
+/-- Any unitary 3-design `ShadowEnsemble` has measurement channel equal to `depolShadowChannel`,
+so `depolShadowChannelInvLinear ι` is a left inverse of `E.channel`
+([HuangKuengPreskill2020], §5.A–5.B, Eqs. (S37), (S41), p. 24). -/
+theorem depolShadowChannelInvLinear_comp_channel (E : ShadowEnsemble ι ω)
+    (h3 : (∑ ub : ω × ι, ((Fintype.card ι : ℂ)⁻¹ * (E.weight ub.1 : ℂ)) •
+        matrixTensorPow 3 (pureState (E.basisVector ub.1 ub.2))) =
+      (((Nat.ascFactorial (Fintype.card ι) 3 : ℕ) : ℂ))⁻¹ •
+        ∑ π : Equiv.Perm (Fin 3), permOperator (ι := ι) 3 π)
+    (A : Matrix ι ι ℂ) :
+    depolShadowChannelInvLinear ι (E.channel A) = A := by
+  let D := E.toProjective3Design h3
+  have hch : E.channel A = depolShadowChannel A := by
+    have hd : (Fintype.card ι : ℂ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+    rw [E.channel_apply]
+    simp_rw [Finset.smul_sum, smul_smul]
+    refine (Fintype.sum_prod_type (fun ub : ω × ι =>
+      ((E.weight ub.1 : ℂ) * (E.unitary ub.1 * A * (E.unitary ub.1)ᴴ) ub.2 ub.2) •
+        ((E.unitary ub.1)ᴴ * Matrix.single ub.2 ub.2 (1 : ℂ) * E.unitary ub.1))).symm.trans ?_
+    have hcongr :
+        (∑ ub : ω × ι, ((E.weight ub.1 : ℂ) * (E.unitary ub.1 * A * (E.unitary ub.1)ᴴ) ub.2 ub.2) •
+            ((E.unitary ub.1)ᴴ * Matrix.single ub.2 ub.2 (1 : ℂ) * E.unitary ub.1)) =
+          ∑ x : ω × ι,
+            ((Fintype.card ι : ℂ) * (D.weight x : ℂ) * (pureState (D.state x) * A).trace) •
+              pureState (D.state x) := by
+      refine Finset.sum_congr rfl fun ub _ => ?_
+      have hw : (Fintype.card ι : ℂ) * (D.weight ub : ℂ) = (E.weight ub.1 : ℂ) := by
+        dsimp only [D, toProjective3Design]
+        push_cast
+        rw [← mul_assoc, mul_inv_cancel₀ hd, one_mul]
+      have hst : pureState (D.state ub) =
+          (E.unitary ub.1)ᴴ * Matrix.single ub.2 ub.2 (1 : ℂ) * E.unitary ub.1 :=
+        E.pureState_basisVector ub.1 ub.2
+      have htr : (pureState (D.state ub) * A).trace =
+          (E.unitary ub.1 * A * (E.unitary ub.1)ᴴ) ub.2 ub.2 := by
+        rw [Matrix.trace_mul_comm, hst]
+        exact trace_mul_conjTranspose_single_mul A (E.unitary ub.1) ub.2
+      rw [hw, htr, hst]
+    exact hcongr.trans (D.channel_eq A)
+  rw [hch, depolShadowChannelInvLinear_apply, depolShadowChannelInv_comp]
+
 /-- Any unitary 3-design `ShadowEnsemble` induces `D = E.toProjective3Design h3` whose POVM equals
 `E.toPOVM` and whose `shadowNormSq` under `depolShadowChannelInvLinear` satisfies Proposition 1:
 `Tr(O₀²) ≤ ‖tracelessPart O‖_shadow^2 ≤ 3 Tr(O₀²)` ([HuangKuengPreskill2020], Proposition 1,
-Eq. (S43), p. 24). -/
+Eq. (S39), p. 24). -/
 theorem shadowNormSq_depol_bounds (E : ShadowEnsemble ι ω)
     (h3 : (∑ ub : ω × ι, ((Fintype.card ι : ℂ)⁻¹ * (E.weight ub.1 : ℂ)) •
         matrixTensorPow 3 (pureState (E.basisVector ub.1 ub.2))) =

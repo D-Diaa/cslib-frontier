@@ -7,12 +7,13 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: candidate
 
-public import CslibFrontier.Foundations.Quantum.ClassicalShadows
 public import CslibFrontier.Foundations.Quantum.DensityMatrix.GentleMeasurement
+public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.PosSemidefTrace
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Spectral
 import CslibFrontier.Probability.Concentration
+import CslibFrontier.Probability.PMF.Coin
 import CslibFrontier.Tactic.ENNRealToReal
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Tactic.FieldSimp
@@ -39,14 +40,16 @@ post-selection bounds in `CslibFrontier.Foundations.Quantum.DensityMatrix.Gentle
 ## Main results
 
 * `Cslib.Quantum.aaronsonShadowCopies_le`: explicit `≤ 12 log(M/δ) / ε²` copy-count bound.
-* `Cslib.Quantum.aaronson_gentleShadowTomography_promise` ([Aaronson2018], Proposition 20,
+* `Cslib.Quantum.aaronson_gentleShadowTomography_promise` ([Aaronson2018], §6.2 Proposition 20,
   pp. 24–25): simultaneous threshold decision on `M` two-outcome measurements with joint success
   probability `≥ 1 - δ`, copy budget `≤ 12 log(M/δ) / ε²`, and trace disturbance `≤ 2 δ / √M`.
-* `Cslib.Quantum.aaronsonStepEffect_contraction_le`,
+* `Cslib.Quantum.avgMarginalAccept_invCard_smul_one`,
+  `Cslib.Quantum.aaronsonStepEffect_contraction_le`,
   `Cslib.Quantum.aaronsonAdaptiveEffects_seqAcceptProb_le`,
-  `Cslib.Quantum.aaronson_postSelectShadowTomography_rounds_le` ([Aaronson2018], §5, pp. 17–18):
-  correlated Markov contraction `≤ 1 - ε/5` per step and post-selection iteration cap
-  `≤ 5 (q log |ι| + log 2) / ε`.
+  `Cslib.Quantum.aaronson_postSelectShadowTomography_rounds_le` ([Aaronson2018], §5 Main Result,
+  pp. 16–18): maximally-mixed marginal expectation `|ι|⁻¹ Re Tr(E)`, correlated Markov contraction
+  `≤ 1 - ε/5` per step (p. 17), and post-selection iteration cap `≤ 5 (q log |ι| + log 2) / ε`
+  (pp. 17–18, conditioned on `16 * steps.length * exp(-q ε² / 8) ≤ 1`).
 
 ## References
 
@@ -67,24 +70,6 @@ section AaronsonGentleShadowTomography
 
 open Matrix
 open scoped MatrixOrder
-
-private theorem posSemidef_productDensity {ι : Type*} [Finite ι] :
-    ∀ {k : ℕ} (A : Fin k → Matrix ι ι ℂ),
-      (∀ i, (A i).PosSemidef) → (productDensity A).PosSemidef
-  | 0, A, _ => by
-    have heq : productDensity A = 1 := by
-      ext x y
-      simp [Subsingleton.elim x y, productDensity_apply, Matrix.one_apply]
-    rw [heq]
-    exact Matrix.PosSemidef.one
-  | k + 1, A, hA => by
-    cases nonempty_fintype ι
-    let e := (Fin.consEquiv (fun _ : Fin (k + 1) => ι)).symm
-    have ht := ((hA 0).kronecker (posSemidef_productDensity (fun i => A i.succ)
-      (fun i => hA i.succ))).submatrix e
-    convert ht using 1
-    ext x y
-    simp [productDensity_apply, Fin.prod_univ_succ, Fin.tail, e]
 
 /-- Collective `k`-copy product-outcome POVM effect `⨂_{j < k} (if b j then Λ else 1 - Λ)`. -/
 @[expose] def productOutcomeEffect {ι : Type*} [DecidableEq ι] {k : ℕ} (Λ : Matrix ι ι ℂ)
@@ -158,28 +143,14 @@ private theorem re_trace_effect_mul_density_mem_unit {ι : Type*} [Fintype ι] [
     Complex.one_re] at h1
   exact ⟨h0, by linarith⟩
 
-private noncomputable def bernoulliBoolPMF {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1) : PMF Bool :=
-  PMF.ofFintype (fun b => ENNReal.ofReal (if b then p else 1 - p)) <| by
-    have h1 : (if true then p else 1 - p) = p := rfl
-    have h0 : (if false then p else 1 - p) = 1 - p := rfl
-    rw [Fintype.sum_bool, h1, h0, ← ENNReal.ofReal_add hp0 (sub_nonneg.mpr hp1), add_sub_cancel,
-      ENNReal.ofReal_one]
-
-private theorem bernoulliBoolPMF_true {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1) :
-    (bernoulliBoolPMF hp0 hp1 true).toReal = p := by
-  simp [bernoulliBoolPMF, ENNReal.toReal_ofReal hp0]
-
 private theorem trace_productOutcomeEffect_mul_productDensity
     {ι : Type*} [Fintype ι] [DecidableEq ι]
     (k : ℕ) {Λ ρ : Matrix ι ι ℂ} (hρ : IsDensityMatrix ρ)
     (hΛ : Λ.PosSemidef ∧ (1 - Λ).PosSemidef) (b : Fin k → Bool) :
     (productOutcomeEffect Λ b * productDensity (fun _ => ρ)).trace.re =
       ((PMF.pi fun _ : Fin k =>
-        bernoulliBoolPMF (re_trace_effect_mul_density_mem_unit hρ hΛ).1
-          (re_trace_effect_mul_density_mem_unit hρ hΛ).2) b).toReal := by
+        PMF.coin ⟨(Λ * ρ).trace.re, re_trace_effect_mul_density_mem_unit hρ hΛ⟩) b).toReal := by
   let p := (Λ * ρ).trace.re
-  have hp0 : 0 ≤ p := (re_trace_effect_mul_density_mem_unit hρ hΛ).1
-  have hp1 : p ≤ 1 := (re_trace_effect_mul_density_mem_unit hρ hΛ).2
   have htr : (productOutcomeEffect Λ b * productDensity (fun _ => ρ)).trace =
       ∏ j : Fin k, if b j then (p : ℂ) else (1 - p : ℂ) := by
     have hre1 : (p : ℂ) = (Λ * ρ).trace :=
@@ -216,18 +187,15 @@ private theorem trace_productOutcomeEffect_mul_productDensity
     exact Finset.prod_congr rfl fun j _ => by cases b j <;> simp
   rw [hreal, Complex.ofReal_re]
   refine Finset.prod_congr rfl fun j _ => ?_
-  dsimp only [p] at hp0 hp1 ⊢
-  cases b j
-  · simp [bernoulliBoolPMF, ENNReal.toReal_ofReal (sub_nonneg.mpr hp1)]
-  · simp [bernoulliBoolPMF, ENNReal.toReal_ofReal hp0]
+  rw [PMF.coin_apply_toReal]
 
 private theorem trace_thresholdEffect_mul_productDensity_eq {ι : Type*} [Fintype ι] [DecidableEq ι]
     (k : ℕ) {Λ ρ : Matrix ι ι ℂ} (hρ : IsDensityMatrix ρ)
     (hΛ : Λ.PosSemidef ∧ (1 - Λ).PosSemidef) (P : (Fin k → Bool) → Prop) [DecidablePred P] :
     (thresholdEffect k Λ P * productDensity (fun _ => ρ)).trace.re =
       ((PMF.pi fun _ : Fin k =>
-        bernoulliBoolPMF (re_trace_effect_mul_density_mem_unit hρ hΛ).1
-          (re_trace_effect_mul_density_mem_unit hρ hΛ).2).toOuterMeasure {b | P b}).toReal := by
+        PMF.coin ⟨(Λ * ρ).trace.re, re_trace_effect_mul_density_mem_unit hρ hΛ⟩).toOuterMeasure
+        {b | P b}).toReal := by
   rw [thresholdEffect, Finset.sum_mul, Matrix.trace_sum, Complex.re_sum]
   simp_rw [trace_productOutcomeEffect_mul_productDensity k hρ hΛ]
   rw [← ENNReal.toReal_sum (fun b _ => PMF.apply_ne_top _ b),
@@ -244,8 +212,7 @@ private theorem thresholdEffect_hoeffding_far_le {ι : Type*} [Fintype ι] [Deci
       δ * k ≤ |((Finset.univ.filter fun t => b t = true).card : ℝ) - k * (Λ * ρ).trace.re|) :
     (thresholdEffect k Λ Q * productDensity (fun _ => ρ)).trace.re ≤
       2 * Real.exp (-2 * (k : ℝ) * δ ^ 2) := by
-  have ⟨hp0, hp1⟩ := re_trace_effect_mul_density_mem_unit hρ hΛ
-  let μ := bernoulliBoolPMF hp0 hp1
+  let μ := PMF.coin ⟨(Λ * ρ).trace.re, re_trace_effect_mul_density_mem_unit hρ hΛ⟩
   rw [trace_thresholdEffect_mul_productDensity_eq k hρ hΛ Q]
   let P := PMF.pi fun _ : Fin k => μ
   have hset : {b : Fin k → Bool | Q b} ⊆
@@ -253,8 +220,7 @@ private theorem thresholdEffect_hoeffding_far_le {ι : Type*} [Fintype ι] [Deci
         |((Finset.univ.filter fun t => b t = true).card : ℝ) - k * (μ true).toReal|} := by
     intro b hb
     rw [Set.mem_ofPred_eq] at hb ⊢
-    rw [bernoulliBoolPMF_true]
-    exact hsub b hb
+    simpa [μ, PMF.coin_apply_toReal] using hsub b hb
   have hmono : P.toOuterMeasure {b : Fin k → Bool | Q b} ≤
       P.toOuterMeasure {b | δ * k ≤
         |((Finset.univ.filter fun t => b t = true).card : ℝ) - k * (μ true).toReal|} :=
@@ -352,16 +318,17 @@ theorem aaronsonShadowCopies_le {M : ℕ} {ε δ : ℝ} (hε : 0 < ε) (hε1 : �
       12 * Real.log ((M : ℝ) / δ) / ε ^ 2 := by ring
   linarith
 
-/-- **Sequential Gentle Shadow Tomography (Promise Version)** ([Aaronson2018], Proposition 20,
-pp. 24–25): given an unknown state `ρ` on `ℂ^ι`, `M ≥ 1` two-outcome measurements `E m`
+/-- **Sequential Gentle Shadow Tomography (Promise Version)** ([Aaronson2018], §6.2 Proposition 20,
+pp. 24–25): given an unknown state `ρ` on `ℂ^ι`, `M` two-outcome measurements `E m`
 (`0 ≤ E m ≤ 1`), and thresholds `c m : ℝ` under the promise that for every `m`, either
 `Re Tr(E m * ρ) ≥ c m` or `Re Tr(E m * ρ) ≤ c m - ε`, applying the sequential collective threshold
 measurements `Λs` on `k = aaronsonShadowCopies M ε δ` copies `ρ^{⊗ k}` correctly decides every
 `m ∈ Fin M` simultaneously with joint probability at least `1 - δ` while using
-`k ≤ 12 * Real.log (M / δ) / ε ^ 2` copies (under `0 < ε ≤ 1`, `0 < δ`, `2 * δ ≤ M`); moreover
-whenever `δ ≤ 1`, post-selection disturbs `ρ^{⊗ k}` in trace distance by at most `2 * δ / √M`. -/
+`k ≤ 12 * Real.log (M / δ) / ε ^ 2` copies (under `0 < ε ≤ 1`, `0 < δ`, `2 * δ ≤ M`, which forces
+`M ≥ 1`); moreover whenever `δ ≤ 1`, post-selection disturbs `ρ^{⊗ k}` in trace distance by at
+most `2 * δ / √M`. -/
 theorem aaronson_gentleShadowTomography_promise {ι : Type*} [Fintype ι] [DecidableEq ι]
-    (ρ : Matrix ι ι ℂ) (hρ : IsDensityMatrix ρ) {M : ℕ} (hM : 0 < M)
+    (ρ : Matrix ι ι ℂ) (hρ : IsDensityMatrix ρ) {M : ℕ}
     (E : Fin M → Matrix ι ι ℂ) (hE : ∀ m : Fin M, (E m).PosSemidef ∧ (1 - E m).PosSemidef)
     (c : Fin M → ℝ) {ε δ : ℝ} (hε : 0 < ε) (hε1 : ε ≤ 1) (hδ : 0 < δ) (hMδ : 2 * δ ≤ (M : ℝ))
     (hpromise : ∀ m : Fin M, c m ≤ (E m * ρ).trace.re ∨ (E m * ρ).trace.re ≤ c m - ε) :
@@ -377,25 +344,22 @@ theorem aaronson_gentleShadowTomography_promise {ι : Type*} [Fintype ι] [Decid
             (postMeasureSeq Λs (productDensity fun _ => ρ)) ≤
           2 * δ / Real.sqrt (M : ℝ)) := by
   intro k A Λs
+  have hMpos : (0 : ℝ) < M := by linarith
   have hk_pos : 0 < k := Nat.lt_of_lt_of_le Nat.zero_lt_one (Nat.le_max_left 1 _)
   have hk_mul : Real.log (8 * (M : ℝ) ^ 2 / δ ^ 2) ≤ (k : ℝ) * ε ^ 2 / 2 := by
-    have hk_bound : 2 * Real.log (8 * (M : ℝ) ^ 2 / δ ^ 2) / ε ^ 2 ≤ (k : ℝ) := by
-      dsimp only [k]
-      rw [aaronsonShadowCopies_eq, Nat.cast_max]
-      exact (Nat.le_ceil _).trans (le_max_right _ _)
+    have hk_bound : 2 * Real.log (8 * (M : ℝ) ^ 2 / δ ^ 2) / ε ^ 2 ≤ (k : ℝ) :=
+      (Nat.le_ceil _).trans (Nat.cast_le.mpr (le_max_right _ _))
     linarith [(div_le_iff₀ (sq_pos_of_pos hε)).mp hk_bound]
   have htail : 2 * Real.exp (-(k : ℝ) * ε ^ 2 / 2) ≤ δ ^ 2 / (4 * (M : ℝ) ^ 2) := by
     have hexp : Real.exp (-(k : ℝ) * ε ^ 2 / 2) ≤
-        Real.exp (-Real.log (8 * (M : ℝ) ^ 2 / δ ^ 2)) :=
-      Real.exp_le_exp.mpr (by linarith)
+        Real.exp (-Real.log (8 * (M : ℝ) ^ 2 / δ ^ 2)) := Real.exp_le_exp.mpr (by linarith)
     rw [Real.exp_neg, Real.exp_log (by positivity), inv_div] at hexp
-    calc 2 * Real.exp (-(k : ℝ) * ε ^ 2 / 2)
-        ≤ 2 * (δ ^ 2 / (8 * (M : ℝ) ^ 2)) := mul_le_mul_of_nonneg_left hexp (by norm_num)
-      _ = δ ^ 2 / (4 * (M : ℝ) ^ 2) := by ring
+    have hmul : 2 * (δ ^ 2 / (8 * (M : ℝ) ^ 2)) = δ ^ 2 / (4 * (M : ℝ) ^ 2) := by ring
+    linarith
   have hρk : IsDensityMatrix (productDensity fun _ : Fin k => ρ) :=
     isDensityMatrix_productDensity _ (fun _ => hρ)
   have hΛs_eff : ∀ Λ ∈ Λs, Λ.PosSemidef ∧ (1 - Λ).PosSemidef := by
-    intro Λ hΛ
+    rintro Λ hΛ
     rcases List.mem_ofFn.mp hΛ with ⟨m, rfl⟩
     have hA := thresholdEffect_isEffect k (hE m)
       (fun b => (c m - ε / 2) * k ≤ ((Finset.univ.filter fun t => b t = true).card : ℝ))
@@ -417,16 +381,13 @@ theorem aaronson_gentleShadowTomography_promise {ι : Type*} [Fintype ι] [Decid
           ((hpromise m).resolve_left hplus)).trans htail
   have hlen : Λs.length = M := List.length_ofFn
   have hacc : 1 - δ ≤ seqAcceptProb Λs (productDensity fun _ => ρ) := by
-    have hq := seqAcceptProb_ge_one_sub_two_mul_sqrt hρk Λs
-      (List.ne_nil_of_length_pos (by rw [hlen]; exact hM)) hΛs_eff (by positivity) hfail
+    have hq := seqAcceptProb_ge_one_sub_two_mul_sqrt hρk Λs hΛs_eff hfail
     have hsqrt : Real.sqrt (δ ^ 2 / (4 * (M : ℝ) ^ 2)) = δ / (2 * (M : ℝ)) := by
       rw [show δ ^ 2 / (4 * (M : ℝ) ^ 2) = (δ / (2 * (M : ℝ))) ^ 2 by ring]
       exact Real.sqrt_sq (by positivity)
-    rw [hlen, hsqrt, show 2 * (M : ℝ) * (δ / (2 * (M : ℝ))) = δ by
-      field_simp [Nat.cast_ne_zero.mpr hM.ne']] at hq
+    rw [hlen, hsqrt, show 2 * (M : ℝ) * (δ / (2 * (M : ℝ))) = δ by field_simp [hMpos.ne']] at hq
     exact hq
   refine ⟨hacc, aaronsonShadowCopies_le hε hε1 hδ hMδ, fun hδ1 => ?_⟩
-  have hMpos : (0 : ℝ) < M := Nat.cast_pos.mpr hM
   have hgentle : 4 * (Λs.length : ℝ) * (δ ^ 2 / (4 * (M : ℝ) ^ 2)) < 1 := by
     rw [hlen, show 4 * (M : ℝ) * (δ ^ 2 / (4 * (M : ℝ) ^ 2)) = δ ^ 2 / M by
       field_simp [hMpos.ne'], div_lt_one hMpos]
@@ -479,7 +440,7 @@ private theorem productDensity_update_one_sub {ι : Type*} [DecidableEq ι] {q :
 /-- Expected count of accepting registers under the collective product measurement
 `productOutcomeEffect Λ` on any `q`-copy state `σ` equals the sum of single-register marginal
 acceptances. -/
-theorem trace_sum_productOutcomeEffect_count {ι : Type*} [Fintype ι] [DecidableEq ι]
+private theorem trace_sum_productOutcomeEffect_count {ι : Type*} [Fintype ι] [DecidableEq ι]
     (q : ℕ) (Λ : Matrix ι ι ℂ) (σ : Matrix (Fin q → ι) (Fin q → ι) ℂ) :
     (∑ b : Fin q → Bool,
         (((Finset.univ.filter fun t => b t = true).card : ℝ) : ℂ) •
@@ -527,7 +488,7 @@ theorem trace_sum_productOutcomeEffect_count {ι : Type*} [Fintype ι] [Decidabl
   rw [← Finset.sum_mul, hsum, Finset.sum_mul, Matrix.trace_sum, Complex.re_sum]
 
 /-- Average single-register acceptance probability of effect `E` across the `q` registers of a
-`q`-copy state `σ` ([Aaronson2018], §5, p. 18). -/
+`q`-copy state `σ` ([Aaronson2018], §5, pp. 16–17). -/
 @[expose] noncomputable def avgMarginalAccept {ι : Type*} [Fintype ι] [DecidableEq ι] (q : ℕ)
     (E : Matrix ι ι ℂ) (σ : Matrix (Fin q → ι) (Fin q → ι) ℂ) : ℝ :=
   (q : ℝ)⁻¹ * ∑ j : Fin q,
@@ -595,6 +556,55 @@ theorem avgMarginalAccept_mem_unit {ι : Type*} [Fintype ι] [DecidableEq ι] (q
     refine ⟨mul_nonneg (inv_nonneg.mpr hqpos.le) hsum0, ?_⟩
     rw [avgMarginalAccept, inv_mul_le_one₀ hqpos]
     exact hsum1
+
+/-- On the maximally mixed `q`-copy state `(|ι|^q)⁻¹ • 1`, the average single-register
+acceptance probability equals `(Fintype.card ι : ℝ)⁻¹ * E.trace.re` ([Aaronson2018], §5,
+p. 16). -/
+theorem avgMarginalAccept_invCard_smul_one {ι : Type*} [Fintype ι] [DecidableEq ι] [Nonempty ι]
+    {q : ℕ} (hq : 0 < q) (E : Matrix ι ι ℂ) :
+    avgMarginalAccept q E
+        ((Fintype.card (Fin q → ι) : ℂ)⁻¹ • (1 : Matrix (Fin q → ι) (Fin q → ι) ℂ)) =
+      (Fintype.card ι : ℝ)⁻¹ * E.trace.re := by
+  have hqne : (q : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hq.ne'
+  have hterm (j : Fin q) :
+      (productDensity (Function.update (fun _ : Fin q => (1 : Matrix ι ι ℂ)) j E) *
+          ((Fintype.card (Fin q → ι) : ℂ)⁻¹ •
+            (1 : Matrix (Fin q → ι) (Fin q → ι) ℂ))).trace.re =
+        (Fintype.card ι : ℝ)⁻¹ * E.trace.re := by
+    have htr :
+        (productDensity (Function.update (fun _ : Fin q => (1 : Matrix ι ι ℂ)) j E)).trace =
+          E.trace * (Fintype.card ι : ℂ) ^ (q - 1) := by
+      simp only [Matrix.trace, Matrix.diag_apply, productDensity_apply]
+      rw [(Fintype.prod_sum fun i (z : ι) =>
+        Function.update (fun _ : Fin q => (1 : Matrix ι ι ℂ)) j E i z z).symm,
+        ← Finset.mul_prod_erase Finset.univ _ (Finset.mem_univ j), Function.update_self]
+      have hrest :
+          (∏ i ∈ Finset.univ.erase j, ∑ z : ι,
+            Function.update (fun _ : Fin q => (1 : Matrix ι ι ℂ)) j E i z z) =
+            (Fintype.card ι : ℂ) ^ (q - 1) := by
+        have heach : ∀ i ∈ Finset.univ.erase j,
+            (∑ z : ι, Function.update (fun _ : Fin q => (1 : Matrix ι ι ℂ)) j E i z z) =
+              (Fintype.card ι : ℂ) := fun i hi => by
+          simp [Function.update_of_ne (Finset.mem_erase.mp hi).1]
+        rw [Finset.prod_congr rfl heach, Finset.prod_const,
+          Finset.card_erase_of_mem (Finset.mem_univ j), Finset.card_univ, Fintype.card_fin]
+      rw [hrest]
+    have hcard :
+        (Fintype.card (Fin q → ι) : ℂ) = (Fintype.card ι : ℂ) * (Fintype.card ι : ℂ) ^ (q - 1) := by
+      rw [Fintype.card_fun, Fintype.card_fin, Nat.cast_pow, ← pow_succ', Nat.sub_add_cancel hq]
+    have hd : (Fintype.card ι : ℂ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+    have htr_eq :
+        (productDensity (Function.update (fun _ : Fin q => (1 : Matrix ι ι ℂ)) j E) *
+            ((Fintype.card (Fin q → ι) : ℂ)⁻¹ •
+              (1 : Matrix (Fin q → ι) (Fin q → ι) ℂ))).trace =
+          ((Fintype.card ι : ℝ)⁻¹ : ℂ) * E.trace := by
+      rw [Matrix.mul_smul, Matrix.mul_one, Matrix.trace_smul, smul_eq_mul, htr, hcard]
+      push_cast
+      field_simp [hd]
+    rw [htr_eq, ← Complex.ofReal_inv, Complex.re_ofReal_mul]
+  simp only [avgMarginalAccept, hterm, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+    nsmul_eq_mul]
+  field_simp [hqne]
 
 private theorem thresholdEffect_flip {ι : Type*} [DecidableEq ι]
     (q : ℕ) (E : Matrix ι ι ℂ) (T : ℝ) :
@@ -721,7 +731,7 @@ private theorem div_add_quarter_le_one_sub_fifth {u ε : ℝ} (hu0 : 0 ≤ u) (h
     nlinarith
   exact h1.trans h2
 
-/-- Correlated Markov contraction step ([Aaronson2018], §5, pp. 17–18): for any `q`-copy density
+/-- Correlated Markov contraction step ([Aaronson2018], §5, p. 17): for any `q`-copy density
 matrix `σ` (even entangled) and `0 < ε ≤ 1`, observing `aaronsonStepEffect q ε E high σ` shrinks
 the trace inner product with `σ` to at most `1 - ε / 5`. -/
 theorem aaronsonStepEffect_contraction_le {ι : Type*} [Fintype ι] [DecidableEq ι]
@@ -777,7 +787,7 @@ private theorem aaronsonAdaptiveEffects_isEffect {ι : Type*} [Fintype ι] [Deci
     · exact aaronsonStepEffect_isEffect q ε (hE p (List.mem_cons_self ..)) p.2 σ
     · exact ih (fun x hx => hE x (List.mem_cons_of_mem p hx)) _ Λ htail
 
-/-- Multi-step adaptive Markov contraction ([Aaronson2018], §5, pp. 17–18): along any adaptive
+/-- Multi-step adaptive Markov contraction ([Aaronson2018], §5, p. 17): along any adaptive
 sequence `steps`, the joint post-selection acceptance probability starting from any density matrix
 `σ` decays exponentially as `≤ (1 - ε / 5) ^ steps.length`. -/
 theorem aaronsonAdaptiveEffects_seqAcceptProb_le {ι : Type*} [Fintype ι] [DecidableEq ι]
@@ -887,10 +897,11 @@ private theorem aaronsonAdaptiveEffects_hoeffding_mem {ι : Type*} [Fintype ι] 
     · exact ih (fun x hx => hE x (List.mem_cons_of_mem (E, high) hx))
         (postMeasureStep (aaronsonStepEffect q ε E high σ) σ) hmrest Λ htail
 
-/-- **Postselected Gentle Shadow Tomography Round Bound** ([Aaronson2018], §5, pp. 17–18):
-starting from the `q`-copy maximally mixed state `σ₀ = (|ι|^q)⁻¹ • 1` (`0 < q`), any adaptive
-mistake sequence `steps` of two-outcome measurements (`0 ≤ E ≤ 1`) whose marginal predictions on
-the post-selected states differ from `Re Tr(E ρ)` by at least `ε / 2` (`0 < ε ≤ 1`) satisfies
+/-- **Postselected Gentle Shadow Tomography Round Bound** ([Aaronson2018], §5 Main Result,
+pp. 17–18, conditioned sub-argument inside the proof of Theorem 2): starting from the `q`-copy
+maximally mixed state `σ₀ = (|ι|^q)⁻¹ • 1` (`0 < q`), any adaptive mistake sequence `steps` of
+two-outcome measurements (`0 ≤ E ≤ 1`) whose marginal predictions on the post-selected states differ
+from `Re Tr(E ρ)` by at least `ε / 2` (`0 < ε ≤ 1`) satisfies
 `steps.length ≤ 5 * (q * Real.log |ι| + Real.log 2) / ε` whenever
 `16 * steps.length * exp(-q ε² / 8) ≤ 1`. -/
 theorem aaronson_postSelectShadowTomography_rounds_le {ι : Type*} [Fintype ι] [DecidableEq ι]

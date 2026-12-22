@@ -49,7 +49,7 @@ open Cslib.Probability
 
 public section
 
-/-- Stabilizer-ensemble shadow norm bound ([HuangKuengPreskill2020], Proposition 1, Eq. (S43),
+/-- Stabilizer-ensemble shadow norm bound ([HuangKuengPreskill2020], Proposition 1, Eq. (S39),
 p. 24; [KuengGross2015], Corollary 1(2), p. 2):
 `‖tracelessPart O‖_shadow^2 ≤ 3 Tr((tracelessPart O)²)` for every `n`-qubit Hermitian observable
 `O`. -/
