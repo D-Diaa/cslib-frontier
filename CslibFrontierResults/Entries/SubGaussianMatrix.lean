@@ -42,28 +42,28 @@ subgaussian-psi2-bounds)" }
     Cslib.ForMathlib.Matrix.singularValues_mem_Icc_of_l2_opNorm_transpose_mul_sub_one_le,
     Cslib.ForMathlib.Matrix.l2_opNorm_transpose_mul_sub_one_le_of_singularValues_mem_Icc
   ]
-  review := .recorded
-  reviewNote := "Outside-authoring-fleet agent primary-source checks (agent review, not human \
-review; 0 human reviews): codex-source-19211-r3 SOURCE PASS at commit \
-3bc8ce84b6a6fc56b9035e0c40c74a5719921498 on 2026-12-20 \
-(https://github.com/cslib-community/cslib-frontier/pull/19211#pullrequestreview-6430049164), \
-carrying forward the Vershynin arXiv:1011.3027v7 (pp. 6–11, 14–17, 22–25, 31–32; SHA-256 \
-4e8c5b3684f9d0ae41f749ec773166624ed1c847e8c1a74d6959f423e584d8ca) primary-source check from \
-codex-source-19211-r2 at commit 12408d0fcf674b9b22392c61e02c73a5b9bb428a \
-(https://github.com/cslib-community/cslib-frontier/pull/19211#pullrequestreview-6429671223), \
-together with codex-source-19211-r4 SOURCE PASS on 2026-12-21 at commits \
+  review := .agentReviewed
+  reviewNote := "Agent primary-source checks (agent review, not human review; 0 human reviews): \
+up-src-19211 non-author delta+whole 6-point SOURCE PASS at commit 08530f1eae20 on 2026-12-22 \
+against Vershynin arXiv:1011.3027v7 (pp. 8–11, 15–17, 22–25, 31–32; PDF SHA-256 \
+4e8c5b3684f9d0ae41f749ec773166624ed1c847e8c1a74d6959f423e584d8ca), verifying all 6 matrix \
+theorems (including the generalized signatures from 6aa1ef52a090 following \
+codex-edemaine-19211-matrix-whole: dropping [IsProbabilityMeasure mu] via \
+iIndepFun.isProbabilityMeasure across all 6 theorems, and dropping hK : 0 < K from \
+subgaussianMatrix_singularValues_tail, carried by HasSubgaussianVecPsi2 on nonempty m and valid \
+for all K : R on empty m) and all 6 Layer 1 net/isometry corollaries (unchanged from \
+6aa1ef52a090). Prior outside-authoring-fleet checks: codex-source-19211-r3 SOURCE PASS at \
+commit 3bc8ce84b6a6fc56b9035e0c40c74a5719921498 on 2026-12-20 \
+(https://github.com/cslib-community/cslib-frontier/pull/19211#pullrequestreview-6430049164, \
+carrying forward codex-source-19211-r2 at commit 12408d0fcf674b9b22392c61e02c73a5b9bb428a, \
+https://github.com/cslib-community/cslib-frontier/pull/19211#pullrequestreview-6429671223), and \
+codex-source-19211-r4 SOURCE PASS on 2026-12-21 at commits \
 cc76173459bdd1cb8d3ad8f2db48995be08d6dda and 6aa1ef52a09057a5d7f9a783a243a1b56fd10138 \
-(https://github.com/cslib-community/cslib-frontier/pull/19211#pullrequestreview-6449765119). \
-codex-source-19211-r4 verified the 6 matrix theorem signatures at 6aa1ef52a090, declaration \
-lists, structured locators, PDF fingerprint, adaptation of subgaussianMatrix_covariance_tail_core \
-to Mathlib's Matrix.isSymmetric_toEuclideanLin_iff and the unit-ball-free quadratic-net interface, \
-and supporting-statement changes (including scalar HasSubgaussianPsi2.tail_le deriving \
-IsFiniteMeasure mu rather than taking [IsProbabilityMeasure mu], now in Layer 2 \
-Entries/SubGaussianPsi2.lean). Following codex-edemaine-19211-matrix-whole, all 6 matrix theorem \
-signatures dropped [IsProbabilityMeasure mu] (derived from row iIndepFun) and \
-subgaussianMatrix_singularValues_tail dropped hK : 0 < K (carried by HasSubgaussianVecPsi2 on \
-nonempty m, and valid for all K : R on empty m); awaiting delta primary-source re-check on the \
-weakened signatures (the 6 Layer 1 net/isometry corollaries are unchanged from 6aa1ef52a090)."
+(https://github.com/cslib-community/cslib-frontier/pull/19211#pullrequestreview-6449765119, \
+verifying the 6 matrix theorems at 6aa1ef52a090, declaration lists, structured locators, PDF \
+fingerprint, Matrix.isSymmetric_toEuclideanLin_iff and unit-ball-free net adaptations, and \
+supporting changes including scalar HasSubgaussianPsi2.tail_le in Layer 2 \
+Entries/SubGaussianPsi2.lean)."
   scope := "Formalizes Vershynin's sphere epsilon-net existence bound (Lemma 5.2, size \
 <= (1 + 2/eps)^n), epsilon-net operator-norm discretization (Lemmas 5.3-5.4, with eps < 1/2 in \
 Lemma 5.4), approximate-isometry singular-value bounds (Lemma 5.36), and non-asymptotic extreme \
