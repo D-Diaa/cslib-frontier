@@ -809,14 +809,9 @@ theorem aaronsonAdaptiveEffects_seqAcceptProb_le {ι : Type*} [Fintype ι] [Deci
     rcases hnn.eq_or_lt with h0 | hpos
     · rw [← h0, zero_mul]
       exact mul_nonneg (by linarith) (pow_nonneg (by linarith) _)
-    · have hS_herm : (CFC.sqrt Λ)ᴴ = CFC.sqrt Λ :=
-        (Matrix.nonneg_iff_posSemidef.mp (CFC.sqrt_nonneg Λ)).isHermitian.eq
-      have hB_tr : (CFC.sqrt Λ * σ * CFC.sqrt Λ).trace.re = (Λ * σ).trace.re := by
-        rw [Matrix.trace_mul_comm, ← Matrix.mul_assoc, CFC.sqrt_mul_sqrt_self Λ hΛ.1.nonneg]
-      have hσ' : IsDensityMatrix (postMeasureStep Λ σ) := by
+    · have hσ' : IsDensityMatrix (postMeasureStep Λ σ) := by
         rw [postMeasureStep_eq]
-        refine isDensityMatrix_normalizeDensity ?_ (by rwa [hB_tr])
-        simpa only [hS_herm] using hσ.posSemidef.mul_mul_conjTranspose_same (CFC.sqrt Λ)
+        exact isDensityMatrix_postMeasurement hσ hΛ.1 hpos
       have hstep : (Λ * σ).trace.re ≤ 1 - ε / 5 :=
         aaronsonStepEffect_contraction_le hq hEp high hσ hε hε1
       have htail : seqAcceptProb (aaronsonAdaptiveEffects q ε rest (postMeasureStep Λ σ))

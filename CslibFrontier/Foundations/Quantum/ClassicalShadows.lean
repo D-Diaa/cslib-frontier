@@ -1370,40 +1370,28 @@ theorem pauliShadowEnsemble_channel_pauliWordMatrix {ι : Type*} [Fintype ι] [D
         pauliWordMatrix_def, trace_qubitTensor_mul] using h1
     rw [hm, pauliShadowEnsemble_conj_single_eq, qubitTensor_smul]
   have hinner (i : ι) :
-      ∑ p : PauliBasis × Bool,
-        (3 : ℂ)⁻¹ • ((pureState (pauliEigenvec p.1 p.2) * pauliOpMatrix (w i)).trace •
-          pureState (pauliEigenvec p.1 p.2)) =
+      ∑ p : PauliBasis × Bool, (3 : ℂ)⁻¹ • ((pureState (pauliEigenvec p.1 p.2) *
+          pauliOpMatrix (w i)).trace • pureState (pauliEigenvec p.1 p.2)) =
         (if (w i).isSome then (3 : ℂ)⁻¹ else 1) • pauliOpMatrix (w i) := by
-    rw [← Finset.smul_sum, Fintype.sum_prod_type]
-    cases hwi : w i with
+    rw [(Finset.sum_congr rfl fun x _ => by
+        simp only [smul_smul, pauliSixStateDesign_state, Fintype.card_bool,
+          pauliSixStateDesign_weight, Complex.ofReal_inv, Complex.ofReal_ofNat, Nat.cast_ofNat]
+        congr 1
+        ring).trans (pauliSixStateDesign.channel_eq (pauliOpMatrix (w i))),
+      depolShadowChannel, Fintype.card_bool, show ((2 : ℕ) : ℂ) + 1 = 3 by norm_num]
+    cases w i with
     | none =>
-      have htr1 (b : PauliBasis) (s : Bool) : (pureState (pauliEigenvec b s)).trace = 1 :=
-        (isDensityMatrix_pureState (norm_pauliEigenvec b s)).trace_eq_one
-      simp only [pauliOpMatrix_none, Matrix.mul_one, htr1, one_smul,
-        sum_pureState_pauliEigenvec, Finset.sum_const, Finset.card_univ, card_pauliBasis,
-        ← Nat.cast_smul_eq_nsmul ℂ, smul_smul, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-      norm_num
+      simp only [pauliOpMatrix_none, Matrix.trace_one, Fintype.card_bool, Nat.cast_ofNat,
+        Option.isSome_none, Bool.false_eq_true, ↓reduceIte, one_smul]
+      ext a b
+      simp only [Matrix.smul_apply, Matrix.add_apply, smul_eq_mul]
+      ring
     | some c =>
-      have htr (b : PauliBasis) (s : Bool) :
-          (pureState (pauliEigenvec b s) * pauliBasisMatrix c).trace =
-            if b = c then (if s then (-1 : ℂ) else 1) else 0 := by
-          rw [pureState_pauliEigenvec, smul_mul_assoc, Matrix.trace_smul, add_mul, Matrix.one_mul,
-            smul_mul_assoc, Matrix.trace_add, trace_pauliBasisMatrix, zero_add,
-            Matrix.trace_smul, trace_pauliBasisMatrix_mul]
-          by_cases hbc : b = c <;> cases s <;> simp [hbc]
-      have hrow (b : PauliBasis) :
-          (∑ s : Bool, (pureState (pauliEigenvec b s) * pauliBasisMatrix c).trace •
-            pureState (pauliEigenvec b s)) = if b = c then pauliBasisMatrix c else 0 := by
-        by_cases hbc : b = c
-        · subst hbc
-          simp only [htr, ↓reduceIte, sum_sign_smul_pureState_pauliEigenvec]
-        · simp [htr, hbc]
-      simp only [pauliOpMatrix_some, hrow, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte,
-        Option.isSome_some]
+      simp only [pauliOpMatrix_some, trace_pauliBasisMatrix, zero_smul, add_zero,
+        Option.isSome_some, ↓reduceIte]
   change ∑ b : ι → PauliBasis, ((((3 : ℝ) ^ Fintype.card ι)⁻¹ : ℝ) : ℂ) • ∑ s : ι → Bool, _ = _
   simp_rw [hterm, show ((((3 : ℝ) ^ Fintype.card ι)⁻¹ : ℝ) : ℂ) = ((3 : ℂ)⁻¹) ^ Fintype.card ι by
-    push_cast
-    rw [inv_pow], Finset.smul_sum, ← Fintype.sum_prod_type']
+    simp, Finset.smul_sum, ← Fintype.sum_prod_type']
   let F : ι → PauliBasis × Bool → Matrix Bool Bool ℂ := fun i p => (3 : ℂ)⁻¹ •
     ((pureState (pauliEigenvec p.1 p.2) * pauliOpMatrix (w i)).trace •
       pureState (pauliEigenvec p.1 p.2))
