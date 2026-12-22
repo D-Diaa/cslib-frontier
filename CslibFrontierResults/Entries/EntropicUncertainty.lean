@@ -22,7 +22,7 @@ register_result "bbm-entropic-uncertainty" where
     { paper := BialynickiBirulaRudnicki2010,
       theorem := "§3.3 Eq. (89) (1D normalized continuous Shannon inequality)",
       locator := "arXiv:1001.4668v2 (2011), §3.3 Eq. (89), p. 23 (under Eq. (90) normalization, \
-        p. 24, via Rényi Eqs. (87)–(88) as α, β → 1); §3.3.1 opening Gaussian remark, p. 24" }
+        p. 23, via Rényi Eqs. (87)–(88) as α, β → 1); §3.3.1 opening Gaussian remark, p. 24" }
   ]
   theorems := [
     Cslib.ForMathlib.Analysis.Fourier.diffEntropy_add_fourier_ge_of_memLp,
