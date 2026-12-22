@@ -32,15 +32,18 @@ register_result "zaman-ideal-buchstab-sieve" where
     Cslib.NumberTheory.ZeroDimensionalSieve.IdealSieve.prodFactor_eq_mainWeightSum_plus_sub,
     Cslib.NumberTheory.ZeroDimensionalSieve.IdealSieve.prodFactor_eq_mainWeightSum_minus_add
   ]
-  review := .recorded
-  reviewNote := "Inspected visually against rendered PNG pages page-01.png (SHA-256 \
-    04e88e55c42d557da6cce9c357a94f853af8a8d1d550265fdf408c146d853906), page-07.png (SHA-256 \
-    70f5d054fbac20016c811da882379b61760d9296140dedaebec0f20d527ae242), page-08.png (SHA-256 \
-    ddeab510f90c16d2183c9a292402ebe84301a06c818e563f3a93f7e373bedd98), and page-09.png (SHA-256 \
-    7803c50f25bf27bc12e3d0adffac951d6ad5adf56fea62807c4783e6f9e02bed) of Zaman (2015) PDF \
-    (25 pp., arXiv:1506.01635v1 [math.NT] 4 Jun 2015, SHA-256 \
-    9d1d403ab2d835fd9a865e2b352540b8458386ee4b2bab7a2360fe8fdb883e24); awaits independent \
-    non-author review."
+  review := .externalAgentReviewed
+  reviewNote := "Outside-fleet agent source check (codex-source-19387-zaman-delta via @edemaine, \
+    SOURCE PASS at ccf7d28a5ceae93fb085c5f548bedc70b2521ed8, 2026-12-22 UTC; 0 human reviews; \
+    outside-fleet agent review, not human review): \
+    https://github.com/cslib-community/cslib-frontier/pull/19387#pullrequestreview-6452608324 \
+    against Zaman (2015) arXiv:1506.01635v1 [math.NT] 4 Jun 2015 (25 pp., SHA-256 \
+    9d1d403ab2d835fd9a865e2b352540b8458386ee4b2bab7a2360fe8fdb883e24, §§2.1–2.3 pp. 7–11, \
+    specifically §§2.1–2.2 pp. 7–9, (2.1)–(2.13)), alongside prior visual PNG inspection of \
+    page-01.png (SHA-256 04e88e55c42d557da6cce9c357a94f853af8a8d1d550265fdf408c146d853906), \
+    page-07.png (SHA-256 70f5d054fbac20016c811da882379b61760d9296140dedaebec0f20d527ae242), \
+    page-08.png (SHA-256 ddeab510f90c16d2183c9a292402ebe84301a06c818e563f3a93f7e373bedd98), and \
+    page-09.png (SHA-256 7803c50f25bf27bc12e3d0adffac951d6ad5adf56fea62807c4783e6f9e02bed)."
   scope := "Exact combinatorial Rosser–Buchstab inequalities (2.3)–(2.4), norm-respecting prime \
     order comparisons (2.6), and finite Buchstab identities (2.8)–(2.13) for nonzero ideals in any \
     Dedekind domain with Ring.HasFiniteQuotients. On p. 8 eq. (2.3), Zaman prints the middle sum \
@@ -74,16 +77,19 @@ register_result "zaman-zero-dimensional-sieve" where
     errOddBound_le_exp,
     errEvenBound_le_exp
   ]
-  review := .recorded
-  reviewNote := "Inspected visually against rendered PNG pages page-01.png (SHA-256 \
-    04e88e55c42d557da6cce9c357a94f853af8a8d1d550265fdf408c146d853906), page-08.png (SHA-256 \
-    ddeab510f90c16d2183c9a292402ebe84301a06c818e563f3a93f7e373bedd98), page-09.png (SHA-256 \
-    7803c50f25bf27bc12e3d0adffac951d6ad5adf56fea62807c4783e6f9e02bed), page-10.png (SHA-256 \
-    5541b33a4f62e2da2a07ecef24bccdf9c8de85b81dc7ec5c297b36821ca3754e), and page-11.png (SHA-256 \
-    1a8ea6173b1bea4a19e89446f04d2cd0d441b72ac002ec524c0dd4814ca0607c) of Zaman (2015) PDF \
-    (25 pp., arXiv:1506.01635v1 [math.NT] 4 Jun 2015, SHA-256 \
-    9d1d403ab2d835fd9a865e2b352540b8458386ee4b2bab7a2360fe8fdb883e24); awaits independent \
-    non-author review."
+  review := .externalAgentReviewed
+  reviewNote := "Outside-fleet agent source check (codex-source-19387-zaman-delta via @edemaine, \
+    SOURCE PASS at ccf7d28a5ceae93fb085c5f548bedc70b2521ed8, 2026-12-22 UTC; 0 human reviews; \
+    outside-fleet agent review, not human review): \
+    https://github.com/cslib-community/cslib-frontier/pull/19387#pullrequestreview-6452608324 \
+    against Zaman (2015) arXiv:1506.01635v1 [math.NT] 4 Jun 2015 (25 pp., SHA-256 \
+    9d1d403ab2d835fd9a865e2b352540b8458386ee4b2bab7a2360fe8fdb883e24, §§2.1–2.3 pp. 7–11, \
+    specifically §2.3 Theorem 2.1 pp. 10–11, (2.14)), alongside prior visual PNG inspection of \
+    page-01.png (SHA-256 04e88e55c42d557da6cce9c357a94f853af8a8d1d550265fdf408c146d853906), \
+    page-08.png (SHA-256 ddeab510f90c16d2183c9a292402ebe84301a06c818e563f3a93f7e373bedd98), \
+    page-09.png (SHA-256 7803c50f25bf27bc12e3d0adffac951d6ad5adf56fea62807c4783e6f9e02bed), \
+    page-10.png (SHA-256 5541b33a4f62e2da2a07ecef24bccdf9c8de85b81dc7ec5c297b36821ca3754e), and \
+    page-11.png (SHA-256 1a8ea6173b1bea4a19e89446f04d2cd0d441b72ac002ec524c0dd4814ca0607c)."
   scope := "Complete formalization of Zaman (2015) Theorem 2.1 ((2.14), pp. 10–11) for \
     zero-dimensional number-field sieves (κ = 0) over any Dedekind domain with \
     Ring.HasFiniteQuotients, with explicit hypotheses 0 ≤ s.totalMass and 1 ≤ C (generalizing \
