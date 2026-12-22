@@ -15,7 +15,7 @@ public import Mathlib.Probability.Moments.SubGaussian
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBennett
 import CslibFrontier.Foundations.Probability.IndepExpSum
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.MeasureTheory.Integral.IntegralEqImproper
+import Mathlib.Analysis.SpecialFunctions.Gaussian.GaussianIntegral
 import Mathlib.MeasureTheory.Integral.Layercake
 import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Moments.Basic
@@ -205,30 +205,25 @@ theorem HasSubgaussianPsi2.tail_le {Ω : Type*} [MeasurableSpace Ω] {μ : Measu
 private lemma lintegral_ofReal_exp_Ioi_le {C : ℝ} (hC : 0 ≤ C) :
     ∫⁻ u in Set.Ioi (0 : ℝ), ENNReal.ofReal (C * 2 * u * Real.exp (-(C + 1) * u ^ 2)) ∂volume =
       ENNReal.ofReal (C / (C + 1)) := by
-  let g' : ℝ → ℝ := fun u => C * 2 * u * Real.exp (-(C + 1) * u ^ 2)
-  let F : ℝ → ℝ := fun u => -(C / (C + 1)) * Real.exp (-(C + 1) * u ^ 2)
-  have hderiv : ∀ u ∈ Set.Ici (0 : ℝ), HasDerivAt F (g' u) u := by
-    intro u _
-    have h1 : HasDerivAt (fun t : ℝ => -(C + 1) * t ^ 2) (-(C + 1) * (2 * u)) u :=
-      ((hasDerivAt_pow 2 u).const_mul (-(C + 1))).congr_deriv (by ring)
-    refine (h1.exp.const_mul (-(C / (C + 1)))).congr_deriv ?_
-    simp only [g']
-    field_simp [show C + 1 ≠ 0 by linarith]
-  have htend : Filter.Tendsto F Filter.atTop (nhds 0) := by
-    have hlim : Filter.Tendsto (fun u : ℝ => -(C + 1) * u ^ 2) Filter.atTop Filter.atBot :=
-      Filter.Tendsto.const_mul_atTop_of_neg (by linarith) (Filter.tendsto_pow_atTop (by norm_num))
-    rw [show (0 : ℝ) = -(C / (C + 1)) * 0 by ring]
-    exact (Real.tendsto_exp_atBot.comp hlim).const_mul (-(C / (C + 1)))
-  have hpos : ∀ u ∈ Set.Ioi (0 : ℝ), 0 ≤ g' u := fun u hu => by
-    simp only [Set.mem_Ioi] at hu
-    positivity
-  have hint_on : IntegrableOn g' (Set.Ioi 0) volume :=
-    MeasureTheory.integrableOn_Ioi_deriv_of_nonneg' hderiv hpos htend
-  have hint_val : ∫ u in Set.Ioi 0, g' u = C / (C + 1) := by
-    rw [MeasureTheory.integral_Ioi_of_hasDerivAt_of_tendsto' hderiv hint_on htend]
-    simp [F]
+  have hb : 0 < C + 1 := by linarith
+  have hint_on :
+      IntegrableOn (fun u : ℝ => C * 2 * u * Real.exp (-(C + 1) * u ^ 2)) (Set.Ioi 0) volume := by
+    simpa only [mul_assoc] using ((integrable_mul_exp_neg_mul_sq hb).const_mul (C * 2)).integrableOn
+  have hbase_val :
+      ∫ u in Set.Ioi (0 : ℝ), u * Real.exp (-(C + 1) * u ^ 2) = (2 * (C + 1))⁻¹ := by
+    rw [← Complex.ofReal_inj, ← integral_complex_ofReal]
+    simpa only [Complex.ofReal_mul, Complex.ofReal_exp, Complex.ofReal_neg, Complex.ofReal_add,
+      Complex.ofReal_one, Complex.ofReal_pow, Complex.ofReal_inv, Complex.ofReal_ofNat] using
+      integral_mul_cexp_neg_mul_sq (b := ((C + 1 : ℝ) : ℂ)) (by rw [Complex.ofReal_re]; exact hb)
+  have hint_val :
+      ∫ u in Set.Ioi (0 : ℝ), C * 2 * u * Real.exp (-(C + 1) * u ^ 2) = C / (C + 1) := by
+    rw [show (fun u : ℝ => C * 2 * u * Real.exp (-(C + 1) * u ^ 2)) =
+        fun u => (2 * C) * (u * Real.exp (-(C + 1) * u ^ 2)) by ext u; ring,
+      integral_const_mul, hbase_val]
+    field_simp [hb.ne']
   rw [← hint_val, MeasureTheory.ofReal_integral_eq_lintegral_ofReal hint_on
-    (ae_restrict_of_forall_mem measurableSet_Ioi hpos)]
+    (ae_restrict_of_forall_mem measurableSet_Ioi fun u hu => by
+      simp only [Set.mem_Ioi] at hu; positivity)]
 
 private lemma tail_const_nonneg {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
     {X : Ω → ℝ} {C K : ℝ}
@@ -369,16 +364,6 @@ lemma HasSubgaussianPsi2.integrable_sq {Ω : Type*} [MeasurableSpace Ω] {μ : M
   rw [show (fun ω => X ω ^ 2) = fun ω => K ^ 2 * (X ω / K) ^ 2 by
     ext ω; field_simp [hX.pos.ne']]
   exact hX.integrable_div_sq.const_mul (K ^ 2)
-
-private lemma integrable_of_sq_integrable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
-    [IsFiniteMeasure μ] {X : Ω → ℝ} (hmeas : AEMeasurable X μ)
-    (hint2 : Integrable (fun ω => X ω ^ 2) μ) :
-    Integrable X μ := by
-  refine Integrable.mono' ((integrable_const (1 : ℝ)).add hint2) hmeas.aestronglyMeasurable
-    (Filter.Eventually.of_forall fun ω => ?_)
-  dsimp only [Pi.add_apply]
-  rw [Real.norm_eq_abs]
-  nlinarith [sq_nonneg (|X ω| - 1), sq_abs (X ω)]
 
 lemma HasSubgaussianPsi2.integrable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
     {X : Ω → ℝ} {K : ℝ} (hX : HasSubgaussianPsi2 X K μ) :
@@ -771,7 +756,7 @@ theorem isIsotropicVec_of_iIndepFun_coords {Ω n : Type*} [MeasurableSpace Ω] [
     IsIsotropicVec X μ := by
   have := hindep.isProbabilityMeasure
   have hint1 : ∀ i : n, Integrable (fun ω => X ω i) μ := fun i =>
-    integrable_of_sq_integrable (hmeas i) (hint2 i)
+    ((memLp_two_iff_integrable_sq (hmeas i).aestronglyMeasurable).2 (hint2 i)).integrable one_le_two
   refine ⟨hmeas, hint2, Matrix.transpose_one, fun u => ?_⟩
   simp only [Matrix.one_mulVec, dotProduct]
   have hint_prod : ∀ i j : n, Integrable (fun ω => X ω i * X ω j) μ := by
