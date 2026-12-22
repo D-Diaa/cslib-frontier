@@ -14,7 +14,7 @@ public import CslibFrontier.Foundations.NumberTheory.ZeroDimensionalSieve.Fundam
 /-!
 # Zero-Dimensional Combinatorial Sieves in Number Fields
 
-Umbrella module re-exporting Zaman (2015) Section 2 ([Zaman2015], pp. 7–10), comprising the
+Umbrella module re-exporting Zaman (2015) Section 2 ([Zaman2015], pp. 7–11), comprising the
 ideal Möbius identities, the combinatorial Rosser–Buchstab Buchstab iterations, and Theorem 2.1
 (the Fundamental Lemma for Zero-Dimensional Number-Field Sieves):
 

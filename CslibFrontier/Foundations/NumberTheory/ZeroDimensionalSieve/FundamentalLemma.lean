@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.NumberTheory.ZeroDimensionalSieve.Buchst
 public import Mathlib.Analysis.Complex.Trigonometric
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 
+import CslibFrontier.Foundations.Data.Finset.PowersetCard
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Series
 import Mathlib.NumberTheory.Cyclotomic.Basic
 import Mathlib.NumberTheory.NumberField.Completion.FinitePlace
@@ -37,12 +38,14 @@ equation `(2.14)`).
 
 * `Cslib.NumberTheory.ZeroDimensionalSieve.rosserWeight_true_eq_zero_of_absNorm_ge` and
   `Cslib.NumberTheory.ZeroDimensionalSieve.rosserWeight_false_eq_zero_of_absNorm_ge`: support
-  vanishing `λ_d^± = 0` for `N d ≥ D` (`1 < D` for `+`, `z ≤ D` for `-`).
+  vanishing `λ_d^± = 0` for `N d ≥ D` (`1 < D` for `+`, and `1 < D` with `N p < D` on `S`
+  for `-`).
 * `Cslib.NumberTheory.ZeroDimensionalSieve.IdealSieve.siftFactorTerm_eq_zero_of_le_tau_sub_one`:
-  vanishing of `V_n(z)` for `1 ≤ n ≤ τ - 1`.
+  vanishing of `V_n(z)` for `n ≤ τ - 1`.
 * `Cslib.NumberTheory.ZeroDimensionalSieve.IdealSieve` bounds:
-  `siftFactorTerm_le_prodFactor_mul_log_pow_div_factorial`, `fundamentalLemma_upper`, and
-  `fundamentalLemma_lower` (Theorem 2.1, `(2.14)`), with exponential decay on `E₁, E₀`.
+  `siftFactorTerm_le_prodFactor_mul_log_pow_div_factorial`, `fundamentalLemma_upper_rem`,
+  `fundamentalLemma_lower_rem`, `fundamentalLemma_upper`, and `fundamentalLemma_lower`
+  (Theorem 2.1, `(2.14)`), with exponential decay `errOddBound_le_exp` / `errEvenBound_le_exp`.
 
 ## References
 
@@ -59,7 +62,8 @@ section SupportBounds
 
 variable {R : Type*} [CommRing R] [IsDedekindDomain R]
 
-/-- Rosser truncation threshold `y_m(p₁, ..., pₘ) = D / (N p₁ ⋯ N pₘ)` ([Zaman2015], p. 9). -/
+/-- Rosser truncation threshold `y_m(p₁, ..., pₘ) = D / (N p₁ ⋯ N pₘ)`
+([Zaman2015], §2.3, p. 10). -/
 noncomputable def rosserY (D : ℝ) (l : List (HeightOneSpectrum R)) : ℝ :=
   D / (l.map fun p ↦ (Ideal.absNorm p.asIdeal : ℝ)).prod
 
@@ -99,20 +103,11 @@ section FiniteQuotients
 
 variable [Ring.HasFiniteQuotients R]
 
-/-- Every height-one prime ideal has real absolute norm strictly exceeding `1`. -/
-theorem one_lt_real_absNorm_prime (p : HeightOneSpectrum R) :
-    (1 : ℝ) < Ideal.absNorm p.asIdeal := by
-  exact_mod_cast _root_.NumberField.HeightOneSpectrum.one_lt_absNorm p
-
-/-- Every height-one prime ideal has absolute norm at least `2`. -/
-theorem two_le_absNorm_prime (p : HeightOneSpectrum R) : 2 ≤ Ideal.absNorm p.asIdeal :=
-  _root_.NumberField.HeightOneSpectrum.one_lt_absNorm p
-
 private lemma list_absNorm_prod_pos (l : List (HeightOneSpectrum R)) :
     0 < (l.map fun p ↦ (Ideal.absNorm p.asIdeal : ℝ)).prod := by
   refine List.prod_pos fun x hx ↦ ?_
   obtain ⟨p, -, rfl⟩ := List.mem_map.mp hx
-  exact zero_lt_one.trans (one_lt_real_absNorm_prime p)
+  exact_mod_cast zero_lt_one.trans (_root_.NumberField.HeightOneSpectrum.one_lt_absNorm p)
 
 private lemma validChain_last_prod_lt (ord : NormPrimeOrder R)
     {isUpper : Bool} {D : ℝ} {pfx l : List (HeightOneSpectrum R)}
@@ -136,7 +131,7 @@ private lemma validChain_last_prod_lt (ord : NormPrimeOrder R)
           ((pfx.map fun q ↦ (Ideal.absNorm q.asIdeal : ℝ)).prod *
             (l.map fun q ↦ (Ideal.absNorm q.asIdeal : ℝ)).prod) :=
       lt_mul_of_one_lt_left (mul_pos hpfx_pos hprod_pos)
-        (one_lt_real_absNorm_prime l[l.length - 1])
+        (by exact_mod_cast _root_.NumberField.HeightOneSpectrum.one_lt_absNorm l[l.length - 1])
     exact hprod_lt.trans hmul
   · have hge2 : 2 ≤ l.length := by
       rcases hlen with h2 | ⟨h1, rfl⟩
@@ -224,21 +219,20 @@ theorem rosserWeight_true_eq_zero_of_absNorm_ge (ord : NormPrimeOrder R)
       · exact Or.inl h2
     simpa using validChain_last_prod_lt ord (decList_pairwise_gt ord.ord T) hval hlen
 
-/-- Lower Rosser–Buchstab weights supported on primes of norm `< z` vanish for ideals of norm
-`≥ D` whenever `2 ≤ z ≤ D`. -/
+/-- Lower Rosser–Buchstab weights supported on primes of norm `< D` vanish for ideals of norm
+`≥ D` whenever `1 < D`. -/
 theorem rosserWeight_false_eq_zero_of_absNorm_ge (ord : NormPrimeOrder R)
-    {S : Finset (HeightOneSpectrum R)} {z D : ℝ} (hz : 2 ≤ z) (hD : z ≤ D)
-    (hS : ∀ p ∈ S, (Ideal.absNorm p.asIdeal : ℝ) < z) {d : Ideal R}
+    {S : Finset (HeightOneSpectrum R)} {D : ℝ} (hD : 1 < D)
+    (hS : ∀ p ∈ S, (Ideal.absNorm p.asIdeal : ℝ) < D) {d : Ideal R}
     (hd : D ≤ Ideal.absNorm d) :
     rosserWeight ord.ord false S (rosserY D) d = 0 := by
   refine rosserWeight_eq_zero_of_absNorm_lt ord false S hd fun {T} hTS hval ↦ ?_
   rcases le_or_gt T.card 1 with hcard | hcard
   · rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hcard with h0 | h1
     · obtain rfl := Finset.card_eq_zero.mp h0
-      simp only [Finset.prod_empty, map_one, Nat.cast_one]
-      linarith
+      simpa using hD
     · obtain ⟨p, rfl⟩ := Finset.card_eq_one.mp h1
-      simpa using (hS p (hTS (Finset.mem_singleton_self p))).trans_le hD
+      simpa using hS p (hTS (Finset.mem_singleton_self p))
   · rw [absNorm_prod_finset_real ord.ord T]
     have hlen : 2 ≤ (decList ord.ord T).length ∨
         ((decList ord.ord T).length = 1 ∧ false = true) :=
@@ -266,36 +260,23 @@ theorem prodFactor_eq_one_of_le_two {w : ℝ} (hw : w ≤ 2) : s.prodFactor w = 
     ext p
     simp only [s.mem_primesFinset, Finset.notMem_empty, iff_false, not_and, not_lt]
     intro _
-    have h2 : (2 : ℝ) ≤ Ideal.absNorm p.asIdeal := by exact_mod_cast two_le_absNorm_prime p
+    have h2 : (2 : ℝ) ≤ Ideal.absNorm p.asIdeal := by
+      exact_mod_cast _root_.NumberField.HeightOneSpectrum.one_lt_absNorm p
     exact hw.trans h2
   simp [prodFactor, hEmpty]
 
-open Classical in
-theorem prodFactor_div_eq_prod_sdiff {w z : ℝ} (hwz : w ≤ z) :
-    s.prodFactor w / s.prodFactor z =
-      (∏ p ∈ s.primesFinset z \ s.primesFinset w, (1 - s.density p.asIdeal))⁻¹ := by
-  have hsub : s.primesFinset w ⊆ s.primesFinset z := fun p hp ↦ by
-    rw [s.mem_primesFinset] at hp ⊢
-    exact ⟨hp.left, hp.right.trans_le hwz⟩
-  have hne : ∏ p ∈ s.primesFinset w, (1 - s.density p.asIdeal) ≠ 0 :=
-    Finset.prod_ne_zero_iff.mpr fun p hp ↦
-      (sub_pos.mpr (s.density_lt_one_prime p (s.mem_primesFinset.mp hp).left)).ne'
-  rw [prodFactor, prodFactor, ← Finset.prod_sdiff hsub,
-    mul_comm (∏ p ∈ s.primesFinset z \ s.primesFinset w, (1 - s.density p.asIdeal)),
-    div_mul_eq_div_div, div_self hne, one_div]
-
-theorem inv_prodFactor_le_of_zeroDim {z C : ℝ} (hz : 2 ≤ z) (hC : 1 ≤ C)
+theorem inv_prodFactor_le_of_zeroDim {z C : ℝ} (hC : 1 ≤ C)
     (hzero : s.ZeroDimDensity z C) :
     (s.prodFactor z)⁻¹ ≤ C := by
-  rcases eq_or_lt_of_le hz with rfl | h2z
-  · simpa [s.prodFactor_eq_one_of_le_two le_rfl] using hC
+  rcases le_or_gt z 2 with hz2 | h2z
+  · simpa [s.prodFactor_eq_one_of_le_two hz2] using hC
   · have h := hzero le_rfl h2z
     rwa [s.prodFactor_eq_one_of_le_two le_rfl, one_div] at h
 
-theorem sum_density_primesFinset_le_log {z C : ℝ} (hz : 2 ≤ z) (hC : 1 ≤ C)
+theorem sum_density_primesFinset_le_log {z C : ℝ} (hC : 1 ≤ C)
     (hzero : s.ZeroDimDensity z C) :
     ∑ p ∈ s.primesFinset z, s.density p.asIdeal ≤ Real.log C := by
-  have hinv := s.inv_prodFactor_le_of_zeroDim hz hC hzero
+  have hinv := s.inv_prodFactor_le_of_zeroDim hC hzero
   have hpos : 0 < (s.prodFactor z)⁻¹ := inv_pos.mpr (s.prodFactor_pos z)
   have hterm : ∀ p ∈ s.primesFinset z,
       s.density p.asIdeal ≤ -Real.log (1 - s.density p.asIdeal) := fun p hp ↦ by
@@ -331,7 +312,7 @@ theorem remainderWeightSum_eq_sum_filter_absNorm_lt_upper (ord : NormPrimeOrder 
 
 open Classical in
 theorem remainderWeightSum_eq_sum_filter_absNorm_lt_lower (ord : NormPrimeOrder R)
-    {z D : ℝ} (hz : 2 ≤ z) (hD : z ≤ D) :
+    {z D : ℝ} (hD1 : 1 < D) (hD : z ≤ D) :
     s.remainderWeightSum ord false z (rosserY D) =
       ∑ d ∈ (idealDivisors (s.prodPrimes z)).filter (fun d ↦ (Ideal.absNorm d : ℝ) < D),
         (rosserWeight ord.ord false (s.primesFinset z) (rosserY D) d : ℝ) * s.rem d := by
@@ -341,58 +322,49 @@ theorem remainderWeightSum_eq_sum_filter_absNorm_lt_lower (ord : NormPrimeOrder 
   have hge : D ≤ Ideal.absNorm d := by
     by_contra! hlt
     exact hflt (Finset.mem_filter.mpr ⟨hd, hlt⟩)
-  have hS : ∀ p ∈ s.primesFinset z, (Ideal.absNorm p.asIdeal : ℝ) < z :=
-    fun p hp ↦ (s.mem_primesFinset.mp hp).right
-  simp [rosserWeight_false_eq_zero_of_absNorm_ge ord hz hD hS hge]
+  have hS : ∀ p ∈ s.primesFinset z, (Ideal.absNorm p.asIdeal : ℝ) < D :=
+    fun p hp ↦ (s.mem_primesFinset.mp hp).right.trans_le hD
+  simp [rosserWeight_false_eq_zero_of_absNorm_ge ord hD1 hS hge]
+
+private lemma abs_sum_rosserWeight_mul_rem_le (ord : LinearOrder (HeightOneSpectrum R))
+    (isUpper : Bool) (S : Finset (HeightOneSpectrum R)) (y : List (HeightOneSpectrum R) → ℝ)
+    (Dset : Finset (Ideal R)) :
+    |∑ d ∈ Dset, (rosserWeight ord isUpper S y d : ℝ) * s.rem d| ≤
+      ∑ d ∈ Dset, |s.rem d| := by
+  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun d _ ↦ ?_)
+  rw [abs_mul]
+  have h1 : |(rosserWeight ord isUpper S y d : ℝ)| ≤ 1 := by
+    exact_mod_cast abs_rosserWeight_le_one ord isUpper S y d
+  exact mul_le_of_le_one_left (abs_nonneg _) h1
 
 theorem abs_remainderWeightSum_le (ord : NormPrimeOrder R)
     (isUpper : Bool) (z : ℝ) (y : List (HeightOneSpectrum R) → ℝ) :
     |s.remainderWeightSum ord isUpper z y| ≤
       ∑ d ∈ idealDivisors (s.prodPrimes z), |s.rem d| := by
   rw [remainderWeightSum]
-  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun d _ ↦ ?_)
-  rw [abs_mul]
-  have h1 : |(rosserWeight ord.ord isUpper (s.primesFinset z) y d : ℝ)| ≤ 1 := by
-    exact_mod_cast abs_rosserWeight_le_one ord.ord isUpper (s.primesFinset z) y d
-  exact mul_le_of_le_one_left (abs_nonneg _) h1
-
-open Classical in
-private lemma abs_remainderWeightSum_le_filter (ord : NormPrimeOrder R)
-    (isUpper : Bool) {z D : ℝ}
-    (heq : s.remainderWeightSum ord isUpper z (rosserY D) =
-      ∑ d ∈ (idealDivisors (s.prodPrimes z)).filter (fun d ↦ (Ideal.absNorm d : ℝ) < D),
-        (rosserWeight ord.ord isUpper (s.primesFinset z) (rosserY D) d : ℝ) * s.rem d) :
-    |s.remainderWeightSum ord isUpper z (rosserY D)| ≤
-      ∑ d ∈ (idealDivisors (s.prodPrimes z)).filter (fun d ↦ (Ideal.absNorm d : ℝ) < D),
-        |s.rem d| := by
-  rw [heq]
-  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun d _ ↦ ?_)
-  rw [abs_mul]
-  have h1 : |(rosserWeight ord.ord isUpper (s.primesFinset z) (rosserY D) d : ℝ)| ≤ 1 := by
-    exact_mod_cast abs_rosserWeight_le_one ord.ord isUpper (s.primesFinset z) (rosserY D) d
-  exact mul_le_of_le_one_left (abs_nonneg _) h1
+  exact s.abs_sum_rosserWeight_mul_rem_le ord.ord isUpper (s.primesFinset z) y _
 
 open Classical in
 theorem abs_remainderWeightSum_true_le_filter (ord : NormPrimeOrder R)
     {z D : ℝ} (hD : 1 < D) :
     |s.remainderWeightSum ord true z (rosserY D)| ≤
       ∑ d ∈ (idealDivisors (s.prodPrimes z)).filter (fun d ↦ (Ideal.absNorm d : ℝ) < D),
-        |s.rem d| :=
-  s.abs_remainderWeightSum_le_filter ord true
-    (s.remainderWeightSum_eq_sum_filter_absNorm_lt_upper ord hD)
+        |s.rem d| := by
+  rw [s.remainderWeightSum_eq_sum_filter_absNorm_lt_upper ord hD]
+  exact s.abs_sum_rosserWeight_mul_rem_le ord.ord true (s.primesFinset z) (rosserY D) _
 
 open Classical in
 theorem abs_remainderWeightSum_false_le_filter (ord : NormPrimeOrder R)
-    {z D : ℝ} (hz : 2 ≤ z) (hD : z ≤ D) :
+    {z D : ℝ} (hD1 : 1 < D) (hD : z ≤ D) :
     |s.remainderWeightSum ord false z (rosserY D)| ≤
       ∑ d ∈ (idealDivisors (s.prodPrimes z)).filter (fun d ↦ (Ideal.absNorm d : ℝ) < D),
-        |s.rem d| :=
-  s.abs_remainderWeightSum_le_filter ord false
-    (s.remainderWeightSum_eq_sum_filter_absNorm_lt_lower ord hz hD)
+        |s.rem d| := by
+  rw [s.remainderWeightSum_eq_sum_filter_absNorm_lt_lower ord hD1 hD]
+  exact s.abs_sum_rosserWeight_mul_rem_le ord.ord false (s.primesFinset z) (rosserY D) _
 
-/-- Vanishing of `V_n(z)` for `1 ≤ n ≤ τ - 1` where `τ = log D / log z` ([Zaman2015], p. 10). -/
+/-- Vanishing of `V_n(z)` for `n ≤ τ - 1` where `τ = log D / log z` ([Zaman2015], p. 10). -/
 theorem siftFactorTerm_eq_zero_of_le_tau_sub_one (ord : NormPrimeOrder R)
-    (isUpper : Bool) {n : ℕ} (_hn : 1 ≤ n) {z D : ℝ} (hz : 2 ≤ z) (hD : 1 ≤ D)
+    (isUpper : Bool) {n : ℕ} {z D : ℝ} (hz : 2 ≤ z) (hD : 1 ≤ D)
     (hle : (n : ℝ) ≤ Real.log D / Real.log z - 1) :
     s.siftFactorTerm ord isUpper n z (rosserY D) = 0 := by
   classical
@@ -411,7 +383,7 @@ theorem siftFactorTerm_eq_zero_of_le_tau_sub_one (ord : NormPrimeOrder R)
         z ^ n := by
       rw [← prod_finset_real_eq_decList ord.ord T, ← hc.left, ← Finset.prod_const]
       refine Finset.prod_lt_prod_of_nonempty₀ (fun p _ ↦ ?_) (fun p hp ↦ ?_) hTne
-      · exact zero_lt_one.trans (one_lt_real_absNorm_prime p)
+      · exact_mod_cast zero_lt_one.trans (_root_.NumberField.HeightOneSpectrum.one_lt_absNorm p)
       · exact (s.mem_primesFinset.mp (hTS hp)).right
     have hprod_pos := list_absNorm_prod_pos (decList ord.ord T)
     have hD_le := (div_le_iff₀ hprod_pos).mp hlast
@@ -419,8 +391,8 @@ theorem siftFactorTerm_eq_zero_of_le_tau_sub_one (ord : NormPrimeOrder R)
     have hpow_lt : ((decList ord.ord T).map fun p ↦ (Ideal.absNorm p.asIdeal : ℝ)).prod *
         (Ideal.absNorm ((decList ord.ord T).getLast hne).asIdeal : ℝ) < z ^ (n + 1) := by
       rw [pow_succ]
-      exact mul_lt_mul' hprod_lt.le hlast_lt (zero_lt_one.trans
-        (one_lt_real_absNorm_prime _)).le (pow_pos hz_pos n)
+      refine mul_lt_mul' hprod_lt.le hlast_lt ?_ (pow_pos hz_pos n)
+      exact_mod_cast (zero_lt_one.trans (_root_.NumberField.HeightOneSpectrum.one_lt_absNorm _)).le
     have hDz : D < z ^ (n + 1) := hD_le.trans_lt (by simpa [mul_comm] using hpow_lt)
     have hlogz : 0 < Real.log z := Real.log_pos (by linarith)
     have hlogD : Real.log D < Real.log (z ^ (n + 1)) :=
@@ -437,109 +409,6 @@ end IdealSieve
 
 section SymmetricAndTailBounds
 
-private lemma powersetCard_succ_sum_erase {α : Type*} [DecidableEq α]
-    (S : Finset α) (n : ℕ) (a : α → ℝ) :
-    ∑ p ∈ S, ∑ T' ∈ (S.erase p).powersetCard n, a p * ∏ q ∈ T', a q =
-      (n + 1 : ℝ) * ∑ T ∈ S.powersetCard (n + 1), ∏ q ∈ T, a q := by
-  have h1 : (n + 1 : ℝ) * ∑ T ∈ S.powersetCard (n + 1), ∏ q ∈ T, a q =
-      ∑ T ∈ S.powersetCard (n + 1), ∑ _p ∈ T, ∏ q ∈ T, a q := by
-    rw [Finset.mul_sum]
-    refine Finset.sum_congr rfl fun T hT ↦ ?_
-    have hcard : T.card = n + 1 := (Finset.mem_powersetCard.mp hT).2
-    rw [Finset.sum_const, nsmul_eq_mul, hcard]
-    push_cast
-    rfl
-  have h2 : ∑ T ∈ S.powersetCard (n + 1), ∑ _p ∈ T, ∏ q ∈ T, a q =
-      ∑ T ∈ S.powersetCard (n + 1), ∑ p ∈ T, a p * ∏ q ∈ T.erase p, a q := by
-    refine Finset.sum_congr rfl fun T _ ↦ Finset.sum_congr rfl fun p hp ↦ ?_
-    exact (Finset.mul_prod_erase T a hp).symm
-  rw [h1, h2, Finset.sum_sigma' S (fun p ↦ (S.erase p).powersetCard n)
-      (fun p T' ↦ a p * ∏ q ∈ T', a q),
-    Finset.sum_sigma' (S.powersetCard (n + 1)) (fun T ↦ T)
-      (fun T p ↦ a p * ∏ q ∈ T.erase p, a q)]
-  refine Finset.sum_nbij' (fun x ↦ ⟨insert x.fst x.snd, x.fst⟩)
-      (fun y ↦ ⟨y.snd, y.fst.erase y.snd⟩) ?_ ?_ ?_ ?_ ?_
-  · intro ⟨p, T'⟩ hx
-    rw [Finset.mem_sigma, Finset.mem_powersetCard] at hx
-    have hpS := hx.left
-    obtain ⟨hsub, hcard⟩ := hx.right
-    have hpnot : p ∉ T' := fun hp ↦ (Finset.ne_of_mem_erase (hsub hp)) rfl
-    refine Finset.mem_sigma.mpr ⟨Finset.mem_powersetCard.mpr ⟨?_, ?_⟩, Finset.mem_insert_self _ _⟩
-    · exact Finset.insert_subset_iff.mpr ⟨hpS, hsub.trans (Finset.erase_subset _ _)⟩
-    · rw [Finset.card_insert_of_notMem hpnot, hcard]
-  · intro ⟨T, p⟩ hy
-    rw [Finset.mem_sigma, Finset.mem_powersetCard] at hy
-    obtain ⟨⟨hTS, hcard⟩, hpT⟩ := hy
-    refine Finset.mem_sigma.mpr ⟨hTS hpT, Finset.mem_powersetCard.mpr ⟨?_, ?_⟩⟩
-    · exact Finset.erase_subset_erase p hTS
-    · rw [Finset.card_erase_of_mem hpT, hcard, Nat.add_sub_cancel]
-  · intro ⟨p, T'⟩ hx
-    rw [Finset.mem_sigma, Finset.mem_powersetCard] at hx
-    have hpnot : p ∉ T' := fun hp ↦ (Finset.ne_of_mem_erase (hx.right.left hp)) rfl
-    simp [Finset.erase_insert hpnot]
-  · intro ⟨T, p⟩ hy
-    rw [Finset.mem_sigma, Finset.mem_powersetCard] at hy
-    simp [Finset.insert_erase hy.right]
-  · intro ⟨p, T'⟩ hx
-    rw [Finset.mem_sigma, Finset.mem_powersetCard] at hx
-    have hpnot : p ∉ T' := fun hp ↦ (Finset.ne_of_mem_erase (hx.right.left hp)) rfl
-    simp [Finset.erase_insert hpnot]
-
-/-- Elementary symmetric polynomial bound `n! ∑_{|T|=n} ∏_{p∈T} a_p ≤ (∑_{p∈S} a_p)^n`. -/
-theorem factorial_mul_sum_powersetCard_le {α : Type*} (S : Finset α)
-    (a : α → ℝ) (ha : ∀ p ∈ S, 0 ≤ a p) (n : ℕ) :
-    (n.factorial : ℝ) * ∑ T ∈ S.powersetCard n, ∏ p ∈ T, a p ≤ (∑ p ∈ S, a p) ^ n := by
-  classical
-  induction n generalizing S with
-  | zero => simp
-  | succ n ih =>
-      rw [Nat.factorial_succ, Nat.cast_mul, Nat.cast_add, Nat.cast_one]
-      have hrewrite :
-          ((n : ℝ) + 1) * (n.factorial : ℝ) * ∑ T ∈ S.powersetCard (n + 1), ∏ p ∈ T, a p =
-            ∑ p ∈ S, (n.factorial : ℝ) *
-              ∑ T' ∈ (S.erase p).powersetCard n, a p * ∏ q ∈ T', a q := by
-        calc
-          ((n : ℝ) + 1) * (n.factorial : ℝ) * ∑ T ∈ S.powersetCard (n + 1), ∏ p ∈ T, a p
-            = (n.factorial : ℝ) *
-                (((n : ℝ) + 1) * ∑ T ∈ S.powersetCard (n + 1), ∏ p ∈ T, a p) := by
-                ring
-          _ = (n.factorial : ℝ) *
-                ∑ p ∈ S, ∑ T' ∈ (S.erase p).powersetCard n, a p * ∏ q ∈ T', a q := by
-                rw [powersetCard_succ_sum_erase]
-          _ = ∑ p ∈ S, (n.factorial : ℝ) *
-                ∑ T' ∈ (S.erase p).powersetCard n, a p * ∏ q ∈ T', a q :=
-                Finset.mul_sum _ _ _
-      calc
-        ((n : ℝ) + 1) * (n.factorial : ℝ) * ∑ T ∈ S.powersetCard (n + 1), ∏ p ∈ T, a p
-          = ∑ p ∈ S, (n.factorial : ℝ) *
-              ∑ T' ∈ (S.erase p).powersetCard n, a p * ∏ q ∈ T', a q := hrewrite
-        _ = ∑ p ∈ S, a p * ((n.factorial : ℝ) *
-              ∑ T' ∈ (S.erase p).powersetCard n, ∏ q ∈ T', a q) := by
-            refine Finset.sum_congr rfl fun p _ ↦ ?_
-            rw [← Finset.mul_sum]
-            ring
-        _ ≤ ∑ p ∈ S, a p * (∑ q ∈ S.erase p, a q) ^ n := by
-            refine Finset.sum_le_sum fun p hp ↦ mul_le_mul_of_nonneg_left
-              (ih (S.erase p) fun q hq ↦ ha q (Finset.erase_subset _ _ hq)) (ha p hp)
-        _ ≤ ∑ p ∈ S, a p * (∑ q ∈ S, a q) ^ n := by
-            refine Finset.sum_le_sum fun p hp ↦ mul_le_mul_of_nonneg_left ?_ (ha p hp)
-            exact pow_le_pow_left₀ (Finset.sum_nonneg fun q hq ↦ ha q (Finset.erase_subset _ _ hq))
-              (Finset.sum_le_sum_of_subset_of_nonneg (Finset.erase_subset _ _)
-                fun q hq _ ↦ ha q hq) n
-        _ = (∑ p ∈ S, a p) ^ (n + 1) := by
-            rw [← Finset.sum_mul, pow_succ']
-
-private lemma density_prod_prime {R : Type*} [CommRing R] [IsDedekindDomain R]
-    [Ring.HasFiniteQuotients R] (s : IdealSieve R) (T : Finset (HeightOneSpectrum R)) :
-    s.density (∏ p ∈ T, p.asIdeal) = ∏ p ∈ T, s.density p.asIdeal := by
-  classical
-  induction T using Finset.induction_on with
-  | empty => simpa using s.density_top
-  | insert p t hpt ih =>
-      rw [Finset.prod_insert hpt, Finset.prod_insert hpt, s.density_mul_of_isCoprime, ih]
-      exact IsCoprime.prod_right fun q hqt ↦
-        HeightOneSpectrum.isCoprime_of_ne p q (fun heq ↦ hpt (heq ▸ hqt))
-
 private lemma prodFactorBelow_min_le {R : Type*} [CommRing R] [IsDedekindDomain R]
     [Ring.HasFiniteQuotients R] (s : IdealSieve R) (ord : NormPrimeOrder R)
     {z C : ℝ} (hzero : s.ZeroDimDensity z C) {T : Finset (HeightOneSpectrum R)}
@@ -549,7 +418,7 @@ private lemma prodFactorBelow_min_le {R : Type*} [CommRing R] [IsDedekindDomain 
   let := ord.ord
   have hm := hTS (T.min'_mem hTne)
   have hm2 : (2 : ℝ) ≤ Ideal.absNorm (T.min' hTne).asIdeal := by
-    exact_mod_cast two_le_absNorm_prime (T.min' hTne)
+    exact_mod_cast _root_.NumberField.HeightOneSpectrum.one_lt_absNorm (T.min' hTne)
   have hm_lt : (Ideal.absNorm (T.min' hTne).asIdeal : ℝ) < z :=
     (s.mem_primesFinset.mp hm).right
   calc
@@ -564,7 +433,7 @@ private lemma prodFactorBelow_min_le {R : Type*} [CommRing R] [IsDedekindDomain 
 theorem IdealSieve.siftFactorTerm_le_prodFactor_mul_log_pow_div_factorial
     {R : Type*} [CommRing R] [IsDedekindDomain R] [Ring.HasFiniteQuotients R]
     (s : IdealSieve R) (ord : NormPrimeOrder R) (isUpper : Bool) (n : ℕ)
-    {z D C : ℝ} (hz : 2 ≤ z) (hC : 1 ≤ C) (hzero : s.ZeroDimDensity z C) :
+    {z D C : ℝ} (hC : 1 ≤ C) (hzero : s.ZeroDimDensity z C) :
     s.siftFactorTerm ord isUpper n z (rosserY D) ≤
       s.prodFactor z * C * (Real.log C) ^ n / (n.factorial : ℝ) := by
   classical
@@ -583,7 +452,7 @@ theorem IdealSieve.siftFactorTerm_le_prodFactor_mul_log_pow_div_factorial
     have hnn : 0 ≤ ∏ p ∈ T, s.density p.asIdeal :=
       Finset.prod_nonneg fun p hp ↦ s.density_nonneg_prime p (s.mem_primesFinset.mp (hTS hp)).left
     split_ifs with hTne hc hcard
-    · rw [density_prod_prime]
+    · rw [map_prod_prime_of_isCoprime T s.density s.density_top s.density_mul_of_isCoprime]
       calc
         (∏ p ∈ T, s.density p.asIdeal) * s.prodFactorBelow ord (T.min' hTne)
           ≤ (∏ p ∈ T, s.density p.asIdeal) * (s.prodFactor z * C) :=
@@ -604,13 +473,13 @@ theorem IdealSieve.siftFactorTerm_le_prodFactor_mul_log_pow_div_factorial
       Finset.mem_powersetCard]; exact ⟨fun ⟨_, h⟩ ↦ h, fun h ↦ ⟨h.left, h⟩⟩) fun _ _ ↦ rfl
   have hsym : ∑ T ∈ (s.primesFinset z).powersetCard n, ∏ p ∈ T, s.density p.asIdeal ≤
       (Real.log C) ^ n / (n.factorial : ℝ) := by
-    have hfac := factorial_mul_sum_powersetCard_le (s.primesFinset z)
-      (fun p ↦ s.density p.asIdeal)
+    have hfac := Cslib.ForMathlib.Finset.factorial_mul_sum_powersetCard_prod_le
+      (s.primesFinset z) (fun p ↦ s.density p.asIdeal)
       (fun p hp ↦ s.density_nonneg_prime p (s.mem_primesFinset.mp hp).left) n
     have hpow : (∑ p ∈ s.primesFinset z, s.density p.asIdeal) ^ n ≤ (Real.log C) ^ n :=
       pow_le_pow_left₀ (Finset.sum_nonneg fun p hp ↦
         s.density_nonneg_prime p (s.mem_primesFinset.mp hp).left)
-        (s.sum_density_primesFinset_le_log hz hC hzero) n
+        (s.sum_density_primesFinset_le_log hC hzero) n
     rw [le_div_iff₀ (by positivity : (0 : ℝ) < (n.factorial : ℝ)), mul_comm]
     exact hfac.trans hpow
   calc
@@ -664,14 +533,20 @@ theorem evenTailIndex_le_iff {τ : ℝ} {k : ℕ} :
     · linarith
     · exact_mod_cast hk1
 
-/-- Hyperbolic-tail upper error factor `E₁(C; τ)` ([Zaman2015], Theorem 2.1, p. 10):
+/-- Hyperbolic-tail upper error factor `E₁(C; τ)` ([Zaman2015], Theorem 2.1, pp. 10–11):
 `C * ∑_{k ≥ oddTailIndex τ} (log C)^(2k+1) / (2k+1)!`. -/
 noncomputable def errOddBound (C τ : ℝ) : ℝ :=
   C * ∑' k : ℕ, (Real.log C) ^ (2 * (k + oddTailIndex τ) + 1) /
     ((2 * (k + oddTailIndex τ) + 1).factorial : ℝ)
 
-/-- Hyperbolic-tail lower error factor `E₀(C; τ)` ([Zaman2015], Theorem 2.1, p. 10):
-`C * ∑_{k ≥ evenTailIndex τ} (log C)^(2k) / (2k)!`. -/
+/-- Hyperbolic-tail lower error factor `E₀(C; τ)` ([Zaman2015], Theorem 2.1, pp. 10–11):
+`C * ∑_{k ≥ evenTailIndex τ} (log C)^(2k) / (2k)!`.
+
+For `τ ≥ 1` (`D ≥ z`), `2 * evenTailIndex τ = n₀(τ)` (the least even integer `> τ - 1`), so this
+equals Zaman's `E₀(C; τ)` identically. For `0 ≤ τ < 1` (`1 ≤ D < z`), Zaman's literal wording on
+p. 11 gives `n₀(τ) = 0` and `E₀(C; τ) = (C² + 1) / 2`, whereas `evenTailIndex τ = 1` omits the
+`n = 0` term (matching `(2.12)`'s sum over positive even `n ≥ 2`), yielding
+`errEvenBound C τ = E₀(C; τ) - C` (a strict strengthening). -/
 noncomputable def errEvenBound (C τ : ℝ) : ℝ :=
   C * ∑' k : ℕ, (Real.log C) ^ (2 * (k + evenTailIndex τ)) /
     ((2 * (k + evenTailIndex τ)).factorial : ℝ)
@@ -729,6 +604,41 @@ theorem errEvenBound_le_mul_cosh_sub_one {C : ℝ} (hC : 1 ≤ C) (τ : ℝ) :
   rw [errEvenBound]
   refine mul_le_mul_of_nonneg_left ?_ (by linarith)
   linarith [Real.cosh_eq_tsum (Real.log C)]
+
+/-- Closed-form expression for `E₁(C; τ)` matching Zaman (2015) p. 11:
+`(C² - 1) / 2 - C * ∑_{k < oddTailIndex τ} (log C)^(2k+1) / (2k+1)!`. -/
+theorem errOddBound_eq_sub {C : ℝ} (hC : 0 < C) (τ : ℝ) :
+    errOddBound C τ = (C ^ 2 - 1) / 2 -
+      C * ∑ k ∈ Finset.range (oddTailIndex τ),
+        (Real.log C) ^ (2 * k + 1) / ((2 * k + 1).factorial : ℝ) := by
+  have hsplit := (Real.hasSum_sinh (Real.log C)).summable.sum_add_tsum_nat_add (oddTailIndex τ)
+  rw [← Real.sinh_eq_tsum] at hsplit
+  have hsinh : C * Real.sinh (Real.log C) = (C ^ 2 - 1) / 2 := by
+    rw [Real.sinh_eq, Real.exp_neg, Real.exp_log hC]
+    field_simp
+  rw [errOddBound, show (∑' k : ℕ, (Real.log C) ^ (2 * (k + oddTailIndex τ) + 1) /
+      ((2 * (k + oddTailIndex τ) + 1).factorial : ℝ)) = Real.sinh (Real.log C) -
+      ∑ k ∈ Finset.range (oddTailIndex τ),
+        (Real.log C) ^ (2 * k + 1) / ((2 * k + 1).factorial : ℝ) by linarith,
+    mul_sub, hsinh]
+
+/-- Closed-form expression for `E₀(C; τ)` matching Zaman (2015) p. 11 (`τ ≥ 1`, and subtracting
+the `k = 0` term `C` when `0 ≤ τ < 1`):
+`(C² + 1) / 2 - C * ∑_{k < evenTailIndex τ} (log C)^(2k) / (2k)!`. -/
+theorem errEvenBound_eq_sub {C : ℝ} (hC : 0 < C) (τ : ℝ) :
+    errEvenBound C τ = (C ^ 2 + 1) / 2 -
+      C * ∑ k ∈ Finset.range (evenTailIndex τ),
+        (Real.log C) ^ (2 * k) / ((2 * k).factorial : ℝ) := by
+  have hsplit := (Real.hasSum_cosh (Real.log C)).summable.sum_add_tsum_nat_add (evenTailIndex τ)
+  rw [← Real.cosh_eq_tsum] at hsplit
+  have hcosh : C * Real.cosh (Real.log C) = (C ^ 2 + 1) / 2 := by
+    rw [Real.cosh_eq, Real.exp_neg, Real.exp_log hC]
+    field_simp
+  rw [errEvenBound, show (∑' k : ℕ, (Real.log C) ^ (2 * (k + evenTailIndex τ)) /
+      ((2 * (k + evenTailIndex τ)).factorial : ℝ)) = Real.cosh (Real.log C) -
+      ∑ k ∈ Finset.range (evenTailIndex τ),
+        (Real.log C) ^ (2 * k) / ((2 * k).factorial : ℝ) by linarith,
+    mul_sub, hcosh]
 
 private lemma tsum_add_two_mul_pow_div_factorial_le {r : ℝ} (hr : 0 ≤ r) (m₀ : ℕ)
     (hsumm : Summable fun k : ℕ ↦ r ^ (m₀ + 2 * k) / ((m₀ + 2 * k).factorial : ℝ)) :
@@ -838,7 +748,8 @@ private lemma le_mul_cosh_exp_of_pow_div_factorial {C τ err : ℝ} {m : ℕ}
     _ = C * Real.cosh (Real.log C) * Real.exp (Real.exp 1 * Real.log C + 1) * Real.exp (-τ) := by
         ring
 
-/-- Explicit exponential decay bound `E₁(C; τ) ≪_C exp(-τ)` ([Zaman2015], Theorem 2.1). -/
+/-- Original explicit exponential decay corollary of the `E₁(C; τ)` definition in Theorem 2.1
+([Zaman2015], pp. 10–11; cf. the qualitative Remark on p. 11): `E₁(C; τ) ≪_C exp(-τ)`. -/
 theorem errOddBound_le_exp {C : ℝ} (hC : 1 ≤ C) (τ : ℝ) :
     errOddBound C τ ≤
       C * Real.cosh (Real.log C) * Real.exp (Real.exp 1 * Real.log C + 1) * Real.exp (-τ) := by
@@ -847,7 +758,8 @@ theorem errOddBound_le_exp {C : ℝ} (hC : 1 ≤ C) (τ : ℝ) :
   push_cast
   exact oddTailIndex_le_iff.mp le_rfl
 
-/-- Explicit exponential decay bound `E₀(C; τ) ≪_C exp(-τ)` ([Zaman2015], Theorem 2.1). -/
+/-- Original explicit exponential decay corollary of the `E₀(C; τ)` definition in Theorem 2.1
+([Zaman2015], pp. 10–11; cf. the qualitative Remark on p. 11): `E₀(C; τ) ≪_C exp(-τ)`. -/
 theorem errEvenBound_le_exp {C : ℝ} (hC : 1 ≤ C) (τ : ℝ) :
     errEvenBound C τ ≤
       C * Real.cosh (Real.log C) * Real.exp (Real.exp 1 * Real.log C + 1) * Real.exp (-τ) := by
@@ -884,15 +796,14 @@ private lemma sum_siftFactorTerm_parity_le (ord : NormPrimeOrder R) (isUpper : B
       ∑ n ∈ B, s.siftFactorTerm ord isUpper n z (rosserY D) := by
     symm
     refine Finset.sum_subset (Finset.filter_subset _ _) fun n hn hnB ↦ ?_
-    have hn1 : 1 ≤ n := (Finset.mem_Icc.mp (Finset.mem_filter.mp hn).left).left
     have hle : (n : ℝ) ≤ τ - 1 := by
       by_contra! hgt
       exact hnB (Finset.mem_filter.mpr ⟨hn, hgt⟩)
-    exact s.siftFactorTerm_eq_zero_of_le_tau_sub_one ord isUpper hn1 hz hD hle
+    exact s.siftFactorTerm_eq_zero_of_le_tau_sub_one ord isUpper hz hD hle
   have hB_le : ∑ n ∈ B, s.siftFactorTerm ord isUpper n z (rosserY D) ≤
       ∑ n ∈ B, s.prodFactor z * C * (Real.log C) ^ n / (n.factorial : ℝ) :=
     Finset.sum_le_sum fun n _ ↦
-      s.siftFactorTerm_le_prodFactor_mul_log_pow_div_factorial ord isUpper n hz hC hzero
+      s.siftFactorTerm_le_prodFactor_mul_log_pow_div_factorial ord isUpper n hC hzero
   have hk_of_mem : ∀ {n : ℕ}, n ∈ B → n % 2 = r ∧ k₀ ≤ n / 2 := fun {n} hnB ↦ by
     have hB := Finset.mem_filter.mp hnB
     have hm : n % 2 = r := (Finset.mem_filter.mp hB.left).right
@@ -975,7 +886,7 @@ theorem le_mainWeightSum_minus (ord : NormPrimeOrder R)
   linarith
 
 /-- Theorem 2.1 upper bound (signed remainder `R⁺`, valid for all `D ≥ 1, z ≥ 2`;
-[Zaman2015], p. 10 eq. `(2.14)`). -/
+[Zaman2015], pp. 10–11 eq. `(2.14)`). -/
 theorem fundamentalLemma_upper_rem (ord : NormPrimeOrder R)
     {z D C : ℝ} (hz : 2 ≤ z) (hD : 1 ≤ D) (hC : 1 ≤ C)
     (hX : 0 ≤ s.totalMass) (hzero : s.ZeroDimDensity z C) :
@@ -988,7 +899,7 @@ theorem fundamentalLemma_upper_rem (ord : NormPrimeOrder R)
   linarith
 
 /-- Theorem 2.1 lower bound (signed remainder `R⁻`, valid for all `D ≥ 1, z ≥ 2`;
-[Zaman2015], p. 10 eq. `(2.14)`). -/
+[Zaman2015], pp. 10–11 eq. `(2.14)`). -/
 theorem fundamentalLemma_lower_rem (ord : NormPrimeOrder R)
     {z D C : ℝ} (hz : 2 ≤ z) (hD : 1 ≤ D) (hC : 1 ≤ C)
     (hX : 0 ≤ s.totalMass) (hzero : s.ZeroDimDensity z C) :
@@ -1002,34 +913,39 @@ theorem fundamentalLemma_lower_rem (ord : NormPrimeOrder R)
 
 open Classical in
 /-- **Theorem 2.1** (Fundamental Lemma for Zero-Dimensional Number-Field Sieves, upper bound;
-[Zaman2015], p. 10 eq. `(2.14)`). -/
-theorem fundamentalLemma_upper (ord : NormPrimeOrder R)
+[Zaman2015], pp. 10–11 eq. `(2.14)`), bounding `|R⁺(D, z)|` via the triangle inequality and
+`abs_rosserWeight_le_one`. -/
+theorem fundamentalLemma_upper
     {z D C : ℝ} (hz : 2 ≤ z) (hD : 1 < D) (hC : 1 ≤ C)
     (hX : 0 ≤ s.totalMass) (hzero : s.ZeroDimDensity z C) :
     s.siftedSum z ≤
       s.totalMass * s.prodFactor z * (1 + errOddBound C (Real.log D / Real.log z)) +
         ∑ d ∈ (idealDivisors (s.prodPrimes z)).filter (fun d ↦ (Ideal.absNorm d : ℝ) < D),
           |s.rem d| := by
+  let ord := canonicalNormPrimeOrder R
   have hup := s.fundamentalLemma_upper_rem ord hz hD.le hC hX hzero
   have hrem := (le_abs_self _).trans (s.abs_remainderWeightSum_true_le_filter ord (z := z) hD)
   linarith
 
 open Classical in
 /-- **Theorem 2.1** (Fundamental Lemma for Zero-Dimensional Number-Field Sieves, lower bound;
-[Zaman2015], p. 10 eq. `(2.14)`). -/
-theorem fundamentalLemma_lower (ord : NormPrimeOrder R)
+[Zaman2015], pp. 10–11 eq. `(2.14)`), bounding `|R⁻(D, z)|` via the triangle inequality and
+`abs_rosserWeight_le_one`. -/
+theorem fundamentalLemma_lower
     {z D C : ℝ} (hz : 2 ≤ z) (hD : z ≤ D) (hC : 1 ≤ C)
     (hX : 0 ≤ s.totalMass) (hzero : s.ZeroDimDensity z C) :
     s.totalMass * s.prodFactor z * (1 - errEvenBound C (Real.log D / Real.log z)) -
         ∑ d ∈ (idealDivisors (s.prodPrimes z)).filter (fun d ↦ (Ideal.absNorm d : ℝ) < D),
           |s.rem d| ≤
       s.siftedSum z := by
-  have h1 : 1 ≤ D := by linarith
-  have hlo := s.fundamentalLemma_lower_rem ord hz h1 hC hX hzero
+  let ord := canonicalNormPrimeOrder R
+  have h1 : 1 < D := by linarith
+  have hlo := s.fundamentalLemma_lower_rem ord hz h1.le hC hX hzero
   have hrem : -(∑ d ∈ (idealDivisors (s.prodPrimes z)).filter
         (fun d ↦ (Ideal.absNorm d : ℝ) < D), |s.rem d|) ≤
       s.remainderWeightSum ord false z (rosserY D) :=
-    (neg_le_neg (s.abs_remainderWeightSum_false_le_filter ord hz hD)).trans (neg_abs_le _)
+    (neg_le_neg (s.abs_remainderWeightSum_false_le_filter ord h1 hD)).trans
+      (neg_abs_le _)
   linarith
 
 end Theorem21
@@ -1054,7 +970,8 @@ private lemma numberField_trivial_sieve_check (K : Type*) [Field K] [NumberField
         density_mul_of_isCoprime := fun {I J} _ ↦ by simp [mul_comm]
         density_nonneg_prime := fun _ _ ↦ by positivity
         density_lt_one_prime := fun p _ ↦ by
-          have h1 : (1 : ℝ) < Ideal.absNorm p.asIdeal := one_lt_real_absNorm_prime p
+          have h1 : (1 : ℝ) < Ideal.absNorm p.asIdeal := by
+            exact_mod_cast _root_.NumberField.HeightOneSpectrum.one_lt_absNorm p
           exact inv_lt_one_of_one_lt₀ h1 }
     let C := (s.prodFactor 4)⁻¹
     1 ≤ C ∧
@@ -1074,9 +991,8 @@ private lemma numberField_trivial_sieve_check (K : Type*) [Field K] [NumberField
     intro w _ _
     rw [div_eq_mul_inv]
     exact mul_le_of_le_one_left (inv_nonneg.mpr hpos.le) (s.prodFactor_le_one w)
-  have ord := canonicalNormPrimeOrder (𝓞 K)
-  refine ⟨hC, s.fundamentalLemma_upper ord (by norm_num) (by norm_num) hC zero_le_one hzero,
-    s.fundamentalLemma_lower ord (by norm_num) (by norm_num) hC zero_le_one hzero⟩
+  refine ⟨hC, s.fundamentalLemma_upper (by norm_num) (by norm_num) hC zero_le_one hzero,
+    s.fundamentalLemma_lower (by norm_num) (by norm_num) hC zero_le_one hzero⟩
 
 open Classical in
 private example :
@@ -1104,13 +1020,13 @@ private example :
         density_top := by simp
         density_mul_of_isCoprime := fun {I J} _ ↦ by simp [mul_comm]
         density_nonneg_prime := fun _ _ ↦ by positivity
-        density_lt_one_prime := fun p _ ↦ inv_lt_one_of_one_lt₀ (one_lt_real_absNorm_prime p) }
+        density_lt_one_prime := fun p _ ↦ inv_lt_one_of_one_lt₀
+          (by exact_mod_cast _root_.NumberField.HeightOneSpectrum.one_lt_absNorm p) }
     s.siftedSum 4 ≤
       s.totalMass * s.prodFactor 4 * (1 + errOddBound 3 (Real.log 16 / Real.log 4)) +
         ∑ d ∈ (idealDivisors (s.prodPrimes 4)).filter (fun d ↦ (Ideal.absNorm d : ℝ) < 16),
           |s.rem d| := by
   intro p2 p3 p5 s
-  have ord := canonicalNormPrimeOrder ℤ
   have hzero : s.ZeroDimDensity 4 3 := by
     intro w _ _
     have h13 : (1 / 3 : ℝ) ≤ s.prodFactor 4 := by
@@ -1121,7 +1037,8 @@ private example :
           s.prodFactor 4 := by
         rw [IdealSieve.prodFactor]
         refine Finset.prod_le_prod_of_subset_of_le_one₀ hsub (fun p _ ↦ ?_) (fun p _ _ ↦ ?_)
-        · exact sub_nonneg.mpr (inv_lt_one_of_one_lt₀ (one_lt_real_absNorm_prime p)).le
+        · exact sub_nonneg.mpr (inv_lt_one_of_one_lt₀
+            (by exact_mod_cast _root_.NumberField.HeightOneSpectrum.one_lt_absNorm p)).le
         · exact sub_le_self _ (by positivity)
       have hp23 : p2 ≠ p3 := by
         intro heq
@@ -1141,7 +1058,7 @@ private example :
         div_le_div_of_nonneg_right (s.prodFactor_le_one w) (s.prodFactor_pos 4).le
       _ ≤ 1 / (1 / 3) := one_div_le_one_div_of_le (by positivity) h13
       _ = 3 := by norm_num
-  exact s.fundamentalLemma_upper ord (by norm_num) (by norm_num) (by norm_num) (by norm_num) hzero
+  exact s.fundamentalLemma_upper (by norm_num) (by norm_num) (by norm_num) (by norm_num) hzero
 
 private example := numberField_trivial_sieve_check ℚ
 private example := numberField_trivial_sieve_check (CyclotomicField 4 ℚ)

@@ -37,6 +37,8 @@ equations `(2.1)` and `(2.2)` ([Zaman2015], p. 7).
   vanishes whenever the square of a height-one prime ideal divides `I`.
 * `Cslib.NumberTheory.ZeroDimensionalSieve.sum_idealDivisors_moebius`: `(2.2)` — for any nonzero
   ideal `n : Ideal R`, `∑ d ∈ idealDivisors n, moebius d = if n = ⊤ then 1 else 0`.
+* `Cslib.NumberTheory.ZeroDimensionalSieve.map_prod_prime_of_isCoprime`: factorization of a
+  coprime-multiplicative function over products of distinct height-one prime ideals.
 * `Cslib.NumberTheory.ZeroDimensionalSieve.prod_one_sub_eq_sum_idealDivisors_moebius_mul`: expansion
   of `∏ p ∈ S, (1 - f p.asIdeal)` over `idealDivisors (∏ p ∈ S, p.asIdeal)` for any coprime-
   multiplicative `f : Ideal R → M` with `f ⊤ = 1`.
@@ -340,6 +342,20 @@ theorem sum_idealDivisors_prod_prime {M : Type*} [AddCommMonoid M]
       exact Finset.prod_dvd_prod_of_subset _ _ _ (Finset.mem_powerset.mp hT)
   rw [himage, Finset.sum_image (prod_prime_injOn S)]
 
+/-- A coprime-multiplicative function `f : Ideal R → M` with `f ⊤ = 1` maps a product of
+distinct height-one prime ideals to the product of its values. -/
+theorem map_prod_prime_of_isCoprime {M : Type*} [CommMonoid M]
+    (S : Finset (HeightOneSpectrum R)) (f : Ideal R → M) (hf_top : f ⊤ = 1)
+    (hf_mul : ∀ {I J : Ideal R}, IsCoprime I J → f (I * J) = f I * f J) :
+    f (∏ p ∈ S, p.asIdeal) = ∏ p ∈ S, f p.asIdeal := by
+  classical
+  induction S using Finset.induction_on with
+  | empty => simpa using hf_top
+  | insert p t hpt ih =>
+      rw [Finset.prod_insert hpt, Finset.prod_insert hpt, hf_mul, ih]
+      exact IsCoprime.prod_right fun q hqt ↦
+        HeightOneSpectrum.isCoprime_of_ne p q (fun h ↦ hpt (h ▸ hqt))
+
 /-- Expansion of `∏ p ∈ S, (1 - f p.asIdeal)` over `idealDivisors (∏ p ∈ S, p.asIdeal)` for any
 coprime-multiplicative function `f : Ideal R → M` with `f ⊤ = 1`. -/
 theorem prod_one_sub_eq_sum_idealDivisors_moebius_mul {M : Type*} [CommRing M]
@@ -348,19 +364,10 @@ theorem prod_one_sub_eq_sum_idealDivisors_moebius_mul {M : Type*} [CommRing M]
     ∏ p ∈ S, (1 - f p.asIdeal) =
       ∑ d ∈ idealDivisors (∏ p ∈ S, p.asIdeal), (moebius d : M) * f d := by
   classical
-  have hf_prod : ∀ T : Finset (HeightOneSpectrum R),
-      f (∏ p ∈ T, p.asIdeal) = ∏ p ∈ T, f p.asIdeal := by
-    intro T
-    induction T using Finset.induction_on with
-    | empty => simpa using hf_top
-    | insert p t hpt ih =>
-        rw [Finset.prod_insert hpt, Finset.prod_insert hpt, hf_mul, ih]
-        exact IsCoprime.prod_right fun q hqt ↦
-          HeightOneSpectrum.isCoprime_of_ne p q (fun h ↦ hpt (h ▸ hqt))
   rw [sum_idealDivisors_prod_prime, Finset.prod_sub]
   refine Finset.sum_congr rfl fun T _ ↦ ?_
-  rw [moebius_prod_prime, hf_prod, Int.cast_pow, Int.cast_neg, Int.cast_one, Finset.prod_const_one,
-    mul_one]
+  rw [moebius_prod_prime, map_prod_prime_of_isCoprime T f hf_top hf_mul, Int.cast_pow,
+    Int.cast_neg, Int.cast_one, Finset.prod_const_one, mul_one]
 
 /-- `(2.2)` ([Zaman2015], p. 7): for every nonzero ideal `n : Ideal R`,
 `∑ d ∈ idealDivisors n, moebius d = if n = ⊤ then 1 else 0`. -/

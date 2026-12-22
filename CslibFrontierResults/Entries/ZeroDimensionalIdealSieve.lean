@@ -50,39 +50,56 @@ register_result "zaman-ideal-buchstab-sieve" where
     d ∣ (n, P(z)) (n ⊔ P(z)), which imply (2.4) identically. Ideal Möbius orthogonality \
     (2.1)–(2.2) is formalized in IdealMoebius.lean via UniqueFactorizationMonoid.moebius."
 
+open Cslib.NumberTheory.ZeroDimensionalSieve in
 register_result "zaman-zero-dimensional-sieve" where
   title := "Fundamental Lemma for zero-dimensional number-field sieves (Theorem 2.1)"
   topic := "number theory"
   sources := [
     { paper := Zaman2015,
       theorem := "Section 2.3, Theorem 2.1 (Fundamental Lemma for Zero-Dimensional Sieves, (2.14))",
-      locator := "arXiv:1506.01635v1 [math.NT], p. 10 (PDF p. 10)" }
+      locator := "arXiv:1506.01635v1 [math.NT], pp. 10–11 (PDF pp. 10–11)" }
   ]
   theorems := [
-    Cslib.NumberTheory.ZeroDimensionalSieve.IdealSieve.fundamentalLemma_upper,
-    Cslib.NumberTheory.ZeroDimensionalSieve.IdealSieve.fundamentalLemma_lower
+    IdealSieve.fundamentalLemma_upper_rem,
+    IdealSieve.fundamentalLemma_lower_rem,
+    IdealSieve.remainderWeightSum_eq_sum_filter_absNorm_lt_upper,
+    IdealSieve.remainderWeightSum_eq_sum_filter_absNorm_lt_lower
   ]
   corollaries := [
-    Cslib.NumberTheory.ZeroDimensionalSieve.IdealSieve.fundamentalLemma_upper_rem,
-    Cslib.NumberTheory.ZeroDimensionalSieve.IdealSieve.fundamentalLemma_lower_rem,
-    Cslib.NumberTheory.ZeroDimensionalSieve.errOddBound_le_exp,
-    Cslib.NumberTheory.ZeroDimensionalSieve.errEvenBound_le_exp
+    abs_rosserWeight_le_one,
+    IdealSieve.fundamentalLemma_upper,
+    IdealSieve.fundamentalLemma_lower,
+    errOddBound_eq_sub,
+    errEvenBound_eq_sub,
+    errOddBound_le_exp,
+    errEvenBound_le_exp
   ]
   review := .recorded
   reviewNote := "Inspected visually against rendered PNG pages page-01.png (SHA-256 \
     04e88e55c42d557da6cce9c357a94f853af8a8d1d550265fdf408c146d853906), page-08.png (SHA-256 \
     ddeab510f90c16d2183c9a292402ebe84301a06c818e563f3a93f7e373bedd98), page-09.png (SHA-256 \
-    7803c50f25bf27bc12e3d0adffac951d6ad5adf56fea62807c4783e6f9e02bed), and page-10.png (SHA-256 \
-    5541b33a4f62e2da2a07ecef24bccdf9c8de85b81dc7ec5c297b36821ca3754e) of Zaman (2015) PDF \
+    7803c50f25bf27bc12e3d0adffac951d6ad5adf56fea62807c4783e6f9e02bed), page-10.png (SHA-256 \
+    5541b33a4f62e2da2a07ecef24bccdf9c8de85b81dc7ec5c297b36821ca3754e), and page-11.png (SHA-256 \
+    1a8ea6173b1bea4a19e89446f04d2cd0d441b72ac002ec524c0dd4814ca0607c) of Zaman (2015) PDF \
     (25 pp., arXiv:1506.01635v1 [math.NT] 4 Jun 2015, SHA-256 \
     9d1d403ab2d835fd9a865e2b352540b8458386ee4b2bab7a2360fe8fdb883e24); awaits independent \
     non-author review."
-  scope := "Complete formalization of Zaman (2015) Theorem 2.1 ((2.14)) for zero-dimensional \
-    number-field sieves (κ = 0) over any Dedekind domain with Ring.HasFiniteQuotients, with \
-    explicit hypotheses 0 ≤ s.totalMass and 1 ≤ C (generalizing C > 1). Unfiltered signed \
-    remainders R^±(D, z) in fundamentalLemma_upper_rem and fundamentalLemma_lower_rem hold for \
-    all D ≥ 1, z ≥ 2; N d < D-filtered remainders ∑_{d ∣ P(z), N d < D} |r_d| require 1 < D in \
-    fundamentalLemma_upper and z ≤ D in fundamentalLemma_lower (because at 1 ≤ D < z a prime \
-    p with D ≤ N p < z satisfies λ_p^- = -1 while N p ≥ D). Explicit hyperbolic series bounds \
-    errOddBound_le_exp and errEvenBound_le_exp yield E₁(C; τ), E₀(C; τ) ≪_C exp(-τ). Downstream \
-    Sections 3–5 of Zaman (2015) are not part of this formalization."
+  scope := "Complete formalization of Zaman (2015) Theorem 2.1 ((2.14), pp. 10–11) for \
+    zero-dimensional number-field sieves (κ = 0) over any Dedekind domain with \
+    Ring.HasFiniteQuotients, with explicit hypotheses 0 ≤ s.totalMass and 1 ≤ C (generalizing \
+    C > 1). Signed remainders R^±(D, z) in fundamentalLemma_upper_rem and \
+    fundamentalLemma_lower_rem hold for all D ≥ 1, z ≥ 2, and restrict to N d < D-filtered sums \
+    ∑_{d ∣ P(z), N d < D} λ_d^± r_d (with |λ_d^±| ≤ 1 by abs_rosserWeight_le_one) for 1 < D in \
+    remainderWeightSum_eq_sum_filter_absNorm_lt_upper and for 1 < D, z ≤ D in \
+    remainderWeightSum_eq_sum_filter_absNorm_lt_lower (at 1 ≤ D < z a prime p with D ≤ N p < z \
+    satisfies λ_p^- = -1 while N p ≥ D). Corollaries fundamentalLemma_upper and \
+    fundamentalLemma_lower instantiate canonicalNormPrimeOrder R and apply the triangle inequality \
+    to weaken |R^±(D, z)| to ∑_{d ∣ P(z), N d < D} |r_d|. By errOddBound_eq_sub and \
+    errEvenBound_eq_sub, errOddBound agrees identically with p. 11's E₁(C; τ) for all C ≥ 1, \
+    τ ≥ 0, and errEvenBound agrees identically with p. 11's E₀(C; τ) for all C ≥ 1, τ ≥ 1 \
+    (D ≥ z); for 0 ≤ τ < 1 (1 ≤ D < z), Zaman's literal p. 11 definition yields n₀(τ) = 0 and \
+    E₀(C; τ) = (C² + 1)/2, whereas evenTailIndex τ = 1 omits n = 0 (matching (2.12)'s sum over \
+    positive even n ≥ 2) and gives errEvenBound C τ = E₀(C; τ) - C (a strict strengthening). \
+    Corollaries errOddBound_le_exp and errEvenBound_le_exp are original explicit E₁, E₀ ≪_C \
+    exp(-τ) bounds (cf. Remark on p. 11). Downstream Sections 3–5 of Zaman (2015) are not part of \
+    this formalization."

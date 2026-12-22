@@ -123,90 +123,46 @@ section DecreasingLists
 
 variable {R : Type*} [CommRing R] [IsDedekindDomain R]
 
-private def revRel (ord : LinearOrder (HeightOneSpectrum R))
-    (a b : HeightOneSpectrum R) : Prop :=
-  ord.le b a
-
-omit [IsDedekindDomain R] in
-private theorem instIsTransRev (ord : LinearOrder (HeightOneSpectrum R)) :
-    IsTrans (HeightOneSpectrum R) (revRel ord) :=
-  ⟨fun _ _ _ h1 h2 ↦ ord.le_trans _ _ _ h2 h1⟩
-
-omit [IsDedekindDomain R] in
-private theorem instIsAntisymmRev (ord : LinearOrder (HeightOneSpectrum R)) :
-    Std.Antisymm (revRel ord) :=
-  ⟨fun _ _ h1 h2 ↦ ord.le_antisymm _ _ h2 h1⟩
-
-omit [IsDedekindDomain R] in
-private theorem instIsTotalRev (ord : LinearOrder (HeightOneSpectrum R)) :
-    Std.Total (revRel ord) :=
-  ⟨fun a b ↦ ord.le_total b a⟩
-
 /-- The strictly decreasing list of elements of a finite set `T : Finset (HeightOneSpectrum R)`
 with respect to a total order `ord`. -/
 def decList (ord : LinearOrder (HeightOneSpectrum R))
     (T : Finset (HeightOneSpectrum R)) : List (HeightOneSpectrum R) :=
-  letI : DecidableRel (revRel ord) := fun a b ↦ ord.toDecidableLE b a
-  letI := instIsTransRev ord
-  letI := instIsAntisymmRev ord
-  letI := instIsTotalRev ord
-  T.sort (revRel ord)
+  letI := ord
+  T.sort (· ≥ ·)
 
 omit [IsDedekindDomain R] in
 @[simp]
 theorem decList_empty (ord : LinearOrder (HeightOneSpectrum R)) : decList ord ∅ = [] := by
-  let : DecidableRel (revRel ord) := fun a b ↦ ord.toDecidableLE b a
-  let := instIsTransRev ord
-  let := instIsAntisymmRev ord
-  let := instIsTotalRev ord
-  rw [decList]
-  exact Finset.sort_empty (revRel ord)
+  let := ord
+  exact Finset.sort_empty (· ≥ ·)
 
 omit [IsDedekindDomain R] in
 @[simp]
 theorem mem_decList (ord : LinearOrder (HeightOneSpectrum R))
     {T : Finset (HeightOneSpectrum R)} {p : HeightOneSpectrum R} :
     p ∈ decList ord T ↔ p ∈ T := by
-  let : DecidableRel (revRel ord) := fun a b ↦ ord.toDecidableLE b a
-  let := instIsTransRev ord
-  let := instIsAntisymmRev ord
-  let := instIsTotalRev ord
-  rw [decList]
-  exact Finset.mem_sort (revRel ord)
+  let := ord
+  exact Finset.mem_sort (· ≥ ·)
 
 omit [IsDedekindDomain R] in
 @[simp]
 theorem length_decList (ord : LinearOrder (HeightOneSpectrum R))
     (T : Finset (HeightOneSpectrum R)) : (decList ord T).length = T.card := by
-  let : DecidableRel (revRel ord) := fun a b ↦ ord.toDecidableLE b a
-  let := instIsTransRev ord
-  let := instIsAntisymmRev ord
-  let := instIsTotalRev ord
-  rw [decList]
-  exact Finset.length_sort (revRel ord)
+  let := ord
+  exact Finset.length_sort (· ≥ ·)
 
 omit [IsDedekindDomain R] in
 theorem decList_nodup (ord : LinearOrder (HeightOneSpectrum R))
     (T : Finset (HeightOneSpectrum R)) : (decList ord T).Nodup := by
-  let : DecidableRel (revRel ord) := fun a b ↦ ord.toDecidableLE b a
-  let := instIsTransRev ord
-  let := instIsAntisymmRev ord
-  let := instIsTotalRev ord
-  rw [decList]
-  exact Finset.sort_nodup T (revRel ord)
+  let := ord
+  exact Finset.sort_nodup T (· ≥ ·)
 
 omit [IsDedekindDomain R] in
 theorem decList_pairwise_gt (ord : LinearOrder (HeightOneSpectrum R))
     (T : Finset (HeightOneSpectrum R)) : (decList ord T).Pairwise (fun a b ↦ ord.lt b a) := by
   let := ord
-  let : DecidableRel (revRel ord) := fun a b ↦ ord.toDecidableLE b a
-  let := instIsTransRev ord
-  let := instIsAntisymmRev ord
-  let := instIsTotalRev ord
-  have hle : (decList ord T).Pairwise (revRel ord) := by
-    rw [decList]
-    exact Finset.pairwise_sort T (revRel ord)
-  exact (hle.and (decList_nodup ord T)).imp fun ⟨hba, hab⟩ ↦ lt_of_le_of_ne hba hab.symm
+  exact ((Finset.pairwise_sort T (· ≥ ·)).and (decList_nodup ord T)).imp fun ⟨hba, hab⟩ ↦
+    lt_of_le_of_ne hba hab.symm
 
 omit [IsDedekindDomain R] in
 theorem decList_insert_of_gt (ord : LinearOrder (HeightOneSpectrum R))
@@ -214,14 +170,7 @@ theorem decList_insert_of_gt (ord : LinearOrder (HeightOneSpectrum R))
     (hgt : ∀ q ∈ T', ord.lt q p) :
     decList ord (insert p T') = p :: decList ord T' := by
   let := ord
-  let : DecidableRel (revRel ord) := fun a b ↦ ord.toDecidableLE b a
-  let := instIsTransRev ord
-  let := instIsAntisymmRev ord
-  let := instIsTotalRev ord
-  have h1 : ∀ q ∈ T', revRel ord p q := fun q hq ↦ (hgt q hq).le
-  have h2 : p ∉ T' := fun hp ↦ (lt_irrefl p) (hgt p hp)
-  rw [decList, decList]
-  exact Finset.sort_insert (revRel ord) h1 h2
+  exact Finset.sort_insert (· ≥ ·) (fun q hq ↦ (hgt q hq).le) (fun hp ↦ lt_irrefl p (hgt p hp))
 
 /-- `(2.7)` ([Zaman2015], p. 9): chain truncation condition for `D⁺` (`checkNow = true`) and
 `D⁻` (`checkNow = false`) along a decreasing prime-ideal prefix `pfx`. -/
@@ -340,48 +289,31 @@ section BuchstabAlgebra
 
 variable {R : Type*} [CommRing R] [IsDedekindDomain R]
 
-private lemma sum_powerset_nonempty_eq_sigma {α A : Type*} [DecidableEq α]
+private lemma sum_powerset_eq_add_sigma {α A : Type*} [DecidableEq α]
     [AddCommMonoid A] (ord : LinearOrder α) (S : Finset α) (g : Finset α → A) :
-    ∑ T ∈ S.powerset.filter Finset.Nonempty, g T =
-      ∑ p ∈ S, ∑ T' ∈ (S.filter (ord.lt · p)).powerset, g (insert p T') := by
+    ∑ T ∈ S.powerset, g T =
+      g ∅ + ∑ p ∈ S, ∑ T' ∈ (S.filter (ord.lt · p)).powerset, g (insert p T') := by
   let := ord
-  rcases S.eq_empty_or_nonempty with rfl | hS
-  · simp [Finset.filter_singleton, Finset.not_nonempty_empty]
-  rw [Finset.sum_sigma' S (fun p ↦ (S.filter (ord.lt · p)).powerset) (fun p T' ↦ g (insert p T'))]
-  refine Finset.sum_nbij'
-    (fun T ↦ if hT : T.Nonempty then ⟨T.max' hT, T.erase (T.max' hT)⟩
-      else ⟨hS.choose, ∅⟩)
-    (fun x ↦ insert x.fst x.snd) ?_ ?_ ?_ ?_ ?_
-  · intro T hT
-    obtain ⟨hTS', hne⟩ := Finset.mem_filter.mp hT
-    have hTS := Finset.mem_powerset.mp hTS'
-    simp only [hne, ↓reduceDIte, Finset.mem_sigma]
-    refine ⟨hTS (T.max'_mem hne), Finset.mem_powerset.mpr fun q hq ↦ ?_⟩
-    rw [Finset.mem_filter]
-    exact ⟨hTS (Finset.mem_of_mem_erase hq),
-      lt_of_le_of_ne (T.le_max' q (Finset.mem_of_mem_erase hq)) (Finset.ne_of_mem_erase hq)⟩
-  · intro x hx
-    rw [Finset.mem_sigma, Finset.mem_powerset] at hx
-    rw [Finset.mem_filter, Finset.mem_powerset]
-    refine ⟨Finset.insert_subset_iff.mpr ⟨hx.1, fun q hq ↦ (Finset.mem_filter.mp (hx.2 hq)).1⟩,
-      Finset.insert_nonempty _ _⟩
-  · intro T hT
-    obtain ⟨_, hne⟩ := Finset.mem_filter.mp hT
-    simp only [hne, ↓reduceDIte, Finset.insert_erase (T.max'_mem hne)]
-  · intro ⟨p, T'⟩ hx
-    rw [Finset.mem_sigma, Finset.mem_powerset] at hx
-    have hne : (insert p T').Nonempty := Finset.insert_nonempty _ _
-    have hmax : (insert p T').max' hne = p := by
-      refine le_antisymm (Finset.max'_le (insert p T') hne p fun q hq ↦ ?_)
-        (Finset.le_max' (insert p T') p (Finset.mem_insert_self _ _))
-      rcases Finset.mem_insert.mp hq with rfl | hq2
-      · exact le_rfl
-      · exact (Finset.mem_filter.mp (hx.2 hq2)).2.le
-    have hnot : p ∉ T' := fun hmem ↦ (lt_irrefl p) (Finset.mem_filter.mp (hx.2 hmem)).2
-    simp only [hne, ↓reduceDIte, hmax, Finset.erase_insert hnot]
-  · intro T hT
-    obtain ⟨_, hne⟩ := Finset.mem_filter.mp hT
-    simp only [hne, ↓reduceDIte, Finset.insert_erase (T.max'_mem hne)]
+  induction S using Finset.induction_on_max with
+  | empty => simp
+  | insert a s ha ih =>
+      have has : a ∉ s := fun h ↦ lt_irrefl a (ha a h)
+      have hdisj : Disjoint s.powerset (s.powerset.image (insert a)) :=
+        Finset.disjoint_left.2 fun T hT hIm ↦
+          let ⟨_, _, h⟩ := Finset.mem_image.1 hIm
+          has (Finset.mem_powerset.1 hT (h ▸ Finset.mem_insert_self a _))
+      have hinj : Set.InjOn (insert a) (s.powerset : Set (Finset α)) := fun _ h₁ _ h₂ h ↦
+        (Finset.erase_insert (Finset.notMem_of_mem_powerset_of_notMem h₁ has)).symm.trans
+          (h ▸ Finset.erase_insert (Finset.notMem_of_mem_powerset_of_notMem h₂ has))
+      have hfa : (insert a s).filter (· < a) = s := by
+        simp only [Finset.filter_insert, lt_irrefl, ↓reduceIte, Finset.filter_true_of_mem ha]
+      have hfp : ∑ p ∈ s, ∑ T' ∈ ((insert a s).filter (· < p)).powerset, g (insert p T') =
+          ∑ p ∈ s, ∑ T' ∈ (s.filter (· < p)).powerset, g (insert p T') :=
+        Finset.sum_congr rfl fun p hp ↦ by
+          simp only [Finset.filter_insert, (ha p hp).not_gt, ↓reduceIte]
+      rw [Finset.powerset_insert, Finset.sum_union hdisj, Finset.sum_image hinj,
+        Finset.sum_insert has, hfa, hfp, ih]
+      abel
 
 open Classical in
 /-- Combinatorial Buchstab weight sum over subsets `T ⊆ S` satisfying `ValidChain`. -/
@@ -408,189 +340,6 @@ noncomputable def buchstabBoundarySum {M : Type*} [CommRing M]
         (∏ p ∈ T, f p) * ∏ q ∈ S.filter (ord.lt · (T.min' hT)), (1 - f q)
       else 0
     else 0
-
-private lemma buchstabWeightSum_rec {M : Type*} [CommRing M]
-    (ord : LinearOrder (HeightOneSpectrum R)) (checkNow : Bool)
-    (S : Finset (HeightOneSpectrum R)) (y : List (HeightOneSpectrum R) → ℝ)
-    (pfx : List (HeightOneSpectrum R)) (f : HeightOneSpectrum R → M) :
-    buchstabWeightSum ord checkNow S y pfx f =
-      1 - ∑ p ∈ S,
-        (if checkNow then if (Ideal.absNorm p.asIdeal : ℝ) < y (pfx ++ [p]) then f p else 0
-          else f p) *
-          buchstabWeightSum ord (!checkNow) (S.filter (ord.lt · p)) y (pfx ++ [p]) f := by
-  classical
-  let := ord
-  let g : Finset (HeightOneSpectrum R) → M := fun T ↦
-    if ValidChain checkNow y pfx (decList ord T) then (-1 : M) ^ T.card * ∏ q ∈ T, f q else 0
-  have hsplit : S.powerset = insert ∅ (S.powerset.filter Finset.Nonempty) := by
-    ext T
-    simp only [Finset.mem_insert, Finset.mem_filter, Finset.mem_powerset]
-    constructor
-    · intro hT
-      rcases T.eq_empty_or_nonempty with rfl | hne
-      · exact Or.inl rfl
-      · exact Or.inr ⟨hT, hne⟩
-    · rintro (rfl | ⟨hT, _⟩)
-      · exact Finset.empty_subset _
-      · exact hT
-  have hnot : (∅ : Finset (HeightOneSpectrum R)) ∉ S.powerset.filter Finset.Nonempty := by simp
-  change ∑ T ∈ S.powerset, g T = _
-  rw [hsplit, Finset.sum_insert hnot]
-  have h0 : g ∅ = 1 := by simp [g]
-  rw [h0, sum_powerset_nonempty_eq_sigma ord S g, sub_eq_add_neg]
-  congr 1
-  rw [← Finset.sum_neg_distrib]
-  refine Finset.sum_congr rfl fun p _ ↦ ?_
-  have hrec : ∀ T' ∈ (S.filter (ord.lt · p)).powerset,
-      g (insert p T') =
-        - ((if checkNow then if (Ideal.absNorm p.asIdeal : ℝ) < y (pfx ++ [p]) then f p else 0
-            else f p) *
-          if ValidChain (!checkNow) y (pfx ++ [p]) (decList ord T') then
-            (-1 : M) ^ T'.card * ∏ q ∈ T', f q
-          else 0) := by
-    intro T' hT'
-    have hgt : ∀ q ∈ T', ord.lt q p := fun q hq ↦
-      (Finset.mem_filter.mp (Finset.mem_powerset.mp hT' hq)).2
-    have hpnot : p ∉ T' := fun hp ↦ lt_irrefl p (hgt p hp)
-    simp only [g, decList_insert_of_gt ord hgt, validChain_cons, Finset.card_insert_of_notMem hpnot,
-      Finset.prod_insert hpnot, pow_succ]
-    cases checkNow
-    · simp only [Bool.not_false, Bool.false_eq_true, ↓reduceIte, true_and]
-      split_ifs <;> ring
-    · by_cases hp : (Ideal.absNorm p.asIdeal : ℝ) < y (pfx ++ [p])
-      · simp only [hp, ↓reduceIte, true_and, Bool.not_true]
-        split_ifs <;> ring
-      · simp [hp]
-  rw [Finset.sum_congr rfl hrec, Finset.sum_neg_distrib, ← Finset.mul_sum]
-  rfl
-
-private lemma buchstabBoundarySum_rec_one {M : Type*} [CommRing M]
-    (ord : LinearOrder (HeightOneSpectrum R)) (checkNow : Bool)
-    (S : Finset (HeightOneSpectrum R)) (y : List (HeightOneSpectrum R) → ℝ)
-    (pfx : List (HeightOneSpectrum R)) (f : HeightOneSpectrum R → M) :
-    buchstabBoundarySum ord checkNow 1 S y pfx f =
-      if checkNow then
-        ∑ p ∈ S, if y (pfx ++ [p]) ≤ (Ideal.absNorm p.asIdeal : ℝ) then
-          f p * ∏ q ∈ S.filter (ord.lt · p), (1 - f q) else 0
-      else 0 := by
-  classical
-  let := ord
-  have hsub : ∑ T ∈ S.powerset,
-        (if hT : T.Nonempty then
-          if T.card = 1 ∧ ValidBoundaryChain checkNow y pfx (decList ord T) then
-            (∏ p ∈ T, f p) * ∏ q ∈ S.filter (ord.lt · (T.min' hT)), (1 - f q)
-          else 0
-        else 0) =
-      ∑ T ∈ S.powerset.filter Finset.Nonempty,
-        if hT : T.Nonempty then
-          if T.card = 1 ∧ ValidBoundaryChain checkNow y pfx (decList ord T) then
-            (∏ p ∈ T, f p) * ∏ q ∈ S.filter (ord.lt · (T.min' hT)), (1 - f q)
-          else 0
-        else 0 := by
-    symm
-    refine Finset.sum_subset (Finset.filter_subset _ _) fun T hT hne ↦ ?_
-    have hnot : ¬ T.Nonempty := fun h ↦ hne (Finset.mem_filter.mpr ⟨hT, h⟩)
-    simp [hnot]
-  rw [buchstabBoundarySum]
-  rw [hsub, sum_powerset_nonempty_eq_sigma ord S]
-  have hinner : ∀ p ∈ S,
-      (∑ T' ∈ (S.filter (ord.lt · p)).powerset,
-        if hT : (insert p T').Nonempty then
-          if (insert p T').card = 1 ∧ ValidBoundaryChain checkNow y pfx (decList ord (insert p T'))
-          then (∏ q ∈ insert p T', f q) *
-            ∏ q ∈ S.filter (ord.lt · ((insert p T').min' hT)), (1 - f q)
-          else 0
-        else 0) =
-      if checkNow then
-        if y (pfx ++ [p]) ≤ (Ideal.absNorm p.asIdeal : ℝ) then
-          f p * ∏ q ∈ S.filter (ord.lt · p), (1 - f q) else 0
-      else 0 := by
-    intro p _
-    rw [Finset.sum_eq_single ∅]
-    · rw [decList_insert_of_gt ord (by simp : ∀ q ∈ (∅ : Finset _), ord.lt q p), decList_empty]
-      simp only [Finset.insert_empty, Finset.singleton_nonempty, ↓reduceDIte, Finset.card_singleton,
-        true_and, validBoundaryChain_singleton, Finset.prod_singleton, Finset.min'_singleton]
-      cases checkNow <;> simp
-    · intro T' hT' hne
-      have hgt : ∀ q ∈ T', ord.lt q p := fun q hq ↦
-        (Finset.mem_filter.mp (Finset.mem_powerset.mp hT' hq)).2
-      have hpnot : p ∉ T' := fun hp ↦ lt_irrefl p (hgt p hp)
-      have hcard : (insert p T').card ≠ 1 := by
-        rw [Finset.card_insert_of_notMem hpnot]
-        exact Nat.ne_of_gt (Nat.succ_lt_succ (Finset.Nonempty.card_pos
-          (Finset.ne_empty_iff_nonempty.mp hne)))
-      simp [hcard]
-    · simp
-  rw [Finset.sum_congr rfl hinner]
-  cases checkNow <;> simp
-
-private lemma buchstabBoundarySum_rec_succ {M : Type*} [CommRing M]
-    (ord : LinearOrder (HeightOneSpectrum R)) (checkNow : Bool) {n : ℕ} (hn : 1 ≤ n)
-    (S : Finset (HeightOneSpectrum R)) (y : List (HeightOneSpectrum R) → ℝ)
-    (pfx : List (HeightOneSpectrum R)) (f : HeightOneSpectrum R → M) :
-    buchstabBoundarySum ord checkNow (n + 1) S y pfx f =
-      ∑ p ∈ S,
-        (if checkNow then if (Ideal.absNorm p.asIdeal : ℝ) < y (pfx ++ [p]) then f p else 0
-          else f p) *
-          buchstabBoundarySum ord (!checkNow) n (S.filter (ord.lt · p)) y (pfx ++ [p]) f := by
-  classical
-  let := ord
-  have hsub : ∑ T ∈ S.powerset,
-        (if hT : T.Nonempty then
-          if T.card = n + 1 ∧ ValidBoundaryChain checkNow y pfx (decList ord T) then
-            (∏ p ∈ T, f p) * ∏ q ∈ S.filter (ord.lt · (T.min' hT)), (1 - f q)
-          else 0
-        else 0) =
-      ∑ T ∈ S.powerset.filter Finset.Nonempty,
-        if hT : T.Nonempty then
-          if T.card = n + 1 ∧ ValidBoundaryChain checkNow y pfx (decList ord T) then
-            (∏ p ∈ T, f p) * ∏ q ∈ S.filter (ord.lt · (T.min' hT)), (1 - f q)
-          else 0
-        else 0 := by
-    symm
-    refine Finset.sum_subset (Finset.filter_subset _ _) fun T hT hne ↦ ?_
-    have hnot : ¬ T.Nonempty := fun h ↦ hne (Finset.mem_filter.mpr ⟨hT, h⟩)
-    simp [hnot]
-  rw [buchstabBoundarySum]
-  rw [hsub, sum_powerset_nonempty_eq_sigma ord S]
-  refine Finset.sum_congr rfl fun p _ ↦ ?_
-  rw [buchstabBoundarySum, Finset.mul_sum]
-  refine Finset.sum_congr rfl fun T' hT' ↦ ?_
-  have hgt : ∀ q ∈ T', ord.lt q p := fun q hq ↦
-    (Finset.mem_filter.mp (Finset.mem_powerset.mp hT' hq)).2
-  have hpnot : p ∉ T' := fun hp ↦ lt_irrefl p (hgt p hp)
-  rcases T'.eq_empty_or_nonempty with rfl | hne'
-  · simp [Nat.ne_of_gt hn]
-  · have hmin : (insert p T').min' (Finset.insert_nonempty p T') = T'.min' hne' := by
-      refine le_antisymm
-        (Finset.min'_le (insert p T') (T'.min' hne')
-          (Finset.mem_insert_of_mem (T'.min'_mem hne')))
-        (Finset.le_min' (insert p T') (Finset.insert_nonempty p T') (T'.min' hne') fun q hq ↦ ?_)
-      rcases Finset.mem_insert.mp hq with rfl | hq'
-      · exact (hgt _ (T'.min'_mem hne')).le
-      · exact T'.min'_le q hq'
-    have hfilt_eq : S.filter (ord.lt · (T'.min' hne')) =
-        (S.filter (ord.lt · p)).filter (ord.lt · (T'.min' hne')) := by
-      ext q
-      simp only [Finset.mem_filter]
-      exact ⟨fun ⟨hqS, hqm⟩ ↦ ⟨⟨hqS, hqm.trans (hgt _ (T'.min'_mem hne'))⟩, hqm⟩,
-        fun ⟨⟨hqS, _⟩, hqm⟩ ↦ ⟨hqS, hqm⟩⟩
-    obtain ⟨q₀, l₀, hdec⟩ : ∃ q₀ l₀, decList ord T' = q₀ :: l₀ := by
-      have hlen : 0 < (decList ord T').length := by simp [hne'.card_pos]
-      cases hdl : decList ord T' with
-      | nil =>
-          simp [hdl] at hlen
-      | cons q₀ l₀ => exact ⟨q₀, l₀, rfl⟩
-    simp only [Finset.insert_nonempty, ↓reduceDIte, hne', Finset.card_insert_of_notMem hpnot,
-      Nat.succ_inj, decList_insert_of_gt ord hgt, hdec, validBoundaryChain_cons_cons,
-      Finset.prod_insert hpnot, hmin, hfilt_eq]
-    cases checkNow
-    · simp only [Bool.not_false, Bool.false_eq_true, ↓reduceIte, true_and]
-      split_ifs <;> ring
-    · by_cases hp : (Ideal.absNorm p.asIdeal : ℝ) < y (pfx ++ [p])
-      · simp only [hp, ↓reduceIte, true_and, Bool.not_true]
-        split_ifs <;> ring
-      · simp [hp]
 
 theorem buchstabBoundarySum_eq_zero_of_card_lt {M : Type*} [CommRing M]
     (ord : LinearOrder (HeightOneSpectrum R)) (checkNow : Bool) {n : ℕ}
@@ -620,92 +369,6 @@ theorem buchstabBoundarySum_eq_zero_of_parity_ne {M : Type*} [CommRing M]
   · rfl
   · rfl
 
-private lemma prod_one_sub_step {M : Type*} [CommRing M]
-    (ord : LinearOrder (HeightOneSpectrum R)) (checkNow : Bool)
-    (S : Finset (HeightOneSpectrum R)) (y : List (HeightOneSpectrum R) → ℝ)
-    (pfx : List (HeightOneSpectrum R)) (f : HeightOneSpectrum R → M)
-    (hS : S.Nonempty)
-    (ih : ∀ p ∈ S,
-      ∏ q ∈ S.filter (ord.lt · p), (1 - f q) =
-        buchstabWeightSum ord (!checkNow) (S.filter (ord.lt · p)) y (pfx ++ [p]) f +
-          (if !checkNow then (-1 : M) else 1) *
-            ∑ n ∈ Finset.Icc 1 (S.card - 1),
-              buchstabBoundarySum ord (!checkNow) n (S.filter (ord.lt · p)) y (pfx ++ [p]) f) :
-    ∏ p ∈ S, (1 - f p) =
-      buchstabWeightSum ord checkNow S y pfx f +
-        (if checkNow then (-1 : M) else 1) *
-          ∑ n ∈ Finset.Icc 1 S.card, buchstabBoundarySum ord checkNow n S y pfx f := by
-  let := ord
-  have hIcc : Finset.Icc 1 S.card = insert 1 (Finset.Icc 2 S.card) := by
-    ext n
-    simp only [Finset.mem_Icc, Finset.mem_insert]
-    have hpos := hS.card_pos
-    omega
-  have hshift : ∑ n ∈ Finset.Icc 2 S.card, buchstabBoundarySum ord checkNow n S y pfx f =
-      ∑ n ∈ Finset.Icc 1 (S.card - 1),
-        buchstabBoundarySum ord checkNow (n + 1) S y pfx f := by
-    refine Finset.sum_nbij' (· - 1) (· + 1)
-      (fun n hn ↦ Finset.mem_Icc.mpr ⟨by simp at hn; omega, by simp at hn; omega⟩)
-      (fun n hn ↦ Finset.mem_Icc.mpr ⟨by simp at hn; omega, by simp at hn; omega⟩)
-      (fun n hn ↦ by
-        simp only [Finset.mem_Icc] at hn
-        omega)
-      (fun _ _ ↦ by omega)
-      (fun n hn ↦ by
-        simp only [Finset.mem_Icc] at hn
-        rw [Nat.sub_add_cancel (by omega)])
-  have hstep : ∀ n ∈ Finset.Icc 1 (S.card - 1),
-      buchstabBoundarySum ord checkNow (n + 1) S y pfx f =
-        ∑ p ∈ S,
-          (if checkNow then if (Ideal.absNorm p.asIdeal : ℝ) < y (pfx ++ [p]) then f p else 0
-            else f p) *
-            buchstabBoundarySum ord (!checkNow) n (S.filter (ord.lt · p)) y (pfx ++ [p]) f :=
-    fun n hn ↦ buchstabBoundarySum_rec_succ ord checkNow (Finset.mem_Icc.mp hn).1 S y pfx f
-  rw [Finset.prod_one_sub_ordered S f, buchstabWeightSum_rec ord checkNow S y pfx f,
-    hIcc, Finset.sum_insert (by simp), hshift, Finset.sum_congr rfl hstep, Finset.sum_comm,
-    buchstabBoundarySum_rec_one ord checkNow S y pfx f]
-  cases checkNow
-  · simp only [Bool.not_false, Bool.false_eq_true, ↓reduceIte, one_mul, zero_add]
-    have hsum : ∑ p ∈ S, f p * ∏ q ∈ S.filter (ord.lt · p), (1 - f q) =
-        ∑ p ∈ S, f p *
-          (buchstabWeightSum ord true (S.filter (ord.lt · p)) y (pfx ++ [p]) f -
-            ∑ n ∈ Finset.Icc 1 (S.card - 1),
-              buchstabBoundarySum ord true n (S.filter (ord.lt · p)) y (pfx ++ [p]) f) := by
-      refine Finset.sum_congr rfl fun p hp ↦ ?_
-      rw [ih p hp]
-      simp only [Bool.not_false, ↓reduceIte, neg_one_mul]
-      ring
-    rw [hsum]
-    simp only [mul_sub, Finset.sum_sub_distrib, Finset.mul_sum]
-    ring
-  · simp only [Bool.not_true, ↓reduceIte, neg_one_mul]
-    have hsplit_p : ∑ p ∈ S, f p * ∏ q ∈ S.filter (ord.lt · p), (1 - f q) =
-        (∑ p ∈ S,
-          (if (Ideal.absNorm p.asIdeal : ℝ) < y (pfx ++ [p]) then f p else 0) *
-            ∏ q ∈ S.filter (ord.lt · p), (1 - f q)) +
-        (∑ p ∈ S, if y (pfx ++ [p]) ≤ (Ideal.absNorm p.asIdeal : ℝ) then
-          f p * ∏ q ∈ S.filter (ord.lt · p), (1 - f q) else 0) := by
-      rw [← Finset.sum_add_distrib]
-      refine Finset.sum_congr rfl fun p _ ↦ ?_
-      by_cases hp : (Ideal.absNorm p.asIdeal : ℝ) < y (pfx ++ [p])
-      · simp [hp, not_le_of_gt hp]
-      · simp [hp, le_of_not_gt hp]
-    have hrew : (∑ p ∈ S,
-          (if (Ideal.absNorm p.asIdeal : ℝ) < y (pfx ++ [p]) then f p else 0) *
-            ∏ q ∈ S.filter (ord.lt · p), (1 - f q)) =
-        (∑ p ∈ S,
-          (if (Ideal.absNorm p.asIdeal : ℝ) < y (pfx ++ [p]) then f p else 0) *
-            buchstabWeightSum ord false (S.filter (ord.lt · p)) y (pfx ++ [p]) f) +
-        ∑ p ∈ S, ∑ n ∈ Finset.Icc 1 (S.card - 1),
-          (if (Ideal.absNorm p.asIdeal : ℝ) < y (pfx ++ [p]) then f p else 0) *
-            buchstabBoundarySum ord false n (S.filter (ord.lt · p)) y (pfx ++ [p]) f := by
-      rw [← Finset.sum_add_distrib]
-      refine Finset.sum_congr rfl fun p hp ↦ ?_
-      rw [ih p hp]
-      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, one_mul, Finset.mul_sum, mul_add]
-    rw [hsplit_p, hrew]
-    ring
-
 /-- Master algebraic Buchstab identity over any commutative ring `M` (`checkNow = true` gives
 upper subtraction, `checkNow = false` gives lower addition). -/
 theorem prod_one_sub_eq_buchstabWeightSum {M : Type*} [CommRing M]
@@ -718,34 +381,83 @@ theorem prod_one_sub_eq_buchstabWeightSum {M : Type*} [CommRing M]
           ∑ n ∈ Finset.Icc 1 S.card, buchstabBoundarySum ord checkNow n S y pfx f := by
   classical
   let := ord
-  suffices h : ∀ k : ℕ, S.card ≤ k → ∀ checkNow pfx,
-      ∏ p ∈ S, (1 - f p) =
-        buchstabWeightSum ord checkNow S y pfx f +
-          (if checkNow then (-1 : M) else 1) *
-            ∑ n ∈ Finset.Icc 1 S.card, buchstabBoundarySum ord checkNow n S y pfx f from
-    h S.card le_rfl checkNow pfx
-  intro k
-  induction k generalizing S with
-  | zero =>
-      intro hk checkNow pfx
-      have hS : S = ∅ := Finset.card_eq_zero.mp (Nat.eq_zero_of_le_zero hk)
-      subst hS
-      simp [buchstabWeightSum]
-  | succ k ih =>
-      intro hk checkNow pfx
-      rcases S.eq_empty_or_nonempty with rfl | hne
-      · simp [buchstabWeightSum]
-      refine prod_one_sub_step ord checkNow S y pfx f hne fun p hp ↦ ?_
-      have hlt : (S.filter (ord.lt · p)).card < S.card :=
-        Finset.card_lt_card ⟨Finset.filter_subset _ _, fun hsub ↦
-          lt_irrefl p (Finset.mem_filter.mp (hsub hp)).2⟩
-      rw [ih (S.filter (ord.lt · p)) (Nat.le_of_lt_succ (hlt.trans_le hk)) (!checkNow) (pfx ++ [p])]
-      congr 2
-      refine Finset.sum_subset (Finset.Icc_subset_Icc_right (Nat.le_sub_one_of_lt hlt)) ?_
-      intro n hn hn'
-      rw [Finset.mem_Icc] at hn hn'
-      exact buchstabBoundarySum_eq_zero_of_card_lt ord (!checkNow) _
-        (lt_of_not_ge fun hle ↦ hn' ⟨hn.1, hle⟩) y (pfx ++ [p]) f
+  let wTerm : Bool → List (HeightOneSpectrum R) → Finset (HeightOneSpectrum R) → M :=
+    fun c qfx T ↦
+      if ValidChain c y qfx (decList ord T) then (-1 : M) ^ T.card * ∏ q ∈ T, f q else 0
+  let bTerm : Finset (HeightOneSpectrum R) → Bool → List (HeightOneSpectrum R) →
+      Finset (HeightOneSpectrum R) → M := fun A c qfx T ↦
+    if hT : T.Nonempty then
+      if ValidBoundaryChain c y qfx (decList ord T) then
+        (∏ q ∈ T, f q) * ∏ q ∈ A.filter (· < T.min' hT), (1 - f q)
+      else 0
+    else 0
+  have hungr : ∀ (A : Finset (HeightOneSpectrum R)) (c : Bool)
+      (qfx : List (HeightOneSpectrum R)),
+      ∏ p ∈ A, (1 - f p) = ∑ T ∈ A.powerset, (wTerm c qfx T + (if c then (-1 : M) else 1) *
+        bTerm A c qfx T) := by
+    intro A
+    induction A using Finset.strongInduction with
+    | H A ih =>
+        intro c qfx
+        rw [Finset.prod_one_sub_ordered A f, sum_powerset_eq_add_sigma ord A]
+        have h0 : wTerm c qfx ∅ + (if c then (-1 : M) else 1) * bTerm A c qfx ∅ = 1 := by
+          simp [wTerm, bTerm]
+        rw [h0, sub_eq_add_neg, ← Finset.sum_neg_distrib]
+        refine congrArg (1 + ·) (Finset.sum_congr rfl fun p hp ↦ ?_)
+        set A' := A.filter (· < p)
+        have hA' : A' ⊂ A := Finset.filter_ssubset.mpr ⟨p, hp, lt_irrefl p⟩
+        have hstep : ∀ T' ∈ A'.powerset, wTerm c qfx (insert p T') +
+            (if c then (-1 : M) else 1) * bTerm A c qfx (insert p T') =
+            if c = true ∧ y (qfx ++ [p]) ≤ (Ideal.absNorm p.asIdeal : ℝ) then
+              if T' = ∅ then -(f p * ∏ q ∈ A', (1 - f q)) else 0
+            else -(f p * (wTerm (!c) (qfx ++ [p]) T' +
+              (if !c then (-1 : M) else 1) * bTerm A' (!c) (qfx ++ [p]) T')) := fun T' hT' ↦ by
+          have hgt : ∀ q ∈ T', q < p :=
+            fun q hq ↦ (Finset.mem_filter.mp (Finset.mem_powerset.mp hT' hq)).2
+          have hpnot : p ∉ T' := fun h ↦ lt_irrefl p (hgt p h)
+          have hfilt : ∀ (hne : T'.Nonempty),
+              A.filter (· < (insert p T').min' (Finset.insert_nonempty p T')) =
+                A'.filter (· < T'.min' hne) := fun hne ↦ by
+            have hmin : (insert p T').min' (Finset.insert_nonempty p T') = T'.min' hne :=
+              le_antisymm (Finset.min'_le _ _ (Finset.mem_insert_of_mem (T'.min'_mem hne)))
+                (Finset.le_min' _ _ _ fun q hq ↦ (Finset.mem_insert.mp hq).elim
+                  (fun h ↦ h ▸ (hgt _ (T'.min'_mem hne)).le) (T'.min'_le q))
+            rw [hmin]
+            ext q
+            simp only [Finset.mem_filter, A']
+            exact ⟨fun ⟨hqA, hqm⟩ ↦ ⟨⟨hqA, hqm.trans (hgt _ (T'.min'_mem hne))⟩, hqm⟩,
+              fun ⟨⟨hqA, _⟩, hqm⟩ ↦ ⟨hqA, hqm⟩⟩
+          dsimp only [wTerm, bTerm]
+          rcases T'.eq_empty_or_nonempty with rfl | hne
+          · rw [decList_insert_of_gt ord hgt, decList_empty]
+            cases c <;> by_cases hlt : (Ideal.absNorm p.asIdeal : ℝ) < y (qfx ++ [p]) <;>
+              simp [hlt, not_le_of_gt, le_of_not_gt, A']
+          · cases hdec : decList ord T' with
+            | nil => exact absurd (congrArg List.length hdec) (by simp [hne.card_pos.ne'])
+            | cons q₀ l₀ =>
+                rw [decList_insert_of_gt ord hgt, hdec]
+                simp only [Finset.insert_nonempty, ↓reduceDIte, hne]
+                rw [hfilt hne]
+                cases c <;> by_cases hlt : (Ideal.absNorm p.asIdeal : ℝ) < y (qfx ++ [p]) <;>
+                  simp [hpnot, hne.ne_empty, pow_succ, not_le_of_gt, le_of_not_gt, hlt] <;>
+                  split_ifs <;> ring
+        rw [Finset.sum_congr rfl hstep]
+        by_cases hstop : c = true ∧ y (qfx ++ [p]) ≤ (Ideal.absNorm p.asIdeal : ℝ)
+        · simp [hstop, Finset.mem_powerset]
+        · simp [hstop, Finset.sum_neg_distrib, ← Finset.mul_sum, ih A' hA' (!c) (qfx ++ [p])]
+  rw [hungr S checkNow pfx, Finset.sum_add_distrib, ← Finset.mul_sum]
+  congr 2
+  simp_rw [buchstabBoundarySum]
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun T hT ↦ ?_
+  rcases T.eq_empty_or_nonempty with rfl | hTne
+  · simp [bTerm]
+  · have hmem : T.card ∈ Finset.Icc 1 S.card :=
+      Finset.mem_Icc.mpr ⟨hTne.card_pos, Finset.card_le_card (Finset.mem_powerset.mp hT)⟩
+    symm
+    rw [Finset.sum_eq_single T.card (fun n _ hn ↦ by simp [hTne, hn.symm])
+      (fun h ↦ absurd hmem h)]
+    simp [bTerm, hTne]
 
 theorem buchstabBoundarySum_nonneg (ord : LinearOrder (HeightOneSpectrum R))
     (checkNow : Bool) (n : ℕ) (S : Finset (HeightOneSpectrum R))
@@ -861,18 +573,10 @@ theorem sum_idealDivisors_rosserWeight_mul {M : Type*} [CommRing M]
     ∑ d ∈ idealDivisors (∏ p ∈ S, p.asIdeal), (rosserWeight ord isUpper S y d : M) * f d =
       buchstabWeightSum ord isUpper S y [] (fun p ↦ f p.asIdeal) := by
   classical
-  have hf_prod : ∀ T : Finset (HeightOneSpectrum R),
-      f (∏ p ∈ T, p.asIdeal) = ∏ p ∈ T, f p.asIdeal := by
-    intro T
-    induction T using Finset.induction_on with
-    | empty => simpa using hf_top
-    | insert p t hpt ih =>
-        rw [Finset.prod_insert hpt, Finset.prod_insert hpt, hf_mul, ih]
-        exact IsCoprime.prod_right fun q hqt ↦
-          HeightOneSpectrum.isCoprime_of_ne p q (fun h ↦ hpt (h ▸ hqt))
   rw [sum_idealDivisors_prod_prime, buchstabWeightSum]
   refine Finset.sum_congr rfl fun T hT ↦ ?_
-  rw [rosserWeight_prod_prime ord isUpper (Finset.mem_powerset.mp hT) y, hf_prod]
+  rw [rosserWeight_prod_prime ord isUpper (Finset.mem_powerset.mp hT) y,
+    map_prod_prime_of_isCoprime T f hf_top hf_mul]
   split_ifs <;> simp
 
 private lemma idealDivisors_sup_eq_inter {n P : Ideal R} (hn : n ≠ ⊥) (hP : P ≠ ⊥) :
@@ -936,24 +640,31 @@ private lemma sum_idealDivisors_sup_rosserWeight_eq_buchstab
         simp [f, hnd]
 
 open Classical in
+private lemma prod_one_sub_indicator_eq_ite_isCoprime
+    (S : Finset (HeightOneSpectrum R)) (k : Ideal R) :
+    (∏ p ∈ S, (1 - if p.asIdeal ∣ k then (1 : ℝ) else 0)) =
+      if IsCoprime k (∏ p ∈ S, p.asIdeal) then 1 else 0 := by
+  by_cases hcop : IsCoprime k (∏ p ∈ S, p.asIdeal)
+  · rw [ite_eq_left hcop, Finset.prod_eq_one]
+    intro p hp
+    simp [(isCoprime_prod_prime_iff.mp hcop) p hp]
+  · rw [ite_eq_right hcop]
+    obtain ⟨p, hpS, hpd⟩ : ∃ p ∈ S, p.asIdeal ∣ k := by
+      by_contra! hall
+      exact hcop (isCoprime_prod_prime_iff.mpr hall)
+    exact Finset.prod_eq_zero hpS (by simp [hpd])
+
+open Classical in
 private lemma sum_idealDivisors_moebius_sup_eq_prod (S : Finset (HeightOneSpectrum R))
     {n : Ideal R} (hn : n ≠ ⊥) :
     (∑ d ∈ idealDivisors (n ⊔ ∏ p ∈ S, p.asIdeal), (moebius d : ℝ)) =
       ∏ p ∈ S, (1 - if p.asIdeal ∣ n then (1 : ℝ) else 0) := by
   have hsup : n ⊔ ∏ p ∈ S, p.asIdeal ≠ ⊥ := fun h ↦ hn (bot_unique (h ▸ le_sup_left))
-  rw [← Int.cast_sum, sum_idealDivisors_moebius hsup]
+  rw [← Int.cast_sum, sum_idealDivisors_moebius hsup,
+    prod_one_sub_indicator_eq_ite_isCoprime]
   by_cases hcop : IsCoprime n (∏ p ∈ S, p.asIdeal)
-  · have htop : n ⊔ ∏ p ∈ S, p.asIdeal = ⊤ := Ideal.isCoprime_iff_sup_eq.mp hcop
-    have hnd : ∀ p ∈ S, ¬ p.asIdeal ∣ n := isCoprime_prod_prime_iff.mp hcop
-    rw [ite_eq_left htop, Int.cast_one, Finset.prod_eq_one]
-    intro p hp
-    simp [hnd p hp]
-  · have hntop : n ⊔ ∏ p ∈ S, p.asIdeal ≠ ⊤ := mt Ideal.isCoprime_iff_sup_eq.mpr hcop
-    obtain ⟨p, hpS, hpdvd⟩ : ∃ p ∈ S, p.asIdeal ∣ n := by
-      by_contra! hall
-      exact hcop (isCoprime_prod_prime_iff.mpr hall)
-    rw [ite_eq_right hntop, Int.cast_zero, Finset.prod_eq_zero hpS]
-    simp [hpdvd]
+  · simp [hcop, Ideal.isCoprime_iff_sup_eq.mp hcop]
+  · simp [hcop, mt Ideal.isCoprime_iff_sup_eq.mpr hcop]
 
 open Classical in
 private lemma sum_idealDivisors_rosserWeight_and_moebius (ord : LinearOrder (HeightOneSpectrum R))
@@ -1183,6 +894,21 @@ theorem prodFactor_le_one (z : ℝ) : s.prodFactor z ≤ 1 := by
   refine Finset.prod_le_one₀ (fun p hp ↦ ?_) (fun p hp ↦ ?_)
   · exact sub_nonneg.mpr (s.density_lt_one_prime p (s.mem_primesFinset.mp hp).1).le
   · exact sub_le_self _ (s.density_nonneg_prime p (s.mem_primesFinset.mp hp).1)
+
+open Classical in
+/-- Ratio `V(w) / V(z)` as the reciprocal Euler product over `w ≤ N p < z`. -/
+theorem prodFactor_div_eq_prod_sdiff {w z : ℝ} (hwz : w ≤ z) :
+    s.prodFactor w / s.prodFactor z =
+      (∏ p ∈ s.primesFinset z \ s.primesFinset w, (1 - s.density p.asIdeal))⁻¹ := by
+  have hsub : s.primesFinset w ⊆ s.primesFinset z := fun p hp ↦ by
+    rw [s.mem_primesFinset] at hp ⊢
+    exact ⟨hp.left, hp.right.trans_le hwz⟩
+  have hne : ∏ p ∈ s.primesFinset w, (1 - s.density p.asIdeal) ≠ 0 :=
+    Finset.prod_ne_zero_iff.mpr fun p hp ↦
+      (sub_pos.mpr (s.density_lt_one_prime p (s.mem_primesFinset.mp hp).left)).ne'
+  rw [prodFactor, prodFactor, ← Finset.prod_sdiff hsub,
+    mul_comm (∏ p ∈ s.primesFinset z \ s.primesFinset w, (1 - s.density p.asIdeal)),
+    div_mul_eq_div_div, div_self hne, one_div]
 
 theorem prodFactorBelow_pos (ord : NormPrimeOrder R) (m : HeightOneSpectrum R) :
     0 < s.prodFactorBelow ord m := by
@@ -1420,16 +1146,8 @@ theorem siftSumTerm_eq_sum (ord : NormPrimeOrder R)
         (Finset.mem_powerset.mp hT (T.min'_mem hTne))
       have hprod2 : (∏ q ∈ s.primesBelow ord (T.min' hTne),
           (1 - if q.asIdeal ∣ k.val then (1 : ℝ) else 0)) =
-          if IsCoprime k.val (s.prodPrimesBelow ord (T.min' hTne)) then 1 else 0 := by
-        by_cases hcop : IsCoprime k.val (s.prodPrimesBelow ord (T.min' hTne))
-        · rw [ite_eq_left hcop, Finset.prod_eq_one]
-          intro q hq
-          simp [(isCoprime_prod_prime_iff.mp hcop) q hq]
-        · rw [ite_eq_right hcop]
-          obtain ⟨q, hqB, hqd⟩ : ∃ q ∈ s.primesBelow ord (T.min' hTne), q.asIdeal ∣ k.val := by
-            by_contra! hall
-            exact hcop (isCoprime_prod_prime_iff.mpr hall)
-          exact Finset.prod_eq_zero hqB (by simp [hqd])
+          if IsCoprime k.val (s.prodPrimesBelow ord (T.min' hTne)) then 1 else 0 :=
+        prod_one_sub_indicator_eq_ite_isCoprime _ k.val
       rw [hfilt_eq, hprod1, hprod2]
       split_ifs <;> ring
     · simp [hTne, hc]
@@ -1453,14 +1171,7 @@ theorem siftFactorTerm_eq_sum (ord : NormPrimeOrder R)
   refine Finset.sum_congr rfl fun T hT ↦ ?_
   by_cases hTne : T.Nonempty
   · by_cases hc : T.card = n ∧ ValidBoundaryChain isUpper y [] (decList ord.ord T)
-    · have hdens : s.density (∏ p ∈ T, p.asIdeal) = ∏ p ∈ T, s.density p.asIdeal := by
-        clear hT hTne hc
-        induction T using Finset.induction_on with
-        | empty => simpa using s.density_top
-        | insert p t hpt ih =>
-            rw [Finset.prod_insert hpt, Finset.prod_insert hpt, s.density_mul_of_isCoprime, ih]
-            exact IsCoprime.prod_right fun q hqt ↦
-              HeightOneSpectrum.isCoprime_of_ne p q (fun heq ↦ hpt (heq ▸ hqt))
+    · have hdens := map_prod_prime_of_isCoprime T s.density s.density_top s.density_mul_of_isCoprime
       have hfilt_eq := s.primesFinset_filter_lt_eq_primesBelow ord
         (Finset.mem_powerset.mp hT (T.min'_mem hTne))
       simp only [hTne, ↓reduceDIte, hc, and_self, ↓reduceIte, hfilt_eq]
@@ -1489,6 +1200,19 @@ theorem siftSumTerm_nonneg (ord : NormPrimeOrder R) (isUpper : Bool) (n : ℕ) (
   · intro _ _
     split_ifs <;> norm_num
 
+omit [Ring.HasFiniteQuotients R] in
+private lemma sum_Icc_buchstabBoundarySum_eq_filter
+    (ord : LinearOrder (HeightOneSpectrum R)) (isUpper : Bool)
+    (S : Finset (HeightOneSpectrum R)) (y : List (HeightOneSpectrum R) → ℝ)
+    (f : HeightOneSpectrum R → ℝ) :
+    ∑ n ∈ Finset.Icc 1 S.card, buchstabBoundarySum ord isUpper n S y [] f =
+      ∑ n ∈ (Finset.Icc 1 S.card).filter (· % 2 = if isUpper then 1 else 0),
+        buchstabBoundarySum ord isUpper n S y [] f := by
+  symm
+  refine Finset.sum_subset (Finset.filter_subset _ _) fun n hn hn' ↦ ?_
+  exact buchstabBoundarySum_eq_zero_of_parity_ne ord isUpper S y [] f
+    (fun hpar ↦ hn' (Finset.mem_filter.mpr ⟨hn, hpar⟩))
+
 private lemma siftedSum_eq_weightedSiftSum_general (ord : NormPrimeOrder R)
     (isUpper : Bool) (z : ℝ) (y : List (HeightOneSpectrum R) → ℝ) :
     s.siftedSum z =
@@ -1502,18 +1226,10 @@ private lemma siftedSum_eq_weightedSiftSum_general (ord : NormPrimeOrder R)
       ∑' k : {I : Ideal R // I ≠ ⊥},
         s.weights k * ∏ p ∈ s.primesFinset z,
           (1 - if p.asIdeal ∣ k.val then (1 : ℝ) else 0) := by
-    rw [siftedSum]
+    rw [siftedSum, prodPrimes]
     refine tsum_congr fun k ↦ ?_
-    by_cases hcop : IsCoprime k.val (s.prodPrimes z)
-    · rw [ite_eq_left hcop, Finset.prod_eq_one]
-      · exact (mul_one _).symm
-      · intro p hp
-        simp [(isCoprime_prod_prime_iff.mp hcop) p hp]
-    · rw [ite_eq_right hcop]
-      obtain ⟨p, hpS, hpd⟩ : ∃ p ∈ s.primesFinset z, p.asIdeal ∣ k.val := by
-        by_contra! hall
-        exact hcop (isCoprime_prod_prime_iff.mpr hall)
-      exact (mul_eq_zero_of_right _ (Finset.prod_eq_zero hpS (by simp [hpd]))).symm
+    rw [prod_one_sub_indicator_eq_ite_isCoprime]
+    split_ifs <;> simp
   have h2 : ∀ k : {I : Ideal R // I ≠ ⊥},
       s.weights k * ∏ p ∈ s.primesFinset z,
           (1 - if p.asIdeal ∣ k.val then (1 : ℝ) else 0) =
@@ -1526,20 +1242,9 @@ private lemma siftedSum_eq_weightedSiftSum_general (ord : NormPrimeOrder R)
                 buchstabBoundarySum ord.ord isUpper n (s.primesFinset z) y []
                   (fun p ↦ if p.asIdeal ∣ k.val then (1 : ℝ) else 0) := by
     intro k
-    have hid := prod_one_sub_eq_buchstabWeightSum ord.ord isUpper (s.primesFinset z) y []
-      (fun p ↦ if p.asIdeal ∣ k.val then (1 : ℝ) else 0)
-    have hfilt : ∑ n ∈ Finset.Icc 1 (s.primesFinset z).card,
-          buchstabBoundarySum ord.ord isUpper n (s.primesFinset z) y []
-            (fun p ↦ if p.asIdeal ∣ k.val then (1 : ℝ) else 0) =
-        ∑ n ∈ (Finset.Icc 1 (s.primesFinset z).card).filter
-            (· % 2 = if isUpper then 1 else 0),
-          buchstabBoundarySum ord.ord isUpper n (s.primesFinset z) y []
-            (fun p ↦ if p.asIdeal ∣ k.val then (1 : ℝ) else 0) := by
-      symm
-      refine Finset.sum_subset (Finset.filter_subset _ _) fun n hn hn' ↦ ?_
-      exact buchstabBoundarySum_eq_zero_of_parity_ne ord.ord isUpper (s.primesFinset z) y [] _
-        (fun hpar ↦ hn' (Finset.mem_filter.mpr ⟨hn, hpar⟩))
-    rw [hid, hfilt, mul_add]
+    rw [prod_one_sub_eq_buchstabWeightSum ord.ord isUpper (s.primesFinset z) y []
+      (fun p ↦ if p.asIdeal ∣ k.val then (1 : ℝ) else 0),
+      sum_Icc_buchstabBoundarySum_eq_filter, mul_add]
     congr 1
     rw [mul_left_comm, Finset.mul_sum]
   have hs1 : Summable fun k : {I : Ideal R // I ≠ ⊥} ↦
@@ -1618,17 +1323,8 @@ private lemma prodFactor_eq_mainWeightSum_general (ord : NormPrimeOrder R)
       (fun p ↦ s.density p.asIdeal) = s.mainWeightSum ord isUpper z y :=
     (sum_idealDivisors_rosserWeight_mul ord.ord isUpper (s.primesFinset z) y s.density
       s.density_top s.density_mul_of_isCoprime).symm
-  have hfilt : ∑ n ∈ Finset.Icc 1 (s.primesFinset z).card,
-        buchstabBoundarySum ord.ord isUpper n (s.primesFinset z) y []
-          (fun p ↦ s.density p.asIdeal) =
-      ∑ n ∈ (Finset.Icc 1 (s.primesFinset z).card).filter
-          (· % 2 = if isUpper then 1 else 0),
-        s.siftFactorTerm ord isUpper n z y := by
-    symm
-    refine Finset.sum_subset (Finset.filter_subset _ _) fun n hn hn' ↦ ?_
-    exact buchstabBoundarySum_eq_zero_of_parity_ne ord.ord isUpper (s.primesFinset z) y [] _
-      (fun hpar ↦ hn' (Finset.mem_filter.mpr ⟨hn, hpar⟩))
-  rw [hmain, hfilt]
+  rw [hmain, sum_Icc_buchstabBoundarySum_eq_filter]
+  rfl
 
 /-- `(2.11)` ([Zaman2015], p. 9): exact Buchstab identity for `V⁺(D, z)`. -/
 theorem prodFactor_eq_mainWeightSum_plus_sub (ord : NormPrimeOrder R) (z : ℝ)
