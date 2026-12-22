@@ -42,7 +42,7 @@ subgaussian-psi2-bounds)" }
     Cslib.ForMathlib.Matrix.singularValues_mem_Icc_of_l2_opNorm_transpose_mul_sub_one_le,
     Cslib.ForMathlib.Matrix.l2_opNorm_transpose_mul_sub_one_le_of_singularValues_mem_Icc
   ]
-  review := .externalAgentReviewed
+  review := .recorded
   reviewNote := "Outside-authoring-fleet agent primary-source checks (agent review, not human \
 review; 0 human reviews): codex-source-19211-r3 SOURCE PASS at commit \
 3bc8ce84b6a6fc56b9035e0c40c74a5719921498 on 2026-12-20 \
@@ -54,17 +54,16 @@ codex-source-19211-r2 at commit 12408d0fcf674b9b22392c61e02c73a5b9bb428a \
 together with codex-source-19211-r4 SOURCE PASS on 2026-12-21 at commits \
 cc76173459bdd1cb8d3ad8f2db48995be08d6dda and 6aa1ef52a09057a5d7f9a783a243a1b56fd10138 \
 (https://github.com/cslib-community/cslib-frontier/pull/19211#pullrequestreview-6449765119). \
-codex-source-19211-r4 verified the 6 matrix theorem signatures, declaration lists, structured \
-locators, PDF fingerprint, the adaptation of subgaussianMatrix_covariance_tail_core to Mathlib's \
-Matrix.isSymmetric_toEuclideanLin_iff and the unit-ball-free quadratic-net interface, and the \
-supporting-statement changes: quadratic-net specialization, approximate-isometry 0 <= delta \
-derivation, iIndepFun probability-instance derivation, and scalar HasSubgaussianPsi2.tail_le \
-(now registered in Layer 2 Entries/SubGaussianPsi2.lean under subgaussian-psi2-bounds), which \
-derives IsFiniteMeasure mu from exponential integrability rather than taking \
-[IsProbabilityMeasure mu], removing the probability instance by generalization while still \
-specializing to Vershynin's probability setting. Layer 2 #20253 moved the 8 scalar/vector \
-psi_2 declarations to Entries/SubGaussianPsi2.lean; all 6 matrix theorems and 6 net/isometry \
-corollaries here match the audited 6aa1ef52a09057a5d7f9a783a243a1b56fd10138 revision."
+codex-source-19211-r4 verified the 6 matrix theorem signatures at 6aa1ef52a090, declaration \
+lists, structured locators, PDF fingerprint, adaptation of subgaussianMatrix_covariance_tail_core \
+to Mathlib's Matrix.isSymmetric_toEuclideanLin_iff and the unit-ball-free quadratic-net interface, \
+and supporting-statement changes (including scalar HasSubgaussianPsi2.tail_le deriving \
+IsFiniteMeasure mu rather than taking [IsProbabilityMeasure mu], now in Layer 2 \
+Entries/SubGaussianPsi2.lean). Following codex-edemaine-19211-matrix-whole, all 6 matrix theorem \
+signatures dropped [IsProbabilityMeasure mu] (derived from row iIndepFun) and \
+subgaussianMatrix_singularValues_tail dropped hK : 0 < K (carried by HasSubgaussianVecPsi2 on \
+nonempty m, and valid for all K : R on empty m); awaiting delta primary-source re-check on the \
+weakened signatures (the 6 Layer 1 net/isometry corollaries are unchanged from 6aa1ef52a090)."
   scope := "Formalizes Vershynin's sphere epsilon-net existence bound (Lemma 5.2, size \
 <= (1 + 2/eps)^n), epsilon-net operator-norm discretization (Lemmas 5.3-5.4, with eps < 1/2 in \
 Lemma 5.4), approximate-isometry singular-value bounds (Lemma 5.36), and non-asymptotic extreme \
@@ -78,4 +77,7 @@ Def 5.7's moment-growth norm ||X||_{psi_2} (equivalent up to absolute constants)
 constants 15 * K^2, 1/(80 * K^4), and 576 * (max K 1)^4 are wrt this K-scale and use a \
 1/4-net of size <= 9^n. Per Sec 5.4.3 / fn. 20, sample-size bounds (eps in (0, 1), t >= 1, \
 [Nonempty m]) estimate raw second-moment matrices E[X X^T] and specialize to covariance for \
-centered rows."
+centered rows. All 6 matrix theorems derive IsProbabilityMeasure mu internally from row \
+iIndepFun (including empty m in subgaussianMatrix_singularValues_tail), and \
+subgaussianMatrix_singularValues_tail drops hK : 0 < K (derived from HasSubgaussianVecPsi2 on \
+nonempty m; valid for all K : R on empty m)."

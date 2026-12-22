@@ -70,7 +70,10 @@ Consistent with [Vershynin2012], Section 5.4.3 and footnote 20, the matrix state
 second-moment matrix `N⁻¹ • Aᵀ A` for general rows, specializing to covariance estimation when the
 rows are centered (`𝔼[X] = 0`). Statements dividing by `N = Fintype.card m` require
 `[Nonempty m]` so `(N : ℝ)⁻¹` avoids Lean's `0⁻¹ = 0` convention, while
-`subgaussianMatrix_singularValues_tail` holds unconditionally for all finite `m, n`.
+`subgaussianMatrix_singularValues_tail` holds unconditionally for all finite `m, n`. All six
+matrix theorems derive `IsProbabilityMeasure μ` internally from row `iIndepFun`, and
+`subgaussianMatrix_singularValues_tail` requires no explicit `0 < K` hypothesis (carried by
+`HasSubgaussianVecPsi2` on nonempty `m`, and valid for all `K : ℝ` on empty `m`).
 -/
 
 public section
@@ -108,14 +111,12 @@ private lemma isIsotropicVec_one_le_two_mul_sq {Ω n : Type*} [MeasurableSpace �
   nlinarith
 
 private lemma exp_bound_nine_pow (n : ℕ) : (9 : ℝ) ^ n ≤ Real.exp ((45 / 16 : ℝ) * n) := by
-  have h9 : (9 : ℝ) ≤ Real.exp (45 / 16 : ℝ) := by
-    have hsum := Real.sum_le_exp_of_nonneg (by positivity : (0 : ℝ) ≤ 45 / 16) 5
-    have hnorm : (9 : ℝ) ≤ ∑ i ∈ Finset.range 5, (45 / 16 : ℝ) ^ i / (i.factorial : ℝ) := by
-      norm_num [Finset.sum_range_succ, Nat.factorial]
-    exact hnorm.trans hsum
-  calc
-    (9 : ℝ) ^ n ≤ (Real.exp (45 / 16 : ℝ)) ^ n := pow_le_pow_left₀ (by norm_num) h9 n
-    _ = Real.exp ((45 / 16 : ℝ) * n) := by rw [← Real.exp_natCast_mul]; congr 1; ring
+  have h9 : (9 : ℝ) ≤ Real.exp (45 / 16 : ℝ) :=
+    (by norm_num [Finset.sum_range_succ, Nat.factorial] :
+      (9 : ℝ) ≤ ∑ i ∈ Finset.range 5, (45 / 16 : ℝ) ^ i / (i.factorial : ℝ)).trans
+      (Real.sum_le_exp_of_nonneg (by norm_num) 5)
+  simpa only [← Real.exp_natCast_mul, mul_comm (n : ℝ)] using
+    pow_le_pow_left₀ (by norm_num) h9 n
 
 private lemma prob_compl_lower_bound {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     [IsProbabilityMeasure μ] (P : Ω → Prop) {r : ℝ} (hr : μ.real {ω | ¬ P ω} ≤ r) :
@@ -136,13 +137,14 @@ private lemma dotProduct_sampleCov_sub_eq {m n : Type*} [Fintype m] [Fintype n]
     smul_eq_mul, ← Matrix.mulVec_mulVec, Matrix.dotProduct_mulVec, Matrix.vecMul_transpose]
   have hsum : (A *ᵥ y) ⬝ᵥ (A *ᵥ y) = ∑ i : m, (y ⬝ᵥ A i) ^ 2 := by
     simp only [dotProduct, Matrix.mulVec, sq]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    have hcomm : ∑ j : n, A i j * y j = ∑ j : n, y j * A i j :=
-      Finset.sum_congr rfl fun j _ => mul_comm _ _
-    rw [hcomm]
+    simp_rw [fun i j => mul_comm (A i j) (y j)]
   rw [hsum, Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_sub]
-  have hN : (Fintype.card m : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_pos.ne'
-  field_simp [hN]
+  field_simp [Nat.cast_ne_zero.mpr Fintype.card_pos.ne']
+
+private lemma sqrt_mul_delta_eq {N d K t : ℝ} (hN : 0 < N) :
+    √N * (15 * K ^ 2 * √(d / N) + t / √N) = 15 * K ^ 2 * √d + t := by
+  rw [mul_add, mul_left_comm √N (15 * K ^ 2), ← Real.sqrt_mul hN.le,
+    mul_div_cancel₀ _ hN.ne', mul_div_cancel₀ _ (Real.sqrt_ne_zero'.mpr hN)]
 
 private lemma cov_tail_exponent_bound {N d K t : ℝ} (hNpos : 0 < N) (hd : 0 ≤ d)
     (hKpos : 0 < K) (ht : 0 ≤ t) (hK1 : 1 ≤ 2 * K ^ 2) :
@@ -152,43 +154,33 @@ private lemma cov_tail_exponent_bound {N d K t : ℝ} (hNpos : 0 < N) (hd : 0 �
       N * min (η ^ 2 / (20 * K ^ 4)) (η / (4 * K ^ 2)) := by
   intro δ η
   have hδ : 0 ≤ δ := by positivity
-  have hmax1 : δ ≤ 2 * η := by dsimp only [η]; linarith [le_max_left δ (δ ^ 2)]
-  have hmax2 : δ ^ 2 ≤ 2 * η := by dsimp only [η]; linarith [le_max_right δ (δ ^ 2)]
   have hmin_ge : δ ^ 2 / (80 * K ^ 4) ≤ min (η ^ 2 / (20 * K ^ 4)) (η / (4 * K ^ 2)) := by
     refine le_min ?_ ?_
-    · rw [div_le_div_iff₀ (by positivity) (by positivity)]
-      have h4 : δ ^ 2 ≤ 4 * η ^ 2 := by nlinarith
-      rw [show η ^ 2 * (80 * K ^ 4) = (4 * η ^ 2) * (20 * K ^ 4) by ring]
+    · rw [show δ ^ 2 / (80 * K ^ 4) = (δ / 2) ^ 2 / (20 * K ^ 4) by ring]
+      have h1 : δ / 2 ≤ η := div_le_div_of_nonneg_right (le_max_left δ (δ ^ 2)) two_pos.le
       gcongr
-    · rw [div_le_div_iff₀ (by positivity) (by positivity),
-        show η * (80 * K ^ 4) = (2 * η) * (40 * K ^ 4) by ring]
-      refine mul_le_mul hmax2 ?_ (by positivity) (by positivity)
-      have hK24 : K ^ 2 ≤ 2 * K ^ 4 := by
-        simpa only [mul_one, show K ^ 2 * (2 * K ^ 2) = 2 * K ^ 4 by ring] using
-          mul_le_mul_of_nonneg_left hK1 (sq_nonneg K)
-      nlinarith [sq_nonneg K]
-  have hmul_sqrt : √N * δ = 15 * K ^ 2 * √d + t := by
-    rw [show √N * δ = 15 * K ^ 2 * (√N * √(d / N)) + √N * (t / √N) by simp only [δ]; ring,
-      ← Real.sqrt_mul hNpos.le, mul_div_cancel₀ _ hNpos.ne',
-      mul_div_cancel₀ _ (Real.sqrt_ne_zero'.mpr hNpos)]
+    · rw [show δ ^ 2 / (80 * K ^ 4) = (δ ^ 2 / 2) / (40 * K ^ 4) by ring]
+      exact div_le_div₀ (by positivity)
+        (div_le_div_of_nonneg_right (le_max_right δ (δ ^ 2)) two_pos.le)
+        (by positivity) (by nlinarith [sq_nonneg K])
   have hNδ2 : 225 * K ^ 4 * d + t ^ 2 ≤ N * δ ^ 2 := by
     have hsq : N * δ ^ 2 = (15 * K ^ 2 * √d + t) ^ 2 := by
-      rw [← hmul_sqrt, mul_pow, Real.sq_sqrt hNpos.le]
-    have hcross : 0 ≤ 30 * (K ^ 2 * √d * t) := by positivity
-    rw [hsq]
-    nlinarith [Real.sq_sqrt hd, show (K ^ 2) ^ 2 = K ^ 4 by ring]
+      rw [← sqrt_mul_delta_eq hNpos, mul_pow, Real.sq_sqrt hNpos.le]
+    nlinarith [Real.sq_sqrt hd, show 0 ≤ K ^ 2 * √d * t by positivity,
+      show (K ^ 2) ^ 2 = K ^ 4 by ring]
   calc
     (45 / 16 : ℝ) * d + t ^ 2 / (80 * K ^ 4) =
-        (225 * K ^ 4 * d + t ^ 2) / (80 * K ^ 4) := by field_simp [hKpos.ne']; ring
-    _ ≤ N * (δ ^ 2 / (80 * K ^ 4)) := by
-      rw [← mul_div_assoc]
-      exact div_le_div_of_nonneg_right hNδ2 (by positivity)
-    _ ≤ N * min (η ^ 2 / (20 * K ^ 4)) (η / (4 * K ^ 2)) :=
-      mul_le_mul_of_nonneg_left hmin_ge hNpos.le
+        (225 * K ^ 4 * d + t ^ 2) / (80 * K ^ 4) := by
+      field_simp [hKpos.ne']
+      ring
+    _ ≤ N * δ ^ 2 / (80 * K ^ 4) := div_le_div_of_nonneg_right hNδ2 (by positivity)
+    _ ≤ N * min (η ^ 2 / (20 * K ^ 4)) (η / (4 * K ^ 2)) := by
+      rw [mul_div_assoc]
+      exact mul_le_mul_of_nonneg_left hmin_ge hNpos.le
 
 private theorem subgaussianMatrix_covariance_tail_core {Ω m n : Type*} [MeasurableSpace Ω]
     [Fintype m] [Fintype n] [DecidableEq n] [Nonempty m] {μ : Measure Ω}
-    [IsProbabilityMeasure μ] (A : Ω → Matrix m n ℝ) (cov : Matrix n n ℝ) {K t : ℝ}
+    (A : Ω → Matrix m n ℝ) (cov : Matrix n n ℝ) {K t : ℝ}
     (ht : 0 ≤ t) (hK1 : 1 ≤ 2 * K ^ 2)
     (hindep : iIndepFun (fun i ω => A ω i) μ)
     (hmom : ∀ i : m, HasSecondMomentMatrix (fun ω => A ω i) μ cov)
@@ -199,6 +191,7 @@ private theorem subgaussianMatrix_covariance_tail_core {Ω m n : Type*} [Measura
     μ.real {ω | max δ (δ ^ 2) < ‖N⁻¹ • ((A ω)ᵀ * A ω) - cov‖} ≤
       2 * Real.exp (-t ^ 2 / (80 * K ^ 4)) := by
   intro N d δ
+  have : IsProbabilityMeasure μ := hindep.isProbabilityMeasure
   have hKpos : 0 < K := (hsub (Classical.arbitrary m)).1
   have hNpos : 0 < N := Nat.cast_pos.mpr Fintype.card_pos
   let η : ℝ := max δ (δ ^ 2) / 2
@@ -221,11 +214,8 @@ private theorem subgaussianMatrix_covariance_tail_core {Ω m n : Type*} [Measura
         {ω | η * N ≤ |∑ i : m, ((y.ofLp ⬝ᵥ A ω i) ^ 2 -
           ∫ x, (y.ofLp ⬝ᵥ A x i) ^ 2 ∂μ)|} := by
       ext ω
-      simp only [Set.mem_ofPred_eq, T, real_inner_comm, Matrix.inner_toEuclideanCLM]
-      rw [show N⁻¹ • ((A ω)ᵀ * A ω) - cov =
-            (Fintype.card m : ℝ)⁻¹ • ((A ω)ᵀ * A ω) - cov from rfl,
-        dotProduct_sampleCov_sub_eq]
-      simp_rw [fun i => (hmom i).quad_eq y.ofLp]
+      simp only [Set.mem_ofPred_eq, T, N, real_inner_comm, Matrix.inner_toEuclideanCLM,
+        dotProduct_sampleCov_sub_eq, fun i => (hmom i).quad_eq y.ofLp]
       rw [abs_mul, abs_of_pos (inv_pos.mpr hNpos), le_inv_mul_iff₀ hNpos, mul_comm N η]
     rw [hset]
     have hbern := measureReal_abs_sum_sq_sub_integral_ge_le
@@ -234,27 +224,20 @@ private theorem subgaussianMatrix_covariance_tail_core {Ω m n : Type*} [Measura
     exact hbern.trans (mul_le_mul_of_nonneg_left (Real.exp_le_exp.mpr (by
       linarith [cov_tail_exponent_bound hNpos (Nat.cast_nonneg (Fintype.card n)) hKpos ht hK1]))
       (by norm_num))
-  have hnorm_eq : {ω | max δ (δ ^ 2) < ‖N⁻¹ • ((A ω)ᵀ * A ω) - cov‖} =
-      {ω | η / (1 - 2 * (1 / 4 : ℝ)) < ‖T ω‖} := by
-    ext ω; dsimp only [η, T]
-    simp only [Set.mem_ofPred_eq, Matrix.l2_opNorm_toEuclideanCLM,
-      show max δ (δ ^ 2) / 2 / (1 - 2 * (1 / 4 : ℝ)) = max δ (δ ^ 2) by ring]
-  calc
-    μ.real {ω | max δ (δ ^ 2) < ‖N⁻¹ • ((A ω)ᵀ * A ω) - cov‖} =
-        μ.real {ω | η / (1 - 2 * (1 / 4 : ℝ)) < ‖T ω‖} := congrArg μ.real hnorm_eq
-    _ ≤ (s.card : ℝ) * (2 * Real.exp (-((45 / 16 : ℝ) * d + t ^ 2 / (80 * K ^ 4)))) := hnet_le
-    _ ≤ Real.exp ((45 / 16 : ℝ) * d) *
-          (2 * Real.exp (-((45 / 16 : ℝ) * d + t ^ 2 / (80 * K ^ 4)))) := by
-      refine mul_le_mul_of_nonneg_right (hscard.trans ?_) (by positivity)
-      simpa only [show (1 + 2 / (1 / 4 : ℝ)) = 9 by norm_num] using exp_bound_nine_pow _
-    _ = 2 * Real.exp (-t ^ 2 / (80 * K ^ 4)) := by
-      rw [mul_left_comm, ← Real.exp_add]; congr 2; ring
+  simp only [T, Matrix.l2_opNorm_toEuclideanCLM,
+    show η / (1 - 2 * (1 / 4 : ℝ)) = max δ (δ ^ 2) by dsimp only [η]; ring] at hnet_le
+  refine hnet_le.trans ((mul_le_mul_of_nonneg_right (hscard.trans (by
+    simpa only [show (1 + 2 / (1 / 4 : ℝ)) = 9 by norm_num] using exp_bound_nine_pow _))
+    (by positivity)).trans_eq ?_)
+  rw [mul_left_comm, ← Real.exp_add]
+  congr 2
+  ring
 
 /-- Non-asymptotic sample second-moment concentration for a random matrix with independent isotropic
 `ψ₂` sub-Gaussian rows ([Vershynin2012], Theorem 5.39, eq. `(5.23)`; since the rows are
 isotropic, their second-moment matrix is `1`). -/
 theorem subgaussianMatrix_covariance_tail {Ω m n : Type*} [MeasurableSpace Ω] [Fintype m]
-    [Fintype n] [DecidableEq n] [Nonempty m] {μ : Measure Ω} [IsProbabilityMeasure μ]
+    [Fintype n] [DecidableEq n] [Nonempty m] {μ : Measure Ω}
     (A : Ω → Matrix m n ℝ) {K t : ℝ} (ht : 0 ≤ t)
     (hindep : iIndepFun (fun i ω => A ω i) μ)
     (hiso : ∀ i : m, IsIsotropicVec (fun ω => A ω i) μ)
@@ -265,6 +248,7 @@ theorem subgaussianMatrix_covariance_tail {Ω m n : Type*} [MeasurableSpace Ω] 
     1 - 2 * Real.exp (-t ^ 2 / (80 * K ^ 4)) ≤
       μ.real {ω | ‖N⁻¹ • ((A ω)ᵀ * A ω) - 1‖ ≤ max δ (δ ^ 2)} := by
   dsimp only
+  have : IsProbabilityMeasure μ := hindep.isProbabilityMeasure
   refine prob_compl_lower_bound μ _ ?_
   simp only [not_le]
   rcases isEmpty_or_nonempty n with hEmpty | hNe
@@ -288,8 +272,8 @@ theorem subgaussianMatrix_covariance_tail {Ω m n : Type*} [MeasurableSpace Ω] 
 /-- Non-asymptotic bilateral extreme singular-value concentration for a random matrix with
 independent isotropic `ψ₂` sub-Gaussian rows ([Vershynin2012], Theorem 5.39, eq. `(5.22)`). -/
 theorem subgaussianMatrix_singularValues_tail {Ω m n : Type*} [MeasurableSpace Ω] [Fintype m]
-    [Fintype n] [DecidableEq n] {μ : Measure Ω} [IsProbabilityMeasure μ]
-    (A : Ω → Matrix m n ℝ) {K t : ℝ} (hK : 0 < K) (ht : 0 ≤ t)
+    [Fintype n] [DecidableEq n] {μ : Measure Ω}
+    (A : Ω → Matrix m n ℝ) {K t : ℝ} (ht : 0 ≤ t)
     (hindep : iIndepFun (fun i ω => A ω i) μ)
     (hiso : ∀ i : m, IsIsotropicVec (fun ω => A ω i) μ)
     (hsub : ∀ i : m, HasSubgaussianVecPsi2 (fun ω => A ω i) K μ) :
@@ -300,6 +284,7 @@ theorem subgaussianMatrix_singularValues_tail {Ω m n : Type*} [MeasurableSpace 
         √N - 15 * K ^ 2 * √d - t ≤ Cslib.ForMathlib.Matrix.singularValues (A ω) k ∧
           Cslib.ForMathlib.Matrix.singularValues (A ω) k ≤ √N + 15 * K ^ 2 * √d + t} := by
   dsimp only
+  have : IsProbabilityMeasure μ := hindep.isProbabilityMeasure
   rcases isEmpty_or_nonempty m with hm0 | hm
   · have hgood : {ω | ∀ k : Fin (Fintype.card n),
         √(Fintype.card m : ℝ) - 15 * K ^ 2 * √(Fintype.card n : ℝ) - t ≤
@@ -318,16 +303,11 @@ theorem subgaussianMatrix_singularValues_tail {Ω m n : Type*} [MeasurableSpace 
     have hexp : 0 < 2 * Real.exp (-t ^ 2 / (80 * K ^ 4)) := by positivity
     linarith
   · have hNpos : (0 : ℝ) < Fintype.card m := Nat.cast_pos.mpr Fintype.card_pos
-    have hsqrtN : 0 < √(Fintype.card m : ℝ) := Real.sqrt_pos.mpr hNpos
     set N : ℝ := (Fintype.card m : ℝ)
     set d : ℝ := (Fintype.card n : ℝ)
     set δ : ℝ := 15 * K ^ 2 * √(d / N) + t / √N
     have hδ : 0 ≤ δ := by positivity
-    have hmul : √N * δ = 15 * K ^ 2 * √d + t := by
-      calc
-        √N * δ = 15 * K ^ 2 * (√N * √(d / N)) + √N * (t / √N) := by simp only [δ]; ring
-        _ = 15 * K ^ 2 * √d + t := by
-          rw [← Real.sqrt_mul hNpos.le, mul_div_cancel₀ _ hNpos.ne', mul_div_cancel₀ _ hsqrtN.ne']
+    have hmul : √N * δ = 15 * K ^ 2 * √d + t := sqrt_mul_delta_eq hNpos
     have hcov := subgaussianMatrix_covariance_tail A ht hindep hiso hsub
     refine hcov.trans (measureReal_mono fun ω hω k => ?_)
     have hmem :=
@@ -342,7 +322,7 @@ sub-Gaussian rows sharing second-moment matrix `cov = 𝔼[X Xᵀ]` ([Vershynin2
 eq. `(5.25)`; specializes to covariance estimation when the rows are centered). -/
 theorem subgaussianMatrix_covariance_nonisotropic_tail {Ω m n : Type*} [MeasurableSpace Ω]
     [Fintype m] [Fintype n] [DecidableEq n] [Nonempty m] {μ : Measure Ω}
-    [IsProbabilityMeasure μ] (A : Ω → Matrix m n ℝ) (cov : Matrix n n ℝ) {K t : ℝ} (ht : 0 ≤ t)
+    (A : Ω → Matrix m n ℝ) (cov : Matrix n n ℝ) {K t : ℝ} (ht : 0 ≤ t)
     (hindep : iIndepFun (fun i ω => A ω i) μ)
     (hmom : ∀ i : m, HasSecondMomentMatrix (fun ω => A ω i) μ cov)
     (hsub : ∀ i : m, HasSubgaussianVecPsi2 (fun ω => A ω i) K μ) :
@@ -353,6 +333,7 @@ theorem subgaussianMatrix_covariance_nonisotropic_tail {Ω m n : Type*} [Measura
     1 - 2 * Real.exp (-t ^ 2 / (80 * K' ^ 4)) ≤
       μ.real {ω | ‖N⁻¹ • ((A ω)ᵀ * A ω) - cov‖ ≤ max δ (δ ^ 2)} := by
   dsimp only
+  have : IsProbabilityMeasure μ := hindep.isProbabilityMeasure
   refine prob_compl_lower_bound μ _ ?_
   simp only [not_le]
   let K' : ℝ := max K 1
@@ -365,7 +346,7 @@ theorem subgaussianMatrix_covariance_nonisotropic_tail {Ω m n : Type*} [Measura
 `Y` has independent isotropic `ψ₂` sub-Gaussian rows and `cov.PosSemidef` ([Vershynin2012],
 Remark 5.40, eq. `(5.26)`). -/
 theorem subgaussianMatrix_covariance_mul_tail {Ω m n : Type*} [MeasurableSpace Ω] [Fintype m]
-    [Fintype n] [DecidableEq n] [Nonempty m] {μ : Measure Ω} [IsProbabilityMeasure μ]
+    [Fintype n] [DecidableEq n] [Nonempty m] {μ : Measure Ω}
     (Y : Ω → Matrix m n ℝ) (cov : Matrix n n ℝ) (hcov : cov.PosSemidef) {K t : ℝ} (ht : 0 ≤ t)
     (hindep : iIndepFun (fun i ω => Y ω i) μ)
     (hiso : ∀ i : m, IsIsotropicVec (fun ω => Y ω i) μ)
@@ -377,6 +358,7 @@ theorem subgaussianMatrix_covariance_mul_tail {Ω m n : Type*} [MeasurableSpace 
     1 - 2 * Real.exp (-t ^ 2 / (80 * K ^ 4)) ≤
       μ.real {ω | ‖N⁻¹ • ((A ω)ᵀ * A ω) - cov‖ ≤ max δ (δ ^ 2) * ‖cov‖} := by
   dsimp only
+  have : IsProbabilityMeasure μ := hindep.isProbabilityMeasure
   have hsqrt_psd : (CFC.sqrt cov).PosSemidef := (CFC.sqrt_nonneg cov).posSemidef
   have hsqrt_sym : (CFC.sqrt cov)ᵀ = CFC.sqrt cov := by
     simpa only [Matrix.IsHermitian, Matrix.conjTranspose_eq_transpose_of_trivial] using
@@ -448,13 +430,18 @@ private lemma sample_complexity_max_delta_le_eps {K' t ε d N : ℝ} (hK' : 1 �
   have hδ_nn : 0 ≤ δ := by positivity
   exact max_le hδ_le (by nlinarith)
 
+private lemma sample_complexity_exp_eq {K' t d : ℝ} (hK' : 0 < K') (hd : 0 ≤ d) :
+    -(√80 * K' ^ 2 * t * √d) ^ 2 / (80 * K' ^ 4) = -t ^ 2 * d := by
+  rw [mul_pow, mul_pow, mul_pow, Real.sq_sqrt (by norm_num), Real.sq_sqrt hd]
+  field_simp [hK'.ne']
+
 /-- Sample-complexity bound for sub-Gaussian second-moment estimation in the additive form
 ([Vershynin2012], Section 5.4.3 / footnote 20 and Corollary 5.50): for `ε ∈ (0, 1)` and `t ≥ 1`,
 sample size `N ≥ 576 * (max K 1) ^ 4 * (t / ε) ^ 2 * n` suffices for `‖N⁻¹ • Aᵀ A - cov‖ ≤ ε`
 with probability at least `1 - 2 * exp (-t ^ 2 * n)`. Here `cov = 𝔼[X Xᵀ]` is the common
 second-moment matrix of the rows (which equals the covariance matrix when rows are centered). -/
 theorem subgaussianMatrix_covariance_sample_complexity {Ω m n : Type*} [MeasurableSpace Ω]
-    [Fintype m] [Fintype n] [DecidableEq n] [Nonempty m] {μ : Measure Ω} [IsProbabilityMeasure μ]
+    [Fintype m] [Fintype n] [DecidableEq n] [Nonempty m] {μ : Measure Ω}
     (A : Ω → Matrix m n ℝ) (cov : Matrix n n ℝ) {K ε t : ℝ} (hε0 : 0 < ε) (hε1 : ε < 1)
     (ht : 1 ≤ t)
     (hindep : iIndepFun (fun i ω => A ω i) μ)
@@ -463,19 +450,11 @@ theorem subgaussianMatrix_covariance_sample_complexity {Ω m n : Type*} [Measura
     (hN : 576 * (max K 1) ^ 4 * (t / ε) ^ 2 * Fintype.card n ≤ Fintype.card m) :
     1 - 2 * Real.exp (-t ^ 2 * Fintype.card n) ≤
       μ.real {ω | ‖(Fintype.card m : ℝ)⁻¹ • ((A ω)ᵀ * A ω) - cov‖ ≤ ε} := by
-  let K' : ℝ := max K 1
-  let s : ℝ := √80 * K' ^ 2 * t * √(Fintype.card n : ℝ)
-  have hs_nn : 0 ≤ s := by positivity
-  have htail := subgaussianMatrix_covariance_nonisotropic_tail A cov (K := K) hs_nn hindep hmom hsub
+  have : IsProbabilityMeasure μ := hindep.isProbabilityMeasure
+  have htail := subgaussianMatrix_covariance_nonisotropic_tail A cov (K := K)
+    (t := √80 * (max K 1) ^ 2 * t * √(Fintype.card n : ℝ)) (by positivity) hindep hmom hsub
   dsimp only at htail
-  have hexp_eq : -s ^ 2 / (80 * (max K 1) ^ 4) = -t ^ 2 * Fintype.card n := by
-    have hK'pos : 0 < max K 1 := lt_of_lt_of_le zero_lt_one (le_max_right K 1)
-    change -(√80 * (max K 1) ^ 2 * t * √(Fintype.card n : ℝ)) ^ 2 / (80 * (max K 1) ^ 4) =
-      -t ^ 2 * Fintype.card n
-    rw [mul_pow, mul_pow, mul_pow, Real.sq_sqrt (by norm_num),
-      Real.sq_sqrt (Nat.cast_nonneg (Fintype.card n))]
-    field_simp [hK'pos.ne']
-  rw [hexp_eq] at htail
+  rw [sample_complexity_exp_eq (by positivity : 0 < max K 1) (Nat.cast_nonneg _)] at htail
   refine htail.trans (measureReal_mono fun ω hω => ?_)
   exact le_trans (by exact hω) (sample_complexity_max_delta_le_eps (le_max_right K 1) ht hε0 hε1
     (Nat.cast_nonneg _) (Nat.cast_pos.mpr Fintype.card_pos) hN)
@@ -485,7 +464,7 @@ where `Y` has independent isotropic $\psi_2$ rows (formalizing the general multi
 consequence invited in [Vershynin2012], Remark 5.51 via Remark 5.40 `(5.26)`, with raw
 second-moment matrix `cov = 𝔼[X Xᵀ]` per Section 5.4.3 / footnote 20). -/
 theorem subgaussianMatrix_covariance_mul_sample_complexity {Ω m n : Type*} [MeasurableSpace Ω]
-    [Fintype m] [Fintype n] [DecidableEq n] [Nonempty m] {μ : Measure Ω} [IsProbabilityMeasure μ]
+    [Fintype m] [Fintype n] [DecidableEq n] [Nonempty m] {μ : Measure Ω}
     (Y : Ω → Matrix m n ℝ) (cov : Matrix n n ℝ) (hcov : cov.PosSemidef) {K ε t : ℝ}
     (hε0 : 0 < ε) (hε1 : ε < 1) (ht : 1 ≤ t)
     (hindep : iIndepFun (fun i ω => Y ω i) μ)
@@ -496,19 +475,14 @@ theorem subgaussianMatrix_covariance_mul_sample_complexity {Ω m n : Type*} [Mea
     1 - 2 * Real.exp (-t ^ 2 * Fintype.card n) ≤
       μ.real {ω | ‖(Fintype.card m : ℝ)⁻¹ • ((A ω)ᵀ * A ω) - cov‖ ≤ ε * ‖cov‖} := by
   dsimp only
+  have : IsProbabilityMeasure μ := hindep.isProbabilityMeasure
   let K' : ℝ := max K 1
   have hsub' : ∀ i : m, HasSubgaussianVecPsi2 (fun ω => Y ω i) K' μ :=
     fun i => (hsub i).mono (le_max_left K 1)
-  let s : ℝ := √80 * K' ^ 2 * t * √(Fintype.card n : ℝ)
-  have hs_nn : 0 ≤ s := by positivity
-  have htail := subgaussianMatrix_covariance_mul_tail Y cov hcov (K := K') hs_nn hindep hiso hsub'
+  have htail := subgaussianMatrix_covariance_mul_tail Y cov hcov (K := K')
+    (t := √80 * K' ^ 2 * t * √(Fintype.card n : ℝ)) (by positivity) hindep hiso hsub'
   dsimp only at htail
-  have hexp_eq : -s ^ 2 / (80 * K' ^ 4) = -t ^ 2 * Fintype.card n := by
-    have hK'pos : 0 < K' := lt_of_lt_of_le zero_lt_one (le_max_right K 1)
-    simp only [s, mul_pow, Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 80),
-      Real.sq_sqrt (Nat.cast_nonneg (Fintype.card n))]
-    field_simp [hK'pos.ne']
-  rw [hexp_eq] at htail
+  rw [sample_complexity_exp_eq (by positivity : 0 < K') (Nat.cast_nonneg _)] at htail
   refine htail.trans (measureReal_mono fun ω hω => ?_)
   exact le_trans (by exact hω) (mul_le_mul_of_nonneg_right
     (sample_complexity_max_delta_le_eps (le_max_right K 1) ht hε0 hε1 (Nat.cast_nonneg _)
@@ -610,7 +584,7 @@ private example :
   have hcov := subgaussianMatrix_covariance_sample_complexity A 1 (K := 2) (ε := 1 / 2) (t := 1)
     (by norm_num) (by norm_num) le_rfl hindep hrow_iso hrow_vec hN_card
   have hsv := subgaussianMatrix_singularValues_tail A (K := 2) (t := 81)
-    (by norm_num) (by norm_num) hindep hrow_iso hrow_vec
+    (by norm_num) hindep hrow_iso hrow_vec
   have hexp_pos1 : 0 < 1 - 2 * Real.exp (-1 ^ 2 * Fintype.card n) := by
     simp only [Fintype.card_fin, Nat.cast_one, one_pow, mul_one, Real.exp_neg, n]
     have hinv : Real.exp 1 * (Real.exp 1)⁻¹ = 1 := mul_inv_cancel₀ (Real.exp_pos 1).ne'
