@@ -155,7 +155,7 @@ theorem norm_LFunctionTrivChar₁_le_rademacher {η : ℝ} (hη0 : 0 < η) (hη1
       simpa only [Complex.ofReal_one, neg_add_cancel, Complex.ofReal_zero, zero_sub,
         ← sub_eq_add_neg, norm_sub_rev] using
         Cslib.ForMathlib.Complex.norm_add_reflect_le_ratio
-          (a := -η) (b := η) (Q := 1) (by linarith) (by linarith) hz.ge (by linarith)
+          (a := -η) (b := η) (Q := 1) (by linarith) (by linarith) hz.ge
     have hz_zeta : ‖riemannZeta (1 - z)‖ ≤ ‖riemannZeta (1 + ↑η)‖ := by
       simpa [show (1 - z).re = 1 + η by simp [hz]] using
         norm_riemannZeta_le_real_of_one_lt_re (s := 1 - z) (by simp [hz]; linarith)
@@ -173,10 +173,10 @@ theorem norm_LFunctionTrivChar₁_le_rademacher {η : ℝ} (hη0 : 0 < η) (hη1
         ‖riemannZeta (1 + ↑η)‖ * ‖(1 : ℂ) + z‖ ^ (1 : ℝ) := fun z hz => by
     have hz1 : z ≠ 1 := ne_of_apply_ne Complex.re fun h => by linarith [Complex.one_re]
     have hsub : ‖z - 1‖ ≤ ‖(1 : ℂ) + z‖ := by
-      refine le_of_sq_le_sq ?_ (norm_nonneg _)
-      simp only [← Complex.normSq_eq_norm_sq, Complex.normSq_apply, Complex.sub_re,
-        Complex.one_re, Complex.sub_im, Complex.one_im, Complex.add_re, Complex.add_im, hz]
-      nlinarith [hη0]
+      simpa only [add_zero, Complex.ofReal_zero, zero_sub, Complex.ofReal_one, div_self one_ne_zero,
+        one_mul, ← sub_eq_add_neg, norm_sub_rev] using
+        Cslib.ForMathlib.Complex.norm_add_reflect_le_ratio
+          (a := 0) (b := 0) (Q := 1) le_rfl (by norm_num) (by linarith)
     rw [Cslib.NumberTheory.DeLaValleePoussinPNT.LFunctionTrivChar₁_apply_of_ne_one hz1, norm_mul,
       Real.rpow_one]
     exact (mul_le_mul hsub (by simpa only [hz, Complex.ofReal_add, Complex.ofReal_one] using

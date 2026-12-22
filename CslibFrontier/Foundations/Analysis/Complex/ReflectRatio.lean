@@ -14,10 +14,10 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 
 /-!
-# Reflected shifted-norm ratio on vertical strips
+# Reflected shifted-norm ratio on vertical half-planes
 
 Provides the reflected shifted-norm inequality `Cslib.ForMathlib.Complex.norm_add_reflect_le_ratio`
-on a vertical strip `a ≤ z.re ≤ b` with `0 < Q + a`, shared by
+on the half-plane `a ≤ z.re` with `a ≤ b` and `0 < Q + a`, shared by
 `CslibFrontier.Foundations.Analysis.Complex.PhragmenLindelofConvexity` and
 `CslibFrontier.Foundations.NumberTheory.RiemannZetaConvexity`.
 -/
@@ -26,10 +26,10 @@ public section
 
 namespace Cslib.ForMathlib.Complex
 
-/-- Reflected shifted-norm inequality on a vertical strip: for `a < b`, `0 < Q + a`, and
-`a ≤ z.re ≤ b`, `‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ≤ ((Q + b) / (Q + a)) * ‖(Q : ℂ) + z‖`. -/
-theorem norm_add_reflect_le_ratio {a b Q : ℝ} (hab : a < b) (hQ : 0 < Q + a)
-    {z : ℂ} (hza : a ≤ z.re) (hzb : z.re ≤ b) :
+/-- Reflected shifted-norm inequality on a vertical half-plane: for `a ≤ b`, `0 < Q + a`, and
+`a ≤ z.re`, `‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ≤ ((Q + b) / (Q + a)) * ‖(Q : ℂ) + z‖`. -/
+theorem norm_add_reflect_le_ratio {a b Q : ℝ} (hab : a ≤ b) (hQ : 0 < Q + a)
+    {z : ℂ} (hza : a ≤ z.re) :
     ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ≤ ((Q + b) / (Q + a)) * ‖(Q : ℂ) + z‖ := by
   have hQb : 0 < Q + b := by linarith
   have hQz : 0 ≤ Q + z.re := by linarith
@@ -41,7 +41,7 @@ theorem norm_add_reflect_le_ratio {a b Q : ℝ} (hab : a < b) (hQ : 0 < Q + a)
       Complex.add_im, Complex.ofReal_im, Complex.sub_im, zero_add, zero_sub]
     have hre_sq : (Q + (a + b - z.re)) ^ 2 ≤ ((Q + b) / (Q + a)) ^ 2 * (Q + z.re) ^ 2 := by
       rw [← mul_pow]
-      exact sq_le_sq' (by linarith [mul_nonneg (div_nonneg hQb.le hQ.le) hQz]) (by
+      exact sq_le_sq' (by linarith [le_mul_of_one_le_left hQz hM]) (by
         calc Q + (a + b - z.re) ≤ Q + b := by linarith
           _ = ((Q + b) / (Q + a)) * (Q + a) := by field_simp [hQ.ne']
           _ ≤ ((Q + b) / (Q + a)) * (Q + z.re) :=

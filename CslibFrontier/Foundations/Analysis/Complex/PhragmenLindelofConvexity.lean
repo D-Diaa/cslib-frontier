@@ -785,12 +785,11 @@ private lemma norm_add_reflect_div_rpow_le {a b Q α β e : ℝ} (hab : a < b) (
   have hQb : 0 < Q + b := by linarith
   let refl : ℂ → ℂ := fun w => ((a + b : ℝ) : ℂ) - w
   have hrz_a : a ≤ (refl z).re := by simp [refl]; linarith
-  have hrz_b : (refl z).re ≤ b := by simp [refl]; linarith
   have hnz_pos := norm_add_ofReal_pos hQ hza
   have hnr_pos := norm_add_ofReal_pos hQ hrz_a
   have h_le : ‖(Q : ℂ) + refl z‖ / ‖(Q : ℂ) + z‖ ≤ (Q + b) / (Q + a) :=
-    (div_le_iff₀ hnz_pos).mpr (norm_add_reflect_le_ratio hab hQ hza hzb)
-  have h_sym := norm_add_reflect_le_ratio hab hQ hrz_a hrz_b
+    (div_le_iff₀ hnz_pos).mpr (norm_add_reflect_le_ratio hab.le hQ hza)
+  have h_sym := norm_add_reflect_le_ratio hab.le hQ hrz_a
   simp only [refl, sub_sub_cancel] at h_sym
   have h_lo : (Q + a) / (Q + b) ≤ ‖(Q : ℂ) + refl z‖ / ‖(Q : ℂ) + z‖ := by
     rw [div_le_div_iff₀ hQb hnz_pos]
