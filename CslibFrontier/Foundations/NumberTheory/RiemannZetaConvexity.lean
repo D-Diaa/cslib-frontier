@@ -12,11 +12,14 @@ public import Mathlib.NumberTheory.LSeries.DirichletContinuation
 public import Mathlib.NumberTheory.LSeries.RiemannZeta
 
 import CslibFrontier.Foundations.Analysis.Complex.PhragmenLindelofConvexity
+import CslibFrontier.Foundations.Analysis.Complex.PhragmenLindelofStrip
+import CslibFrontier.Foundations.Analysis.Complex.ReflectRatio
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Gamma.RademacherBounds
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.LogDivLogLog
 import CslibFrontier.Foundations.NumberTheory.DeLaValleePoussinPNT.EulerMaclaurin
 import CslibFrontier.Foundations.NumberTheory.ZetaFiniteOrder
 import Mathlib.Analysis.Complex.ExponentialBounds
+import Mathlib.Analysis.PSeriesComplex
 import Mathlib.Analysis.Real.Pi.Bounds
 
 /-!
@@ -43,7 +46,7 @@ global order-one bound `Cslib.ForMathlib.NumberTheory.zeta_minus_pole_entire_gro
 * `Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_convex_log`:
   `‖ζ s‖ ≤ 72 * Real.log |s.im| * |s.im| ^ ((1 - s.re) / 2)` on `0 ≤ s.re ≤ 1`, `3 ≤ |s.im|`.
 * `Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity.norm_riemannZeta_le_of_strip_eps`:
-  `‖ζ s‖ ≤ (27 / ε) * |s.im| ^ ((1 - s.re) / 2 + ε)` on `0 ≤ s.re ≤ 1`, `1 ≤ |s.im|` for
+  `‖ζ s‖ ≤ (27 / ε) * |s.im| ^ ((1 - s.re) / 2 + ε / 2)` on `0 ≤ s.re ≤ 1`, `1 ≤ |s.im|` for
   `0 < ε ≤ 1 / 2`.
 
 ## References
@@ -59,94 +62,45 @@ namespace Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity
 
 private lemma norm_riemannZeta_le_real_of_one_lt_re {s : ℂ} (hs : 1 < s.re) :
     ‖riemannZeta s‖ ≤ ‖riemannZeta (s.re : ℂ)‖ := by
-  rw [zeta_eq_tsum_one_div_nat_cpow hs, zeta_eq_tsum_one_div_nat_cpow (by simpa using hs)]
-  have hs0 : s ≠ 0 := fun h => by simp [h] at hs; linarith
-  have hsre0 : s.re ≠ 0 := by linarith
-  have hnorm : ∀ n : ℕ, ‖1 / (n : ℂ) ^ s‖ = 1 / (n : ℝ) ^ s.re := fun n => by
-    rcases eq_or_ne n 0 with rfl | hn
-    · simp [Complex.zero_cpow hs0, Real.zero_rpow hsre0]
-    · simp [Complex.norm_natCast_cpow_of_pos (Nat.pos_of_ne_zero hn)]
-  have hsum : Summable fun n : ℕ => ‖1 / (n : ℂ) ^ s‖ := by
-    simpa only [hnorm] using Real.summable_one_div_nat_rpow.mpr hs
-  have hofReal : ∑' n : ℕ, 1 / (n : ℂ) ^ (s.re : ℂ) = ↑(∑' n : ℕ, 1 / (n : ℝ) ^ s.re) := by
-    rw [Complex.ofReal_tsum]
-    refine tsum_congr fun n => ?_
-    rcases eq_or_ne n 0 with rfl | hn
-    · simp [Complex.zero_cpow (Complex.ofReal_ne_zero.mpr hsre0), Real.zero_rpow hsre0]
-    · simp [Complex.ofReal_cpow (Nat.cast_nonneg n)]
-  rw [hofReal, Complex.norm_real, Real.norm_eq_abs,
-    abs_of_nonneg (tsum_nonneg fun n => by positivity)]
-  calc ‖∑' n : ℕ, 1 / (n : ℂ) ^ s‖ ≤ ∑' n : ℕ, ‖1 / (n : ℂ) ^ s‖ := norm_tsum_le_tsum_norm hsum
-    _ = ∑' n : ℕ, 1 / (n : ℝ) ^ s.re := tsum_congr hnorm
+  rw [zeta_eq_tsum_one_div_nat_cpow hs, zeta_eq_tsum_one_div_nat_cpow (by simpa using hs),
+    show (∑' n : ℕ, 1 / (n : ℂ) ^ (s.re : ℂ)) = ↑(∑' n : ℕ, 1 / (n : ℝ) ^ s.re) from by
+      rw [Complex.ofReal_tsum]
+      exact tsum_congr fun n => by
+        simp only [one_div, Complex.ofReal_inv, Complex.ofReal_cpow n.cast_nonneg,
+          Complex.ofReal_natCast],
+    Complex.norm_real, Real.norm_of_nonneg (tsum_nonneg fun _ => by positivity)]
+  exact (norm_tsum_le_tsum_norm ((Complex.summable_one_div_nat_cpow).mpr hs).norm).trans_eq
+    (tsum_congr fun n => by simp [Complex.norm_natCast_cpow_of_re_ne_zero n (by linarith)])
 
-private lemma norm_riemannZeta_eq_mul_gamma_ratio {s : ℂ} (hs0 : s ≠ 0) (hs1 : s.re < 1)
-    (hg0 : Complex.Gamma (s / 2) ≠ 0) :
+private lemma norm_riemannZeta_eq_mul_gamma_ratio {s : ℂ} (hs0 : s ≠ 0) (hs1 : s.re < 1) :
     ‖riemannZeta s‖ =
       ‖riemannZeta (1 - s)‖ * Real.pi ^ (s.re - 1 / 2) *
         ‖Complex.Gamma ((1 - s) / 2) / Complex.Gamma (s / 2)‖ := by
-  have h1s_re : 0 < (1 - s).re := by simp; linarith
-  have h1s0 : 1 - s ≠ 0 := fun h => by simp [h] at h1s_re
-  have hpi_ne : (Real.pi : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr Real.pi_ne_zero
-  have hs_gr : s.Gammaℝ ≠ 0 := by
-    rw [Complex.Gammaℝ_def, Complex.cpow_def_of_ne_zero hpi_ne]
-    exact mul_ne_zero (Complex.exp_ne_zero _) hg0
-  have hzeta : riemannZeta s = riemannZeta (1 - s) *
-      ((Real.pi : ℂ) ^ (s - 1 / 2) * (Complex.Gamma ((1 - s) / 2) / Complex.Gamma (s / 2))) := by
-    have h1 := riemannZeta_def_of_ne_zero h1s0
-    rw [eq_div_iff (Complex.Gammaℝ_ne_zero_of_re_pos h1s_re)] at h1
-    rw [riemannZeta_def_of_ne_zero hs0, ← completedRiemannZeta_one_sub s, ← h1,
-      Complex.Gammaℝ_def, Complex.Gammaℝ_def, show (Real.pi : ℂ) ^ (s - 1 / 2) =
-        (Real.pi : ℂ) ^ (-(1 - s) / 2) / (Real.pi : ℂ) ^ (-s / 2) by
-      rw [← Complex.cpow_sub _ _ hpi_ne]
-      congr 1
-      ring]
-    field_simp [hs_gr, hg0]
-  rw [hzeta, norm_mul, norm_mul, Complex.norm_cpow_eq_rpow_re_of_pos Real.pi_pos]
-  simp [mul_assoc]
-
-private lemma gamma_half_ne_zero {s : ℂ} (hs0 : s ≠ 0) (hs : -2 < s.re) :
-    Complex.Gamma (s / 2) ≠ 0 := fun h => by
-  obtain ⟨m, hm⟩ := (Complex.Gamma_eq_zero_iff _).mp h
-  cases m with
-  | zero => exact hs0 (by simpa using hm)
-  | succ k =>
-    have hre : s.re / 2 = -((k : ℝ) + 1) := by simpa using congr_arg Complex.re hm
-    linarith
-
-private lemma norm_sub_one_le_ratio_mul_norm_add_one {η : ℝ} (hη0 : 0 ≤ η) (hη1 : η < 1)
-    {s : ℂ} (hs : s.re = -η) : ‖s - 1‖ ≤ ((1 + η) / (1 - η)) * ‖(1 : ℂ) + s‖ := by
-  have hden : 0 < 1 - η := by linarith
-  have hratio : 1 ≤ (1 + η) / (1 - η) := by
-    rw [one_le_div hden]
-    linarith
-  rw [← sq_le_sq₀ (norm_nonneg _) (by positivity), mul_pow, Complex.sq_norm, Complex.sq_norm,
-    Complex.normSq_apply, Complex.normSq_apply]
-  simp only [Complex.sub_re, Complex.one_re, Complex.sub_im, Complex.one_im, sub_zero,
-    Complex.add_re, Complex.add_im, zero_add, hs]
-  have h1 : (((1 + η) / (1 - η)) ^ 2) * ((1 + -η) * (1 + -η)) = (-η - 1) * (-η - 1) := by
-    field_simp [hden.ne']
-    ring
-  have h2 : s.im * s.im ≤ ((1 + η) / (1 - η)) ^ 2 * (s.im * s.im) :=
-    le_mul_of_one_le_left (mul_self_nonneg s.im) (one_le_pow₀ hratio)
-  linarith
+  have h1s_re : 0 < (1 - s).re := by simpa using sub_pos.mpr hs1
+  have h1s0 : 1 - s ≠ 0 :=
+    sub_ne_zero.mpr (ne_of_apply_ne Complex.re (by linarith [Complex.one_re])).symm
+  have hcompleted :=
+    (eq_div_iff (Complex.Gammaℝ_ne_zero_of_re_pos h1s_re)).mp (riemannZeta_def_of_ne_zero h1s0)
+  rw [riemannZeta_def_of_ne_zero hs0, ← completedRiemannZeta_one_sub, ← hcompleted, mul_div_assoc,
+    Complex.Gammaℝ_def, Complex.Gammaℝ_def, ← div_mul_div_comm,
+    ← Complex.cpow_sub _ _ (Complex.ofReal_ne_zero.mpr Real.pi_ne_zero),
+    show -(1 - s) / 2 - -s / 2 = s - 1 / 2 by ring]
+  simp [Complex.norm_cpow_eq_rpow_re_of_pos Real.pi_pos, mul_assoc]
 
 private lemma rademacher_left_factor_eq {η Z : ℝ} (hη1 : η < 1) {z : ℂ} (hz : z.re = -η) :
     ((1 + η) / (1 - η)) * ‖(1 : ℂ) + z‖ *
         (Z * Real.pi ^ (z.re - 1 / 2) * ((1 / 2 : ℝ) * ‖(1 : ℂ) + z‖) ^ (1 / 2 - z.re)) =
       (((1 + η) / (1 - η)) * Z * (2 * Real.pi) ^ (-(1 / 2 + η))) * ‖(1 : ℂ) + z‖ ^ (3 / 2 + η) := by
-  have hpos : 0 < ‖(1 : ℂ) + z‖ := norm_pos_iff.mpr fun h => by
-    linarith [congr_arg Complex.re h, Complex.add_re 1 z, Complex.one_re, Complex.zero_re]
-  have hpow_pi : Real.pi ^ (z.re - 1 / 2) * (1 / 2 : ℝ) ^ (1 / 2 + η) =
-      (2 * Real.pi) ^ (-(1 / 2 + η)) := by
-    rw [hz, Real.rpow_neg (by positivity), Real.mul_rpow (by norm_num) Real.pi_pos.le, mul_inv,
-      show (-η - 1 / 2 : ℝ) = -(1 / 2 + η) by ring, Real.rpow_neg Real.pi_pos.le,
-      one_div, Real.inv_rpow (by norm_num), mul_comm]
-  have hpow_norm : ‖(1 : ℂ) + z‖ ^ (1 / 2 + η) * ‖(1 : ℂ) + z‖ = ‖(1 : ℂ) + z‖ ^ (3 / 2 + η) := by
-    rw [show (3 / 2 + η : ℝ) = (1 / 2 + η) + 1 by ring, Real.rpow_add hpos (1 / 2 + η) 1,
-      Real.rpow_one]
-  rw [show 1 / 2 - z.re = 1 / 2 + η by linarith, Real.mul_rpow (by norm_num) (norm_nonneg _)]
-  linear_combination ((1 + η) / (1 - η)) * Z * ‖(1 : ℂ) + z‖ ^ (3 / 2 + η) * hpow_pi +
-    ((1 + η) / (1 - η)) * Z * Real.pi ^ (z.re - 1 / 2) * (1 / 2 : ℝ) ^ (1 / 2 + η) * hpow_norm
+  have hpos : 0 < ‖(1 : ℂ) + z‖ := (by linarith : (0 : ℝ) < -η + 1).trans_le
+    (by simpa only [add_comm (1 : ℂ) z, Complex.ofReal_one] using
+      Cslib.ForMathlib.Complex.add_re_le_norm_add_ofReal (Q := 1) hz.ge)
+  rw [hz, show (-η - 1 / 2 : ℝ) = -(1 / 2 + η) by ring, show 1 / 2 - -η = 1 / 2 + η by ring,
+    Real.mul_rpow (by norm_num) hpos.le,
+    Real.mul_rpow (by norm_num : (0 : ℝ) ≤ 2) Real.pi_pos.le,
+    Real.rpow_neg (by norm_num : (0 : ℝ) ≤ 2), ← Real.inv_rpow (by norm_num), ← one_div,
+    show (3 / 2 + η : ℝ) = (1 / 2 + η) + 1 by ring, Real.rpow_add hpos (1 / 2 + η) 1,
+    Real.rpow_one]
+  ring
 
 private lemma rademacher_convex_rhs_eq {η C Z X : ℝ} (hC : 0 ≤ C) (hZ : 0 ≤ Z) (hX : 0 < X)
     (u : ℝ) :
@@ -154,19 +108,17 @@ private lemma rademacher_convex_rhs_eq {η C Z X : ℝ} (hC : 0 ≤ C) (hZ : 0 �
         X ^ ((3 / 2 + η) * u + 1 * (1 - u)) =
       C ^ u * Z * X * (X / (2 * Real.pi)) ^ ((1 / 2 + η) * u) := by
   have hZ_pow : Z ^ u * Z ^ (1 - u) = Z := by
-    rcases eq_or_lt_of_le hZ with rfl | hZpos
+    rcases hZ.eq_or_lt with rfl | hZpos
     · by_cases hu : u = 0 <;> simp [hu]
     · rw [← Real.rpow_add hZpos, add_sub_cancel, Real.rpow_one]
-  have hpi_pow : ((2 * Real.pi) ^ (-(1 / 2 + η))) ^ u * X ^ ((1 / 2 + η) * u) =
-      (X / (2 * Real.pi)) ^ ((1 / 2 + η) * u) := by
-    rw [← Real.rpow_mul (by positivity), neg_mul, Real.rpow_neg (by positivity),
-      ← Real.inv_rpow (by positivity), ← Real.mul_rpow (by positivity) hX.le, inv_mul_eq_div]
-  have hX_pow : X ^ ((3 / 2 + η) * u + 1 * (1 - u)) = X * X ^ ((1 / 2 + η) * u) := by
-    rw [show (3 / 2 + η) * u + 1 * (1 - u) = 1 + (1 / 2 + η) * u by ring,
-      Real.rpow_add hX, Real.rpow_one]
-  rw [Real.mul_rpow (by positivity) (by positivity), Real.mul_rpow hC hZ, hX_pow]
-  linear_combination C ^ u * X * (((2 * Real.pi) ^ (-(1 / 2 + η))) ^ u *
-    X ^ ((1 / 2 + η) * u)) * hZ_pow + C ^ u * Z * X * hpi_pow
+  rw [Real.mul_rpow (by positivity) (by positivity), Real.mul_rpow hC hZ,
+    ← Real.rpow_mul (by positivity), neg_mul, Real.rpow_neg (by positivity),
+    Real.div_rpow hX.le (by positivity),
+    show (3 / 2 + η) * u + 1 * (1 - u) = 1 + (1 / 2 + η) * u by ring,
+    Real.rpow_add hX, Real.rpow_one]
+  have hpi : (2 * Real.pi) ^ ((1 / 2 + η) * u) ≠ 0 := by positivity
+  field_simp [hpi]
+  rw [mul_assoc (C ^ u), hZ_pow]
 
 private lemma LFunctionTrivChar₁_quadratic_exp_growth {η : ℝ} (hη1 : η ≤ 1 / 2) :
     ∃ M B₀ : ℝ, ∀ z : ℂ, -η < z.re ∧ z.re < 1 + η →
@@ -174,9 +126,9 @@ private lemma LFunctionTrivChar₁_quadratic_exp_growth {η : ℝ} (hη1 : η �
   obtain ⟨C, hC, hC_bd⟩ :=
     Cslib.ForMathlib.NumberTheory.zeta_minus_pole_entire_growth 1 zero_lt_one
   refine ⟨1, 9 * C, fun z hz => ?_⟩
-  have hre : |z.re| ≤ 3 / 2 := abs_le.mpr ⟨by linarith [hz.1], by linarith [hz.2]⟩
   have hpow : (1 + ‖z‖) ^ (1 + (1 : ℝ)) ≤ 9 * (1 + |z.im|) ^ 2 := by
     rw [show (1 + (1 : ℝ)) = ((2 : ℕ) : ℝ) by norm_num, Real.rpow_natCast]
+    have hre : |z.re| ≤ 3 / 2 := abs_le.mpr ⟨by linarith [hz.1], by linarith [hz.2]⟩
     nlinarith [Complex.norm_le_abs_re_add_abs_im z, abs_nonneg z.im, norm_nonneg z]
   simpa [one_mul] using (hC_bd z).trans
     (Real.exp_le_exp.mpr ((mul_le_mul_of_nonneg_left hpow hC.le).trans_eq (by ring)))
@@ -199,19 +151,21 @@ theorem norm_LFunctionTrivChar₁_le_rademacher {η : ℝ} (hη0 : 0 < η) (hη1
         A * ‖(1 : ℂ) + z‖ ^ (3 / 2 + η) := fun z hz => by
     have hz1 : z ≠ 1 := ne_of_apply_ne Complex.re fun h => by linarith [Complex.one_re]
     have hz0 : z ≠ 0 := ne_of_apply_ne Complex.re fun h => by linarith [Complex.zero_re]
-    have hz_zeta := norm_riemannZeta_le_real_of_one_lt_re (s := 1 - z)
-      (by linarith [Complex.sub_re 1 z, Complex.one_re])
-    simp only [show (1 - z).re = 1 + η by simp [hz], Complex.ofReal_add,
-      Complex.ofReal_one] at hz_zeta
+    have hsub : ‖z - 1‖ ≤ ((1 + η) / (1 - η)) * ‖(1 : ℂ) + z‖ := by
+      simpa only [Complex.ofReal_one, neg_add_cancel, Complex.ofReal_zero, zero_sub,
+        ← sub_eq_add_neg, norm_sub_rev] using
+        Cslib.ForMathlib.Complex.norm_add_reflect_le_ratio
+          (a := -η) (b := η) (Q := 1) (by linarith) (by linarith) hz.ge (by linarith)
+    have hz_zeta : ‖riemannZeta (1 - z)‖ ≤ ‖riemannZeta (1 + ↑η)‖ := by
+      simpa [show (1 - z).re = 1 + η by simp [hz]] using
+        norm_riemannZeta_le_real_of_one_lt_re (s := 1 - z) (by simp [hz]; linarith)
     have hgam := Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_gamma_one_sub_div_two_le
-      (Q := 0) (s := z) (le_refl 0) (by linarith) (by linarith)
+      (Q := 0) (s := z) le_rfl (by linarith) (by linarith)
     simp only [zero_add, Complex.ofReal_zero] at hgam
     rw [Cslib.NumberTheory.DeLaValleePoussinPNT.LFunctionTrivChar₁_apply_of_ne_one hz1, norm_mul,
-      norm_riemannZeta_eq_mul_gamma_ratio hz0 (by linarith) (gamma_half_ne_zero hz0 (by linarith))]
-    exact (mul_le_mul (norm_sub_one_le_ratio_mul_norm_add_one hη0.le (by linarith) hz)
-      (mul_le_mul (mul_le_mul_of_nonneg_right hz_zeta (by positivity)) hgam (norm_nonneg _)
-        (by positivity))
-      (by positivity)
+      norm_riemannZeta_eq_mul_gamma_ratio hz0 (by linarith)]
+    exact (mul_le_mul hsub (mul_le_mul (mul_le_mul_of_nonneg_right hz_zeta (by positivity))
+      hgam (norm_nonneg _) (by positivity)) (by positivity)
       (mul_nonneg (div_nonneg (by linarith) (by linarith)) (norm_nonneg _))).trans_eq
       (rademacher_left_factor_eq (by linarith) hz)
   have hright : ∀ z : ℂ, z.re = 1 + η →
@@ -219,10 +173,9 @@ theorem norm_LFunctionTrivChar₁_le_rademacher {η : ℝ} (hη0 : 0 < η) (hη1
         ‖riemannZeta (1 + ↑η)‖ * ‖(1 : ℂ) + z‖ ^ (1 : ℝ) := fun z hz => by
     have hz1 : z ≠ 1 := ne_of_apply_ne Complex.re fun h => by linarith [Complex.one_re]
     have hsub : ‖z - 1‖ ≤ ‖(1 : ℂ) + z‖ := by
-      rw [← sq_le_sq₀ (norm_nonneg _) (norm_nonneg _), Complex.sq_norm, Complex.sq_norm,
-        Complex.normSq_apply, Complex.normSq_apply]
-      simp only [Complex.sub_re, Complex.one_re, Complex.sub_im, Complex.one_im, sub_zero,
-        Complex.add_re, Complex.add_im, zero_add, hz]
+      refine le_of_sq_le_sq ?_ (norm_nonneg _)
+      simp only [← Complex.normSq_eq_norm_sq, Complex.normSq_apply, Complex.sub_re,
+        Complex.one_re, Complex.sub_im, Complex.one_im, Complex.add_re, Complex.add_im, hz]
       nlinarith [hη0]
     rw [Cslib.NumberTheory.DeLaValleePoussinPNT.LFunctionTrivChar₁_apply_of_ne_one hz1, norm_mul,
       Real.rpow_one]
@@ -236,17 +189,14 @@ theorem norm_LFunctionTrivChar₁_le_rademacher {η : ℝ} (hη0 : 0 < η) (hη1
     ⟨(DirichletCharacter.differentiable_LFunctionTrivChar₁ 1).differentiableOn,
       (DirichletCharacter.differentiable_LFunctionTrivChar₁ 1).continuous.continuousOn⟩
     (LFunctionTrivChar₁_quadratic_exp_growth hη1) hleft hright s hlo hhi
+  have hpos : 0 < ‖(1 : ℂ) + s‖ := (by linarith : (0 : ℝ) < -η + 1).trans_le
+    (by simpa only [add_comm (1 : ℂ) s, Complex.ofReal_one] using
+      Cslib.ForMathlib.Complex.add_re_le_norm_add_ofReal (Q := 1) hlo)
   have hden : (1 + 2 * η : ℝ) ≠ 0 := by linarith
   rw [show 1 + η - -η = 1 + 2 * η by ring, show (s.re - -η) / (1 + 2 * η) =
-      1 - (1 + η - s.re) / (1 + 2 * η) by
-    field_simp [hden]
-    ring] at hmain
+      1 - (1 + η - s.re) / (1 + 2 * η) by field_simp; ring] at hmain
   exact hmain.trans_eq ((rademacher_convex_rhs_eq (div_nonneg (by linarith) (by linarith))
-    (norm_nonneg _) (norm_pos_iff.mpr fun h => by
-      have hr := congr_arg Complex.re h
-      simp at hr
-      linarith)
-    ((1 + η - s.re) / (1 + 2 * η))).trans (by congr 2; field_simp [hden]))
+    (norm_nonneg _) hpos ((1 + η - s.re) / (1 + 2 * η))).trans (by congr 2; field_simp [hden]))
 
 /-- **Corollary: Rademacher's convexity bound for Lean's raw product `(s - 1) * ζ s`**
 ([Rademacher1959], §7, Theorem 4, case `K = ℚ`): for `0 < η ≤ 1 / 2` and `-η ≤ s.re ≤ 1 + η`,
@@ -357,18 +307,18 @@ theorem norm_riemannZeta_le_convex_log {s : ℂ} (hlo : 0 ≤ s.re) (hhi : s.re 
 
 /-- Fixed-`ε` critical-strip convexity bound for `riemannZeta`: for `0 < ε ≤ 1 / 2`,
 `0 ≤ s.re ≤ 1`, and `1 ≤ |s.im|`,
-`‖ζ s‖ ≤ (27 / ε) * |s.im| ^ ((1 - s.re) / 2 + ε)`. -/
+`‖ζ s‖ ≤ (27 / ε) * |s.im| ^ ((1 - s.re) / 2 + ε / 2)`. -/
 theorem norm_riemannZeta_le_of_strip_eps {ε : ℝ} (hε0 : 0 < ε) (hε1 : ε ≤ 1 / 2)
     {s : ℂ} (hlo : 0 ≤ s.re) (hhi : s.re ≤ 1) (ht : 1 ≤ |s.im|) :
-    ‖riemannZeta s‖ ≤ (27 / ε) * |s.im| ^ ((1 - s.re) / 2 + ε) := by
+    ‖riemannZeta s‖ ≤ (27 / ε) * |s.im| ^ ((1 - s.re) / 2 + ε / 2) := by
   have hstrip := rademacher_strip_le_of_im_mul 3 hε0 hε1 (by norm_num)
     (by linarith [Real.pi_gt_three]) hlo hhi ht (by linarith)
   have h2 : ‖riemannZeta (1 + ↑ε)‖ ≤ 3 / ε :=
     Cslib.NumberTheory.DeLaValleePoussinPNT.norm_riemannZeta_one_add_le hε0 (by linarith)
-  have hexp : |s.im| ^ ((1 + ε - s.re) / 2) ≤ |s.im| ^ ((1 - s.re) / 2 + ε) :=
-    Real.rpow_le_rpow_of_exponent_le ht (by linarith)
-  calc ‖riemannZeta s‖ ≤ 3 * 3 * ‖riemannZeta (1 + ↑ε)‖ * |s.im| ^ ((1 + ε - s.re) / 2) := hstrip
-    _ ≤ 3 * 3 * (3 / ε) * |s.im| ^ ((1 - s.re) / 2 + ε) := by gcongr
-    _ = (27 / ε) * |s.im| ^ ((1 - s.re) / 2 + ε) := by ring
+  rw [show (1 + ε - s.re) / 2 = (1 - s.re) / 2 + ε / 2 by ring] at hstrip
+  calc ‖riemannZeta s‖
+      ≤ 3 * 3 * ‖riemannZeta (1 + ↑ε)‖ * |s.im| ^ ((1 - s.re) / 2 + ε / 2) := hstrip
+    _ ≤ 3 * 3 * (3 / ε) * |s.im| ^ ((1 - s.re) / 2 + ε / 2) := by gcongr
+    _ = (27 / ε) * |s.im| ^ ((1 - s.re) / 2 + ε / 2) := by ring
 
 end Cslib.ForMathlib.NumberTheory.RiemannZetaConvexity

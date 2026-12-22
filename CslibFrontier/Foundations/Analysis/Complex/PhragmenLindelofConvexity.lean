@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 import CslibFrontier.Foundations.Analysis.Complex.PhragmenLindelofStrip
+import CslibFrontier.Foundations.Analysis.Complex.ReflectRatio
 public import Mathlib.Analysis.Asymptotics.Defs
 public import Mathlib.Analysis.Calculus.DiffContOnCl
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
@@ -776,29 +777,6 @@ public theorem norm_le_on_closed_strip_of_convex_rpow_of_quadratic_exp_growth {E
         ‖(Q : ℂ) + s‖ ^ (α * ((b - s.re) / (b - a)) + β * ((s.re - a) / (b - a))) :=
   norm_le_on_closed_strip_of_convex_rpow hab hQ hβα hhol
     (isBigO_exp_exp_of_quadratic_exp_growth hab hgrowth) hleft hright
-
-private lemma norm_add_reflect_le_ratio {a b Q : ℝ} (hab : a < b) (hQ : 0 < Q + a)
-    {z : ℂ} (hza : a ≤ z.re) (hzb : z.re ≤ b) :
-    ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ≤ ((Q + b) / (Q + a)) * ‖(Q : ℂ) + z‖ := by
-  have hQb : 0 < Q + b := by linarith
-  have hQz : 0 ≤ Q + z.re := by linarith
-  have hM : 1 ≤ (Q + b) / (Q + a) := (one_le_div hQ).mpr (by linarith)
-  have hsq : ‖(Q : ℂ) + (((a + b : ℝ) : ℂ) - z)‖ ^ 2 ≤
-      (((Q + b) / (Q + a)) * ‖(Q : ℂ) + z‖) ^ 2 := by
-    rw [mul_pow, ← Complex.normSq_eq_norm_sq, ← Complex.normSq_eq_norm_sq]
-    simp only [Complex.normSq_apply, Complex.add_re, Complex.ofReal_re, Complex.sub_re,
-      Complex.add_im, Complex.ofReal_im, Complex.sub_im, zero_add, zero_sub]
-    have hre_sq : (Q + (a + b - z.re)) ^ 2 ≤ ((Q + b) / (Q + a)) ^ 2 * (Q + z.re) ^ 2 := by
-      rw [← mul_pow]
-      exact sq_le_sq' (by linarith [mul_nonneg (div_nonneg hQb.le hQ.le) hQz]) (by
-        calc Q + (a + b - z.re) ≤ Q + b := by linarith
-          _ = ((Q + b) / (Q + a)) * (Q + a) := by field_simp [hQ.ne']
-          _ ≤ ((Q + b) / (Q + a)) * (Q + z.re) :=
-              mul_le_mul_of_nonneg_left (by linarith) (by positivity))
-    have him_sq : (-z.im) * (-z.im) ≤ ((Q + b) / (Q + a)) ^ 2 * (z.im * z.im) := by
-      rw [neg_mul_neg]; exact le_mul_of_one_le_left (mul_self_nonneg _) (one_le_pow₀ hM)
-    linarith
-  exact le_of_sq_le_sq hsq (by positivity)
 
 private lemma norm_add_reflect_div_rpow_le {a b Q α β e : ℝ} (hab : a < b) (hQ : 0 < Q + a)
     (hαe : α ≤ e) (heβ : e ≤ β) {z : ℂ} (hza : a ≤ z.re) (hzb : z.re ≤ b) :
